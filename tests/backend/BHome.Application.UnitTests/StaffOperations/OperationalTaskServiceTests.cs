@@ -365,9 +365,16 @@ public sealed class OperationalTaskServiceTests
         var asset = Guid.NewGuid();
         var incident = Guid.NewGuid();
         var item = new LocationAssetInventoryItem(Guid.NewGuid(), room, "P.102", asset, "Cabinet", 1, null,
-            true, Note: "Missing", IncidentId: incident) { Condition = "Missing", VerifiedQuantity = 0 };
-        var other = item with { Id = Guid.NewGuid(), AssetId = Guid.NewGuid(), IncidentId = null,
-            Condition = "Intact", VerifiedQuantity = 1 };
+            true, Note: "Missing", IncidentId: incident)
+        { Condition = "Missing", VerifiedQuantity = 0 };
+        var other = item with
+        {
+            Id = Guid.NewGuid(),
+            AssetId = Guid.NewGuid(),
+            IncidentId = null,
+            Condition = "Intact",
+            VerifiedQuantity = 1
+        };
         var task = new OperationalTask
         {
             Kind = OperationalTaskKind.LocationAssetHandover,

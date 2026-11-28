@@ -142,7 +142,8 @@ public sealed class LocationAssetInventoryAssignmentTests(Compact24Fixture fixtu
         Guid itemId, LocationAssetInventoryItemWrite input, Guid key)
     {
         using var request = new HttpRequestMessage(HttpMethod.Put,
-            route + "/location-asset-inventory/items/" + itemId) { Content = JsonContent.Create(input) };
+            route + "/location-asset-inventory/items/" + itemId)
+        { Content = JsonContent.Create(input) };
         request.Headers.Add("Idempotency-Key", key.ToString());
         using var response = await client.SendAsync(request);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -1229,12 +1230,18 @@ public sealed class LocationAssetInventoryAssignmentTests(Compact24Fixture fixtu
             roomId = room.Id;
             var firstAsset = new Asset
             {
-                LocationId = location, RoomId = roomId, Name = "Synthetic chair", Category = "Furniture",
+                LocationId = location,
+                RoomId = roomId,
+                Name = "Synthetic chair",
+                Category = "Furniture",
                 Status = AssetStatus.Active
             };
             var secondAsset = new Asset
             {
-                LocationId = location, RoomId = roomId, Name = "Synthetic table", Category = "Furniture",
+                LocationId = location,
+                RoomId = roomId,
+                Name = "Synthetic table",
+                Category = "Furniture",
                 Status = AssetStatus.Active
             };
             db.AddRange(firstAsset, secondAsset);
@@ -1252,11 +1259,21 @@ public sealed class LocationAssetInventoryAssignmentTests(Compact24Fixture fixtu
                 0, owner.Id, default);
             await store.SaveAsync(Guid.NewGuid(), location, "AssetVerification", "Verified", new
             {
-                roomId, templateId, itemId = firstItem.Id, assetId = firstAssetId, quantity = 1, source = "OwnerAttestation"
+                roomId,
+                templateId,
+                itemId = firstItem.Id,
+                assetId = firstAssetId,
+                quantity = 1,
+                source = "OwnerAttestation"
             }, 0, owner.Id, default);
             await store.SaveAsync(Guid.NewGuid(), location, "AssetVerification", "Verified", new
             {
-                roomId, templateId, itemId = secondItem.Id, assetId = secondAssetId, quantity = 1, source = "OwnerAttestation"
+                roomId,
+                templateId,
+                itemId = secondItem.Id,
+                assetId = secondAssetId,
+                quantity = 1,
+                source = "OwnerAttestation"
             }, 0, owner.Id, default);
             await store.SaveAsync(Guid.NewGuid(), location, "RoomInventoryChecklistReview", "Matched", new
             {
@@ -1301,7 +1318,8 @@ public sealed class LocationAssetInventoryAssignmentTests(Compact24Fixture fixtu
         var firstIncident = await SubmitIncident(staffClient, location, roomId, firstAssetId,
             "Synthetic incident for the first inventory item");
         var firstObservation = new LocationAssetInventoryItemWrite(task.Version, true,
-            "Tài sản đang thiếu sau sự cố", firstIncident) { Condition = "Missing", VerifiedQuantity = 0 };
+            "Tài sản đang thiếu sau sự cố", firstIncident)
+        { Condition = "Missing", VerifiedQuantity = 0 };
         var afterIssue = await PutInventoryItem(staffClient, route, first.Id, firstObservation, Guid.NewGuid());
         Assert.Equal("InProgress", afterIssue.Status);
         Assert.Equal("Missing", Assert.Single(afterIssue.Items, i => i.Id == first.Id).Condition);
@@ -1373,7 +1391,8 @@ public sealed class LocationAssetInventoryAssignmentTests(Compact24Fixture fixtu
             "Synthetic replacement incident after recheck still deficient");
         task = (await staffClient.GetFromJsonAsync<TaskView>(route))!;
         var stillMissing = new LocationAssetInventoryItemWrite(task.Version, true,
-            "Vẫn thiếu sau khi đã kiểm tra lại", secondIncident) { Condition = "Missing", VerifiedQuantity = 0 };
+            "Vẫn thiếu sau khi đã kiểm tra lại", secondIncident)
+        { Condition = "Missing", VerifiedQuantity = 0 };
         var recheckKey = Guid.NewGuid();
         var recheckedMissing = await PutInventoryItem(staffClient, route, first.Id, stillMissing, recheckKey);
         var replayedRecheck = await PutInventoryItem(staffClient, route, first.Id, stillMissing, recheckKey);
@@ -1426,9 +1445,11 @@ public sealed class LocationAssetInventoryAssignmentTests(Compact24Fixture fixtu
         Assert.Equal(reopened.Version,
             (await secondBeginReplay.Content.ReadFromJsonAsync<LocationAssetInventoryView>())!.Version);
         var staleObservation = new LocationAssetInventoryItemWrite(secondResolution.Version, true,
-            "Stale version must not overwrite the recheck", secondIncident) { Condition = "Intact", VerifiedQuantity = 1 };
+            "Stale version must not overwrite the recheck", secondIncident)
+        { Condition = "Intact", VerifiedQuantity = 1 };
         using (var staleRequest = new HttpRequestMessage(HttpMethod.Put,
-            route + "/location-asset-inventory/items/" + first.Id) { Content = JsonContent.Create(staleObservation) })
+            route + "/location-asset-inventory/items/" + first.Id)
+        { Content = JsonContent.Create(staleObservation) })
         {
             staleRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
             using var staleResponse = await staffClient.SendAsync(staleRequest);

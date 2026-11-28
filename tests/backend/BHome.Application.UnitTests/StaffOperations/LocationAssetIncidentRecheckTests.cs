@@ -16,8 +16,14 @@ public sealed class LocationAssetIncidentRecheckTests
         var item = new LocationAssetInventoryItem(Guid.NewGuid(), room, "P.102", asset,
             "Tủ", 1, null, true, Note: "Thiếu", IncidentId: incident)
         { Condition = "Missing", VerifiedQuantity = 0 };
-        var other = item with { Id = Guid.NewGuid(), AssetId = Guid.NewGuid(), IncidentId = null,
-            Condition = "Intact", VerifiedQuantity = 1 };
+        var other = item with
+        {
+            Id = Guid.NewGuid(),
+            AssetId = Guid.NewGuid(),
+            IncidentId = null,
+            Condition = "Intact",
+            VerifiedQuantity = 1
+        };
         var snapshot = new LocationAssetInventorySnapshot(Guid.NewGuid(), new DateOnly(2026, 11, 29), [item, other]);
         var report = new TaskIncidentTarget(incident, location, room, asset, Guid.NewGuid(), true, true);
         var projected = LocationAssetInventorySync.ProjectIncidentRechecks(snapshot, location, [report]);
@@ -30,8 +36,11 @@ public sealed class LocationAssetIncidentRecheckTests
         Assert.False(LocationAssetInventorySync.Ready(task, projected));
         Assert.True(LocationAssetInventorySync.TryMerge(projected, snapshot, out var merged));
         Assert.True(merged.Items[0].IncidentRecheckRequired);
-        var checkedAgain = projected with { Items = [projected.Items[0] with
-            { Condition = "Intact", VerifiedQuantity = 1, IncidentRecheckRequired = false, RecheckedIncidentId = incident }, other] };
+        var checkedAgain = projected with
+        {
+            Items = [projected.Items[0] with
+            { Condition = "Intact", VerifiedQuantity = 1, IncidentRecheckRequired = false, RecheckedIncidentId = incident }, other]
+        };
         var next = LocationAssetInventorySync.ProjectIncidentRechecks(checkedAgain, location, [report]);
         Assert.False(next.Items[0].IncidentRecheckRequired);
         Assert.True(LocationAssetInventorySync.Ready(task, next));

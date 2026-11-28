@@ -1,7 +1,8 @@
 const https = require('node:https');
 const { STAGING_API_URL } = require('./Start-StagingMobile.cjs');
+const { PRODUCT_API_URL } = require('./Start-ProductMobile.cjs');
+const { PRODUCTION_API_URL } = require('./Start-ProductionMobile.cjs');
 
-const PRODUCTION_API_URL = 'https://api.103.146.23.157.sslip.io';
 const requestHeaders = [
   'accept',
   'authorization',
@@ -95,4 +96,8 @@ function productionMobileProxy(req, res, next, request = https.request) {
   return deployedMobileProxy(req, res, next, '/__bhome_production', PRODUCTION_API_URL, request);
 }
 
-module.exports = { stagingMobileProxy, productionMobileProxy };
+function productMobileProxy(req, res, next) {
+  return deployedMobileProxy(req, res, next, '/__bhome_product', PRODUCT_API_URL);
+}
+
+module.exports = { stagingMobileProxy, productionMobileProxy, productMobileProxy };

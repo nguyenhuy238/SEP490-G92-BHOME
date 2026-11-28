@@ -28,12 +28,10 @@ const owner = '00000000-0000-0000-0000-000000000001',
   tenant = '00000000-0000-0000-0000-000000000002',
   id = '00000000-0000-0000-0000-000000000003';
 it('sends a trimmed representative search with existing list filters and omits blank search', async () => {
-  const request = vi.fn(async (_path: string) => ({
-    items: [],
-    page: 2,
-    pageSize: 10,
-    totalCount: 0,
-  }));
+  const request = vi.fn(async (path: string) => {
+    expect(path).toMatch(/^\/api\/v1\/contracts\?/);
+    return { items: [], page: 2, pageSize: 10, totalCount: 0 };
+  });
   const api = contractClient(request as ContractRequest);
   await api.list(2, 'Active', id, undefined, 'Main', 10, '  Nguyễn & thử  ');
   const path = String(request.mock.calls[0]?.[0]);

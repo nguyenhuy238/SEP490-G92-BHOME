@@ -31,7 +31,8 @@ public static class OcrFieldParser
         else
         {
             var lines = IdentityOcrLayout.SplitRows(text.Lines.Select(x => x with { Text = x.Text.Normalize(NormalizationForm.FormC).Trim() }), Labels);
-            var identities = lines.SelectMany(x => Matches(x.Text, @"(?<!\d)[0-9]{12}(?!\d)").Cast<Match>()
+            var identities = lines.Where(x => !x.Text.Contains('<') && !x.Text.StartsWith("IDVNM", StringComparison.OrdinalIgnoreCase))
+                .SelectMany(x => Matches(x.Text, @"(?<!\d)[0-9]{12}(?!\d)").Cast<Match>()
                 .Select(m => (m.Value, x.Confidence))).ToArray();
             if (identities.Select(x => x.Value).Distinct().Count() == 1)
             {
@@ -67,8 +68,11 @@ public static class OcrFieldParser
                         var used = new HashSet<int> { i, valueIndex };
                         for (var continuation = 0; continuation < 2; continuation++)
                         {
-                            var next = IdentityOcrLayout.Following(lines, valueIndex, IsLabel).FirstOrDefault(next => !used.Contains(next), -1);
-                            if (next < 0 || IsLabel(lines[next].Text) || !IdentityOcrLayout.Continuation(lines[valueIndex], lines[next])) break;
+                            var next = IdentityOcrLayout.Following(lines, valueIndex, IsLabel)
+                                .Concat(IdentityOcrLayout.Following(lines, i, IsLabel)).Distinct()
+                                .FirstOrDefault(next => !used.Contains(next) && !IsLabel(lines[next].Text) &&
+                                    IdentityOcrLayout.Continuation(lines[valueIndex], lines[next], lines[i]), -1);
+                            if (next < 0) break;
                             candidate += " " + lines[next].Text;
                             score = Math.Min(score, lines[next].Confidence);
                             used.Add(next); valueIndex = next;
@@ -106,10 +110,15 @@ public static class OcrFieldParser
                     confidence[key] = score;
                 }
             }
+            IdentityOcrEvidence.Apply(fields, confidence, warnings, text.IdentityObservations);
+            IdentityOcrEvidence.CheckMrz(lines, fields, confidence, warnings);
             if (fields.Count == 0)
             {
+                // An interrupted scan cannot establish that the document layout
+                // is unsupported. Surface the actual processing-time limit.
+                var interrupted = warnings.Contains("ocr_partial") || warnings.Contains("ocr_timeout");
                 warnings.RemoveAll(warning => warning == "ocr_partial");
-                warnings.Add("unsupported_or_unreadable_layout");
+                warnings.Add(interrupted ? "ocr_timeout" : "unsupported_or_unreadable_layout");
             }
         }
         if (confidence.Values.Any(x => x < .8f)) warnings.Add("low_confidence");
@@ -145,6 +154,12 @@ public static class OcrFieldParser
             var match = MatchLabel(value, pattern);
             if (!match.Success) return value;
             value = value[match.Length..].Trim(' ', ':', '/', '-');
+            // A blurred bilingual separator can be recognized as a digit or
+            // vertical bar. Discard it only before the very same known label;
+            // retain real address numbers and all other observed values.
+            var separator = Regex.Match(value, @"^[71|]\s+", RegexOptions.CultureInvariant, RegexTimeout);
+            if (separator.Success && MatchLabel(value[separator.Length..], pattern).Success)
+                value = value[separator.Length..];
         }
     }
 

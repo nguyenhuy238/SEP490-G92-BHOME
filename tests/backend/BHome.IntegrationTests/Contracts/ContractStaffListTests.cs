@@ -43,10 +43,17 @@ public sealed partial class ContractLifecycleApiTests
             }
             var contract = new Contract
             {
-                RoomId = workspace.Room, OwnerSignerId = ownerId, RepresentativeResidentId = resident.Id,
-                TenantUserId = draftPhone ? null : workspace.Tenant.Id, Status = ContractStatus.Draft,
-                Kind = ContractKind.Main, StartDate = Today.AddDays(startOffset), EndDate = Today.AddDays(startOffset + 60),
-                RentAmount = 3000000, RequiredDeposit = 3000000, Terms = "Synthetic representative search",
+                RoomId = workspace.Room,
+                OwnerSignerId = ownerId,
+                RepresentativeResidentId = resident.Id,
+                TenantUserId = draftPhone ? null : workspace.Tenant.Id,
+                Status = ContractStatus.Draft,
+                Kind = ContractKind.Main,
+                StartDate = Today.AddDays(startOffset),
+                EndDate = Today.AddDays(startOffset + 60),
+                RentAmount = 3000000,
+                RequiredDeposit = 3000000,
+                Terms = "Synthetic representative search",
                 Residents = [new ContractResident { ResidentId = resident.Id, Role = ResidentType.Representative, ResidenceFrom = Today.AddDays(startOffset) }]
             };
             if (draftPhone)

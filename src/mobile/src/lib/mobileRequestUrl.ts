@@ -4,10 +4,11 @@ export function mobileRequestUrl(base: string, path: string): string {
   const origin = typeof document !== 'undefined' ? globalThis.location?.origin : undefined;
   const staging = process.env.EXPO_PUBLIC_STAGING_WEB_PROXY === '1';
   const production = process.env.EXPO_PUBLIC_PRODUCTION_WEB_PROXY === '1';
+  const product = process.env.EXPO_PUBLIC_PRODUCT_WEB_PROXY === '1';
   if (
     typeof __DEV__ !== 'undefined' &&
     __DEV__ &&
-    staging !== production &&
+    [staging, production, product].filter(Boolean).length === 1 &&
     base === process.env.EXPO_PUBLIC_API_BASE_URL &&
     origin &&
     /^http:\/\/(localhost|127\.0\.0\.1):\d{1,5}$/.test(origin) &&
@@ -17,6 +18,8 @@ export function mobileRequestUrl(base: string, path: string): string {
       return origin + '/__bhome_staging' + path;
     if (production && base === 'https://api.103.146.23.157.sslip.io')
       return origin + '/__bhome_production' + path;
+    if (product && base === 'https://api.103.146.23.157.sslip.io')
+      return origin + '/__bhome_product' + path;
   }
   return base + path;
 }

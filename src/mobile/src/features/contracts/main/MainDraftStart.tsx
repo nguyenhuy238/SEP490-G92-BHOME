@@ -14,6 +14,7 @@ import { router } from 'expo-router';
 import { HoldingMainStart } from '../holding/HoldingMainStart';
 import { RoomCapacityFilter } from './RoomCapacityFilter';
 import { roomInventoryBlocker } from '../roomInventoryEligibility';
+import { HoldingRoomPicker } from '../holding/HoldingRoomPicker';
 
 // Standalone entry for already-onboarded Residents. The onboarding handoff supplies these IDs directly.
 export function MainDraftStart({
@@ -118,7 +119,7 @@ export function MainDraftStart({
       const size = capacity?.values.get(item.id);
       return {
         ...item,
-        label: size ? `${item.label} · ${size} người` : item.label,
+        capacity: size,
         disabledReason: roomInventoryBlocker(item),
       };
     });
@@ -164,11 +165,14 @@ export function MainDraftStart({
       {!!Number(minimumCapacity) && !roomOptions.length && (
         <Text>Không có phòng phù hợp sức chứa đã nhập.</Text>
       )}
-      <ChoiceField
-        label="Phòng"
+      <HoldingRoomPicker
+        key={location}
+        fieldLabel="Phòng"
+        title="Chọn phòng thuê"
+        rooms={roomOptions}
         value={room}
-        options={roomOptions}
         disabled={loading || !!draftId || !location}
+        loading={loading}
         onChange={chooseRoom}
       />
       {!!inventoryBlocked && <ContractNotice message={inventoryBlocked} />}
