@@ -154,10 +154,26 @@ it('keeps a wide native photo that is already within the API pixel limit', async
   expect(native.save).toHaveBeenCalledWith({ format: 'jpeg', compress: 1 });
 });
 
-it('never degrades an oversized identity encoding to force an upload', async () => {
-  native.sizes = [captureMaxBytes + 1];
+it('re-encodes an oversized identity photo at high quality without reducing pixels', async () => {
+  native.sizes = [captureMaxBytes + 1, captureMaxBytes];
+  const uri = await prepareCapture(picture(), () => true, 'identity');
+  expect(native.save.mock.calls).toEqual([
+    [{ format: 'jpeg', compress: 1 }],
+    [{ format: 'jpeg', compress: 0.95 }],
+  ]);
+  expect(native.resize).not.toHaveBeenCalled();
+  expect([...native.files.keys()]).toEqual([uri]);
+  expect(native.releaseImage).toHaveBeenCalledTimes(2);
+});
+
+it('rejects an identity photo still oversized after bounded high-quality attempts', async () => {
+  native.sizes = Array(3).fill(captureMaxBytes + 1);
   await expect(prepareCapture(picture(), () => true, 'identity')).rejects.toThrow('upload limits');
-  expect(native.save).toHaveBeenCalledExactlyOnceWith({ format: 'jpeg', compress: 1 });
+  expect(native.save.mock.calls).toEqual([
+    [{ format: 'jpeg', compress: 1 }],
+    [{ format: 'jpeg', compress: 0.95 }],
+    [{ format: 'jpeg', compress: 0.9 }],
+  ]);
   expect(native.resize).not.toHaveBeenCalled();
   expect(native.files.size).toBe(0);
 });

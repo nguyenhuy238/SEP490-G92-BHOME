@@ -123,6 +123,17 @@ public sealed class IdentityCardCropperTests
     }
 
     [Fact]
+    public void SmallBottomLeftDatePrecedesLargeAddressAndDecoration()
+    {
+        var date = new RotatedRect(new(150, 785), new(220, 22), 0);
+        var address = new RotatedRect(new(850, 795), new(700, 55), 0);
+        var header = new RotatedRect(new(800, 85), new(900, 65), 0);
+        var data = new RotatedRect(new(750, 420), new(500, 40), 0);
+        var ordered = IdentityTextRegionOrder.Prioritize([header, address, date, data], new(1400, 880), OcrDocumentKind.IdentityFront);
+        Assert.Equal(new[] { data, date, address, header }, ordered);
+    }
+
+    [Fact]
     public void SupplementaryFieldsPrecedeDecorationAndBackIssueDateNearTopIsPrioritized()
     {
         var header = new RotatedRect(new(850, 100), new(900, 65), 0);
