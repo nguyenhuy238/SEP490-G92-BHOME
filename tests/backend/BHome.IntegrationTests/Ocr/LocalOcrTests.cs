@@ -70,6 +70,40 @@ public sealed class LocalOcrTests
     }
 
     [Fact]
+    public async Task ExtendedIdentityBudgetDoesNotExtendMeterDeadline()
+    {
+        var options = new OcrOptions { Enabled = true, TimeoutMilliseconds = 100, IdentityTimeoutMilliseconds = 3000 };
+        var engine = new DelegateEngine(async (_, _, token) =>
+        {
+            await Task.Delay(300, token);
+            return new OcrText([new("Số: 000000000000", .99f)], "synthetic", ["ocr_partial"]);
+        });
+        using var service = new LocalOcrService(options, new Lazy<IOcrEngine>(() => engine), NullLogger<LocalOcrService>.Instance);
+        using var identity = new MemoryStream(PngHeader(100, 100));
+        var proposal = await service.ExtractAsync(identity, OcrDocumentKind.IdentityFront, default);
+        Assert.Equal("000000000000", proposal.ProposedFields["citizenIdentityNumber"]);
+        Assert.Contains("ocr_partial", proposal.Warnings);
+        Assert.True(proposal.RequiresConfirmation);
+        using var meter = new MemoryStream(PngHeader(100, 100));
+        Assert.Contains("ocr_timeout", (await service.ExtractAsync(meter, OcrDocumentKind.DigitalWater, default)).Warnings);
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(8999, false)]
+    [InlineData(18000, true)]
+    [InlineData(20000, true)]
+    [InlineData(20001, false)]
+    public void IdentityDeadlineIsBoundedAndOrdinaryDeadlineIsUnchanged(int identityTimeout, bool valid)
+    {
+        var options = new OcrOptions { IdentityTimeoutMilliseconds = identityTimeout };
+        Assert.Equal(valid, options.IsValid());
+        Assert.Equal(identityTimeout == 0 ? 9000 : identityTimeout, options.TimeoutFor(OcrDocumentKind.IdentityBack));
+        Assert.Equal(9000, options.TimeoutFor(OcrDocumentKind.DigitalWater));
+        Assert.Equal(9000, options.TimeoutFor(null));
+    }
+
+    [Fact]
     public async Task RequestCancellationPropagatesRatherThanClaimingSuccess()
     {
         var engine = new DelegateEngine(async (_, _, token) =>
