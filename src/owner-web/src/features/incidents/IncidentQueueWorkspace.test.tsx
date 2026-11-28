@@ -97,7 +97,7 @@ function mount(maintenance = false, incidentFilter = '') {
 it('keeps the incident queue above any detail and opens a selected report via callback', async () => {
   const { select } = mount();
   expect(await screen.findByText('Không thấy bóng đèn')).toBeVisible();
-  expect(screen.getByText('Phân loại sự cố')).toBeVisible();
+  expect(screen.getByText('Xem để giao xử lý')).toBeVisible();
   expect(screen.getByText('2 hồ sơ theo bộ lọc')).toBeVisible();
   expect(screen.queryByText('Chi tiết sự cố · Mới báo cáo')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Xem & xử lý' }));

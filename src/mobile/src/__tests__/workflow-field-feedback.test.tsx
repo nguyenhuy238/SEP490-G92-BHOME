@@ -47,7 +47,7 @@ vi.mock('react-native-paper', () => {
   const Text = ({ children }: { children: React.ReactNode }) => <span>{children}</span>;
   const Dialog = Object.assign(
     ({ children }: { children: React.ReactNode }) => <div role="dialog">{children}</div>,
-    { Title: Text, ScrollArea: Text, Actions: Text },
+    { Title: Text, ScrollArea: Text, Content: Text, Actions: Text },
   );
   return {
     TextInput,
@@ -74,8 +74,18 @@ vi.mock('react-native-paper', () => {
       </button>
     ),
     RadioButton: {
-      Item: ({ label, onPress }: { label: string; onPress: () => void }) => (
-        <button onClick={onPress}>{label}</button>
+      Item: ({
+        label,
+        onPress,
+        disabled,
+      }: {
+        label: string;
+        onPress: () => void;
+        disabled?: boolean;
+      }) => (
+        <button disabled={disabled} onClick={onPress}>
+          {label}
+        </button>
       ),
     },
   };
@@ -126,4 +136,30 @@ it('exposes a selector error inline, retains selection and allows choosing a cor
   fireEvent.click(screen.getByRole('button', { name: 'Chỉ số mới' }));
   expect(change).toHaveBeenCalledWith('new');
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('renders blocked choices alongside the visible reason and prevents selection', () => {
+  const change = vi.fn();
+  render(
+    <ChoiceField
+      label="Phòng"
+      value=""
+      options={[
+        {
+          id: 'blocked',
+          label: 'P.102',
+          disabledReason: 'Owner chưa xác nhận kiểm kê tài sản của phòng.',
+        },
+        { id: 'ready', label: 'P.101' },
+      ]}
+      onChange={change}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Phòng' }));
+  expect(screen.getByRole('button', { name: 'P.102' })).toHaveProperty('disabled', true);
+  expect(screen.getByText('Owner chưa xác nhận kiểm kê tài sản của phòng.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'P.102' }));
+  expect(change).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'P.101' }));
+  expect(change).toHaveBeenCalledWith('ready');
 });

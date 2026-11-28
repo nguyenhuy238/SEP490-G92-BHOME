@@ -18,6 +18,7 @@ import { IdentityWizard } from '../features/onboarding/IdentityWizard';
 import { ResidentProfile } from '../features/onboarding/ResidentProfile';
 import { OnboardingPeopleStep } from '../features/onboarding/OnboardingPeopleStep';
 import { HoldingMainStart } from '../features/contracts/holding/HoldingMainStart';
+import { roomInventoryBlocker } from '../features/contracts/roomInventoryEligibility';
 import { contractClient } from '../../../../packages/client-core/src/contracts';
 import {
   allIdentitiesConfirmed,
@@ -62,22 +63,29 @@ function NewResidentOnboarding() {
   });
   const appliedInitialRoom = useRef(false);
   const { location, rooms, setRoom } = scope;
-  const selectableRooms = rooms.filter(
+  const candidateRooms = rooms.filter(
     (room) =>
       !room.waitingForOwnerSignature &&
       ['Available', 'Occupied', 'OnHold'].includes(room.status ?? ''),
   );
+  const selectableRooms = candidateRooms.filter((room) => !roomInventoryBlocker(room));
   useEffect(() => {
     if (
       !appliedInitialRoom.current &&
       roomId &&
       location === locationId &&
-      rooms.some(
-        (room) =>
-          room.id === roomId && ['Available', 'Occupied', 'OnHold'].includes(room.status ?? ''),
-      )
+      rooms.some((room) => room.id === roomId)
     ) {
-      setRoom(roomId);
+      if (
+        rooms.some(
+          (room) =>
+            room.id === roomId &&
+            !room.waitingForOwnerSignature &&
+            ['Available', 'Occupied', 'OnHold'].includes(room.status ?? '') &&
+            !roomInventoryBlocker(room),
+        )
+      )
+        setRoom(roomId);
       appliedInitialRoom.current = true;
     }
   }, [roomId, locationId, location, rooms, setRoom]);
@@ -170,6 +178,10 @@ function NewResidentOnboarding() {
     resetScroll();
   };
   const selectedRoom = scope.rooms.find((room) => room.id === scope.room);
+  const requestedRoom =
+    !scope.room && location === locationId ? rooms.find((room) => room.id === roomId) : undefined;
+  const warningRoom = selectedRoom ?? requestedRoom;
+  const inventoryWarning = warningRoom ? roomInventoryBlocker(warningRoom) : undefined;
   const maxPeople =
     selectedRoom?.capacity == null
       ? 0
@@ -344,16 +356,35 @@ function NewResidentOnboarding() {
             <ChoiceField
               label="Phòng *"
               value={scope.room}
-              options={selectableRooms.map((room) => ({
+              options={candidateRooms.map((room) => ({
                 ...room,
+                disabledReason: roomInventoryBlocker(room),
                 label:
                   room.remainingCapacity == null
                     ? room.label
                     : `${room.label} · ${room.remainingCapacity === 0 ? 'Đã đủ người' : `Còn ${room.remainingCapacity} chỗ`}`,
               }))}
               disabled={created || !scope.location || scope.loading}
-              onChange={scope.setRoom}
+              onChange={(id) => {
+                if (selectableRooms.some((room) => room.id === id)) scope.setRoom(id);
+              }}
             />
+            {!!inventoryWarning && (
+              <Text accessibilityRole="alert" style={ui.red}>
+                {inventoryWarning}
+              </Text>
+            )}
+            {!scope.loading &&
+              candidateRooms.length > 0 &&
+              candidateRooms.every((room) => room.ownerInventoryConfirmed == null) && (
+                <>
+                  <Text style={ui.red}>
+                    Backend chưa trả về trạng thái kiểm kê của các phòng. Vui lòng tải lại danh sách
+                    sau khi Backend được cập nhật.
+                  </Text>
+                  <Button onPress={scope.reload}>Tải lại phòng</Button>
+                </>
+              )}
             {scope.rooms.find((room) => room.id === scope.room)?.remainingCapacity === 0 && (
               <Text accessibilityRole="alert" style={{ color: '#B42318' }}>
                 Phòng đã đủ người theo hợp đồng đang hiệu lực hôm nay. Hãy chọn phòng còn chỗ.
@@ -410,7 +441,11 @@ function NewResidentOnboarding() {
                 Phòng được giữ nguyên cho các hồ sơ đã tạo trong phiên này.
               </Text>
             )}
-            {scope.rooms.find((r) => r.id === scope.room)?.status === 'OnHold' && contracts ? (
+            {selectedRoom?.status === 'OnHold' &&
+            !inventoryWarning &&
+            !scope.loading &&
+            !scope.error &&
+            contracts ? (
               <HoldingMainStart
                 api={contracts}
                 locationId={scope.location}
@@ -418,7 +453,12 @@ function NewResidentOnboarding() {
                 onConverted={openSigning}
               />
             ) : (
-              <Action disabled={!roomValid} onPress={() => move(2)}>
+              <Action
+                disabled={!roomValid}
+                onPress={() => {
+                  if (roomValid) move(2);
+                }}
+              >
                 Tiếp tục
               </Action>
             )}

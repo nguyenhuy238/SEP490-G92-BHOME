@@ -266,6 +266,7 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
             Assert.Equal(IdentityVerificationStatus.Pending, savedMember.VerificationStatus);
             Assert.Null(savedMember.TenantUserId);
         }
+        await BHome.IntegrationTests.Fixtures.OwnerInventoryTestSetup.ConfirmSampleEmptyRoomAsync(owner, 41);
         var draft = await Result<ContractId>(await Post(staff, "/api/v1/contracts", new ContractDraftInput(Compact24SampleSeed.Id(41), Compact24SampleSeed.Id(1), null,
             representative, [representative, coOccupant], Today, Today.AddMonths(6), 3000000, 1000000, "SYNTHETIC ACCEPTANCE TERMS")));
         var root = $"/api/v1/contracts/{draft.Id}";
@@ -634,6 +635,7 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
             }
         }
         Assert.Equal(HttpStatusCode.NoContent, (await owner.PutAsJsonAsync("/api/v1/contracts/holding-settings", new HoldingSettingsInput("Synthetic holding terms", 0))).StatusCode);
+        await BHome.IntegrationTests.Fixtures.OwnerInventoryTestSetup.ConfirmSampleEmptyRoomAsync(owner, 40);
         var holdingQuote = (await owner.GetFromJsonAsync<HoldingPreparation>($"/api/v1/contracts/holdings/preparation?roomId={Compact24SampleSeed.Id(40)}"))!;
         var holding = await Result<ContractId>(await Post(owner, "/api/v1/contracts/holdings", new HoldingDraftInput(
             Compact24SampleSeed.Id(40), Compact24SampleSeed.Id(1), null, residentId, [residentId], holdingQuote.StartDate, holdingQuote.EndDate,

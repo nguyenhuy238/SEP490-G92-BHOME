@@ -12,6 +12,7 @@
     <EmbeddedResource Include="Data/Compact24/Migrations/SePayOwnerConnections.sql" LogicalName="BHome.Compact24.SePayOwnerConnections.sql" />
     <EmbeddedResource Include="Data/Compact24/Migrations/TenantRefundPetitions.sql" LogicalName="BHome.Compact24.TenantRefundPetitions.sql" />
     <EmbeddedResource Include="Data/Compact24/Migrations/ProactiveMaintenance.sql" LogicalName="BHome.Compact24.ProactiveMaintenance.sql" />
+    <EmbeddedResource Include="Data/Compact24/Migrations/DirectWorkOrderExecution.sql" LogicalName="BHome.Compact24.DirectWorkOrderExecution.sql" />
     <EmbeddedResource Include="Data/Compact24/Migrations/MaintenanceCompensation.sql" LogicalName="BHome.Compact24.MaintenanceCompensation.sql" />
     <EmbeddedResource Include="Data/Compact24/Migrations/SePayIntegration.sql" LogicalName="BHome.Compact24.SePayIntegration.sql" />
     <EmbeddedResource Include="Data/Compact24/Migrations/MainInitialPayment.sql" LogicalName="BHome.Compact24.MainInitialPayment.sql" />

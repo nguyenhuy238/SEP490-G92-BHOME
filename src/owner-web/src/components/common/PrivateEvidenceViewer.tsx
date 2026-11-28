@@ -100,6 +100,8 @@ export interface PrivateEvidenceViewerProps {
   showDownload?: boolean;
   /** Render an authenticated, verified image directly instead of a text-only preview action. */
   inlineThumbnail?: boolean;
+  /** Opt in to a separate download action alongside an inline image. */
+  inlineDownload?: boolean;
 }
 
 // Avoid starting dozens of private MinIO downloads when an inspection contains
@@ -215,6 +217,7 @@ export function PrivateEvidenceViewer({
   previewButtonLabel,
   showDownload = true,
   inlineThumbnail = false,
+  inlineDownload = false,
 }: PrivateEvidenceViewerProps) {
   const dialogTitleId = useId();
   const [open, setOpen] = useState(false);
@@ -513,6 +516,15 @@ export function PrivateEvidenceViewer({
           {thumbnailError && (
             <Button size="small" onClick={() => setThumbnailRetry((value) => value + 1)}>
               Tải lại ảnh
+            </Button>
+          )}
+          {inlineDownload && showDownload && (
+            <Button
+              size="small"
+              disabled={disabled || !!busy}
+              onClick={() => void fetchFile('download')}
+            >
+              Tải xuống {label}
             </Button>
           )}
         </Box>

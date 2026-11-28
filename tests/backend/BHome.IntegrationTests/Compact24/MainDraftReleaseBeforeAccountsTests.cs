@@ -112,7 +112,14 @@ public sealed class MainDraftReleaseBeforeAccountsTests
             return (await result.Content.ReadFromJsonAsync<BHome.Application.Ocr.HouseholdView>())!;
         }
         if (household) { family = await SaveFamily("SYNTHETIC CHILD"); people = [resident, family.Members.Single().ResidentId]; }
-        var created = await Post(staff, root, new MainDraftInput(room, resident, people, today, today.AddMonths(6), "", null, ""), Guid.NewGuid());
+        var draftInput = new MainDraftInput(room, resident, people, today, today.AddMonths(6), "", null, "");
+        using (var blocked = await Post(staff, root, draftInput, Guid.NewGuid()))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+            Assert.Contains("room_inventory_confirmation_required", await blocked.Content.ReadAsStringAsync());
+        }
+        await BHome.IntegrationTests.Fixtures.OwnerInventoryTestSetup.ConfirmSampleEmptyRoomAsync(owner, 41);
+        var created = await Post(staff, root, draftInput, Guid.NewGuid());
         Assert.True(created.IsSuccessStatusCode, await created.Content.ReadAsStringAsync()); var draft = (await created.Content.ReadFromJsonAsync<MainDraftView>())!;
         if (household)
         {

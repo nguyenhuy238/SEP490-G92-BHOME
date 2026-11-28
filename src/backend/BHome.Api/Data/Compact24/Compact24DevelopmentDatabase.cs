@@ -50,6 +50,11 @@ public static class Compact24DevelopmentDatabase
             if (await ReadyAsync(target, token)) return new("READY");
             await using (var property = new Compact24DbContext(new DbContextOptionsBuilder<Compact24DbContext>().UseNpgsql(target).Options))
             {
+                if (await Compact24Schema.VerifyPreviousWorkOrderGuardAsync(property, token))
+                {
+                    if (checkOnly) return new("RUNTIME_MIGRATION_REQUIRED");
+                    throw new DevelopmentDatabaseException("runtime_migration_requires_explicit_command");
+                }
                 if (await Compact24Schema.CanRefreshPropertyAsync(property, token))
                 {
                     if (checkOnly) return new("PROPERTY_UPGRADE_REQUIRED");

@@ -47,6 +47,8 @@ public sealed partial class IncidentService
     public Task<IncidentCommandResult> StartFastRepairAsync(Guid id, FastRepairStart input, Guid key, CancellationToken t) =>
         WorkMutationAsync(id, input.Version, key, "fast-repair-start", input, Permissions.WorkOrders.Execute, true, async (context, order) =>
         {
+            if (context.Report is { } report && (report.Type is null || report.Category is null))
+                throw IncidentException.Conflict("fast_repair_requires_normal_approval");
             var policy = await repository.FastRepairPolicyAsync(t);
             var category = Text(input.Category, 1, 100);
             if (policy is null || !JsonSerializer.Deserialize<string[]>(policy.CategoriesJson)!.Contains(category, StringComparer.OrdinalIgnoreCase))
@@ -72,7 +74,8 @@ public sealed partial class IncidentService
         WorkMutationAsync(id, input.Version, key, "fast-repair-fallback", input, Permissions.WorkOrders.Execute, true, async (context, order) =>
         {
             var reason = Text(input.Note, 1, 2000);
-            var basis = new { order.FastRepairPolicyVersion, order.FastRepairCategory, order.FastRepairAuthorizedAt };
+            var basis = new { order.FastRepairPolicyVersion, order.FastRepairCategory, order.FastRepairAuthorizedAt, order.AssignmentMode, order.DirectCostLimit };
+            var wasDirect = order.DirectExecution;
             Transition(order.RequireNormalApproval);
             if (order.AssetId is { } assetId)
             {
@@ -80,7 +83,7 @@ public sealed partial class IncidentService
                 asset.Status = await repository.OtherAssetExecutionAsync(assetId, id, t) ? AssetStatus.UnderRepair : AssetStatus.NeedsRepair;
                 asset.Version++;
             }
-            var activity = Activity(context, order, "fast_repair_blocked", reason, false, basis);
+            var activity = Activity(context, order, wasDirect ? "direct_execution_fallback" : "fast_repair_blocked", reason, false, basis);
             await NotifyAsync(context, activity, await repository.RecipientsAsync(context.LocationId, Today, false, t), t);
             return new(context.IncidentId, id);
         }, t);

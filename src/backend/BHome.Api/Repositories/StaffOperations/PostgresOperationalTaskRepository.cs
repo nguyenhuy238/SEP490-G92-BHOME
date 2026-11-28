@@ -131,11 +131,12 @@ internal sealed class PostgresOperationalTaskRepository(BHomePersistenceContext 
         db is Compact24DbContext compact
         ? await compact.Set<IncidentReport>().AsNoTracking().Where(x => ids.Contains(x.Id))
             .Select(x => new TaskIncidentTarget(x.Id, x.LocationId, x.RoomId, x.AssetId, x.ReporterUserId,
-                x.Status == IncidentStatus.Submitted || x.Status == IncidentStatus.InProgress || x.Status == IncidentStatus.Resolved)).ToArrayAsync(t)
+                x.Status == IncidentStatus.Submitted || x.Status == IncidentStatus.InProgress || x.Status == IncidentStatus.Resolved,
+                x.Status == IncidentStatus.Resolved)).ToArrayAsync(t)
         : await db.Set<IncidentReport>().AsNoTracking().Where(x => ids.Contains(x.Id))
             .Select(x => new TaskIncidentTarget(x.Id, x.LocationId, x.RoomId, x.AssetId, x.ReporterId,
                 x.Status == IncidentStatus.Submitted || x.Status == IncidentStatus.InProgress ||
-                x.Status == IncidentStatus.Resolved)).ToArrayAsync(t);
+                x.Status == IncidentStatus.Resolved, x.Status == IncidentStatus.Resolved)).ToArrayAsync(t);
     public async Task<bool> IncidentsResolvedAsync(Guid[] incidentIds, CancellationToken t)
     {
         var ids = incidentIds.Distinct().ToArray();

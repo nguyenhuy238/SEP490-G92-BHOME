@@ -104,17 +104,22 @@ export function HoldingMainStart({
     holdings.find((c) => c.id === selected) ?? (holdings.length === 1 ? holdings[0] : undefined);
   const prepared = holding ? currentListing?.preparations[holding.id] : null;
   const preparation = prepared?.data;
+  const inventoryBlocked =
+    preparation?.blockers?.includes('room_inventory_confirmation_required') === true;
   const securityDeposit = holding?.requiredDeposit ?? '';
   const validDeposit = /^\d{1,18}$/.test(securityDeposit);
   const displayedError =
     error ||
     currentListing?.error ||
     prepared?.error ||
+    (inventoryBlocked
+      ? 'Owner chưa xác nhận kiểm kê tài sản của phòng. Chưa thể chuyển sang hợp đồng thuê chính thức.'
+      : '') ||
     (holding && preparation && !validDeposit
       ? 'Chưa tải được tiền giữ chỗ. Vui lòng tải lại hợp đồng.'
       : '');
   async function convert() {
-    if (lock.current || !holding || !preparation || !validDeposit) return;
+    if (lock.current || !holding || !preparation || !validDeposit || inventoryBlocked) return;
     lock.current = true;
     setBusy(true);
     setError('');
@@ -191,7 +196,7 @@ export function HoldingMainStart({
       <Button
         mode="contained"
         loading={busy}
-        disabled={busy || !holding || !preparation || !validDeposit}
+        disabled={busy || !holding || !preparation || !validDeposit || inventoryBlocked}
         onPress={() => void convert()}
       >
         Tiếp tục tạo hợp đồng chính thức

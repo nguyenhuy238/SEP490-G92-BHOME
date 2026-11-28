@@ -71,6 +71,9 @@ export interface WorkOrder {
   verifiedById: string | null;
   verifiedAt: string | null;
   version: number;
+  assignmentMode?: 'ProposalRequired' | 'DirectExecution';
+  directCostLimit?: number | null;
+  closureKind?: 'Cancelled' | 'Revoked' | null;
 }
 export interface IncidentEvidence {
   id: string;
@@ -108,3 +111,5 @@ export const workStatuses: Record<string, string> = {
 };
 export const statusText = (value: string) =>
   ({ ...incidentStatuses, ...workStatuses })[value] ?? value;
+export const workStatusText = (work: WorkOrder) =>
+  work.closureKind === 'Revoked' ? 'Đã thu hồi' : statusText(work.status);

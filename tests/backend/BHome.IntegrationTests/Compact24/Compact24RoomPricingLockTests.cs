@@ -64,6 +64,7 @@ public sealed partial class Compact24OwnerSetupTests
             });
             await db.SaveChangesAsync();
         }
+        await BHome.IntegrationTests.Fixtures.OwnerInventoryTestSetup.ConfirmAsync(owner, w.Location, w.Room);
         var quote = await ConfigureHoldingPolicyAsync(owner, w.Room, "Synthetic holding pricing lock");
         var input = new HoldingDraftInput(w.Room, w.Owner.Id, w.Tenant.Id, residentId, [residentId], quote.StartDate,
             quote.EndDate, quote.ExpiresAt, quote.HoldingDeposit, quote.Terms, 1, quote.SettingsVersion);
@@ -146,6 +147,7 @@ public sealed partial class Compact24OwnerSetupTests
         foreach (var input in inputs)
             originals.Add(await Read<PolicyDto>(await owner.PostAsJsonAsync("/api/v1/billing-policies", input)));
         var shadowed = await Read<PolicyDto>(await owner.PostAsJsonAsync("/api/v1/billing-policies", inputs[2] with { RoomId = null, Rate = 15000 }));
+        await BHome.IntegrationTests.Fixtures.OwnerInventoryTestSetup.ConfirmAsync(owner, w.Location, w.Room);
         var quote = await ConfigureHoldingPolicyAsync(owner, w.Room, "Synthetic successor holding");
         var holdingInput = new HoldingDraftInput(w.Room, w.Owner.Id, w.Tenant.Id, residentId, [residentId], quote.StartDate,
             quote.EndDate, quote.ExpiresAt, quote.HoldingDeposit, quote.Terms, 1, quote.SettingsVersion);

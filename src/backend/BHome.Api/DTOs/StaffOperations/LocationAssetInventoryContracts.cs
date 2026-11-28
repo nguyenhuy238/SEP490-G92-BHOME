@@ -13,6 +13,8 @@ public sealed record LocationAssetInventoryItem(Guid Id, Guid? RoomId, string? R
     // Condition is a Staff observation, not an Owner asset-status mutation. The default keeps
     // snapshots created before this field existed readable without inventing an observation.
     public string Condition { get; init; } = "Unassessed";
+    // Actual quantity observed by Staff; null denotes no recorded count (including legacy rows).
+    public int? VerifiedQuantity { get; init; }
     // Unit comes from the Owner-confirmed room/common-area configuration. Old snapshots
     // without a unit remain readable and render as an explicit dash in the PDF.
     public string? Unit { get; init; }
@@ -26,6 +28,15 @@ public sealed record LocationAssetInventoryItem(Guid Id, Guid? RoomId, string? R
     // An Owner rework decision can challenge an otherwise valid Tenant baseline.
     // Keep the exact challenged source so automatic refresh cannot silently re-inherit it.
     public Guid? RecheckOfHandoverContractId { get; init; }
+    // Owner explicitly challenged this row. A direct observation is required even
+    // if the prior row was not inherited from a Tenant handover.
+    public bool RequiresDirectRecheck { get; init; }
+    // A resolved incident is not proof of physical adequacy. Keep the observation
+    // until a Staff member explicitly checks it again.
+    public bool IncidentRecheckRequired { get; init; }
+    public Guid? RecheckedIncidentId { get; init; }
+    public string? IncidentStatus { get; init; }
+    public Guid[]? RecheckEvidenceIds { get; init; }
 }
 
 public sealed record LocationAssetInventorySnapshot(Guid AssignmentId, DateOnly EffectiveFrom,
@@ -39,7 +50,12 @@ public sealed record LocationAssetInventorySnapshot(Guid AssignmentId, DateOnly 
 
 public sealed record LocationAssetInventoryView(Guid TaskId, Guid LocationId, Guid AssignmentId,
     string Status, int Version, int TotalCount, int CheckedCount, IReadOnlyList<LocationAssetInventoryItem> Items,
-    IReadOnlyList<string>? PendingOwnerRooms = null, bool PendingOwnerCommonAssets = false);
+    IReadOnlyList<string>? PendingOwnerRooms = null, bool PendingOwnerCommonAssets = false)
+{
+    // Ordinary Staff observations may change until the current revision is approved.
+    // Explicit resolved-incident recheck remains a separate workflow.
+    public bool CanUpdateObservations { get; init; }
+}
 
 public sealed record LocationAssetInventoryReconcilePreview(Guid TaskId, int Version,
     int CurrentCount, int OwnerConfirmedCount, int RemovedCount, int AddedCount,
@@ -55,4 +71,13 @@ public sealed record LocationAssetInventoryItemWrite(int Version, [property: Jso
     // Older Mobile clients did not send Condition. Preserve their checked=true semantics as an
     // intact observation; checked=false is normalized to Unassessed by the service.
     public string Condition { get; init; } = "Intact";
+    public int? VerifiedQuantity { get; init; }
+    public Guid[]? RecheckEvidenceIds { get; init; }
 }
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record LocationAssetInventoryRecheckStart([Range(1, int.MaxValue)] int Version);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record LocationAssetInventoryQuickConfirm([Range(1, int.MaxValue)] int Version,
+    [property: JsonRequired] bool Confirmed, Guid? RoomId = null);

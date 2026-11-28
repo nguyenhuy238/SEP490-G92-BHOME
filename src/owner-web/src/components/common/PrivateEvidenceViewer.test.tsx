@@ -93,6 +93,25 @@ it('shows a private photo inline on the review page and expands it without downl
   expect(revoke).toHaveBeenCalledWith('blob:private-1');
 });
 
+it('opts in to inline photo download and reuses the verified thumbnail bytes', async () => {
+  const fetchBlob = vi.fn(async () => makeBlob(jpeg, 'image/jpeg'));
+  render(
+    <PrivateEvidenceViewer
+      label="Ảnh tiến độ"
+      filename="progress.jpg"
+      cacheKey="work:proof"
+      inlineThumbnail
+      inlineDownload
+      fetchBlob={fetchBlob}
+    />,
+  );
+  await screen.findByRole('img', { name: 'Ảnh tiến độ' });
+  fireEvent.click(screen.getByRole('button', { name: 'Tải xuống Ảnh tiến độ' }));
+  await waitFor(() => expect(clicked).toHaveLength(1));
+  expect(clicked[0].filename).toBe('progress.jpg');
+  expect(fetchBlob).toHaveBeenCalledOnce();
+});
+
 it('hides a previous contract thumbnail immediately while the next private image loads', async () => {
   let finishSecond!: (blob: Blob) => void;
   const fetchBlob = vi

@@ -78,8 +78,11 @@ internal sealed class IncidentRepository(BHomePersistenceContext db,
         select staff.Id);
     public Task<bool> StaffAssignedAsync(Guid actor, Guid location, DateOnly today, CancellationToken t) => StaffAt(location, today).AnyAsync(s => s == actor, t);
     public Task<bool> StaffAvailableAsync(Guid location, DateOnly today, CancellationToken t) => StaffAt(location, today).AnyAsync(t);
-    public async Task<Guid?> ResponsibleStaffAsync(Guid location, DateOnly today, CancellationToken t) =>
-        await StaffAt(location, today).Select(id => (Guid?)id).SingleOrDefaultAsync(t);
+    public async Task<Guid?> ResponsibleStaffAsync(Guid location, DateOnly today, CancellationToken t)
+    {
+        var eligible = await StaffAt(location, today).Take(2).ToArrayAsync(t);
+        return eligible.Length == 1 ? eligible[0] : null;
+    }
     public async Task<IReadOnlyList<Guid>> RecipientsAsync(Guid location, DateOnly today, bool includeStaff, CancellationToken t)
     {
         var owners = reads is not null ? reads.ActiveRole(Roles.Owner) : db.Users.AsNoTracking().Where(u => u.IsActive && db.UserRoles.Any(ur => ur.UserId == u.Id &&

@@ -7,12 +7,14 @@ namespace BHome.Infrastructure.Persistence.Compact24;
 
 public static class Compact24Schema
 {
-    public const string Version = "compact24-2026-11-26-sepay-modes";
+    public const string Version = "compact24-2026-11-29-direct-work-order";
     private static readonly string Script = ReadScript();
     private static readonly string SettlementSePayCodesScript = ReadScript("BHome.Compact24.SettlementSePayCodes.sql");
     private static readonly string MainInitialPaymentNoFeesScript = ReadScript("BHome.Compact24.MainInitialPaymentNoFees.sql");
     private static readonly string SePayPaymentModesScript = ReadScript("BHome.Compact24.SePayPaymentModes.sql");
     private static readonly string SePayOwnerConnectionsScript = ReadScript("BHome.Compact24.SePayOwnerConnections.sql");
+    private static readonly string DirectWorkOrderExecutionScript = ReadScript("BHome.Compact24.DirectWorkOrderExecution.sql");
+    private static readonly string PreviousWorkOrderGuardScript = ReadScript("BHome.Compact24.ProactiveMaintenance.sql");
     public static string ScriptSha256 { get; } = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Script)));
     private static readonly string[] Tables = Regex.Matches(Script, @"(?m)^CREATE TABLE ([a-z_]+)").Select(m => m.Groups[1].Value).Order(StringComparer.Ordinal).ToArray();
 
@@ -51,9 +53,12 @@ public static class Compact24Schema
     internal static int CurrentColumnCount => ExpectedColumns(Script).Length;
     internal static Task<bool> CanRefreshPropertyAsync(Compact24DbContext db, CancellationToken token) =>
         VerifyReferenceAsync(db, Script, token, propertyRefresh: true);
+    internal static Task<bool> VerifyPreviousWorkOrderGuardAsync(Compact24DbContext db, CancellationToken token) =>
+        VerifyReferenceAsync(db, Script, token, previousWorkOrderGuard: true);
 
     // These profiles are used only for SELECT-based verification, never executed as SQL.
-    private static async Task<bool> VerifyReferenceAsync(Compact24DbContext db, string reference, CancellationToken token, bool propertyRefresh = false)
+    private static async Task<bool> VerifyReferenceAsync(Compact24DbContext db, string reference, CancellationToken token, bool propertyRefresh = false,
+        bool previousWorkOrderGuard = false)
     {
         await db.Database.OpenConnectionAsync(token);
         var connection = (NpgsqlConnection)db.Database.GetDbConnection();
@@ -105,6 +110,13 @@ public static class Compact24Schema
                 functionReference += "\n" + SePayPaymentModesScript;
             if (applied.Contains("20261126000300_SePayOwnerConnections"))
                 functionReference += "\n" + SePayOwnerConnectionsScript;
+            if (applied.Contains("20261129000100_DirectWorkOrderExecution"))
+            {
+                if (previousWorkOrderGuard) return false;
+                functionReference += "\n" + DirectWorkOrderExecutionScript;
+            }
+            else if (previousWorkOrderGuard)
+                functionReference += "\n" + PreviousWorkOrderGuardScript;
         }
         // Verify the original append-only/invoice/payment/refresh protections, including their bodies.
         var functions = Regex.Matches(functionReference, @"CREATE(?: OR REPLACE)? FUNCTION ([a-z0-9_]+)\([^$]+?AS \$fn\$([\s\S]*?)\$fn\$;")

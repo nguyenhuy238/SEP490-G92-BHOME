@@ -64,6 +64,9 @@ export interface WorkOrder {
   targetCompletionAt: string;
   isOverdue: boolean;
   status: WorkStatus;
+  assignmentMode?: 'ProposalRequired' | 'DirectExecution';
+  closureKind?: 'Revoked' | 'Cancelled' | null;
+  directCostLimit?: number | null;
   inspectionResult: string | null;
   proposedSolution: string | null;
   estimatedMinutes: number | null;
@@ -178,7 +181,10 @@ export interface IncidentCommands {
   resolve: IncidentDecision;
   'work-orders': {
     version: number;
-    staffId: string;
+    staffId?: string;
+    description?: string;
+    assignmentMode?: 'ProposalRequired' | 'DirectExecution';
+    directCostLimit?: number;
     expectedOutcome: string;
     targetCompletionAt: string;
   };
@@ -245,7 +251,14 @@ export interface WorkCommands {
   progress: WorkAction;
   blocker: WorkAction;
   submit: WorkAction;
-  rework: WorkAction;
+  rework: {
+    version: number;
+    reason: string;
+    description: string;
+    expectedOutcome: string;
+    targetCompletionAt: string;
+    maxCost: number;
+  };
   verify: {
     version: number;
     actualCost: number;
@@ -255,6 +268,7 @@ export interface WorkCommands {
     assetStatus: number;
   };
   cancel: IncidentDecision;
+  revoke: { version: number; reason: string };
 }
 export interface WorkAction {
   version: number;
@@ -459,7 +473,7 @@ export const incidentLabels: Record<string, string> = {
   Completion: 'Ảnh kết quả',
   Direct: 'Ảnh xử lý trực tiếp',
   submitted: 'Gửi báo cáo',
-  reviewed: 'Phân loại báo cáo',
+  reviewed: 'Đã tiếp nhận báo cáo',
   assigned: 'Phân công sửa chữa',
   acknowledged: 'Tiếp nhận khẩn cấp',
   emergency_action: 'Hành động khẩn cấp',
@@ -475,6 +489,7 @@ export const incidentLabels: Record<string, string> = {
   verified: 'Owner nghiệm thu',
   rework: 'Yêu cầu làm lại',
   work_order_cancelled: 'Hủy lệnh sửa chữa',
+  work_order_revoked: 'Thu hồi phân công',
   direct_completed: 'Hoàn tất xử lý trực tiếp',
   resolved: 'Giải quyết sự cố',
   reject: 'Từ chối báo cáo',
@@ -533,6 +548,10 @@ export function incidentError(error: unknown) {
       'Nhóm sửa nhanh chưa được Owner kích hoạt. Gửi phương án thông thường để được duyệt.',
     fast_repair_requires_normal_approval:
       'Công việc cần chi phí hoặc vật tư. Dừng sửa nhanh và gửi phương án để Owner duyệt.',
+    direct_cost_limit_exceeded:
+      'Chi phí vượt hạn mức Owner đã cho phép. Hãy yêu cầu làm lại với hạn mức mới nếu cần.',
+    approved_cost_limit_exceeded:
+      'Chi phí thực tế vượt chi phí đã duyệt. Hãy yêu cầu làm lại với hạn mức mới nếu cần.',
     asset_link_unavailable:
       'Tài sản đã được liên kết hoặc đề xuất chưa sẵn sàng. Tải lại lệnh sửa chữa.',
     asset_proposal_pending: 'Owner cần quyết định đề xuất tài sản trước khi nghiệm thu.',
@@ -556,7 +575,7 @@ export function workActions(work: WorkOrder, role: string, actor: string): (keyo
   if (role === 'Owner')
     return [
       ...(!['Verified', 'Cancelled'].includes(work.status)
-        ? (['reassign', 'cancel'] as const)
+        ? (['reassign', work.incidentId ? 'revoke' : 'cancel'] as const)
         : []),
       ...(work.status === 'PendingApproval' && !work.planApproved
         ? (['plan-decision'] as const)
@@ -565,9 +584,10 @@ export function workActions(work: WorkOrder, role: string, actor: string): (keyo
       ...(work.assetProposalPending ? (['asset-decision'] as const) : []),
     ];
   if (role !== 'Staff' || work.assignedStaffId !== actor) return [];
+  const direct = work.assignmentMode === 'DirectExecution';
   return [
-    ...(work.status === 'Assigned' ? (['fast-repair-start'] as const) : []),
-    ...(work.status === 'InProgress' && work.fastRepairPolicyVersion
+    ...(work.status === 'Assigned' && !direct ? (['fast-repair-start'] as const) : []),
+    ...(work.status === 'InProgress' && (work.fastRepairPolicyVersion || direct)
       ? (['fast-repair-fallback'] as const)
       : []),
     ...(!['Verified', 'Cancelled'].includes(work.status) &&
@@ -575,7 +595,12 @@ export function workActions(work: WorkOrder, role: string, actor: string): (keyo
     !work.assetProposalPending
       ? (['asset-proposal'] as const)
       : []),
-    ...(['Assigned', 'PendingApproval'].includes(work.status) ? (['proposal'] as const) : []),
+    ...(!direct &&
+    !work.planApproved &&
+    !work.canStart &&
+    ['Assigned', 'PendingApproval'].includes(work.status)
+      ? (['proposal'] as const)
+      : []),
     ...(work.canStart ? (['start'] as const) : []),
     ...(work.status === 'InProgress' ? (['progress', 'blocker', 'submit'] as const) : []),
   ];

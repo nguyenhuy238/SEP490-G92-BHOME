@@ -19,7 +19,30 @@ public static class LocationAssetInventorySync
 
     public static bool HasStaffWork(LocationAssetInventoryItem item) =>
         item.Checked || item.Inherited || item.IncidentId.HasValue || item.RecheckOfHandoverContractId.HasValue ||
-        !string.IsNullOrWhiteSpace(item.Note);
+        item.RequiresDirectRecheck || item.IncidentRecheckRequired || item.RecheckedIncidentId.HasValue ||
+        item.VerifiedQuantity.HasValue || !string.IsNullOrWhiteSpace(item.Note);
+
+    public static LocationAssetInventorySnapshot ProjectIncidentRechecks(LocationAssetInventorySnapshot snapshot,
+        Guid locationId, IReadOnlyList<TaskIncidentTarget> reports)
+    {
+        var targets = reports.ToDictionary(x => x.Id);
+        return snapshot with
+        {
+            Items = snapshot.Items.Select(i =>
+            {
+                if (i.IncidentId is not { } id || !targets.TryGetValue(id, out var report) ||
+                    report.LocationId != locationId || report.RoomId != i.RoomId || report.AssetId != i.AssetId)
+                    return i;
+                var pending = !i.Inherited && i.Checked && i.Condition is "Missing" or "Damaged" &&
+                    report.IsResolved && i.RecheckedIncidentId != id;
+                return i with
+                {
+                    IncidentRecheckRequired = pending,
+                    IncidentStatus = report.IsResolved ? "Resolved" : report.IsValidReport ? "Open" : "Unavailable"
+                };
+            }).ToArray()
+        };
+    }
 
     // Never silently discard a Staff observation or change the identity of an inherited item.
     public static bool TryMerge(LocationAssetInventorySnapshot current, LocationAssetInventorySnapshot confirmed,
@@ -43,13 +66,19 @@ public static class LocationAssetInventorySync
                     Inherited = previous.RecheckOfHandoverContractId.HasValue ? false : i.Inherited,
                     SourceHandoverContractId = previous.RecheckOfHandoverContractId.HasValue ? null : i.SourceHandoverContractId,
                     Condition = previous.Condition,
+                    VerifiedQuantity = previous.VerifiedQuantity,
                     Note = previous.Note,
                     IncidentId = previous.IncidentId,
                     Unit = previous.UnitCaptured && !i.UnitCaptured ? previous.Unit : i.Unit,
                     UnitCaptured = previous.UnitCaptured || i.UnitCaptured,
                     PriorStaffTaskId = previous.PriorStaffTaskId,
                     PriorStaffUserId = previous.PriorStaffUserId,
-                    RecheckOfHandoverContractId = previous.RecheckOfHandoverContractId
+                    RecheckOfHandoverContractId = previous.RecheckOfHandoverContractId,
+                    RequiresDirectRecheck = previous.RequiresDirectRecheck,
+                    IncidentRecheckRequired = previous.IncidentRecheckRequired,
+                    RecheckedIncidentId = previous.RecheckedIncidentId,
+                    IncidentStatus = previous.IncidentStatus,
+                    RecheckEvidenceIds = previous.RecheckEvidenceIds
                 } : i).ToArray()
         };
         return true;
@@ -61,7 +90,7 @@ public static class LocationAssetInventorySync
     public static bool Ready(OperationalTask task, LocationAssetInventorySnapshot snapshot) =>
         task.MeterStatus == MeterTaskStatus.InProgress && !task.EvidenceRequired &&
         snapshot.Items.Length > 0 && (snapshot.PendingOwnerRooms?.Length ?? 0) == 0 &&
-        !snapshot.PendingOwnerCommonAssets && snapshot.Items.All(item => item.Checked &&
+        !snapshot.PendingOwnerCommonAssets && snapshot.Items.All(item => item.Checked && !item.IncidentRecheckRequired &&
             (item.Condition is "Unassessed" or "Intact" or "Missing" or "Damaged" or "NotAccessible") &&
             (item.Condition is not ("Missing" or "Damaged") ||
                 (!string.IsNullOrWhiteSpace(item.Note) && item.IncidentId.HasValue)) &&

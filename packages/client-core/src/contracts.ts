@@ -29,6 +29,7 @@ export interface HoldingCustomerView {
 }
 export interface ContractSummary {
   representativeName?: string | null;
+  representativeCitizenNumber?: string | null;
   holdingCustomer?: HoldingCustomerView | null;
   onboardingDraft?: boolean;
   id: string;
@@ -131,7 +132,11 @@ export interface ContractConfiguration {
 }
 export interface Preparation {
   locations: NamedOption[];
-  rooms: (NamedOption & { locationId: string; status: string })[];
+  rooms: (NamedOption & {
+    locationId: string;
+    status: string;
+    ownerInventoryConfirmed?: boolean | null;
+  })[];
   residents: (NamedOption & {
     roomId: string;
     tenantUserId: string | null;
@@ -1018,9 +1023,10 @@ export function contractClient(request: ContractRequest) {
       signal?: AbortSignal,
       kind = '',
       pageSize = 20,
+      search = '',
     ) => {
       const result = await request<ContractPage>(
-        `${root}?${new URLSearchParams({ page: String(page), pageSize: String(pageSize), ...(status ? { status } : {}), ...(locationId ? { locationId } : {}), ...(kind ? { kind } : {}) })}`,
+        `${root}?${new URLSearchParams({ page: String(page), pageSize: String(pageSize), ...(status ? { status } : {}), ...(locationId ? { locationId } : {}), ...(kind ? { kind } : {}), ...(search.trim() ? { search: search.trim() } : {}) })}`,
         { signal },
       );
       if (

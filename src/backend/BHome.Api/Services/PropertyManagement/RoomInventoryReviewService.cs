@@ -14,7 +14,8 @@ public sealed record RoomInventoryReviewItem(Guid Id, string Name, string Catego
     decimal? ReferenceUnitCost = null, decimal? AcquisitionUnitCost = null);
 public sealed record RoomInventoryReviewRoom(Guid RoomId, string RoomNumber, Guid? DesiredId, int DesiredVersion,
     IReadOnlyList<RoomInventoryReviewItem> Items, string State, int CheckedCount, int TotalCount,
-    int UnlinkedAssetCount, string? BlockedReason, string StateToken, DateTimeOffset? ReviewedAt, bool NoAssetsConfirmed = false);
+    int UnlinkedAssetCount, string? BlockedReason, string StateToken, DateTimeOffset? ReviewedAt, bool NoAssetsConfirmed = false,
+    bool OwnerInventoryConfirmed = false);
 public sealed record RoomInventoryReviewView(IReadOnlyList<RoomInventoryReviewRoom> Rooms);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -48,7 +49,7 @@ public sealed partial class RoomInventoryReviewService(ISetupWorkspaceStore stor
     private sealed record RoomContext(Room Room, SetupDocument? Assignment, SetupDocument? Provenance,
         SetupDocument? Template, SetupDocument? Desired, DesiredAssets? Configuration, ItemContext[] Items,
         Physical[] Physical, Mapping[] Mappings, Physical[] Unlinked, bool InvalidConfiguration,
-        SetupDocument? Prior, string Baseline, RoomInventoryReviewRoom View);
+        SetupDocument? Prior, string Baseline, RoomInventoryReviewRoom View, bool ContractInventoryConfirmed);
     private sealed record SnapshotData(RoomContext[] Rooms, IReadOnlyDictionary<Guid, SetupDocument> Evidence,
         IReadOnlyDictionary<Guid, SetupDocument> AssetMetadataDocuments, bool EvidenceRead);
     private sealed record PendingRoom(RoomContext Context, string State, bool HasReviewIssues, ItemReview[] Items,
@@ -230,13 +231,36 @@ public sealed partial class RoomInventoryReviewService(ISetupWorkspaceStore stor
                 checkedCount > 0 || matchingReview ? "PartiallyChecked" : "NotChecked";
             var blockedReason = !active ? "location_inactive" : invalid ? "desired_inventory_required" :
                 configuration is null ? "no_asset_requirements" : physicalIssues ? "physical_assets_need_review" : null;
+            var noAssetsConfirmed = items.Length == 0 && actual.Length == 0 && documents.Any(d =>
+                d.Kind == "RoomNoAssets" && d.Status == "Confirmed" && d.Data.GetProperty("roomId").GetGuid() == room.Id &&
+                d.Data.GetProperty("baseline").GetString() == EmptyInventoryBaseline(room.Id, assignment, current));
+            // Matched alone can also be derived from an older Staff verification.
+            // Require an Owner checklist for this configuration and each Owner-attested asset group.
+            var ownerConfirmed = active && (noAssetsConfirmed && state != "NeedsReview" ||
+                state == "Matched" && saved is { State: "Matched" } && saved.DesiredId == current?.Id &&
+                saved.DesiredVersion == (current?.Version ?? 0) && items.All(item =>
+                    savedItems.TryGetValue(item.Requirement.Id, out var checkedItem) && checkedItem.Checked &&
+                    item.OwnerAttestation is { Status: "Verified" } attestation &&
+                    attestation.Data.TryGetProperty("source", out var source) && source.GetString() == Source &&
+                    attestation.Data.GetProperty("quantity").GetInt32() == item.Requirement.Quantity));
+            // Rental creation requires a completed Owner attestation, not a fresh
+            // physical match, Staff verification, or matching configuration revision.
+            // Keep the operational review/handover state stricter and independent.
+            var ownerCompletedReview = saved is not null && saved.RoomId == room.Id &&
+                saved.Items.Length > 0 && saved.Items.All(item => item.Checked);
+            var ownerConfirmedEmpty = documents.Any(d => d.Kind == "RoomNoAssets" && d.Status == "Confirmed" &&
+                d.Data.GetProperty("roomId").GetGuid() == room.Id);
+            var legacyOwnerAttestations = items.Length > 0 && items.All(item => roomMappings.Any(mapping =>
+                mapping.ItemId == item.Requirement.Id && mapping.TemplateId == configuration!.TemplateId &&
+                mapping.Document.Status == "Verified" && mapping.Document.Data.TryGetProperty("source", out var source) &&
+                source.GetString() == Source && mapping.Quantity >= item.Requirement.Quantity));
+            var contractInventoryConfirmed = active && (ownerCompletedReview || ownerConfirmedEmpty || legacyOwnerAttestations);
             var view = new RoomInventoryReviewRoom(room.Id, room.RoomNumber, current?.Id, current?.Version ?? 0,
                 itemViews, state, checkedCount, itemViews.Length, unlinked.Length, blockedReason,
                 Hash(new { baseline, reviewVersion = previous?.Version ?? 0 }), previous?.RecordedAt,
-                items.Length == 0 && actual.Length == 0 && documents.Any(d => d.Kind == "RoomNoAssets" && d.Data.GetProperty("roomId").GetGuid() == room.Id &&
-                    d.Data.GetProperty("baseline").GetString() == EmptyInventoryBaseline(room.Id, assignment, current)));
+                noAssetsConfirmed, ownerConfirmed);
             result.Add(new(room, assignment, roomProvenance, effective, current, configuration, items,
-                actual, roomMappings, unlinked, invalid, previous, baseline, view));
+                actual, roomMappings, unlinked, invalid, previous, baseline, view, contractInventoryConfirmed));
         }
         logger.LogDebug("Room inventory snapshot: rooms={RoomCount}, assets={AssetCount}, evidence={EvidenceCount}, elapsedMs={ElapsedMs:F1}, databaseReads={DatabaseReads}",
             rooms.Count, physical.Length, evidenceIds.Length, Stopwatch.GetElapsedTime(started).TotalMilliseconds,
@@ -450,12 +474,14 @@ public sealed partial class RoomInventoryReviewService(ISetupWorkspaceStore stor
         var desired = pending.DesiredWrite is null
             ? context.Desired
             : PreviewDocument(context.Room.LocationId, pending.DesiredWrite, saved.RecordedBy ?? Guid.Empty);
+        var noAssetsConfirmed = context.View.NoAssetsConfirmed && pending.State != "NeedsReview";
         return new RoomInventoryReviewRoom(context.Room.Id, context.Room.RoomNumber, desired?.Id,
             desired?.Version ?? 0, items, pending.State, checkedCount, items.Length,
             context.Unlinked.Length, pending.Context.InvalidConfiguration ? "desired_inventory_required" :
             context.Unlinked.Length > 0 ? "physical_assets_need_review" :
             pending.HasReviewIssues ? "physical_assets_need_review" : null,
-            Hash(new { pending.Baseline, reviewVersion = saved.Version }), saved.RecordedAt);
+            Hash(new { pending.Baseline, reviewVersion = saved.Version }), saved.RecordedAt,
+            noAssetsConfirmed, pending.State == "Matched" || noAssetsConfirmed);
     }
 
     public async Task<RoomInventoryReviewView> ConfirmAsync(Guid location, RoomInventoryReviewConfirm input, CancellationToken t)
@@ -513,7 +539,7 @@ public sealed partial class RoomInventoryReviewService(ISetupWorkspaceStore stor
                     ?? throw new PropertyException(404, "resource_not_found");
                 var items = ValidateRoom(context, roomInput);
                 if (context.Configuration is null) continue; // A room without configured groups stays NotChecked.
-                if (context.View.State == "Matched" && items.All(item =>
+                if (context.View.OwnerInventoryConfirmed && context.View.State == "Matched" && items.All(item =>
                     item.Checked && item.EvidenceIds.Length == 0 &&
                     (item.UnitCost is null || context.Items.Single(c => c.Requirement.Id == item.ItemId)
                         .Linked.SingleOrDefault()?.Metadata.PurchaseCost == item.UnitCost))) continue;

@@ -178,6 +178,16 @@ public sealed class LocationAssetHandoverSigningTests(Compact24Fixture fixture) 
         var reopened = (await rework.Content.ReadFromJsonAsync<LocationAssetInventoryView>())!;
         Assert.Equal("InProgress", reopened.Status);
         Assert.Equal(0, reopened.CheckedCount);
+        Assert.True(Assert.Single(reopened.Items).RequiresDirectRecheck);
+        Assert.Null(Assert.Single(reopened.Items).VerifiedQuantity);
+        using (var quick = await Post(staffClient, route + "/location-asset-inventory/quick-confirm",
+            new { version = reopened.Version, confirmed = true }))
+        {
+            Assert.Equal(HttpStatusCode.OK, quick.StatusCode);
+            var unchanged = (await quick.Content.ReadFromJsonAsync<LocationAssetInventoryView>())!;
+            Assert.Equal(reopened.Version, unchanged.Version);
+            Assert.Equal(0, unchanged.CheckedCount);
+        }
         Assert.Equal(HttpStatusCode.Conflict,
             (await Post(staffClient, route + "/submit",
                 new { version = reopened.Version, note = "Chưa kiểm tra lại" })).StatusCode);

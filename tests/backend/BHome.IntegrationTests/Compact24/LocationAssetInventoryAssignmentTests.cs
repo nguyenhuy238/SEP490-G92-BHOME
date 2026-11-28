@@ -1,14 +1,19 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using BHome.Application.Contracts;
+using BHome.Application.IncidentMaintenance;
 using BHome.Application.IdentityAccess;
 using BHome.Application.Locations;
 using BHome.Application.PropertyManagement;
 using BHome.Application.StaffOperations;
 using BHome.Application.Operations;
+using BHome.Application.Storage;
 using BHome.Domain.Billing;
 using BHome.Domain.PropertyManagement;
 using BHome.Domain.StaffOperations;
@@ -17,8 +22,10 @@ using BHome.Infrastructure.Persistence.Compact24;
 using BHome.Infrastructure.IdentityAccess;
 using BHome.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace BHome.IntegrationTests.Compact24;
 
@@ -95,11 +102,51 @@ public sealed class LocationAssetInventoryAssignmentTests(Compact24Fixture fixtu
         return client;
     }
 
+    private static async Task<HttpClient> Login(HttpClient client, User account)
+    {
+        var response = await client.PostAsJsonAsync("/api/v1/auth/login", new { email = account.Email, password = Password });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
+            (await response.Content.ReadFromJsonAsync<LoginResult>())!.AccessToken);
+        return client;
+    }
+
     private static async Task<HttpResponseMessage> Action(HttpClient client, string route, object body, Guid? key = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, route) { Content = JsonContent.Create(body) };
         request.Headers.Add("Idempotency-Key", (key ?? Guid.NewGuid()).ToString());
         return await client.SendAsync(request);
+    }
+    private static async Task<Guid> SubmitIncident(HttpClient client, Guid locationId, Guid roomId, Guid assetId, string description)
+    {
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent(locationId.ToString()), "locationId");
+        form.Add(new StringContent(roomId.ToString()), "roomId");
+        form.Add(new StringContent(assetId.ToString()), "assetId");
+        form.Add(new StringContent("Normal"), "severity");
+        form.Add(new StringContent(description), "description");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/incidents") { Content = form };
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<IncidentCommandResult>())!.IncidentId!.Value;
+    }
+    private static async Task ResolveIncident(HttpClient owner, Guid incidentId, string reason)
+    {
+        var report = (await owner.GetFromJsonAsync<IncidentView>($"/api/v1/incidents/{incidentId}"))!;
+        using var response = await Action(owner, $"/api/v1/incidents/{incidentId}/resolve",
+            new IncidentDecision(report.Version, reason));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+    private static async Task<LocationAssetInventoryView> PutInventoryItem(HttpClient client, string route,
+        Guid itemId, LocationAssetInventoryItemWrite input, Guid key)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Put,
+            route + "/location-asset-inventory/items/" + itemId) { Content = JsonContent.Create(input) };
+        request.Headers.Add("Idempotency-Key", key.ToString());
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<LocationAssetInventoryView>())!;
     }
     private static async Task<LocationAssetInventoryView> Check(HttpClient client, string route, Guid itemId,
         int version, Guid? key = null)
@@ -389,6 +436,19 @@ public sealed class LocationAssetInventoryAssignmentTests(Compact24Fixture fixtu
         Assert.Equal(HttpStatusCode.OK, (await Action(staffClient, route + "/blockers", new { version = task.Version, note = "Đang chờ kiểm tra khu vực chung" })).StatusCode);
         task = (await staffClient.GetFromJsonAsync<TaskView>(route))!;
         var firstCheckKey = Guid.NewGuid();
+        var quickRoute = route + "/location-asset-inventory/quick-confirm";
+        Assert.Equal(HttpStatusCode.NotFound, (await Action(stranger, quickRoute,
+            new { version = task.Version, confirmed = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Action(staffClient, quickRoute,
+            new { version = task.Version, confirmed = false })).StatusCode);
+        // The inherited item is immutable and a room still pending Owner confirmation
+        // must not be quick-confirmed. The no-op does not advance the task version.
+        using var pendingQuick = await Action(staffClient, quickRoute,
+            new { version = task.Version, confirmed = true, roomId });
+        Assert.Equal(HttpStatusCode.OK, pendingQuick.StatusCode);
+        var pendingView = (await pendingQuick.Content.ReadFromJsonAsync<LocationAssetInventoryView>())!;
+        Assert.Equal(task.Version, pendingView.Version);
+        Assert.Equal(1, pendingView.CheckedCount);
         var firstView = await Check(staffClient, route, common.Id, task.Version, firstCheckKey);
         var replay = await Check(staffClient, route, common.Id, task.Version, firstCheckKey);
         Assert.Equal(firstView.Version, replay.Version);
@@ -425,9 +485,22 @@ public sealed class LocationAssetInventoryAssignmentTests(Compact24Fixture fixtu
             (await staffClient.GetFromJsonAsync<LocationAssetInventoryView>(route + "/location-asset-inventory"))!.Version);
         var desk = Assert.Single(synced.Items, item => !item.Checked);
         Assert.Equal("Missing synthetic desk", desk.Name);
-        var completed = await Check(staffClient, route, desk.Id, synced.Version);
+        var batchKey = Guid.NewGuid();
+        var batch = new { version = synced.Version, confirmed = true, roomId };
+        Assert.Equal(HttpStatusCode.Conflict, (await Action(staffClient, quickRoute,
+            new { version = checkedView.Version, confirmed = true, roomId })).StatusCode);
+        using var quick = await Action(staffClient, quickRoute, batch, batchKey);
+        Assert.Equal(HttpStatusCode.OK, quick.StatusCode);
+        var completed = (await quick.Content.ReadFromJsonAsync<LocationAssetInventoryView>())!;
         Assert.Equal("PendingVerification", completed.Status);
         Assert.Equal(completed.TotalCount, completed.CheckedCount);
+        Assert.Equal(desk.Quantity, Assert.Single(completed.Items, item => item.Id == desk.Id).VerifiedQuantity);
+        Assert.Equal(inherited, Assert.Single(completed.Items, item => item.Id == inherited.Id));
+        using var batchReplay = await Action(staffClient, quickRoute, batch, batchKey);
+        Assert.Equal(HttpStatusCode.OK, batchReplay.StatusCode);
+        Assert.Equal(completed.Version, (await batchReplay.Content.ReadFromJsonAsync<LocationAssetInventoryView>())!.Version);
+        Assert.Equal(HttpStatusCode.Conflict, (await Action(staffClient, quickRoute,
+            new { version = completed.Version, confirmed = true })).StatusCode);
     }
 
     [CompactPostgresFact]
@@ -980,6 +1053,30 @@ public sealed class LocationAssetInventoryAssignmentTests(Compact24Fixture fixtu
         }
         Assert.Equal(26, (await successorClient.GetFromJsonAsync<LocationAssetInventoryView>(
             successorRoute + "/location-asset-inventory"))!.CheckedCount);
+        // A nonstandard observation (no incident required for inaccessible) must
+        // survive whole-location quick confirmation, including its unknown count.
+        var inaccessible = continued.Items.First(item => !item.Checked);
+        using var inaccessibleRequest = new HttpRequestMessage(HttpMethod.Put,
+            successorRoute + "/location-asset-inventory/items/" + inaccessible.Id)
+        {
+            Content = JsonContent.Create(new LocationAssetInventoryItemWrite(continued.Version, true, "Không thể tiếp cận tài sản")
+            { Condition = "NotAccessible" })
+        };
+        inaccessibleRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        using var inaccessibleResponse = await successorClient.SendAsync(inaccessibleRequest);
+        Assert.Equal(HttpStatusCode.OK, inaccessibleResponse.StatusCode);
+        var withException = (await inaccessibleResponse.Content.ReadFromJsonAsync<LocationAssetInventoryView>())!;
+        var quickRoute = successorRoute + "/location-asset-inventory/quick-confirm";
+        Assert.Equal(HttpStatusCode.NotFound, (await Action(firstClient, quickRoute,
+            new { version = withException.Version, confirmed = true })).StatusCode);
+        using var batch = await Action(successorClient, quickRoute, new { version = withException.Version, confirmed = true });
+        Assert.Equal(HttpStatusCode.OK, batch.StatusCode);
+        var final = (await batch.Content.ReadFromJsonAsync<LocationAssetInventoryView>())!;
+        Assert.Equal("PendingVerification", final.Status);
+        Assert.Equal(42, final.CheckedCount);
+        Assert.Equal(Assert.Single(withException.Items, item => item.Id == inaccessible.Id),
+            Assert.Single(final.Items, item => item.Id == inaccessible.Id));
+        Assert.All(final.Items.Where(item => item.Id != inaccessible.Id), item => Assert.Equal(item.Quantity, item.VerifiedQuantity));
     }
 
     [CompactPostgresFact]
@@ -1107,5 +1204,340 @@ public sealed class LocationAssetInventoryAssignmentTests(Compact24Fixture fixtu
         Assert.Contains(removedRoom.RoomNumber, view.PendingOwnerRooms!);
         Assert.Contains(archivedRoom.RoomNumber, view.PendingOwnerRooms!);
         Assert.Contains(malformedRoom.RoomNumber, view.PendingOwnerRooms!);
+    }
+
+    [CompactPostgresFact]
+    public async Task ResolvedIncidentRechecksExactLegacyInventoryItemAndPreservesPriorIncidentHistory()
+    {
+        var owner = await User("Owner");
+        var staff = await User("Staff");
+        var outsider = await User("Staff");
+        var location = await Location();
+        var blobs = new InMemoryHandoverDocuments();
+        using var host = fixture.Factory!.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        {
+            services.RemoveAll<IObjectStorage>();
+            services.AddSingleton<IObjectStorage>(blobs);
+        }));
+        Guid roomId, firstAssetId, secondAssetId, taskId;
+        await using (var scope = host.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
+            var room = new Room { LocationId = location, RoomNumber = "Recheck-101" };
+            db.Add(room);
+            await db.SaveChangesAsync();
+            roomId = room.Id;
+            var firstAsset = new Asset
+            {
+                LocationId = location, RoomId = roomId, Name = "Synthetic chair", Category = "Furniture",
+                Status = AssetStatus.Active
+            };
+            var secondAsset = new Asset
+            {
+                LocationId = location, RoomId = roomId, Name = "Synthetic table", Category = "Furniture",
+                Status = AssetStatus.Active
+            };
+            db.AddRange(firstAsset, secondAsset);
+            await db.SaveChangesAsync();
+            firstAssetId = firstAsset.Id;
+            secondAssetId = secondAsset.Id;
+
+            var firstItem = new AssetTemplateItem(Guid.NewGuid(), "Synthetic chair", "Furniture", "BulkQuantity", 1);
+            var secondItem = new AssetTemplateItem(Guid.NewGuid(), "Synthetic table", "Furniture", "BulkQuantity", 1);
+            var templateId = Guid.NewGuid();
+            var store = scope.ServiceProvider.GetRequiredService<ISetupWorkspaceStore>();
+            await SaveRoomTemplateAsync(store, location, roomId, owner.Id, templateId, [firstItem, secondItem]);
+            var desired = await store.SaveAsync(Guid.NewGuid(), location, "DesiredAssets", "PendingVerification",
+                new DesiredAssets(templateId, 1, roomId, [firstItem, secondItem], "PendingVerification"),
+                0, owner.Id, default);
+            await store.SaveAsync(Guid.NewGuid(), location, "AssetVerification", "Verified", new
+            {
+                roomId, templateId, itemId = firstItem.Id, assetId = firstAssetId, quantity = 1, source = "OwnerAttestation"
+            }, 0, owner.Id, default);
+            await store.SaveAsync(Guid.NewGuid(), location, "AssetVerification", "Verified", new
+            {
+                roomId, templateId, itemId = secondItem.Id, assetId = secondAssetId, quantity = 1, source = "OwnerAttestation"
+            }, 0, owner.Id, default);
+            await store.SaveAsync(Guid.NewGuid(), location, "RoomInventoryChecklistReview", "Matched", new
+            {
+                roomId,
+                desiredId = desired.Id,
+                desiredVersion = desired.Version,
+                baseline = "synthetic-recheck-baseline",
+                state = "Matched",
+                requestId = Guid.NewGuid(),
+                items = new[]
+                {
+                    new { itemId = firstItem.Id, @checked = true, evidenceIds = Array.Empty<Guid>() },
+                    new { itemId = secondItem.Id, @checked = true, evidenceIds = Array.Empty<Guid>() }
+                },
+                unlinkedAssetIds = Array.Empty<Guid>()
+            }, 0, owner.Id, default);
+            var assignments = scope.ServiceProvider.GetRequiredService<ILocationAssignments>();
+            Assert.Equal(CreateAssignmentStatus.Created, (await assignments.CreateAssignmentAsync(
+                owner.Id, location, staff.Id, Today, Today.AddDays(14), default)).Status);
+            taskId = await db.Set<OperationalTask>().AsNoTracking()
+                .Where(t => t.RequiredLocationId == location && t.Kind == OperationalTaskKind.LocationAssetHandover)
+                .Select(t => t.Id).SingleAsync();
+        }
+
+        using var ownerClient = await Login(host.CreateClient(), owner);
+        using var staffClient = await Login(host.CreateClient(), staff);
+        using var outsiderClient = await Login(host.CreateClient(), outsider);
+        var route = $"/api/v1/operational-tasks/{taskId}";
+        var handover = route + "/location-asset-handover";
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await outsiderClient.GetAsync(route + "/location-asset-inventory")).StatusCode);
+        var initial = (await staffClient.GetFromJsonAsync<LocationAssetInventoryView>(route + "/location-asset-inventory"))!;
+        Assert.Equal(2, initial.Items.Count);
+        var first = Assert.Single(initial.Items, i => i.AssetId == firstAssetId);
+        var second = Assert.Single(initial.Items, i => i.AssetId == secondAssetId);
+        Assert.False(first.Inherited);
+        Assert.False(second.Inherited);
+        var started = await Action(staffClient, route + "/start", new TaskAction(initial.Version));
+        Assert.Equal(HttpStatusCode.OK, started.StatusCode);
+        var task = (await staffClient.GetFromJsonAsync<TaskView>(route))!;
+
+        var firstIncident = await SubmitIncident(staffClient, location, roomId, firstAssetId,
+            "Synthetic incident for the first inventory item");
+        var firstObservation = new LocationAssetInventoryItemWrite(task.Version, true,
+            "Tài sản đang thiếu sau sự cố", firstIncident) { Condition = "Missing", VerifiedQuantity = 0 };
+        var afterIssue = await PutInventoryItem(staffClient, route, first.Id, firstObservation, Guid.NewGuid());
+        Assert.Equal("InProgress", afterIssue.Status);
+        Assert.Equal("Missing", Assert.Single(afterIssue.Items, i => i.Id == first.Id).Condition);
+
+        // Remove additive fields to exercise a legacy snapshot whose linked incident
+        // is resolved after the original physical observation was stored.
+        await using (var scope = host.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
+            var taskRow = await db.Set<OperationalTask>().SingleAsync(t => t.Id == taskId);
+            var root = JsonNode.Parse(taskRow.LocationAssetInventoryJson!)!;
+            var item = root["Items"]!.AsArray().Single(node => node!["Id"]!.GetValue<Guid>() == first.Id)!.AsObject();
+            item.Remove("IncidentRecheckRequired");
+            item.Remove("RecheckedIncidentId");
+            item.Remove("IncidentStatus");
+            item.Remove("RecheckEvidenceIds");
+            taskRow.LocationAssetInventoryJson = root.ToJsonString();
+            await db.SaveChangesAsync();
+        }
+
+        await ResolveIncident(ownerClient, firstIncident, "Synthetic incident resolved before physical recheck");
+        var afterResolution = (await staffClient.GetFromJsonAsync<LocationAssetInventoryView>(
+            route + "/location-asset-inventory"))!;
+        var pendingFirst = Assert.Single(afterResolution.Items, i => i.Id == first.Id);
+        Assert.Equal("InProgress", afterResolution.Status);
+        Assert.True(pendingFirst.IncidentRecheckRequired);
+        Assert.Equal("Resolved", pendingFirst.IncidentStatus);
+        Assert.Equal(firstIncident, pendingFirst.IncidentId);
+        Assert.Null(pendingFirst.RecheckedIncidentId);
+        Assert.Equal("Missing", pendingFirst.Condition);
+        Assert.Equal(0, pendingFirst.VerifiedQuantity);
+        Assert.Equal("Tài sản đang thiếu sau sự cố", pendingFirst.Note);
+
+        // Quick-confirm can finish untouched items, but must not auto-submit while
+        // this resolved incident's exact asset observation still needs a recheck.
+        var quickConfirm = await Action(staffClient, route + "/location-asset-inventory/quick-confirm",
+            new LocationAssetInventoryQuickConfirm(afterResolution.Version, true, roomId));
+        Assert.Equal(HttpStatusCode.OK, quickConfirm.StatusCode);
+        var afterQuickConfirm = (await quickConfirm.Content.ReadFromJsonAsync<LocationAssetInventoryView>())!;
+        Assert.Equal("InProgress", afterQuickConfirm.Status);
+        Assert.True(Assert.Single(afterQuickConfirm.Items, i => i.Id == first.Id).IncidentRecheckRequired);
+        Assert.Equal("Intact", Assert.Single(afterQuickConfirm.Items, i => i.Id == second.Id).Condition);
+        Assert.Equal(1, afterQuickConfirm.CheckedCount);
+        var outsiderBegin = await Action(outsiderClient,
+            route + $"/location-asset-inventory/items/{first.Id}/recheck",
+            new LocationAssetInventoryRecheckStart(afterQuickConfirm.Version));
+        Assert.Equal(HttpStatusCode.NotFound, outsiderBegin.StatusCode);
+
+        var beginInput = new LocationAssetInventoryRecheckStart(afterQuickConfirm.Version);
+        var beginKey = Guid.NewGuid();
+        using var beginResponse = await Action(staffClient,
+            route + $"/location-asset-inventory/items/{first.Id}/recheck", beginInput, beginKey);
+        Assert.Equal(HttpStatusCode.OK, beginResponse.StatusCode);
+        var begun = (await beginResponse.Content.ReadFromJsonAsync<LocationAssetInventoryView>())!;
+        using var replayResponse = await Action(staffClient,
+            route + $"/location-asset-inventory/items/{first.Id}/recheck", beginInput, beginKey);
+        Assert.Equal(HttpStatusCode.OK, replayResponse.StatusCode);
+        var replayed = (await replayResponse.Content.ReadFromJsonAsync<LocationAssetInventoryView>())!;
+        Assert.Equal(begun.Version, replayed.Version);
+        Assert.Equal("InProgress", begun.Status);
+        var stillPrevious = Assert.Single(begun.Items, i => i.Id == first.Id);
+        Assert.True(stillPrevious.IncidentRecheckRequired);
+        Assert.Equal("Missing", stillPrevious.Condition);
+        Assert.Equal(0, stillPrevious.VerifiedQuantity);
+        Assert.Equal("Tài sản đang thiếu sau sự cố", stillPrevious.Note);
+        Assert.Equal(firstIncident, stillPrevious.IncidentId);
+
+        var secondIncident = await SubmitIncident(staffClient, location, roomId, firstAssetId,
+            "Synthetic replacement incident after recheck still deficient");
+        task = (await staffClient.GetFromJsonAsync<TaskView>(route))!;
+        var stillMissing = new LocationAssetInventoryItemWrite(task.Version, true,
+            "Vẫn thiếu sau khi đã kiểm tra lại", secondIncident) { Condition = "Missing", VerifiedQuantity = 0 };
+        var recheckKey = Guid.NewGuid();
+        var recheckedMissing = await PutInventoryItem(staffClient, route, first.Id, stillMissing, recheckKey);
+        var replayedRecheck = await PutInventoryItem(staffClient, route, first.Id, stillMissing, recheckKey);
+        Assert.Equal(recheckedMissing.Version, replayedRecheck.Version);
+        Assert.Equal("PendingVerification", recheckedMissing.Status);
+        var afterFirstRecheck = Assert.Single(recheckedMissing.Items, i => i.Id == first.Id);
+        Assert.False(afterFirstRecheck.IncidentRecheckRequired);
+        Assert.Equal(firstIncident, afterFirstRecheck.RecheckedIncidentId);
+        Assert.Equal(secondIncident, afterFirstRecheck.IncidentId);
+        Assert.Equal("Open", afterFirstRecheck.IncidentStatus);
+        Assert.Equal("Missing", afterFirstRecheck.Condition);
+        Assert.Equal(0, afterFirstRecheck.VerifiedQuantity);
+
+        // The already-rechecked resolved link does not reopen the row again;
+        // only the newly linked incident can create the next recheck cycle.
+        var noRepeatedReopen = await Action(staffClient,
+            route + $"/location-asset-inventory/items/{first.Id}/recheck",
+            new LocationAssetInventoryRecheckStart(recheckedMissing.Version));
+        Assert.Equal(HttpStatusCode.Conflict, noRepeatedReopen.StatusCode);
+
+        task = (await ownerClient.GetFromJsonAsync<TaskView>(route))!;
+        var approved = await ownerClient.PostAsJsonAsync(handover + "/approve",
+            new LocationAssetHandoverApprove(task.Version, "Owner accepts the new incident pending another direct recheck"));
+        Assert.Equal(HttpStatusCode.OK, approved.StatusCode);
+        var approvedReport = (await approved.Content.ReadFromJsonAsync<LocationAssetHandoverReportView>())!;
+        Assert.Equal("PendingOwnerSignature", approvedReport.Status);
+        Assert.Null(approvedReport.OwnerSignature);
+
+        await ResolveIncident(ownerClient, secondIncident, "Synthetic second incident resolved before final recheck");
+        var secondResolution = (await staffClient.GetFromJsonAsync<LocationAssetInventoryView>(
+            route + "/location-asset-inventory"))!;
+        var pendingSecond = Assert.Single(secondResolution.Items, i => i.Id == first.Id);
+        Assert.Equal("PendingVerification", secondResolution.Status);
+        Assert.True(pendingSecond.IncidentRecheckRequired);
+        Assert.Equal("Resolved", pendingSecond.IncidentStatus);
+        Assert.Equal(firstIncident, pendingSecond.RecheckedIncidentId);
+        Assert.Equal(secondIncident, pendingSecond.IncidentId);
+
+        var secondBeginKey = Guid.NewGuid();
+        var secondBeginInput = new LocationAssetInventoryRecheckStart(secondResolution.Version);
+        var secondBegin = await Action(staffClient,
+            route + $"/location-asset-inventory/items/{first.Id}/recheck", secondBeginInput, secondBeginKey);
+        Assert.Equal(HttpStatusCode.OK, secondBegin.StatusCode);
+        var reopened = (await secondBegin.Content.ReadFromJsonAsync<LocationAssetInventoryView>())!;
+        Assert.Equal("InProgress", reopened.Status);
+        Assert.Equal(secondResolution.Version + 1, reopened.Version);
+        var secondBeginReplay = await Action(staffClient,
+            route + $"/location-asset-inventory/items/{first.Id}/recheck", secondBeginInput, secondBeginKey);
+        Assert.Equal(HttpStatusCode.OK, secondBeginReplay.StatusCode);
+        Assert.Equal(reopened.Version,
+            (await secondBeginReplay.Content.ReadFromJsonAsync<LocationAssetInventoryView>())!.Version);
+        var staleObservation = new LocationAssetInventoryItemWrite(secondResolution.Version, true,
+            "Stale version must not overwrite the recheck", secondIncident) { Condition = "Intact", VerifiedQuantity = 1 };
+        using (var staleRequest = new HttpRequestMessage(HttpMethod.Put,
+            route + "/location-asset-inventory/items/" + first.Id) { Content = JsonContent.Create(staleObservation) })
+        {
+            staleRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+            using var staleResponse = await staffClient.SendAsync(staleRequest);
+            Assert.Equal(HttpStatusCode.Conflict, staleResponse.StatusCode);
+        }
+        var superseded = (await ownerClient.GetFromJsonAsync<LocationAssetHandoverReportView>(handover))!;
+        Assert.Equal("Superseded", superseded.Status);
+        Assert.Equal(approvedReport.SnapshotSha256, superseded.SnapshotSha256);
+        Assert.Null(superseded.OwnerSignature);
+        Assert.Null(superseded.StaffSignature);
+
+        task = (await staffClient.GetFromJsonAsync<TaskView>(route))!;
+        var intact = new LocationAssetInventoryItemWrite(task.Version, true,
+            "Đã kiểm tra trực tiếp và tài sản nguyên vẹn", secondIncident)
+        { Condition = "Intact", VerifiedQuantity = 1 };
+        var finalObservation = await PutInventoryItem(staffClient, route, first.Id, intact, Guid.NewGuid());
+        Assert.Equal("PendingVerification", finalObservation.Status);
+        var finalFirst = Assert.Single(finalObservation.Items, i => i.Id == first.Id);
+        Assert.False(finalFirst.IncidentRecheckRequired);
+        Assert.Equal(secondIncident, finalFirst.RecheckedIncidentId);
+        Assert.Equal(secondIncident, finalFirst.IncidentId);
+        Assert.Equal("Resolved", finalFirst.IncidentStatus);
+        Assert.Equal("Intact", finalFirst.Condition);
+        Assert.Equal(1, finalFirst.VerifiedQuantity);
+        Assert.Equal(2, finalObservation.CheckedCount);
+
+        var stableVersion = finalObservation.Version;
+        var repeated = await Action(staffClient,
+            route + $"/location-asset-inventory/items/{first.Id}/recheck",
+            new LocationAssetInventoryRecheckStart(stableVersion));
+        Assert.Equal(HttpStatusCode.Conflict, repeated.StatusCode);
+        Assert.Equal(stableVersion,
+            (await staffClient.GetFromJsonAsync<LocationAssetInventoryView>(route + "/location-asset-inventory"))!.Version);
+
+        var history = (await staffClient.GetFromJsonAsync<TaskPage<TaskHistoryView>>(route + "/history?page=1&pageSize=100"))!;
+        var rechecks = history.Items.Where(h => h.Action == "location_asset_inventory_incident_rechecked")
+            .OrderBy(h => h.OccurredAt).ToArray();
+        Assert.Equal(2, rechecks.Length);
+        using (var firstHistory = JsonDocument.Parse(rechecks[0].ChangesJson))
+        {
+            var before = firstHistory.RootElement.GetProperty("Before");
+            var after = firstHistory.RootElement.GetProperty("After");
+            Assert.Equal(firstIncident, before.GetProperty("IncidentId").GetGuid());
+            Assert.Equal("Missing", before.GetProperty("Condition").GetString());
+            Assert.Equal(0, before.GetProperty("VerifiedQuantity").GetInt32());
+            Assert.Equal(secondIncident, after.GetProperty("IncidentId").GetGuid());
+            Assert.Equal(firstIncident, after.GetProperty("RecheckedIncidentId").GetGuid());
+        }
+        using (var secondHistory = JsonDocument.Parse(rechecks[1].ChangesJson))
+        {
+            var before = secondHistory.RootElement.GetProperty("Before");
+            var after = secondHistory.RootElement.GetProperty("After");
+            Assert.Equal(secondIncident, before.GetProperty("IncidentId").GetGuid());
+            Assert.Equal("Missing", before.GetProperty("Condition").GetString());
+            Assert.Equal("Intact", after.GetProperty("Condition").GetString());
+            Assert.Equal(1, after.GetProperty("VerifiedQuantity").GetInt32());
+            Assert.Equal(secondIncident, after.GetProperty("RecheckedIncidentId").GetGuid());
+        }
+
+        task = (await ownerClient.GetFromJsonAsync<TaskView>(route))!;
+        var finalApproval = await ownerClient.PostAsJsonAsync(handover + "/approve",
+            new LocationAssetHandoverApprove(task.Version));
+        Assert.Equal(HttpStatusCode.OK, finalApproval.StatusCode);
+        var finalReport = (await finalApproval.Content.ReadFromJsonAsync<LocationAssetHandoverReportView>())!;
+        var ink = new HandoverInkInput(320, 160, [[[15d, 25d], [45d, 60d], [72d, 40d], [94d, 76d], [125d, 48d]]]);
+        var ownerSign = await ownerClient.PostAsJsonAsync(handover + "/sign",
+            new LocationAssetHandoverSign(finalReport.Revision, finalReport.SnapshotSha256, true, ink));
+        Assert.Equal(HttpStatusCode.OK, ownerSign.StatusCode);
+        var ownerSignedReport = (await ownerSign.Content.ReadFromJsonAsync<LocationAssetHandoverReportView>())!;
+        Assert.NotNull(ownerSignedReport.OwnerSignature);
+        Assert.Null(ownerSignedReport.StaffSignature);
+        var staffSign = await staffClient.PostAsJsonAsync(handover + "/sign",
+            new LocationAssetHandoverSign(ownerSignedReport.Revision, ownerSignedReport.SnapshotSha256, true, ink));
+        Assert.Equal(HttpStatusCode.OK, staffSign.StatusCode);
+        var fullySigned = (await staffSign.Content.ReadFromJsonAsync<LocationAssetHandoverReportView>())!;
+        Assert.Equal("Completed", fullySigned.Status);
+        Assert.NotNull(fullySigned.OwnerSignature);
+        Assert.NotNull(fullySigned.StaffSignature);
+        task = (await staffClient.GetFromJsonAsync<TaskView>(route))!;
+        Assert.Equal("Completed", task.Status);
+        var beginAfterSignature = await Action(staffClient,
+            route + $"/location-asset-inventory/items/{first.Id}/recheck",
+            new LocationAssetInventoryRecheckStart(task.Version));
+        Assert.Equal(HttpStatusCode.Conflict, beginAfterSignature.StatusCode);
+        Assert.Equal(task.Version, (await staffClient.GetFromJsonAsync<TaskView>(route))!.Version);
+        var immutable = (await ownerClient.GetFromJsonAsync<LocationAssetHandoverReportView>(handover))!;
+        Assert.Equal("Completed", immutable.Status);
+        Assert.Equal(fullySigned.SnapshotSha256, immutable.SnapshotSha256);
+    }
+
+    private sealed class InMemoryHandoverDocuments : IObjectStorage
+    {
+        private readonly ConcurrentDictionary<string, byte[]> data = new();
+        public async Task PutAsync(string key, Stream content, long length, string contentType, CancellationToken token)
+        {
+            using var memory = new MemoryStream();
+            await content.CopyToAsync(memory, token);
+            if (memory.Length != length || !data.TryAdd(key, memory.ToArray()))
+                throw new InvalidOperationException("Immutable document collision.");
+        }
+        public async Task CopyToAsync(string key, Stream destination, CancellationToken token)
+        {
+            if (!data.TryGetValue(key, out var bytes)) throw new FileNotFoundException(key);
+            await destination.WriteAsync(bytes, token);
+        }
+        public Task DeleteAsync(string key, CancellationToken token)
+        {
+            data.TryRemove(key, out _);
+            return Task.CompletedTask;
+        }
     }
 }

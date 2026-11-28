@@ -72,7 +72,7 @@ public sealed record TaskNotificationView(Guid Id, Guid TaskId, string Event, Da
 public sealed record TaskResponsibility(Guid AssignmentId, Guid StaffUserId);
 public sealed record TaskLocation(Guid Id, bool IsActive);
 public sealed record TaskIncidentTarget(Guid Id, Guid LocationId, Guid? RoomId, Guid? AssetId,
-    Guid ReporterId, bool IsValidReport);
+    Guid ReporterId, bool IsValidReport, bool IsResolved = false);
 
 public sealed class OperationalTaskException(int status, string code) : Exception(code)
 {

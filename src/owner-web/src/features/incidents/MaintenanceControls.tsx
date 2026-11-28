@@ -9,6 +9,7 @@ import {
   DialogContent,
   DialogTitle,
   IconButton,
+  MenuItem,
   Tooltip,
   Stack,
   Typography,
@@ -22,6 +23,8 @@ import {
 import { OwnerFeedback } from '../../components/common/OwnerWorkspace';
 import { useOwnerAction, useOwnerQuery } from '../../hooks/useOwnerWorkspace';
 import { vietnamInstant } from '../tasks/taskContracts';
+import { MoneyField } from '../../components/common/MoneyField';
+import { vnd } from '../../../../../packages/client-core/src/contracts';
 
 export function CreateProactiveMaintenance() {
   const [open, setOpen] = useState(false);
@@ -49,6 +52,8 @@ export function ProactiveForm({
   const [description, setDescription] = useState('');
   const [outcome, setOutcome] = useState('');
   const [deadline, setDeadline] = useState('');
+  const [assignmentMode, setAssignmentMode] = useState('ProposalRequired');
+  const [directCostLimit, setDirectCostLimit] = useState('0');
   const [validation, setValidation] = useState('');
   const action = useOwnerAction();
   const assignment = useOwnerQuery<{ staffId: string | null; available: boolean }>(
@@ -71,8 +76,10 @@ export function ProactiveForm({
       return;
     }
     let targetCompletionAt: string;
+    let costLimit: ReturnType<typeof vnd> | undefined;
     try {
       targetCompletionAt = vietnamInstant(deadline);
+      if (assignmentMode === 'DirectExecution') costLimit = vnd(directCostLimit);
     } catch (error) {
       setValidation((error as Error).message);
       return;
@@ -87,6 +94,8 @@ export function ProactiveForm({
         description: description.trim(),
         expectedOutcome: outcome.trim(),
         targetCompletionAt,
+        assignmentMode,
+        ...(assignmentMode === 'DirectExecution' ? { directCostLimit: costLimit } : {}),
       }),
     );
     if (saved) close();
@@ -159,6 +168,26 @@ export function ProactiveForm({
             value={deadline}
             onChange={(e) => setDeadline(e.target.value)}
           />
+          <TextField
+            select
+            label="Cách giao việc"
+            value={assignmentMode}
+            onChange={(e) => setAssignmentMode(e.target.value)}
+            disabled={action.busy}
+          >
+            <MenuItem value="ProposalRequired">Khảo sát và đề xuất phương án</MenuItem>
+            <MenuItem value="DirectExecution">Thực hiện trực tiếp</MenuItem>
+          </TextField>
+          {assignmentMode === 'DirectExecution' && (
+            <MoneyField
+              required
+              label="Hạn mức chi phí được duyệt (VND)"
+              value={directCostLimit}
+              onValueChange={setDirectCostLimit}
+              maxRawLength={18}
+              disabled={action.busy}
+            />
+          )}
           <OwnerFeedback
             busy={assignment.isFetching || action.busy}
             error={validation || assignment.error || action.error}

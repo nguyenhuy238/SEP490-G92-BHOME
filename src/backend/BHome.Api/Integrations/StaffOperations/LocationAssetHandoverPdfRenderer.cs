@@ -22,6 +22,7 @@ internal sealed record LocationAssetReportItem(
     Guid? PriorStaffTaskId = null, Guid? PriorStaffUserId = null)
 {
     public string Condition { get; init; } = "Unassessed";
+    public int? VerifiedQuantity { get; init; }
     public string? Unit { get; init; }
     public bool IsCommonArea { get; init; }
 }
@@ -71,6 +72,9 @@ internal static class LocationAssetHandoverPdfRenderer
             .ToArray();
         return groups.Length == 0 ? "0" : string.Join("; ", groups);
     }
+
+    private static int? HandedOverQuantity(LocationAssetReportItem item) =>
+        item.VerifiedQuantity ?? (item.Quantity == 0 || item.Inherited || item.Condition == "Intact" ? item.Quantity : null);
 
     private static readonly Lazy<byte[]> Font = new(() =>
     {
@@ -203,8 +207,9 @@ internal static class LocationAssetHandoverPdfRenderer
         // A revision approved before the layout change must retain its original content when signed.
         if (report.LayoutVersion == 1)
             return LegacyLocationAssetHandoverPdfRenderer.Render(report, token);
-        if (report.LayoutVersion != 2)
+        if (report.LayoutVersion is not (2 or 3))
             throw OperationalTaskException.Conflict("location_handover_pdf_layout_unsupported");
+        var actualLayout = report.LayoutVersion == 3;
         token.ThrowIfCancellationRequested();
         using var output = new MemoryStream();
         using (var pdf = new PdfDocument(new PdfWriter(output)))
@@ -275,11 +280,21 @@ internal static class LocationAssetHandoverPdfRenderer
                 $"{groups.Count(group => group.Key.IsCommonArea)} khu vực chung; {assessedItems.Length} mục tài sản. " +
                 $"Số lượng theo danh mục: {QuantitySummary(report.Items)}.")
                 .SetMarginTop(0).SetMarginBottom(3));
+            if (actualLayout)
+            {
+                var known = report.Items.Where(item => HandedOverQuantity(item).HasValue)
+                    .Select(item => item with { Quantity = HandedOverQuantity(item)!.Value });
+                var unknownCount = assessedItems.Count(item => !HandedOverQuantity(item).HasValue);
+                document.Add(new Paragraph($"Số lượng thực tế bàn giao đã xác nhận: {QuantitySummary(known)}. " +
+                    $"Chưa xác định số lượng: {unknownCount} mục.").SetMarginTop(0).SetMarginBottom(3));
+            }
             if (assessedItems.Length > 0)
                 document.Add(new Paragraph("Hiện trạng theo số mục: " + conditionSummary + ".")
                     .SetFontSize(8.5f).SetMarginTop(0).SetMarginBottom(4));
             document.Add(Section("III. DANH MỤC TÀI SẢN BÀN GIAO"));
-            document.Add(new Paragraph("Số lượng là số lượng theo danh mục đã xác nhận, không phải số lượng thực tế đếm được. " +
+            document.Add(new Paragraph((actualLayout
+                ? "SL bàn giao là số lượng thực tế đã xác nhận; không tính phần thiếu hoặc chưa xác định. Tài sản hư hỏng còn hiện diện được ghi nhận theo hiện trạng. "
+                : "Số lượng là số lượng theo danh mục đã xác nhận, không phải số lượng thực tế đếm được. ") +
                 "Các mục không có ghi chú về nguồn được kiểm kê trực tiếp.")
                 .SetFontSize(8.5f).SetMarginTop(0).SetMarginBottom(4));
 
@@ -297,9 +312,12 @@ internal static class LocationAssetHandoverPdfRenderer
                     document.Add(Section(group.Key.IsCommonArea
                         ? $"Khu vực chung: {group.Key.Name}"
                         : group.Key.Name));
-                    var ledger = new Table(UnitValue.CreatePercentArray([7f, 28f, 10f, 10f, 20f, 25f]))
+                    var ledger = new Table(UnitValue.CreatePercentArray(actualLayout
+                        ? [6f, 23f, 8f, 10f, 10f, 18f, 25f] : [7f, 28f, 10f, 10f, 20f, 25f]))
                         .UseAllAvailableWidth().SetFontSize(8.5f);
-                    foreach (var heading in new[] { "STT", "Tên tài sản", "ĐVT", "SL danh mục", "Hiện trạng", "Ghi chú" })
+                    foreach (var heading in actualLayout
+                        ? new[] { "STT", "Tên tài sản", "ĐVT", "SL danh mục", "SL bàn giao", "Hiện trạng", "Ghi chú" }
+                        : new[] { "STT", "Tên tài sản", "ĐVT", "SL danh mục", "Hiện trạng", "Ghi chú" })
                         ledger.AddHeaderCell(TableCell(heading, true));
                     foreach (var item in group)
                     {
@@ -309,6 +327,8 @@ internal static class LocationAssetHandoverPdfRenderer
                         ledger.AddCell(TableCell(item.Quantity == 0 ? "Không có tài sản" : item.Name));
                         ledger.AddCell(TableCell(UnitLabel(item.Unit)));
                         ledger.AddCell(TableCell(item.Quantity.ToString("N0", CultureInfo.InvariantCulture)));
+                        if (actualLayout)
+                            ledger.AddCell(TableCell(HandedOverQuantity(item)?.ToString("N0", CultureInfo.InvariantCulture) ?? "—"));
                         ledger.AddCell(TableCell(ConditionLabel(item)));
                         ledger.AddCell(AssetNoteCell(item));
                     }
@@ -325,6 +345,8 @@ internal static class LocationAssetHandoverPdfRenderer
             else
                 foreach (var item in exceptions)
                     document.Add(new Paragraph($"{item.Scope} – {item.Name}: {ConditionLabel(item)}" +
+                        (actualLayout && HandedOverQuantity(item) is { } actual && actual < item.Quantity
+                            ? $"; thiếu {item.Quantity - actual} {UnitLabel(item.Unit)}" : "") +
                         (NeedsConditionReview(item) ? "; cần đối chiếu ghi chú" : "") +
                         (item.IncidentId is not null ? "; có sự cố liên kết" : "") + ".")
                         .SetFontSize(8.5f).SetMarginTop(0).SetMarginBottom(2));

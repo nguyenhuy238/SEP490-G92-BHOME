@@ -34,6 +34,7 @@ export interface Named {
   remainingCapacity?: number | null;
   currentTenantLabels?: string[] | null;
   waitingForOwnerSignature?: boolean | null;
+  ownerInventoryConfirmed?: boolean | null;
 }
 export interface Resident {
   id: string;

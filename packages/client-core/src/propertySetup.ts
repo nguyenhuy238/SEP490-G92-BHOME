@@ -126,6 +126,7 @@ export interface RoomInventoryReviewItem {
 }
 export interface RoomInventoryReviewRow {
   noAssetsConfirmed?: boolean;
+  ownerInventoryConfirmed?: boolean;
   roomId: string;
   roomNumber: string;
   desiredId: string | null;
