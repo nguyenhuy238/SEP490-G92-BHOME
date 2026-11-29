@@ -49,7 +49,10 @@ it('shows only the main figures without recalculating or adding deposits', () =>
     expect(summary.getByText(amount)).toBeVisible();
   }
   expect(summary.queryByText('70.000.000 ₫')).not.toBeInTheDocument();
-  expect(summary.getByText(/Tiền cọc theo dõi riêng/)).toBeVisible();
+  expect(summary.getByText('Không gồm tiền cọc')).toBeVisible();
+  expect(summary.getByText('Trước khấu hao')).toBeVisible();
+  expect(summary.getByRole('region', { name: 'Kết quả kinh doanh' })).toBeVisible();
+  expect(summary.getByRole('region', { name: 'Thu chi & công nợ' })).toBeVisible();
   expect(summary.queryByText('54.000.000 ₫')).not.toBeInTheDocument();
 });
 
@@ -94,4 +97,25 @@ it('preserves losses and exact large decimal strings supplied by the server', ()
 it('does not fabricate a management summary for an older server response', () => {
   render(<BusinessFinanceOverview totals={{ ...totals, management: null }} />);
   expect(screen.queryByRole('region', { name: 'Tóm tắt kinh doanh' })).not.toBeInTheDocument();
+});
+it('shows confirmed zero separately from unknown in the two KPI groups', () => {
+  render(
+    <BusinessFinanceOverview
+      totals={{
+        ...totals,
+        operatingExpenses: '0',
+        operatingProfit: '0',
+        management: {
+          ...totals.management!,
+          revenue: '0',
+          actualBusinessCollections: '0',
+          operatingPaymentsConfirmed: null,
+          currentOutstanding: '0',
+        },
+      }}
+    />,
+  );
+  expect(screen.getAllByText('0 ₫')).toHaveLength(5);
+  expect(screen.getByText('Chưa xác định')).toBeVisible();
+  expect(screen.getAllByText('Không phát sinh').length).toBeGreaterThan(0);
 });

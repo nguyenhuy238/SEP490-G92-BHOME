@@ -7,7 +7,7 @@ vi.mock('recharts', async () => {
   const react = await import('react');
   return {
     ResponsiveContainer: ({ children }: { children: React.ReactNode }) => children,
-    LineChart: ({ data, children }: { data: unknown; children: React.ReactNode }) =>
+    BarChart: ({ data, children }: { data: unknown; children: React.ReactNode }) =>
       react.createElement(
         'div',
         { 'data-testid': 'chart', 'data-geometry': JSON.stringify(data) },
@@ -15,7 +15,9 @@ vi.mock('recharts', async () => {
       ),
     CartesianGrid: () => null,
     Legend: () => null,
-    Line: () => null,
+    Bar: ({ dataKey }: { dataKey: string }) =>
+      react.createElement('span', { 'data-testid': 'series', 'data-key': dataKey }),
+    Cell: () => null,
     ReferenceLine: () => null,
     Tooltip: () => null,
     XAxis: () => null,
@@ -46,13 +48,28 @@ it('preserves exact money beyond safe integers and negative profit while scaling
   const geometry = JSON.parse(screen.getByTestId('chart').getAttribute('data-geometry')!);
   expect(geometry[0].operatingProfit).toBe(-0.000001);
   expect(geometry[0].exact.revenue).toBe(point.revenue);
+  expect(screen.getAllByTestId('series')).toHaveLength(3);
   fireEvent.click(screen.getByRole('tab', { name: 'Thu chi thực tế' }));
   const cash = screen.getByRole('table', { name: 'Số liệu xu hướng thu chi chính xác' });
   expect(within(cash).getAllByText('9.007.199.254.740.991 ₫')).toHaveLength(2);
   expect(within(cash).getAllByText('10 ₫')).toHaveLength(2);
-  expect(
-    screen.getByText(/Chỉ gồm tiền kinh doanh và chi vận hành đã xác nhận/),
-  ).toBeInTheDocument();
+  expect(screen.getByText(/Không gồm cọc, đầu tư và khoản chi chưa xác nhận/)).toBeInTheDocument();
+});
+it('avoids an empty plot for zero and missing data and retains exact values', () => {
+  const zero = { ...point, revenue: '0', operatingExpenses: '0', operatingProfit: '0' };
+  const view = render(<FinancialTrendChart points={[zero]} />);
+  expect(screen.getByText('Không phát sinh trong kỳ')).toBeVisible();
+  expect(screen.queryByTestId('chart')).not.toBeInTheDocument();
+  expect(screen.getAllByText('0 ₫')).toHaveLength(3);
+  // Simulate an older/incomplete server response without coercing null to zero.
+  view.rerender(
+    <FinancialTrendChart points={[{ ...zero, revenue: null } as unknown as FinancialTrendPoint]} />,
+  );
+  expect(screen.getByText('Chưa đủ số liệu xu hướng')).toBeVisible();
+  expect(screen.getByText('Chưa xác định')).toBeVisible();
+  view.rerender(<FinancialTrendChart points={[point]} />);
+  expect(screen.getAllByTestId('series')).toHaveLength(3);
+  expect(screen.getByText('-1 ₫')).toBeVisible();
 });
 it('keeps unavailable history, empty results and period limits explicit', () => {
   const view = render(<FinancialTrendChart />);
