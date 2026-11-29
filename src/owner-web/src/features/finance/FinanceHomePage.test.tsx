@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -99,7 +99,11 @@ it('shows actual receipt and operating profit supplied by the server', async () 
 it('keeps all destinations visible without speculative progress, figures or hidden tabs', () => {
   renderFinanceHome();
 
-  const guide = screen.getByRole('region', { name: 'Quy trình thu tiền thường gặp' });
+  const toggle = screen.getByRole('button', { name: 'Quy trình thu tiền thường gặp' });
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  fireEvent.click(toggle);
+  const guide = toggle.parentElement!.parentElement!;
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
   for (const stage of [
     'Kiểm tra giá & phí',
     'Kiểm tra chỉ số',
