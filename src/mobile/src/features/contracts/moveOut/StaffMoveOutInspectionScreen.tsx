@@ -15,6 +15,7 @@ import {
   Button,
   Icon,
   IconButton,
+  ProgressBar,
   RadioButton,
   SegmentedButtons,
   Text,
@@ -33,7 +34,10 @@ import {
 } from '../../../../../../packages/client-core/src/contracts';
 import { handoverQuantity } from '../../../../../../packages/client-core/src/handoverForm';
 import type { MeterTask } from '../../../../../../packages/client-core/src/meter';
-import { formatInstant } from '../../../../../../packages/client-core/src/localization';
+import {
+  formatInstant,
+  formatMeterReading,
+} from '../../../../../../packages/client-core/src/localization';
 import { Action, Box, Heading, Pill, Row, ui } from '../../../components/WorkspaceKit';
 import { CameraCapture } from '../../../components/CameraCapture';
 import { FloatingDemoPhotoButton } from '../../../components/FloatingDemoPhotoButton';
@@ -41,7 +45,7 @@ import { Input } from '../../../components/WorkflowControls';
 import { canUseLocalMeterDemo, meterDemoJpegBytes } from '../../../lib/meterDemoCapture';
 import { ContractInitialMeterTasks } from '../handover/ContractInitialMeterTasks';
 import { ContractEvidence } from '../ContractEvidence';
-import { MeterTaskScreen } from '../../../app/meter';
+import { MeterProcessingOverlay, MeterTaskScreen } from '../../../app/meter';
 import { roomHandoverChecks, type MoveInRoomCheckStatus } from '../../../services/moveInHandover';
 import { useWorkspace } from '../../workspace/WorkspaceProvider';
 import { useWorkspaceQuery } from '../../workspace/useWorkspaceQuery';
@@ -52,13 +56,14 @@ import { showSuccess } from '../../../lib/toast';
 import { colors } from '../../../theme/theme';
 import { operationalTasks, type OperationalTask } from '../../../services/operationalTasks';
 import { draftToLocal, type InspectionDraft, type DraftPatch } from './moveOutInspectionDraft';
+import { StaffAbandonMoveOutButton } from './StaffAbandonMoveOutButton';
 
 const guidPattern = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 const sections = [
   'Ghi chỉ số điện nước',
-  'Hiện trạng phòng',
+  'Kiểm tra hiện trạng phòng',
   'Kiểm kê tài sản',
-  'Chìa khóa và quyền truy cập',
+  'Chìa khóa thu lại',
 ] as const;
 const statuses = [
   { id: 'Passed', label: 'Đạt' },
@@ -104,25 +109,51 @@ type InspectionRecord = {
   preparation: InspectionPreparation;
 };
 
+type InspectionErrorField = 'status' | 'notes' | 'quantity' | 'photo';
+type InspectionErrors = Partial<Record<InspectionErrorField, string>>;
+
+class InspectionFieldError extends Error {
+  constructor(
+    readonly field: InspectionErrorField,
+    message: string,
+  ) {
+    super(message);
+  }
+}
 const wizardStyles = StyleSheet.create({
   root: { gap: 12 },
   phoneRoot: { padding: 12, minWidth: 0, gap: 12 },
   header: { gap: 9 },
   section: { gap: 12 },
-  workList: { gap: 6 },
+  sectionPanel: {
+    gap: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    padding: 12,
+    backgroundColor: '#f8fafc',
+    minWidth: 0,
+  },
+  workList: { gap: 8 },
+  conditionField: { gap: 4 },
+  conditionOptions: { gap: 6 },
+  conditionOption: { borderWidth: 1, borderRadius: 10, borderColor: colors.border, minHeight: 44 },
+  conditionSelected: { backgroundColor: colors.tint, borderColor: colors.blue },
+  photoField: { gap: 6 },
   workRow: {
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: '#ffffff',
     borderRadius: 12,
-    padding: 12,
-    minHeight: 60,
+    padding: 14,
+    minHeight: 66,
+    flexShrink: 0,
   },
-  phoneWorkRow: { padding: 10, minHeight: 56 },
+  phoneWorkRow: { padding: 10, minHeight: 62 },
   rowContent: { flexDirection: 'row', alignItems: 'center', gap: 12, minWidth: 0 },
   rowText: { flex: 1, minWidth: 0, gap: 3 },
-  rowTitle: { fontWeight: '700', color: colors.primary },
-  rowDetail: { color: colors.muted, lineHeight: 18, flexShrink: 1 },
+  rowTitle: { fontWeight: '700', color: '#14213d' },
+  rowDetail: { color: '#5a6a84', lineHeight: 19, flexShrink: 1 },
   comparisonPair: { flexDirection: 'row', gap: 8, alignItems: 'stretch' },
   comparisonCell: {
     flex: 1,
@@ -142,7 +173,7 @@ const wizardStyles = StyleSheet.create({
     borderColor: colors.border,
   },
   progress: { height: 6, borderRadius: 6, backgroundColor: colors.tint },
-  compactTitle: { fontWeight: '700', color: colors.primary },
+  compactTitle: { fontWeight: '700', color: '#14213d' },
   compactSummary: { flexDirection: 'row', gap: 8, flexWrap: 'wrap', alignItems: 'flex-start' },
   compactSummaryTitle: { flex: 1, minWidth: 0 },
   modalOverlay: {
@@ -419,15 +450,25 @@ export function StaffMoveOutInspectionScreen() {
   if (workOrder.status !== 'InProgress')
     return (
       <Box>
-        <Heading title="Kiểm tra trả phòng" detail={`Phòng ${assigned.roomNumber}`} />
-        <Pill tone={workOrder.status === 'Assigned' ? 'amber' : 'neutral'}>
+        <Text variant="titleMedium" style={wizardStyles.compactTitle}>
+          Kiểm tra trả phòng · phòng {assigned.roomNumber}
+        </Text>
+        <Pill
+          tone={
+            workOrder.status === 'Assigned'
+              ? 'amber'
+              : workOrder.status === 'PendingVerification'
+                ? 'green'
+                : 'neutral'
+          }
+        >
           {workOrder.status === 'Assigned'
             ? 'Cần làm'
             : workOrder.status === 'PendingVerification'
-              ? 'Chờ duyệt'
+              ? 'Chờ chủ trọ duyệt'
               : 'Đã kết thúc'}
         </Pill>
-        <Text>
+        <Text style={workOrder.status === 'PendingVerification' ? ui.green : ui.muted}>
           {workOrder.status === 'Assigned'
             ? 'Hãy bấm Bắt đầu công việc trong nhiệm vụ để mở 4 phần kiểm tra.'
             : workOrder.status === 'PendingVerification'
@@ -438,6 +479,9 @@ export function StaffMoveOutInspectionScreen() {
           <Text accessibilityRole="alert" style={ui.red}>
             {startError}
           </Text>
+        )}
+        {workOrder.status !== 'Assigned' && (
+          <StaffAbandonMoveOutButton contractId={selectedId} onChanged={task.reload} />
         )}
         {workOrder.status === 'Assigned' ? (
           <Action disabled={startBusy} onPress={() => void beginWork()}>
@@ -489,6 +533,7 @@ function InspectionForm({
   refresh: () => void;
 }) {
   const { contract, moveOut, preparation } = data;
+  const { resetScroll } = useWorkspace();
   const { width } = useWindowDimensions();
   const compactPhone = width < 540;
   const [step, setStep] = useState<number | null>(null);
@@ -499,6 +544,7 @@ function InspectionForm({
     utilityType: 0 | 1;
   } | null>(null);
   const [meterRevision, setMeterRevision] = useState(0);
+  const [meterBusy, setMeterBusy] = useState(false);
   const [meterReady, setMeterReady] = useState(false);
   const [meterProvisionError, setMeterProvisionError] = useState('');
   const [latestFinalReadings, setLatestFinalReadings] = useState<
@@ -562,6 +608,8 @@ function InspectionForm({
   }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [showItemErrors, setShowItemErrors] = useState(false);
+  const [photoError, setPhotoError] = useState('');
   const [notice, setNotice] = useState('');
   const lock = useRef(false);
   const meterReturnLock = useRef(false);
@@ -635,19 +683,34 @@ function InspectionForm({
   function assetResult(asset: HandoverAsset) {
     const condition = values[`asset-${asset.id}`]?.trim() ?? '';
     if (!assetStatuses.some((entry) => entry.value === condition))
-      throw new Error(`Chọn tình trạng của tài sản: ${asset.name}.`);
+      throw new InspectionFieldError('status', `Chọn tình trạng của tài sản: ${asset.name}.`);
     const current = values[`${asset.id}.observedQuantity`] ?? '';
     const openingQuantity = openingAsset(asset.id)?.handedOverQuantity;
     const expected = expectedAssetQuantity(asset);
     const hasCount = expected != null;
     const result = hasCount
       ? (() => {
-          const count = handoverQuantity(current.trim(), `${asset.name} · Số lượng hiện tại`);
-          if (count > expected) throw new Error(`Số lượng thực tế không được vượt ${expected}.`);
+          let count: number;
+          try {
+            count = handoverQuantity(current.trim(), `${asset.name} · Số lượng lúc trả`);
+          } catch (cause) {
+            throw new InspectionFieldError(
+              'quantity',
+              cause instanceof Error ? cause.message : 'Nhập số lượng lúc trả hợp lệ.',
+            );
+          }
+          if (count > expected)
+            throw new InspectionFieldError(
+              'quantity',
+              `Số lượng thực tế không được vượt ${expected}.`,
+            );
           if (condition === 'Good' && count !== expected)
-            throw new Error(`Tài sản Đạt phải đủ ${expected}.`);
+            throw new InspectionFieldError('quantity', `Tài sản Đạt phải đủ ${expected}.`);
           if (condition === 'Missing' && count >= expected)
-            throw new Error('Chọn Thiếu khi số lượng thực tế ít hơn số dự kiến.');
+            throw new InspectionFieldError(
+              'quantity',
+              'Chọn Thiếu khi số lượng thực tế ít hơn số dự kiến.',
+            );
           return {
             id: asset.id,
             condition,
@@ -666,8 +729,7 @@ function InspectionForm({
   };
   const readingId = (type: 0 | 1) =>
     values[type === 0 ? 'electricityReadingId' : 'waterReadingId'] ?? '';
-  const generalCompleted =
-    !!confirmedValues.roomCondition?.trim() && confirmedPhotos('general').length > 0;
+  const generalCompleted = confirmedPhotos('general').length > 0;
   const roomCheckCompleted = (code: string) => {
     const status = confirmedValues[`room.${code}.status`];
     return (
@@ -733,6 +795,14 @@ function InspectionForm({
     ({ code }) => confirmedValues[`room.${code}.status`] === 'Issue',
   ).length;
   const sectionHasIssue = [false, roomIssues > 0, assetIssues, keyCountChanged];
+  const recordedSteps = completedSteps.filter(Boolean).length;
+  const recommendedStep = completedSteps.findIndex((complete) => !complete);
+  const confirmedElectricity = finalReadings.find(
+    (reading) => reading.utilityType === 0 && reading.id === confirmedValues.electricityReadingId,
+  );
+  const confirmedWater = finalReadings.find(
+    (reading) => reading.utilityType === 1 && reading.id === confirmedValues.waterReadingId,
+  );
   const selectedRoomCode = activeItem?.startsWith('room:') ? activeItem.slice(5) : '';
   const selectedRoomCheck = roomHandoverChecks.find(({ code }) => code === selectedRoomCode);
   const openingRoomCheck = baseline?.roomChecks?.find((item) => item.code === selectedRoomCode);
@@ -752,7 +822,7 @@ function InspectionForm({
     if (bytes.byteLength > 5 * 1024 * 1024) throw new Error('Ảnh vượt quá 5 MB.');
     if (getPhotos(bucket).length >= 5) throw new Error('Đã đạt giới hạn ảnh cho hạng mục này.');
     setBusy(true);
-    setError('');
+    setPhotoError('');
     try {
       const file = await client.upload(contract.id, bytes, 'image/jpeg');
       try {
@@ -785,7 +855,7 @@ function InspectionForm({
       setNotice('');
     } catch (cause) {
       const message = contractError(cause);
-      setError(message);
+      setPhotoError(message);
       throw new Error(message, { cause });
     } finally {
       setBusy(false);
@@ -797,10 +867,19 @@ function InspectionForm({
     globalThis.location?.hostname,
     globalThis.location?.port,
   );
+  const fieldErrors = showItemErrors && activeItem ? validateItem(activeItem) : {};
+  function inlineError(field: InspectionErrorField) {
+    const message = fieldErrors[field];
+    return message ? (
+      <Text accessibilityRole="alert" style={ui.red}>
+        {message}
+      </Text>
+    ) : null;
+  }
   function photoSection(bucket: string, label: string) {
     const count = getPhotos(bucket).length;
     return (
-      <View style={wizardStyles.section}>
+      <View testID="move-out-photo-field" style={wizardStyles.photoField}>
         <Text variant="labelMedium">
           {label}
           {count > 0 ? ` · ${count} ảnh` : ''}
@@ -813,6 +892,12 @@ function InspectionForm({
           disabled={busy || !editable || count >= 5}
           onCapture={(bytes) => upload(bytes, bucket)}
         />
+        {inlineError('photo')}
+        {!!photoError && (
+          <Text accessibilityRole="alert" style={ui.red}>
+            {photoError}
+          </Text>
+        )}
         {count > 0 && (
           <View style={wizardStyles.photoGrid}>
             {getPhotos(bucket).map((id, index) => (
@@ -882,8 +967,7 @@ function InspectionForm({
     const quantity = Number(keyCount);
     if (!keysCompleted) throw new Error('Nhập số chìa khóa thực nhận và chụp ảnh chìa khóa.');
     const evidenceIds = getPhotos('general');
-    if (!roomCondition || !evidenceIds.length)
-      throw new Error('Nhập ghi chú và chụp ít nhất một ảnh hiện trạng chung.');
+    if (!evidenceIds.length) throw new Error('Chụp ít nhất một ảnh hiện trạng chung.');
     const assets = groups.map((item: HandoverAsset) => {
       const result = assetResult(item);
       if (
@@ -936,17 +1020,58 @@ function InspectionForm({
       );
     }
     setError('');
+    setShowItemErrors(false);
+    setPhotoError('');
     setActiveItem(null);
     setMeterTask(null);
+  }
+  function validateItem(item: string): InspectionErrors {
+    const errors: InspectionErrors = {};
+    if (item === 'general') {
+      const notes = values.roomCondition?.trim() ?? '';
+      if (notes.length > 2000) errors.notes = 'Ghi chú không quá 2000 ký tự.';
+      if (!getPhotos(item).length) errors.photo = 'Chụp ít nhất một ảnh hiện trạng chung.';
+    } else if (item.startsWith('room:')) {
+      const code = item.slice(5);
+      const check = roomHandoverChecks.find((entry) => entry.code === code);
+      if (!check) return errors;
+      const status = values[`room.${code}.status`];
+      if (!statuses.some((entry) => entry.id === status))
+        errors.status = `Hãy chọn kết quả kiểm tra: ${check.label}.`;
+      else if (status !== 'NotApplicable' && !getPhotos(item).length)
+        errors.photo = `Chụp ít nhất một ảnh: ${check.label}.`;
+      if ((values[`room.${code}.notes`]?.trim().length ?? 0) > 2000)
+        errors.notes = 'Ghi chú không quá 2000 ký tự.';
+    } else if (item.startsWith('asset:')) {
+      const asset = groups.find((entry) => entry.id === item.slice(6));
+      if (!asset) return errors;
+      try {
+        const result = assetResult(asset);
+        if (
+          (!('observedQuantity' in result) || result.observedQuantity !== 0) &&
+          !getPhotos(item).length
+        )
+          errors.photo = 'Chụp ít nhất một ảnh tài sản.';
+      } catch (cause) {
+        if (cause instanceof InspectionFieldError) errors[cause.field] = cause.message;
+        else throw cause;
+      }
+      if ((values[`${asset.id}.notes`]?.trim().length ?? 0) > 2000)
+        errors.notes = 'Ghi chú không quá 2000 ký tự.';
+    } else if (item === 'keys') {
+      if (!/^\d+$/.test(keyCount) || Number(keyCount) > 100)
+        errors.quantity = 'Nhập số chìa khóa lúc trả từ 0 đến 100 (số nguyên).';
+      if (!getPhotos(item).length) errors.photo = 'Chụp ít nhất một ảnh chìa khóa.';
+      if ((values.keyNotes?.trim().length ?? 0) > 500)
+        errors.notes = 'Ghi chú chìa khóa không quá 500 ký tự.';
+    }
+    return errors;
   }
   function patchForItem(item: string, version: number): DraftPatch {
     if (!editable) throw new Error('Chưa đủ điều kiện kiểm tra trả phòng.');
     if (item === 'general') {
       const roomCondition = values.roomCondition?.trim() ?? '';
       const evidenceIds = getPhotos(item);
-      if (!roomCondition || !evidenceIds.length)
-        throw new Error('Nhập ghi chú và chụp ít nhất một ảnh hiện trạng chung.');
-      if (roomCondition.length > 2000) throw new Error('Ghi chú không quá 2000 ký tự.');
       return { version, roomCondition, evidenceIds };
     }
     if (item.startsWith('room:')) {
@@ -954,13 +1079,10 @@ function InspectionForm({
       const check = roomHandoverChecks.find((entry) => entry.code === code);
       if (!check) throw new Error('Hạng mục hiện trạng phòng không hợp lệ.');
       const status = values[`room.${code}.status`] as MoveInRoomCheckStatus | undefined;
+      if (status !== 'Passed' && status !== 'Issue' && status !== 'NotApplicable')
+        throw new InspectionFieldError('status', `Hãy chọn kết quả kiểm tra: ${check.label}.`);
       const notes = values[`room.${code}.notes`]?.trim() ?? '';
       const evidenceIds = getPhotos(item);
-      if (status !== 'Passed' && status !== 'Issue' && status !== 'NotApplicable')
-        throw new Error(`Hãy chọn kết quả kiểm tra: ${check.label}.`);
-      if (status !== 'NotApplicable' && !evidenceIds.length)
-        throw new Error(`Chụp ít nhất một ảnh: ${check.label}.`);
-      if (notes.length > 2000) throw new Error('Ghi chú không quá 2000 ký tự.');
       return {
         version,
         roomChecks: [{ code, status, notes: notes || null, evidenceIds }],
@@ -972,9 +1094,6 @@ function InspectionForm({
       const evidenceIds = getPhotos(item);
       const result = assetResult(asset);
       const notes = values[`${asset.id}.notes`]?.trim() ?? '';
-      if (notes.length > 2000) throw new Error('Ghi chú không quá 2000 ký tự.');
-      if ((!('observedQuantity' in result) || result.observedQuantity !== 0) && !evidenceIds.length)
-        throw new Error('Chụp ít nhất một ảnh tài sản.');
       return {
         version,
         assets: [{ ...result, checked: true, notes, evidenceIds }],
@@ -985,10 +1104,6 @@ function InspectionForm({
     }
     if (item === 'keys') {
       const quantity = Number(keyCount);
-      if (!/^\d+$/.test(keyCount) || quantity > 100 || !getPhotos('keys').length)
-        throw new Error('Nhập số chìa khóa đã nhận và chụp ít nhất một ảnh.');
-      if ((values.keyNotes?.trim().length ?? 0) > 500)
-        throw new Error('Ghi chú chìa khóa không quá 500 ký tự.');
       return {
         version,
         accessItems: [{ type: 'RoomKey', quantity, notes: values.keyNotes?.trim() ?? '' }],
@@ -1036,6 +1151,8 @@ function InspectionForm({
       setDraft(result);
       setValues(confirmed.values);
       setPhotos(confirmed.photos);
+      setShowItemErrors(false);
+      setPhotoError('');
       setActiveItem(null);
       setMeterTask(null);
       setNotice('');
@@ -1066,6 +1183,11 @@ function InspectionForm({
   async function saveItem() {
     if (!draft || draftLoading || !activeItem || lock.current || busy) return;
     try {
+      setError('');
+      if (Object.keys(validateItem(activeItem)).length) {
+        setShowItemErrors(true);
+        return;
+      }
       await writeDraftPatch(patchForItem(activeItem, draft.version));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Cần hoàn thiện mục trước khi lưu.');
@@ -1135,6 +1257,7 @@ function InspectionForm({
     }
   }
   function closeInspectionItem() {
+    if (meterBusy) return;
     if (activeItem === 'meter' && meterTask) {
       void finishMeterTask(meterTask);
     } else {
@@ -1291,12 +1414,12 @@ function InspectionForm({
           <Heading title={`Kiểm tra trả phòng · phòng ${contract.roomNumber}`} />
         )}
         <View style={wizardStyles.compactSummary}>
-          <Pill tone={isSubmitted ? 'green' : 'blue'}>
+          <Pill tone={isSubmitted ? 'green' : 'amber'}>
             {moveOut.status === 'Inspected'
               ? moveOut.isForced
                 ? 'Đã lưu đối soát'
-                : 'Đã gửi chủ trọ duyệt'
-              : 'Đang kiểm tra'}
+                : 'Chờ chủ trọ duyệt'
+              : 'Đang kiểm tra trả phòng'}
           </Pill>
         </View>
         <Text variant="bodySmall" style={ui.muted}>
@@ -1323,16 +1446,20 @@ function InspectionForm({
         )}
       </View>
       {!isSubmitted && (
-        <View style={wizardStyles.section}>
+        <View
+          testID={step !== null ? 'move-out-section-panel' : undefined}
+          style={step !== null ? wizardStyles.sectionPanel : wizardStyles.section}
+        >
           {step !== null && (
             <Button
               icon="arrow-left"
-              mode="text"
+              mode="outlined"
               disabled={busy}
               style={{ alignSelf: 'flex-start' }}
               onPress={() => {
                 setActiveItem(null);
                 setStep(null);
+                resetScroll?.();
               }}
             >
               Về 4 mục trả phòng
@@ -1341,20 +1468,21 @@ function InspectionForm({
           <View style={wizardStyles.header}>
             <View style={wizardStyles.compactSummary}>
               <Text variant="titleMedium" style={wizardStyles.compactSummaryTitle}>
-                {step === null ? '4 phần kiểm tra trả phòng' : sections[step]}
+                {step === null ? '4 mục trả phòng' : sections[step]}
               </Text>
-              <Pill
-                tone={
-                  completedSteps.every(Boolean)
-                    ? sectionHasIssue.some(Boolean)
-                      ? 'amber'
-                      : 'green'
-                    : 'blue'
-                }
-              >
-                {completedSteps.filter(Boolean).length}/4 đã lưu
-              </Pill>
+              {step === null && (
+                <Pill tone={completedSteps.every(Boolean) ? 'green' : 'blue'}>
+                  {recordedSteps}/4 đã ghi nhận
+                </Pill>
+              )}
             </View>
+            {step === null && (
+              <ProgressBar
+                progress={recordedSteps / sections.length}
+                color={colors.blue}
+                style={wizardStyles.progress}
+              />
+            )}
           </View>
           {step === null ? (
             <View style={wizardStyles.workList}>
@@ -1363,12 +1491,12 @@ function InspectionForm({
                   `section-${index}`,
                   `${index + 1}. ${label}`,
                   index === 0
-                    ? `${Number(!!confirmedValues.electricityReadingId) + Number(!!confirmedValues.waterReadingId)}/2 công tơ đã lưu`
+                    ? `${Number(!!confirmedValues.electricityReadingId) + Number(!!confirmedValues.waterReadingId)}/2 công tơ đã xác nhận`
                     : index === 1
-                      ? `${inspectedRooms}/8 đã kiểm tra`
+                      ? `${inspectedRooms}/8 mục đã kiểm tra`
                       : index === 2
                         ? groups.length
-                          ? `${inspectedAssets}/${groups.length} đã kiểm tra`
+                          ? `${inspectedAssets}/${groups.length} nhóm tài sản đã kiểm tra`
                           : noAssetsConfirmed
                             ? 'Không có tài sản'
                             : 'Chưa có tài sản'
@@ -1377,10 +1505,19 @@ function InspectionForm({
                           : `${confirmedKeyCount || 'Chưa ghi'} chìa khóa`,
                   completedSteps[index]
                     ? sectionHasIssue[index]
-                      ? 'Có vấn đề'
-                      : 'Đã lưu'
-                    : 'Chưa hoàn tất',
-                  () => setStep(index),
+                      ? index === 1
+                        ? `Đã ghi nhận · ${roomIssues} khu vực có vấn đề`
+                        : 'Đã ghi nhận · Có vấn đề'
+                      : index === 3
+                        ? 'Đã ghi nhận'
+                        : 'Đã lưu đủ'
+                    : index === recommendedStep
+                      ? 'Nên làm tiếp'
+                      : 'Chưa hoàn tất',
+                  () => {
+                    setStep(index);
+                    resetScroll?.();
+                  },
                   completedSteps[index],
                   sectionHasIssue[index],
                 ),
@@ -1390,6 +1527,16 @@ function InspectionForm({
             <View style={wizardStyles.workList}>
               {step === 0 && (
                 <>
+                  <Text>
+                    Chỉ số công tơ điện:{' '}
+                    {confirmedElectricity
+                      ? formatMeterReading(confirmedElectricity.value, 'kWh')
+                      : 'Chưa ghi'}
+                  </Text>
+                  <Text>
+                    Chỉ số công tơ nước:{' '}
+                    {confirmedWater ? formatMeterReading(confirmedWater.value, 'm³') : 'Chưa ghi'}
+                  </Text>
                   {!meterReady && !meterProvisionError && (
                     <Text variant="bodySmall" style={ui.muted}>
                       Đang chuẩn bị nhiệm vụ chốt công tơ điện và nước…
@@ -1430,7 +1577,7 @@ function InspectionForm({
                   {workEntry(
                     'general',
                     'Hiện trạng chung',
-                    '',
+                    confirmedValues.roomCondition?.trim() || '',
                     generalCompleted ? 'Đã lưu' : 'Chưa kiểm tra',
                     () => setActiveItem('general'),
                     generalCompleted,
@@ -1441,13 +1588,13 @@ function InspectionForm({
                     return workEntry(
                       code,
                       label,
-                      '',
+                      confirmedValues[`room.${code}.notes`]?.trim() || '',
                       done
                         ? status === 'Issue'
-                          ? 'Có vấn đề · đã lưu'
+                          ? 'Có vấn đề'
                           : status === 'NotApplicable'
-                            ? 'Không áp dụng · đã lưu'
-                            : 'Đã lưu'
+                            ? 'Không áp dụng'
+                            : 'Đạt'
                         : 'Chưa kiểm tra',
                       () => setActiveItem(`room:${code}`),
                       done,
@@ -1471,7 +1618,9 @@ function InspectionForm({
                     return workEntry(
                       asset.id,
                       asset.name,
-                      '',
+                      expectedAssetQuantity(asset) == null
+                        ? ''
+                        : `Dự kiến ${expectedAssetQuantity(asset)} · Thực tế ${current?.observedQuantity ?? 'chưa ghi'}`,
                       checked
                         ? assetIssue(asset, current?.condition ?? '', current?.observedQuantity)
                           ? 'Có vấn đề'
@@ -1490,7 +1639,7 @@ function InspectionForm({
                 workEntry(
                   'keys',
                   'Chìa khóa thu lại',
-                  '',
+                  keysCompleted ? `${confirmedKeyCount} chìa khóa` : '',
                   keysCompleted ? (keyCountChanged ? 'Có vấn đề' : 'Đã lưu') : 'Chưa hoàn tất',
                   () => setActiveItem('keys'),
                   keysCompleted,
@@ -1502,6 +1651,10 @@ function InspectionForm({
       )}
       {!isSubmitted && step === null && (
         <View style={wizardStyles.section}>
+          <Text variant="titleMedium">Hoàn thành nhiệm vụ kiểm tra</Text>
+          {!completedSteps.every(Boolean) && (
+            <Text style={ui.muted}>{recordedSteps}/4 mục đã hoàn tất.</Text>
+          )}
           <Action
             disabled={busy || !!activeItem || !editable || !completedSteps.every(Boolean)}
             onPress={() => void submit()}
@@ -1510,7 +1663,7 @@ function InspectionForm({
           </Action>
         </View>
       )}
-      {isSubmitted && <Text style={ui.green}>Đã gửi kết quả kiểm tra.</Text>}
+      {isSubmitted && <Text style={ui.green}>Đã gửi kết quả kiểm tra cho chủ trọ xem xét.</Text>}
       <Modal
         visible={!!activeItem && !isSubmitted}
         transparent
@@ -1529,7 +1682,7 @@ function InspectionForm({
                 <Text variant="titleMedium" style={wizardStyles.rowTitle}>
                   {modalTitle}
                 </Text>
-                <Button mode="text" disabled={busy} onPress={closeInspectionItem}>
+                <Button mode="text" disabled={busy || meterBusy} onPress={closeInspectionItem}>
                   Đóng
                 </Button>
               </Row>
@@ -1543,18 +1696,28 @@ function InspectionForm({
                 ]}
                 keyboardShouldPersistTaps="handled"
               >
+                {!!error && (
+                  <Text accessibilityRole="alert" style={ui.red}>
+                    {error}
+                  </Text>
+                )}
                 {activeItem === 'meter' && meterTask && (
                   <MeterTaskScreen
                     embedded
                     key={meterTask.id}
                     taskId={meterTask.id}
-                    onReturn={() => void finishMeterTask(meterTask)}
+                    onBusyChange={setMeterBusy}
+                    onReturn={() => {
+                      setMeterBusy(false);
+                      void finishMeterTask(meterTask);
+                    }}
                   />
                 )}
                 {activeItem === 'general' && (
                   <>
                     <Input
-                      label="Ghi chú"
+                      label="Ghi chú (không bắt buộc)"
+                      error={fieldErrors.notes}
                       value={values.roomCondition ?? ''}
                       onChange={(value) => set('roomCondition', value)}
                       multiline
@@ -1575,40 +1738,49 @@ function InspectionForm({
                         : 'Chưa có ghi nhận'}
                       {openingRoomCheck?.notes ? ` · ${openingRoomCheck.notes}` : ''}
                     </Text>
-                    <Text variant="labelMedium">Tình trạng · {selectedRoomCheck.label}</Text>
-                    {compactPhone ? (
-                      <View style={wizardStyles.section}>
-                        {statuses.map((status) => (
-                          <RadioButton.Item
-                            key={status.id}
-                            label={status.label}
-                            value={status.id}
-                            status={
-                              values[`room.${selectedRoomCode}.status`] === status.id
-                                ? 'checked'
-                                : 'unchecked'
-                            }
-                            onPress={() => set(`room.${selectedRoomCode}.status`, status.id)}
-                            disabled={busy || !editable}
-                            mode="android"
-                            color={colors.blue}
-                          />
-                        ))}
-                      </View>
-                    ) : (
-                      <SegmentedButtons
-                        value={values[`room.${selectedRoomCode}.status`] ?? ''}
-                        onValueChange={(status) => set(`room.${selectedRoomCode}.status`, status)}
-                        density="small"
-                        buttons={statuses.map((status) => ({
-                          value: status.id,
-                          label: status.label,
-                          disabled: busy || !editable,
-                        }))}
-                      />
-                    )}
+                    <View testID="move-out-status-field" style={wizardStyles.conditionField}>
+                      <Text variant="labelMedium">Tình trạng · {selectedRoomCheck.label}</Text>
+                      {compactPhone ? (
+                        <View style={wizardStyles.conditionOptions}>
+                          {statuses.map((status) => (
+                            <RadioButton.Item
+                              key={status.id}
+                              label={status.label}
+                              value={status.id}
+                              status={
+                                values[`room.${selectedRoomCode}.status`] === status.id
+                                  ? 'checked'
+                                  : 'unchecked'
+                              }
+                              onPress={() => set(`room.${selectedRoomCode}.status`, status.id)}
+                              disabled={busy || !editable}
+                              mode="android"
+                              color={colors.blue}
+                              style={[
+                                wizardStyles.conditionOption,
+                                values[`room.${selectedRoomCode}.status`] === status.id &&
+                                  wizardStyles.conditionSelected,
+                              ]}
+                            />
+                          ))}
+                        </View>
+                      ) : (
+                        <SegmentedButtons
+                          value={values[`room.${selectedRoomCode}.status`] ?? ''}
+                          onValueChange={(status) => set(`room.${selectedRoomCode}.status`, status)}
+                          density="small"
+                          buttons={statuses.map((status) => ({
+                            value: status.id,
+                            label: status.label,
+                            disabled: busy || !editable,
+                          }))}
+                        />
+                      )}
+                      {inlineError('status')}
+                    </View>
                     <Input
                       label="Ghi chú (không bắt buộc)"
+                      error={fieldErrors.notes}
                       value={values[`room.${selectedRoomCode}.notes`] ?? ''}
                       onChange={(value) => set(`room.${selectedRoomCode}.notes`, value)}
                       disabled={busy || !editable}
@@ -1635,6 +1807,7 @@ function InspectionForm({
                         </Text>
                         <Input
                           label="Số lượng lúc trả"
+                          error={fieldErrors.quantity}
                           value={values[`${selectedAsset.id}.observedQuantity`] ?? ''}
                           onChange={(value) => set(`${selectedAsset.id}.observedQuantity`, value)}
                           numeric
@@ -1642,18 +1815,22 @@ function InspectionForm({
                         />
                       </>
                     )}
-                    <Text variant="labelMedium">Tình trạng hiện tại</Text>
-                    <SegmentedButtons
-                      density="small"
-                      value={values[`asset-${selectedAsset.id}`] ?? ''}
-                      onValueChange={(value) => set(`asset-${selectedAsset.id}`, value)}
-                      buttons={assetStatuses.map((status) => ({
-                        ...status,
-                        disabled: busy || !editable,
-                      }))}
-                    />
+                    <View testID="move-out-status-field" style={wizardStyles.conditionField}>
+                      <Text variant="labelMedium">Tình trạng hiện tại</Text>
+                      <SegmentedButtons
+                        density="small"
+                        value={values[`asset-${selectedAsset.id}`] ?? ''}
+                        onValueChange={(value) => set(`asset-${selectedAsset.id}`, value)}
+                        buttons={assetStatuses.map((status) => ({
+                          ...status,
+                          disabled: busy || !editable,
+                        }))}
+                      />
+                      {inlineError('status')}
+                    </View>
                     <Input
                       label="Ghi chú (không bắt buộc)"
+                      error={fieldErrors.notes}
                       value={values[`${selectedAsset.id}.notes`] ?? ''}
                       onChange={(value) => set(`${selectedAsset.id}.notes`, value)}
                       multiline
@@ -1669,6 +1846,7 @@ function InspectionForm({
                     </Text>
                     <Input
                       label="Số chìa khóa lúc trả"
+                      error={fieldErrors.quantity}
                       value={keyCount}
                       onChange={(value) => set('keyQuantity', value)}
                       numeric
@@ -1676,6 +1854,7 @@ function InspectionForm({
                     />
                     <Input
                       label="Ghi chú chìa khóa (nếu có)"
+                      error={fieldErrors.notes}
                       multiline
                       value={values.keyNotes ?? ''}
                       onChange={(value) => set('keyNotes', value)}
@@ -1683,11 +1862,6 @@ function InspectionForm({
                     />
                     {photoSection('keys', 'Ảnh chìa khóa thu lại')}
                   </>
-                )}
-                {!!error && (
-                  <Text accessibilityRole="alert" style={ui.red}>
-                    {error}
-                  </Text>
                 )}
                 {!!notice && (
                   <Text accessibilityRole="status" style={ui.green}>
@@ -1707,7 +1881,7 @@ function InspectionForm({
                         .catch(() => undefined)
                         .finally(() => bytes.fill(0));
                     } catch {
-                      setError('Không tạo được ảnh mẫu DEV. Hãy thử lại trên web local.');
+                      setPhotoError('Không tạo được ảnh mẫu DEV. Hãy thử lại trên web local.');
                     }
                   }}
                 />
@@ -1735,6 +1909,7 @@ function InspectionForm({
               </View>
             )}
           </View>
+          {activeItem === 'meter' && (meterBusy || busy) && <MeterProcessingOverlay />}
         </KeyboardAvoidingView>
       </Modal>
     </Box>

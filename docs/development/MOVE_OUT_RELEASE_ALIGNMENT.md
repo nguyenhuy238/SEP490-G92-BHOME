@@ -1,5 +1,7 @@
 # Tách bàn giao vật lý khỏi nghĩa vụ tài chính
 
+Luồng mở yêu cầu và xác định người bàn giao cuối áp dụng [quyết định chấm dứt cá nhân ngày 29/11/2026](PERSONAL_TERMINATION_DECISION_2026-11-29.md): báo trước 30 ngày, không đồng thuận chung cả phòng, chỉ người cuối thực hiện bàn giao vật lý.
+
 Nguồn thay đổi được duyệt: BR-19/23/25 thay yêu cầu cũ “hết nợ/hoàn cọc mới trả phòng”; BR-24 giữ Tenant-only early request, Owner expiry/nonrenewal. ContractService hiện đã chặn Owner early termination; không tạo lại quyền này.
 
 Slice: xác nhận inspection + final readings/evidence + Owner review → Complete physical move-out dù settlement còn Pending; Room Available chỉ khi không còn occupancy Active khác; đóng residence của đúng Contract và xóa current-room link của người thực sự rời khi không có occupancy còn hiệu lực khác. InvoiceRecipient, bank allocations, signed contracts, residence evidence và debt/refund history giữ nguyên. Refund/settlement tiếp tục trên Contract Terminated, không coi bàn giao là đã thanh toán.

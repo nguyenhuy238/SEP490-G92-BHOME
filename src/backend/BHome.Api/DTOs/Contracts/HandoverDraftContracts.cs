@@ -43,7 +43,8 @@ public sealed record HandoverInspectedAsset(Guid Id, string Name, int ExpectedQu
 // The task's initial inventory token distinguishes an actual change of room
 // assets from an obsolete draft.assets copy or draft.inventoryToken.
 public sealed record HandoverCompletedInventory(string SourceToken, DateTimeOffset CompletedAt,
-    HandoverInspectedAsset[] Items, IReadOnlyDictionary<Guid, DateTimeOffset?> LatestEvidenceAt);
+    HandoverInspectedAsset[] Items, IReadOnlyDictionary<Guid, DateTimeOffset?> LatestEvidenceAt,
+    Guid[]? RecheckedItemIds = null);
 
 public sealed record HandoverDraftState(
     int Version, string Status, string ContractSnapshotHash, DateTimeOffset CreatedAt,
@@ -132,8 +133,9 @@ public sealed record HandoverDraftTenantSessionSign(int Version, bool Consent,
 
 public interface IHandoverDraftRepository
 {
+    Task<IReadOnlyList<ContractChoice>> RoomsAsync(Guid locationId, CancellationToken token);
     Task<HandoverInboxPage> ListAsync(int page, int pageSize, Guid? locationId,
-        string? status, string roomSearch, CancellationToken token);
+        string? status, string roomSearch, CancellationToken token, Guid? roomId = null, string? stage = null);
     Task<HandoverDraftState?> GetAsync(Guid contractId, CancellationToken token);
     Task<bool> ReplaceAsync(Guid contractId, int previousVersion, HandoverDraftState next,
         CancellationToken token);

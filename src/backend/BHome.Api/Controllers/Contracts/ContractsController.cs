@@ -22,14 +22,24 @@ public sealed class ContractsController(ContractService service, ContractExpiryS
     [HttpGet("handovers"), Authorize(Roles = Roles.Owner)]
     public Task<HandoverInboxPage> HandoverInbox(CancellationToken t, [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20, [FromQuery] Guid? locationId = null,
-        [FromQuery] string? status = null, [FromQuery] string? room = null)
-        => service.ListHandoverInboxAsync(page, pageSize, locationId, status, room, t);
+        [FromQuery] string? status = null, [FromQuery] string? room = null,
+        [FromQuery] Guid? roomId = null, [FromQuery] string? stage = null)
+        => service.ListHandoverInboxAsync(page, pageSize, locationId, status, room, t, roomId, stage);
 
     [HttpGet("move-out-inbox"), Authorize(Roles = Roles.Owner)]
     public Task<OwnerMoveOutInboxPage> MoveOutInbox(CancellationToken t, [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20, [FromQuery] Guid? locationId = null,
-        [FromQuery] string? status = null, [FromQuery] string? room = null) =>
-        service.OwnerMoveOutInboxAsync(page, pageSize, locationId, status, room, t);
+        [FromQuery] string? status = null, [FromQuery] string? room = null,
+        [FromQuery] Guid? roomId = null, [FromQuery] string? stage = null) =>
+        service.OwnerMoveOutInboxAsync(page, pageSize, locationId, status, room, t, roomId, stage);
+
+    [HttpGet("handovers/rooms"), Authorize(Roles = Roles.Owner)]
+    public Task<IReadOnlyList<ContractChoice>> HandoverRooms([FromQuery] Guid locationId, CancellationToken t) =>
+        service.HandoverInboxRoomsAsync(locationId, t);
+
+    [HttpGet("move-out-inbox/rooms"), Authorize(Roles = Roles.Owner)]
+    public Task<IReadOnlyList<ContractChoice>> MoveOutRooms([FromQuery] Guid locationId, CancellationToken t) =>
+        service.MoveOutInboxRoomsAsync(locationId, t);
 
     [HttpGet("configuration")]
     public Task<ContractWorkflowConfiguration> Configuration(CancellationToken t) => service.ConfigurationAsync(t);
@@ -228,6 +238,8 @@ public sealed class ContractsController(ContractService service, ContractExpiryS
     public Task<MoveOutView> ForcedMoveOut(Guid id, TerminationInput input, CancellationToken t) => service.RequestForcedMoveOutAsync(id, input, Key(), t);
     [HttpPost("{id:guid}/expiry-move-out"), Authorize(Roles = Roles.Owner)]
     public Task<MoveOutView> Expiry(Guid id, TerminationInput x, CancellationToken t) => service.RequestTerminationAsync(id, x, Key(), true, t);
+    [HttpPost("{id:guid}/owner-move-out"), Authorize(Roles = Roles.Owner)]
+    public Task<MoveOutView> OwnerMoveOut(Guid id, TerminationInput x, CancellationToken t) => service.RequestOwnerMoveOutAsync(id, x, Key(), t);
     [HttpGet("{id:guid}/move-out")]
     public Task<MoveOutView> MoveOut(Guid id, CancellationToken t) => service.GetMoveOutAsync(id, t);
     [HttpPost("{id:guid}/move-out/approve"), Authorize(Roles = Roles.Owner)]

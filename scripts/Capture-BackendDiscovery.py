@@ -8,13 +8,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def capture(output, dotnet):
+def capture(output, dotnet, kind='all'):
     output.mkdir(parents=True, exist_ok=False)
     solution = ROOT / 'src/backend/BHome.CI.slnf'
     projects = json.loads(solution.read_text(encoding='utf-8'))['solution']['projects']
     discovered = {}
     for relative in projects:
         project = (solution.parent / relative.replace('\\', '/')).resolve()
+        integration = project.stem == 'BHome.IntegrationTests'
+        if (kind == 'unit' and integration) or (kind == 'integration' and not integration):
+            continue
         result = subprocess.run([
             dotnet, 'test', str(project), '-c', 'Release', '--no-build',
             '--settings', str(ROOT / 'tests/backend/ci.runsettings'), '--list-tests',
@@ -36,5 +39,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--dotnet', default='dotnet')
+    parser.add_argument('--kind', choices=['all', 'unit', 'integration'], default='all')
     args = parser.parse_args()
-    capture(args.output.resolve(), args.dotnet)
+    capture(args.output.resolve(), args.dotnet, args.kind)

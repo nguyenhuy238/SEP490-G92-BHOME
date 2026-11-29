@@ -73,7 +73,7 @@ internal sealed class ContractHandoverRepository(BHomePersistenceContext db, IOp
     public async Task EnsureMoveOutTaskAsync(Contract contract, ContractMoveOut moveOut, Guid actor, DateTimeOffset now, CancellationToken t)
     {
         if (db is not BHome.Infrastructure.Persistence.Compact24.Compact24DbContext) return;
-        if (moveOut.ContractId != contract.Id || moveOut.Status is MoveOutStatus.Requested or MoveOutStatus.AwaitingConsent or MoveOutStatus.Rejected)
+        if (moveOut.ContractId != contract.Id || moveOut.Status is MoveOutStatus.Requested or MoveOutStatus.AwaitingConsent or MoveOutStatus.Rejected or MoveOutStatus.Completed || moveOut.PendingReason == ContractService.PersonalTerminationScheduled)
             throw ContractException.Conflict("move_out_not_approved");
         var id = ContractHandoverTaskIds.MoveOut(contract.Id);
         if (await FindTaskAsync(id, t) is not null) return;
@@ -91,6 +91,7 @@ internal sealed class ContractHandoverRepository(BHomePersistenceContext db, IOp
             TaskPriority = OperationalTaskPriority.Normal,
             MeterStatus = MeterTaskStatus.Assigned,
             ReadingDate = moveOut.ProposedDate,
+            DueAt = new DateTimeOffset(moveOut.ProposedDate.AddDays(1).ToDateTime(new TimeOnly(23, 59, 59)), TimeSpan.FromHours(7)).ToUniversalTime(),
             EvidenceRequired = false
         };
         await WriteTaskAsync(task, true, new OperationalTaskHistory
@@ -110,6 +111,34 @@ internal sealed class ContractHandoverRepository(BHomePersistenceContext db, IOp
                 EventId = id,
                 Event = "MoveOutAssigned"
             }, t);
+    }
+    public async Task<bool> CancelUnstartedMoveOutTaskAsync(Guid contractId, Guid actor, DateTimeOffset now, CancellationToken t)
+    {
+        if (db is not Compact24DbContext) return true;
+        var task = await FindTaskAsync(ContractHandoverTaskIds.MoveOut(contractId), t);
+        if (task is null || task.MeterStatus == MeterTaskStatus.Cancelled) return true;
+        if (task.MeterStatus != MeterTaskStatus.Assigned) return false;
+        task.MeterStatus = MeterTaskStatus.Cancelled;
+        task.Version++;
+        await WriteTaskAsync(task, false, new OperationalTaskHistory
+        {
+            TaskId = task.Id,
+            ActorId = actor,
+            Action = "MoveOutNoLongerLastLease",
+            OccurredAt = now,
+            TaskVersion = task.Version,
+            Note = "Phòng vẫn còn hợp đồng thuê khác."
+        }, t);
+        return true;
+    }
+    public async Task<bool> CanStartMoveOutTaskAsync(Guid contractId, CancellationToken t)
+    {
+        if (db is not Compact24DbContext compact) return true;
+        var move = await NativeContractMoveOutPersistence.MoveAsync(compact, contractId, t);
+        if (move is null || move.Status != MoveOutStatus.Approved || move.PendingReason == ContractService.PersonalTerminationScheduled) return false;
+        return !await compact.Set<Contract>().AnyAsync(c => c.Id != contractId && c.Status == ContractStatus.Active &&
+            (c.ContractType == ContractKind.Main || c.ContractType == ContractKind.Renewal) &&
+            compact.Set<Contract>().Any(target => target.Id == contractId && target.RoomId == c.RoomId), t);
     }
     private async Task<OperationalTask> MoveOutTaskAsync(Guid contractId, CancellationToken t) =>
         await FindTaskAsync(ContractHandoverTaskIds.MoveOut(contractId), t) is { Kind: OperationalTaskKind.AdHoc } task &&
@@ -197,14 +226,15 @@ internal sealed class ContractHandoverRepository(BHomePersistenceContext db, IOp
             : null;
         if (inventoryTask is not null && (inventoryTask.Kind != OperationalTaskKind.MoveInInventory || inventoryTask.ContractId != contractId)) inventoryTask = null;
         return new HandoverMoveInTask(task.Id, task.MeterStatus.ToString(), task.Version,
-            task.MeterStatus == MeterTaskStatus.InProgress && isResponsibleStaff,
+            task.MeterStatus == MeterTaskStatus.InProgress && isResponsibleStaff &&
+            await db.Set<Contract>().AnyAsync(c => c.Id == contractId && c.Status == ContractStatus.Active, t),
             inventoryTask?.Id, inventoryTask?.MeterStatus.ToString());
     }
     public async Task EnsureMoveInTaskAsync(Contract c, Guid actor, DateTimeOffset now, CancellationToken t)
     {
         if (db is not BHome.Infrastructure.Persistence.Compact24.Compact24DbContext) return;
         if (c.Kind != ContractKind.Main || c.PreviousContractId is not null ||
-            c.Status is ContractStatus.Cancelled or ContractStatus.Terminated or ContractStatus.Expired or ContractStatus.Superseded) return;
+            c.Status != ContractStatus.Active || c.Room.Status != RoomStatus.Occupied) return;
         if (!await PrepareRoomMoveInAsync(c, actor, now, t)) return;
         var id = ContractHandoverTaskIds.MoveIn(c.Id);
         var prior = await FindTaskAsync(id, t);
@@ -308,13 +338,11 @@ internal sealed class ContractHandoverRepository(BHomePersistenceContext db, IOp
             if (await IsPristineMoveInAsync(contractId, all.Where(x => x.ContractId == contractId).ToArray(), t))
                 pristine.Add(task.Id);
         }
-        // Existing inspected/signed history wins; otherwise keep the first
-        // task of an occupied contract, then the first planned task. If a
-        // different pending draft won the race but has no progress, promote
-        // the actual activated contract so its initial readings can be saved.
-        var canonical = main.FirstOrDefault(x => !pristine.Contains(x.Id)) ??
-            main.FirstOrDefault(x => occupiedRoots.Contains(x.ContractId!.Value)) ??
-            (c.Status == ContractStatus.Active ? null : main.FirstOrDefault());
+        // Only an actual occupancy can own the physical handover. Preserve
+        // premature tasks with evidence, but do not let them block activation.
+        var occupiedTasks = main.Where(x => occupiedRoots.Contains(x.ContractId!.Value)).ToArray();
+        var canonical = occupiedTasks.FirstOrDefault(x => !pristine.Contains(x.Id)) ??
+            occupiedTasks.FirstOrDefault();
         var canonicalId = canonical?.ContractId ?? c.Id;
         var occupiedIds = occupiedRoots.ToArray();
         var historical = await db.Database.SqlQuery<Guid>($"""
@@ -404,7 +432,7 @@ internal sealed class ContractHandoverRepository(BHomePersistenceContext db, IOp
             throw ContractException.Conflict("move_in_baselines_unavailable");
         var contract = await NativeContractSnapshot.LoadAsync(NativeDb, contractId, t);
         if (contract is null || contract.Kind != ContractKind.Main || contract.PreviousContractId != null ||
-            contract.Status is ContractStatus.Cancelled or ContractStatus.Terminated or ContractStatus.Expired or ContractStatus.Superseded)
+            (contract.Status != ContractStatus.Active || contract.Room.Status != RoomStatus.Occupied))
             throw ContractException.Conflict("main_move_in_handover_required");
         var date = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(now, "Asia/Ho_Chi_Minh").DateTime);
         var responsible = await tasks.ResponsibilityAsync(contract.Room.LocationId, date, t);
@@ -576,7 +604,7 @@ internal sealed class ContractHandoverRepository(BHomePersistenceContext db, IOp
             return new HandoverCompletedInventory(snapshot.SourceToken, task.CompletedAt.Value,
                 snapshot.Items.Select(item => new HandoverInspectedAsset(item.Id, item.Name,
                     item.ExpectedQuantity, item.ActualQuantity!.Value, item.Condition!, item.Notes)).ToArray(),
-                latestEvidence);
+                latestEvidence, snapshot.RecheckedItemIds);
         }
         catch (JsonException) { return null; }
     }
@@ -618,7 +646,8 @@ internal sealed class ContractHandoverRepository(BHomePersistenceContext db, IOp
         inventoryTask.MoveInInventoryJson = JsonSerializer.Serialize(source! with
         {
             ReinspectionItemIds = selectedAssetIds,
-            ReinspectionRequestedAt = now
+            ReinspectionRequestedAt = now,
+            RecheckedItemIds = []
         });
         inventoryTask.Version++;
         await WriteTaskAsync(inventoryTask, false, new OperationalTaskHistory

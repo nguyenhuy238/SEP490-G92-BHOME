@@ -20,14 +20,10 @@ using Native = BHome.Domain.Entities;
 namespace BHome.Infrastructure.Contracts;
 
 internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<ContractRepository> logger,
-    ISetupWorkspaceStore? setup = null, IContractHandoverRepository? handoverTasks = null, TimeProvider? clock = null,
+    ISetupWorkspaceStore? setup = null,
     IIdentityProtection? identityProtection = null, NativeContractSidecars? sidecars = null) : IContractRepository
 {
     private const int ContractAdvisoryLockTimeoutSeconds = 90;
-
-    // Sidecar Draft initialization is deliberately attached to persistence, not to
-    // any particular contract-creation API (direct draft, Holding conversion, etc.).
-    private readonly Dictionary<Guid, Contract> handoverDraftCandidates = new();
     private readonly List<ContractDocumentFile> pendingDocuments = [];
     private readonly List<ContractOperation> pendingOperations = [];
     private readonly List<SecurityAuditEvent> pendingAudit = [];
@@ -375,8 +371,26 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
         int Status, DateOnly ProposedDate, DateTimeOffset? ScheduledAt, int Version);
     private sealed record InboxRow(Guid ContractId, string RoomNumber, Guid LocationId, string LocationName,
         int Status, DateOnly ProposedDate, DateTimeOffset? InspectedAt, string? OwnerDecision);
+    public async Task<IReadOnlyList<ContractChoice>> MoveOutInboxRoomsAsync(Guid locationId, CancellationToken t)
+    {
+        if (db is Compact24DbContext)
+            return await db.Database.SqlQuery<ContractChoice>($"""
+                SELECT DISTINCT r.id AS "Id", r.room_number AS "Label"
+                FROM contracts c JOIN rooms r ON r.id=c.room_id
+                WHERE r.location_id={locationId} AND c.contract_type IN ('MAIN','RENEWAL','HOLDING','ADDENDUM')
+                    AND jsonb_typeof(c.move_out->'current')='object'
+                ORDER BY "Label", "Id"
+                """).ToArrayAsync(t);
+        var rows = await (from move in db.Set<ContractMoveOut>().AsNoTracking()
+                          join contract in db.Set<Contract>().AsNoTracking() on move.ContractId equals contract.Id
+                          where contract.Room.LocationId == locationId
+                          select new { contract.RoomId, contract.Room.RoomNumber })
+            .Distinct().OrderBy(room => room.RoomNumber).ThenBy(room => room.RoomId).ToArrayAsync(t);
+        return rows.Select(room => new ContractChoice(room.RoomId, room.RoomNumber)).ToArray();
+    }
     public async Task<OwnerMoveOutInboxPage> OwnerMoveOutInboxAsync(int page, int pageSize,
-        Guid? locationId, MoveOutStatus? status, string? room, CancellationToken t)
+        Guid? locationId, MoveOutStatus? status, string? room, CancellationToken t,
+        Guid? roomId = null, string? stage = null)
     {
         InboxRow[] rows;
         int total;
@@ -392,8 +406,39 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
                 CROSS JOIN LATERAL (SELECT c.move_out->'current' AS m) s
                 LEFT JOIN LATERAL (SELECT value AS i FROM jsonb_array_elements(COALESCE(c.move_out->'inspections','[]'::jsonb))
                     ORDER BY (value->>'version')::int DESC LIMIT 1) inspection ON true
+                LEFT JOIN LATERAL (
+                    SELECT entry.value FROM jsonb_array_elements(c.history) WITH ORDINALITY entry(value, position)
+                    WHERE entry.value->>'recordType'='MoveOutChargeProposalV1' ORDER BY entry.position DESC LIMIT 1
+                ) proposal ON true
+                LEFT JOIN LATERAL (
+                    SELECT entry.value FROM jsonb_array_elements(c.history) WITH ORDINALITY entry(value, position)
+                    WHERE entry.value->>'recordType'='MoveOutChargeProposalFeedbackV1'
+                        AND entry.value->'state'->>'proposalId'=proposal.value->'state'->>'id'
+                    ORDER BY entry.position DESC LIMIT 1
+                ) feedback ON true
+                LEFT JOIN LATERAL (
+                    SELECT entry.value FROM jsonb_array_elements(c.history) WITH ORDINALITY entry(value, position)
+                    WHERE entry.value->>'recordType'='MoveOutChargeProposalSettlementV1'
+                        AND entry.value->'state'->>'proposalId'=proposal.value->'state'->>'id'
+                        AND entry.value->'state'->>'feedbackId'=feedback.value->'state'->>'id'
+                    ORDER BY entry.position DESC LIMIT 1
+                ) resolution ON true
+                CROSS JOIN LATERAL (SELECT COALESCE(proposal.value IS NOT NULL AND (feedback.value IS NULL OR
+                    (feedback.value->'state'->>'confirmed'='true' AND (
+                        COALESCE(resolution.value->'state'->'settlement'->>'status',feedback.value->'state'->'settlement'->>'status')='Payable'
+                        OR (COALESCE(resolution.value->'state'->'settlement'->>'status',feedback.value->'state'->'settlement'->>'status')='RefundEligible'
+                            AND NOT EXISTS (SELECT 1 FROM refund_requests rr WHERE rr.source_deposit_contract_id=c.id AND rr.status IN ('REQUESTED','APPROVED','COMPLETED')))
+                    ))),false) AS tenant) pending
                 WHERE c.contract_type IN ('MAIN','RENEWAL','HOLDING','ADDENDUM') AND jsonb_typeof(m)='object'
-                    AND (m->>'status')::int<>{(int)MoveOutStatus.AwaitingConsent}
+                    AND (CAST({roomId} AS uuid) IS NULL OR r.id={roomId})
+                    AND (CAST({stage} AS text) IS NULL OR CASE CAST({stage} AS text)
+                        WHEN 'Staff' THEN (m->>'status')::int={(int)MoveOutStatus.Approved}
+                        WHEN 'Completed' THEN (m->>'status')::int={(int)MoveOutStatus.Completed}
+                        WHEN 'Tenant' THEN (m->>'status')::int={(int)MoveOutStatus.AwaitingConsent} OR
+                            ((m->>'status')::int IN ({(int)MoveOutStatus.Inspected},{(int)MoveOutStatus.PendingSettlement}) AND pending.tenant)
+                        WHEN 'Owner' THEN (m->>'status')::int IN ({(int)MoveOutStatus.Requested},{(int)MoveOutStatus.Settled}) OR
+                            ((m->>'status')::int IN ({(int)MoveOutStatus.Inspected},{(int)MoveOutStatus.PendingSettlement}) AND NOT pending.tenant)
+                        ELSE false END)
                     AND (CAST({requestedStatus} AS integer) IS NULL OR (m->>'status')::int={requestedStatus})
                     AND (CAST({locationId} AS uuid) IS NULL OR r.location_id={locationId})
                     AND (CAST({pattern} AS text) IS NULL OR r.room_number ILIKE {pattern})
@@ -404,10 +449,16 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
         }
         else
         {
-            var moves = db.Set<ContractMoveOut>().AsNoTracking().Where(move => move.Status != MoveOutStatus.AwaitingConsent);
+            var moves = db.Set<ContractMoveOut>().AsNoTracking().AsQueryable();
+            if (stage == "Staff") moves = moves.Where(move => move.Status == MoveOutStatus.Approved);
+            else if (stage == "Completed") moves = moves.Where(move => move.Status == MoveOutStatus.Completed);
+            else if (stage == "Tenant") moves = moves.Where(move => move.Status == MoveOutStatus.AwaitingConsent);
+            else if (stage == "Owner") moves = moves.Where(move => move.Status == MoveOutStatus.Requested || move.Status == MoveOutStatus.Settled ||
+                move.Status == MoveOutStatus.Inspected || move.Status == MoveOutStatus.PendingSettlement);
             if (status is { } state) moves = moves.Where(move => move.Status == state);
             var contracts = db.Set<Contract>().AsNoTracking().AsQueryable();
             if (locationId is { } location) contracts = contracts.Where(c => c.Room.LocationId == location);
+            if (roomId is { } exactRoom) contracts = contracts.Where(c => c.RoomId == exactRoom);
             if (!string.IsNullOrWhiteSpace(room)) contracts = contracts.Where(c => EF.Functions.ILike(c.Room.RoomNumber, "%" + room + "%"));
             var query = from move in moves
                         join contract in contracts on move.ContractId equals contract.Id
@@ -490,7 +541,6 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
         // Order: payment ledger -> Location advisory -> Room row. Property and Invoice start at
         // Location and never acquire the ledger afterward. Re-read domain state only after locking.
         db.ChangeTracker.Clear();
-        handoverDraftCandidates.Clear();
         pendingDocuments.Clear();
         pendingOperations.Clear();
         pendingAudit.Clear();
@@ -527,20 +577,6 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
             }
             var value = await work();
             await FlushAsync(t);
-            if (db is BHome.Infrastructure.Persistence.Compact24.Compact24DbContext)
-                foreach (var c in handoverDraftCandidates.Values)
-                {
-                    // Creation and activation use the same room-cycle decision
-                    // under this transaction's Location/Room locks. The service
-                    // initializes preparation only for the canonical physical job.
-                    if (handoverTasks is not null)
-                    {
-                        var loaded = await FindAsync(c.Id, t) ?? throw ContractException.Missing();
-                        await handoverTasks.EnsureMoveInTaskAsync(loaded, c.OwnerSignerId,
-                            (clock ?? TimeProvider.System).BusinessUtcNow(), t);
-                    }
-                }
-            if (handoverDraftCandidates.Count != 0) await FlushAsync(t);
             await transaction.CommitAsync(t); return value;
         }
         catch (DbUpdateConcurrencyException)
@@ -797,7 +833,6 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
                 if (entity is Contract root)
                 {
                     mutation.Add(root);
-                    if (root.Kind == ContractKind.Main && root.PreviousContractId is null) handoverDraftCandidates[root.Id] = root;
                     return;
                 }
                 if (entity is ContractSigning signature) { mutation.Add(signature); return; }
@@ -806,8 +841,6 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
             }
         }
         db.Add(entity);
-        if (entity is Contract { Kind: ContractKind.Main, PreviousContractId: null } c)
-            handoverDraftCandidates[c.Id] = c;
     }
     public async Task<IReadOnlyList<ContractOccupantView>> OccupantsAsync(Guid contractId, CancellationToken t)
     {

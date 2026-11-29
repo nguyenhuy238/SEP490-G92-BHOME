@@ -28,6 +28,8 @@ internal sealed class CaptureScope(BHomePersistenceContext db, ICurrentUser user
     public IQueryable<Room> VisibleRooms => db.Set<Room>().Where(r => VisibleLocations.Any(l => l.Id == r.LocationId));
     public IQueryable<OperationalTask> VisibleTasks => db.Set<OperationalTask>()
         .Where(t => t.Kind == BHome.Domain.StaffOperations.OperationalTaskKind.MeterReading && VisibleRooms.Any(r => r.Id == t.Meter.RoomId) &&
+            (t.Purpose != ReadingPurpose.Initial || t.ContractId == null || t.MeterStatus == MeterTaskStatus.Completed ||
+                db.Set<Contract>().Any(c => c.Id == t.ContractId && c.Status == ContractStatus.Active)) &&
             (t.Purpose == ReadingPurpose.Periodic || t.AutomationPlanId == null || user.IsInRole(Roles.Owner) || t.AssignedStaffUserId == UserId));
     internal IQueryable<BHome.Domain.Locations.Location> NativeLocations
     {
@@ -54,6 +56,8 @@ internal sealed class CaptureScope(BHomePersistenceContext db, ICurrentUser user
             var compact = (Compact24DbContext)db;
             return compact.Set<BHome.Domain.Billing.OperationalTask>().FromSqlInterpolated($"""
                 SELECT * FROM operational_tasks WHERE task_type='METER_READ' AND
+                (COALESCE((task_data->'state'->>'purpose')::int,-1)<>0 OR contract_id IS NULL OR status='2' OR
+                    EXISTS(SELECT 1 FROM contracts c WHERE c.id=operational_tasks.contract_id AND c.status={(short)ContractStatus.Active})) AND
                 ((task_data->'state'->>'purpose')::int=1 OR task_data->'state'->>'automationPlanId' IS NULL OR {owner} OR assigned_user_id={UserId})
                 """).AsNoTracking().Where(t => compact.Set<BHome.Domain.Billing.Meter>().Any(m => m.Id == t.MeterId && NativeRooms.Any(r => r.Id == m.RoomId)));
         }
@@ -99,6 +103,23 @@ internal sealed class CaptureScope(BHomePersistenceContext db, ICurrentUser user
     }
     internal Task<MeterEvidence?> LockEvidenceAsync(Guid id, CancellationToken t) => db is Compact24DbContext compact
         ? NativeCaptureReads.LockedEvidenceAsync(compact, id, t) : db.Locked<MeterEvidence>(id).SingleOrDefaultAsync(t);
+    // Explain the existing correction guard without relaxing it. An opening
+    // value can be an indirect dependency of a later official invoice.
+    internal async Task<string> CorrectionLockReasonAsync(OperationalTask task, Meter meter, MeterReading reading, CancellationToken t)
+    {
+        if (!IsStaff) return "workflow_locked";
+        if (task.BillingPeriod != null && await db.Set<Invoice>().AnyAsync(i => i.Status == InvoiceStatus.Final &&
+            i.RoomId == meter.RoomId && i.BillingPeriod == task.BillingPeriod, t)) return "official_invoice";
+        if (await (from line in db.Set<InvoiceItem>()
+                   join invoice in db.Set<Invoice>() on line.InvoiceId equals invoice.Id
+                   join dependent in db.Set<MeterReading>() on line.MeterReadingId equals (Guid?)dependent.Id
+                   where invoice.Status == InvoiceStatus.Final && dependent.MeterId == meter.Id &&
+                       (dependent.Id == reading.Id || dependent.ConfirmedAt >= reading.ConfirmedAt)
+                   select line.Id).AnyAsync(t)) return "official_invoice";
+        if (await db.Set<MeterReading>().AnyAsync(r => r.MeterId == meter.Id && r.Id != reading.Id &&
+            r.ConfirmedAt >= reading.ConfirmedAt, t)) return "subsequent_reading";
+        return "workflow_locked";
+    }
     internal async Task<bool> CanCorrectAsync(OperationalTask task, Meter meter, MeterReading reading, CancellationToken t)
     {
         if (!IsStaff || !meter.IsActive || task.MeterStatus != MeterTaskStatus.Completed || task.ReadingDate > Today) return false;

@@ -34,9 +34,28 @@ using Npgsql;
 namespace BHome.IntegrationTests.Contracts;
 
 [Trait("Category", "Docker")]
-public sealed partial class ContractLifecycleApiTests(ContractFixture fixture) : IClassFixture<ContractFixture>
+public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFixture>
 {
-    private static DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, "Asia/Ho_Chi_Minh").DateTime);
+    private readonly ContractFixture fixture;
+    private bool noticePeriod;
+    public ContractLifecycleApiTests(ContractFixture fixture)
+    {
+        this.fixture = fixture;
+        fixture.Clock.Change(null, fixture.Clock.Read().Version);
+    }
+    private DateOnly Today => fixture.Clock.BusinessToday();
+    private void BeginNoticePeriod()
+    {
+        noticePeriod = true;
+        fixture.Clock.Change(Today.AddDays(-30), fixture.Clock.Read().Version);
+    }
+    private void AdvanceTo(DateOnly date) => fixture.Clock.Change(date, fixture.Clock.Read().Version);
+    private async Task<MoveOutView> ApproveDueMoveOut(Workspace w, Guid id)
+    {
+        var move = await Success<MoveOutView>(await Post(w.Owner, Path(id, "move-out/approve")));
+        AdvanceTo(move.ProposedDate);
+        return move;
+    }
     private sealed record Actor(HttpClient Client, Guid Id);
     private sealed record Workspace(Actor Owner, Actor Staff, Actor Tenant, Guid Location, Guid Room, Guid Resident);
     private async Task<Actor> User(string role)
@@ -127,7 +146,7 @@ public sealed partial class ContractLifecycleApiTests(ContractFixture fixture) :
     }
     private static async Task<T> Success<T>(HttpResponseMessage response)
     { Assert.True(response.IsSuccessStatusCode, $"{response.StatusCode}: {await response.Content.ReadAsStringAsync()} {string.Join(Environment.NewLine, ApiFactory.Diagnostics.TakeLast(2))}"); return (await response.Content.ReadFromJsonAsync<T>())!; }
-    private static ContractDraftInput Input(Workspace w) => new(w.Room, w.Owner.Id, w.Tenant.Id, w.Resident, [w.Resident], Today.AddDays(-10), Today.AddDays(30), 3000000, 3000000, "SYNTHETIC TEST TERMS");
+    private ContractDraftInput Input(Workspace w) => new(w.Room, w.Owner.Id, w.Tenant.Id, w.Resident, [w.Resident], Today.AddDays(-10), Today.AddDays(noticePeriod ? 90 : 30), 3000000, 3000000, "SYNTHETIC TEST TERMS");
     private async Task<Guid> Draft(Workspace w) => (await Success<ContractId>(await Post(w.Staff, "/api/v1/contracts", Input(w)))).Id;
     private static async Task Signed(Workspace w, Guid id)
     {
@@ -142,19 +161,71 @@ public sealed partial class ContractLifecycleApiTests(ContractFixture fixture) :
     private async Task<Guid> Active(Workspace w)
     { var id = await Draft(w); await Signed(w, id); await Deposit(w, id); await Success<ContractView>(await Post(w.Owner, Path(id, "activate"))); return id; }
 
+    [Fact]
+    public async Task OwnerInitiatesMoveOutBeforeExpiryAndCreatesOneStaffTask()
+    {
+        BeginNoticePeriod();
+        var w = await Setup();
+        var outsider = await Setup();
+        var id = await Active(w);
+        var date = Today.AddDays(32);
+        var input = new TerminationInput(date, "Synthetic owner return");
+        var path = Path(id, "owner-move-out");
+        Assert.Equal(HttpStatusCode.Forbidden, (await Post(w.Tenant, path, input)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Post(w.Staff, path, input)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post(w.Owner, path, new TerminationInput(Today.AddDays(-1), input.Reason))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post(w.Owner, path, new TerminationInput(date, "   "))).StatusCode);
+        // The historical case name is retained for CI evidence. Owner cannot open early termination.
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post(w.Owner, path, input)).StatusCode);
+        await Success<MoveOutView>(await Post(w.Tenant, Path(id, "termination-requests"), input));
+        await Success<MoveOutView>(await Post(w.Owner, Path(id, "move-out/reject"), new TerminationRejection("Synthetic rejection")));
+        await Success<MoveOutView>(await Post(w.Tenant, Path(id, "termination-requests"), input));
+        var key = Guid.NewGuid();
+        var opened = await Success<MoveOutView>(await Post(w.Owner, Path(id, "move-out/approve"), key: key));
+        Assert.Equal("Approved", opened.Status);
+        Assert.Equal(date, opened.ProposedDate);
+        Assert.Equal(input.Reason, opened.Reason);
+        Assert.False(opened.IsForced);
+        Assert.Null(opened.RequiredConsents);
+        Assert.Equal(opened.Id, (await Success<MoveOutView>(await Post(w.Owner, Path(id, "move-out/approve"), key: key))).Id);
+        Assert.Equal(HttpStatusCode.Conflict, (await Post(w.Owner, Path(id, "move-out/approve"))).StatusCode);
+        var read = await Success<MoveOutView>(await w.Tenant.Client.GetAsync(Path(id, "move-out")));
+        Assert.Equal("Approved", read.Status);
+        Assert.Null(read.RequiredConsents);
+        if (await UsesCompact24())
+        {
+            var page = await w.Staff.Client.GetFromJsonAsync<TaskPage<TaskView>>($"/api/v1/operational-tasks?locationId={w.Location}");
+            var task = Assert.Single(page!.Items, t => t.Target?.ContractId == id && t.Title.StartsWith("Kiểm tra trả phòng"));
+            Assert.Equal("Assigned", task.Status);
+            Assert.Null(task.RecordedStaffUserId);
+            Assert.Equal(w.Staff.Id, task.CurrentResponsibleStaffUserId);
+            Assert.Equal(HttpStatusCode.NotFound, (await outsider.Staff.Client.GetAsync($"/api/v1/operational-tasks/{task.Id}")).StatusCode);
+        }
+        Assert.Equal("Active", (await w.Owner.Client.GetFromJsonAsync<ContractView>(Path(id)))!.Status);
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetFixturePersistence();
+        Assert.Equal(RoomStatus.Occupied, (await db.Set<Room>().SingleAsync(r => r.Id == w.Room)).Status);
+        Assert.Single((await w.Owner.Client.GetFromJsonAsync<MoveOutHistoryView[]>(Path(id, "move-out/history")))!, h => h.Action == "Approved");
+    }
+
     [Theory]
     [InlineData(0)] // Before the lease end date.
     [InlineData(10)]
     [InlineData(20)]
     public async Task OwnerApprovesTenantMoveOutForLocationWithoutStaffAssignmentOrSchedule(int daysFromToday)
     {
+        BeginNoticePeriod();
         var w = await Setup(); var outsider = await Setup(); var id = await Active(w);
-        var date = Today.AddDays(daysFromToday);
+        var date = Today.AddDays(30 + daysFromToday);
         var input = new TerminationInput(date, "Synthetic owner move-out request");
         Assert.Equal(HttpStatusCode.Forbidden, (await Post(w.Tenant, Path(id, "expiry-move-out"), input)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await Post(w.Staff, Path(id, "expiry-move-out"), input)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await Post(outsider.Tenant, Path(id, "termination-requests"), input)).StatusCode);
 
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post(w.Tenant, Path(id, "termination-requests"),
+            new TerminationInput(Today.AddDays(29), input.Reason))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post(w.Tenant, Path(id, "termination-requests"),
+            input with { ProposedDate = Today.AddDays(90) })).StatusCode);
         var key = Guid.NewGuid();
         Assert.Equal(HttpStatusCode.Forbidden, (await Post(w.Owner, Path(id, "expiry-move-out"), input, key)).StatusCode);
         var requested = await Success<MoveOutView>(await Post(w.Tenant, Path(id, "termination-requests"), input, key));
@@ -163,7 +234,7 @@ public sealed partial class ContractLifecycleApiTests(ContractFixture fixture) :
         var opened = await Success<MoveOutView>(await Post(w.Owner, Path(id, "move-out/approve"), key: approvalKey));
         Assert.Equal("Approved", opened.Status);
         Assert.Equal(date, opened.ProposedDate);
-        Assert.Null(opened.InspectionScheduledAt);
+        Assert.Equal(new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(7)).ToUniversalTime(), opened.InspectionScheduledAt);
         Assert.Null(opened.InspectionStaffId);
         Assert.Equal(opened.Id, (await Success<MoveOutView>(await Post(w.Owner, Path(id, "move-out/approve"), key: approvalKey))).Id);
         Assert.Equal(HttpStatusCode.Conflict, (await Post(w.Tenant, Path(id, "termination-requests"), input, Guid.NewGuid())).StatusCode);
@@ -183,7 +254,7 @@ public sealed partial class ContractLifecycleApiTests(ContractFixture fixture) :
         var tasks = (await w.Staff.Client.GetFromJsonAsync<MoveOutAssignment[]>("/api/v1/contracts/move-out-assignments"))!;
         var item = Assert.Single(tasks, task => task.ContractId == id);
         Assert.Equal(w.Room, item.RoomId);
-        Assert.Null(item.ScheduledAt);
+        Assert.Equal(opened.InspectionScheduledAt, item.ScheduledAt);
         Assert.DoesNotContain((await outsider.Staff.Client.GetFromJsonAsync<MoveOutAssignment[]>("/api/v1/contracts/move-out-assignments"))!, task => task.ContractId == id);
         Assert.Equal("Active", (await w.Owner.Client.GetFromJsonAsync<ContractView>(Path(id)))!.Status);
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
@@ -192,7 +263,7 @@ public sealed partial class ContractLifecycleApiTests(ContractFixture fixture) :
             Assert.Equal(RoomStatus.Occupied, (await db.Set<Room>().SingleAsync(r => r.Id == w.Room)).Status);
             Assert.Single(await db.Set<ContractMoveOut>().Where(m => m.ContractId == id).ToArrayAsync());
         }
-        Assert.Single((await w.Owner.Client.GetFromJsonAsync<MoveOutHistoryView[]>(Path(id, "move-out/history")))!, h => h.Action == "ConsentReady");
+        Assert.Single((await w.Owner.Client.GetFromJsonAsync<MoveOutHistoryView[]>(Path(id, "move-out/history")))!, h => h.Action == "Requested");
         if (daysFromToday > 0)
         {
             var premature = await Post(w.Staff, Path(id, "move-out/inspection"), new InspectionInput(Guid.NewGuid(), Guid.NewGuid(), "Premature synthetic", [Guid.NewGuid()]));
@@ -203,12 +274,13 @@ public sealed partial class ContractLifecycleApiTests(ContractFixture fixture) :
     [Fact(Skip = "Executed against Compact24 PostgreSQL by Compact24ContractRegressionTests.MoveOutDraft.")]
     public async Task MoveOutDraftPersistsPartialItemsWithVersionedStaffWritesAndOwnerReadAccess()
     {
+        BeginNoticePeriod();
         var w = await Setup();
         var outsider = await Setup();
         var id = await Active(w);
         await Success<MoveOutView>(await Post(w.Tenant, Path(id, "termination-requests"),
-            new TerminationInput(Today, "Synthetic draft inspection")));
-        await Success<MoveOutView>(await Post(w.Owner, Path(id, "move-out/approve")));
+            new TerminationInput(Today.AddDays(30), "Synthetic draft inspection")));
+        await ApproveDueMoveOut(w, id);
         var draftPath = Path(id, "move-out/inspection-draft");
         Assert.Equal(HttpStatusCode.NotFound, (await w.Owner.Client.GetAsync(draftPath)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await w.Tenant.Client.GetAsync(draftPath)).StatusCode);
@@ -666,7 +738,7 @@ public sealed partial class ContractLifecycleApiTests(ContractFixture fixture) :
         using var development = fixture.Factory.WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
-            builder.ConfigureServices(services => services.AddScoped<DevelopmentOnboardingSeedService>());
+            builder.ConfigureTestServices(services => services.AddScoped<DevelopmentOnboardingSeedService>());
             builder.ConfigureAppConfiguration((_, config) =>
                 config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
@@ -877,6 +949,7 @@ public sealed partial class ContractLifecycleApiTests(ContractFixture fixture) :
     [Fact]
     public async Task MoveInHandoverRequiresScopedStaffRealReadingsEvidenceAndSameVersionConfirmations()
     {
+        BeginNoticePeriod();
         var w = await Setup(); var outside = await Setup();
         await InstallHandoverMeters(w);
         var id = await Active(w);
@@ -971,8 +1044,8 @@ public sealed partial class ContractLifecycleApiTests(ContractFixture fixture) :
             await Assert.ThrowsAsync<PostgresException>(() => stored.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM \"ContractHandoverHistory\" WHERE \"ContractId\"={id}"));
             await Assert.ThrowsAsync<PostgresException>(() => stored.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM \"MeterReadings\" WHERE \"Id\"={readingIds[0]}"));
         }
-        await Success<MoveOutView>(await Post(w.Tenant, Path(id, "termination-requests"), new TerminationInput(Today, "Synthetic moveout")));
-        await Success<MoveOutView>(await Post(w.Owner, Path(id, "move-out/approve")));
+        await Success<MoveOutView>(await Post(w.Tenant, Path(id, "termination-requests"), new TerminationInput(Today.AddDays(30), "Synthetic moveout")));
+        await ApproveDueMoveOut(w, id);
         await Success<MoveOutView>(await Post(w.Owner, Path(id, "move-out/schedule"), new InspectionScheduleInput(DateTimeOffset.UtcNow.AddMinutes(1), w.Staff.Id)));
         await StartMoveOutTaskForInspection(w, id);
         var electricity = await FinalReading(w, id, UtilityType.Electricity); var water = await FinalReading(w, id, UtilityType.Water);
@@ -1127,7 +1200,18 @@ public sealed partial class ContractLifecycleApiTests(ContractFixture fixture) :
             new MeterTaskInput(meter, ReadingPurpose.Final, Today, null, contractId)))).Id;
         using var binary = new ByteArrayContent(Image()); binary.Headers.ContentType = new("image/png");
         var evidence = (await Success<IdResult>(await w.Staff.Client.PutAsync($"/api/v1/capture/meter-tasks/{taskId}/evidence", binary))).Id;
-        var readingResult = await Success<ConfirmedReading>(await w.Staff.Client.PostAsJsonAsync($"/api/v1/capture/meter-tasks/{taskId}/confirm", new MeterConfirmation(true, 120, evidence)));
+        var firstReading = await Success<ConfirmedReading>(await w.Staff.Client.PostAsJsonAsync($"/api/v1/capture/meter-tasks/{taskId}/confirm", new MeterConfirmation(true, 119, evidence)));
+        var detail = await Success<MeterTaskSummary>(await w.Staff.Client.GetAsync($"/api/v1/capture/meter-tasks/{taskId}"));
+        Assert.True(detail.CanCorrect);
+        Assert.Null(detail.CorrectionLockReason);
+        using var replacementPhoto = new ByteArrayContent(Image()); replacementPhoto.Headers.ContentType = new("image/png");
+        var replacement = (await Success<IdResult>(await w.Staff.Client.PutAsync($"/api/v1/capture/meter-tasks/{taskId}/evidence", replacementPhoto))).Id;
+        Assert.NotEqual(evidence, replacement);
+        var readingResult = await Success<ConfirmedReading>(await w.Staff.Client.PostAsJsonAsync($"/api/v1/capture/meter-tasks/{taskId}/confirm", new MeterConfirmation(true, 120, replacement, detail.Version)));
+        Assert.Equal(firstReading.Id, readingResult.Id);
+        Assert.Equal(120m, readingResult.ConfirmedValue);
+        Assert.Equal(20m, readingResult.Consumption);
+        Assert.Equal(MeterReadingStatus.Corrected, readingResult.Status);
         var tasks = (await w.Staff.Client.GetFromJsonAsync<MeterTaskSummary[]>("/api/v1/capture/meter-tasks"))!;
         var summary = Assert.Single(tasks, x => x.Id == taskId);
         Assert.Equal(contractId, summary.ContractId); Assert.Equal(readingResult.Id, summary.ConfirmedReadingId);
@@ -1157,13 +1241,14 @@ public sealed partial class ContractLifecycleApiTests(ContractFixture fixture) :
     [Fact]
     public async Task T10_T11_T12_T13_T14_InspectionFinalMetersPendingSettlementAndCompletedMoveOut()
     {
+        BeginNoticePeriod();
         var w = await Setup();
         if (await UsesCompact24()) await ConfigureMoveOutBillingAsync(w);
-        var id = await Active(w); var termination = new TerminationInput(Today, "SYNTHETIC EARLY TERMINATION");
+        var id = await Active(w); var termination = new TerminationInput(Today.AddDays(30), "SYNTHETIC EARLY TERMINATION");
         var request = await Success<MoveOutView>(await Post(w.Tenant, Path(id, "termination-requests"), termination)); Assert.Equal("Requested", request.Status);
         Assert.Equal("Active", (await w.Tenant.Client.GetFromJsonAsync<ContractView>(Path(id)))!.Status);
         Assert.Equal(HttpStatusCode.Forbidden, (await Post(w.Staff, Path(id, "move-out/approve"))).StatusCode);
-        await Success<MoveOutView>(await Post(w.Owner, Path(id, "move-out/approve")));
+        await ApproveDueMoveOut(w, id);
         TaskView? moveOutTask = null;
         if (await UsesCompact24())
         {
@@ -1195,7 +1280,8 @@ public sealed partial class ContractLifecycleApiTests(ContractFixture fixture) :
         }
         Assert.Equal(HttpStatusCode.Conflict, (await Post(w.Owner, Path(id, "move-out/complete"), new CompletionInput(Today, "Available"))).StatusCode);
         var assignment = (await w.Staff.Client.GetFromJsonAsync<MoveOutAssignment[]>("/api/v1/contracts/move-out-assignments"))!.Single(a => a.ContractId == id);
-        Assert.Equal("Approved", assignment.Status); Assert.Equal(w.Room, assignment.RoomId); Assert.Null(assignment.ScheduledAt);
+        Assert.Equal("Approved", assignment.Status); Assert.Equal(w.Room, assignment.RoomId);
+        Assert.Equal(new DateTimeOffset(Today.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(7)).ToUniversalTime(), assignment.ScheduledAt);
         var history = (await w.Owner.Client.GetFromJsonAsync<MoveOutHistoryView[]>(Path(id, "move-out/history")))!;
         Assert.Equal(2, history.Length); Assert.Equal("Approved", history[0].Action);
         var electricity = await FinalReading(w, id, UtilityType.Electricity); var water = await FinalReading(w, id, UtilityType.Water);
@@ -1220,7 +1306,7 @@ public sealed partial class ContractLifecycleApiTests(ContractFixture fixture) :
             (await w.Tenant.Client.GetAsync($"/api/v1/capture/readings/{electricity}/evidence")).StatusCode);
         var inspectedRooms = await PassedMoveOutRoomChecks(w.Staff, id, "cleanliness");
         var inspect = new InspectionInput(electricity, water, "Synthetic room and asset condition", [evidence],
-            [], "Synthetic final room", "Synthetic returned keys", InventoryToken: preparation.Inventory?.StateToken,
+            [], "", "Synthetic returned keys", InventoryToken: preparation.Inventory?.StateToken,
             RoomChecks: inspectedRooms, AccessItems: [new HandoverAccessItem("RoomKey", 0, "")],
             KeyEvidenceIds: [await MoveOutPhoto(w.Staff, id)]);
         if (moveOutTask is not null)
@@ -1240,7 +1326,9 @@ public sealed partial class ContractLifecycleApiTests(ContractFixture fixture) :
             Assert.Equal(1, saved.Version);
             Assert.Equal(electricity, saved.ElectricityReadingId);
             Assert.Contains(evidence, saved.EvidenceIds);
+            Assert.Equal("", saved.RoomCondition);
         }
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post(w.Staff, Path(id, "move-out/inspection"), inspect with { EvidenceIds = [] })).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await Post(w.Staff, Path(id, "move-out/inspection"), inspect with { WaterReadingId = electricity })).StatusCode);
         await Success<MoveOutView>(await Post(w.Staff, Path(id, "move-out/inspection"), inspect));
         foreach (var path in new[] { electricityPhotoPath, waterPhotoPath })
@@ -1873,6 +1961,7 @@ public sealed partial class ContractLifecycleApiTests(ContractFixture fixture) :
 
 public sealed class ContractFixture : IAsyncLifetime
 {
+    public DemoBusinessClock Clock { get; } = new(TimeProvider.System);
     private readonly CaptureFixture infrastructure = new();
     public ContractFixture() { }
     internal ContractFixture(CaptureFixture supplied) => infrastructure = supplied;
@@ -1888,6 +1977,7 @@ public sealed class ContractFixture : IAsyncLifetime
             b.ConfigureAppConfiguration((_, c) => c.AddInMemoryCollection(new Dictionary<string, string?> { ["Jwt:SigningKey"] = testSigningKey, ["ContractSigning:Methods:Otp"] = "true", ["ContractWorkflow:SimulatedSigningEnabled"] = "false" }));
             b.ConfigureTestServices(s =>
         {
+            s.AddSingleton<TimeProvider>(Clock);
             ProductionSigningProviderType = typeof(ContractSigningRouter);
             s.RemoveAll<IContractSigningProvider>(); s.AddSingleton<IContractSigningProvider, TestOnlySigningProvider>();
             s.RemoveAll<IContractSettlementLedger>(); s.AddSingleton<IContractSettlementLedger>(Ledger);

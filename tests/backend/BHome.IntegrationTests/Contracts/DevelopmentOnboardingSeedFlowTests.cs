@@ -10,6 +10,7 @@ using BHome.Domain.TenantContracts;
 using BHome.Infrastructure.Development;
 using BHome.Infrastructure.Persistence.Compact24;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -43,7 +44,11 @@ public sealed partial class Compact24OwnerSetupTests
         using var host = Host().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
-            builder.ConfigureServices(services => services.AddScoped<DevelopmentOnboardingSeedService>());
+            builder.ConfigureTestServices(services =>
+            {
+                services.AddScoped<DevelopmentOnboardingSeedService>();
+                services.AddControllers().AddApplicationPart(typeof(DevelopmentOnboardingSeedService).Assembly);
+            });
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
                 new Dictionary<string, string?>
                 {
@@ -173,7 +178,7 @@ public sealed partial class Compact24OwnerSetupTests
         var inventorySnapshot = JsonSerializer.Deserialize<MoveInInventorySnapshot>(inventoryTask.MoveInInventoryJson)!;
         var currentInventory = await check.ServiceProvider.GetRequiredService<RoomInventoryReviewService>()
             .PrepareForMoveInTaskAsync(w.Room, default);
-        Assert.Equal(draft.InventoryToken, currentInventory.StateToken);
+        Assert.True(currentInventory.MatchesMoveInSourceToken(inventorySnapshot.SourceToken));
         Assert.NotNull(currentInventory.MoveInStateToken);
         Assert.Equal(currentInventory.MoveInStateToken, inventorySnapshot.SourceToken);
         Assert.Equal(2, inventorySnapshot.Items.Length);
