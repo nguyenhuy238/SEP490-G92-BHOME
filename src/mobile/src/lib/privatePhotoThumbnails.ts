@@ -61,7 +61,7 @@ export const clearPrivatePhotos = pool.clearAll;
 
 export async function clearAbandonedPrivatePhotos() {
   if (Platform.OS === 'web') return;
-  const { Directory, File, Paths } = await import('expo-file-system');
+  const { Directory, Paths } = await import('expo-file-system');
   const directory = new Directory(Paths.cache, 'bhome-private-photo-thumbnails');
   if (directory.exists) directory.delete();
 }

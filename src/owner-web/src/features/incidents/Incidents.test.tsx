@@ -112,10 +112,7 @@ it.each([true, false])(
     // PrivateEvidenceViewer verifies the file signature before allowing inline
     // rendering, so the fixture must contain a real PNG signature rather than
     // arbitrary text labelled as image/png.
-    const blob = new Blob(
-      [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0, 0, 0, 0, 0])],
-      { type: 'image/png' },
-    );
+    const blob = new Blob([new Uint8Array([255, 216, 255, 217])], { type: 'image/jpeg' });
     mocks.request.mockImplementation(async (path: string, init?: RequestInit, type?: string) => {
       if (path === '/api/v1/work-orders/work')
         return {
@@ -129,7 +126,13 @@ it.each([true, false])(
         };
       if (path === '/api/v1/work-orders/work/evidence')
         return [{ id: 'proof', kind: 'Completion', length: 200 }];
-      if (path === '/api/v1/work-orders/work/evidence/proof' && type === 'blob') {
+      if (
+        [
+          '/api/v1/work-orders/work/evidence/proof?variant=thumbnail',
+          '/api/v1/work-orders/work/evidence/proof?variant=preview',
+        ].includes(path) &&
+        type === 'blob'
+      ) {
         if (!allowed) throw { status: 403 };
         return blob;
       }
@@ -137,10 +140,12 @@ it.each([true, false])(
     });
     const view = mount(<WorkOrderDetail id="work" />);
     expect(
-      mocks.request.mock.calls.some(([path]) => path === '/api/v1/work-orders/work/evidence/proof'),
+      mocks.request.mock.calls.some(([path]) =>
+        path.startsWith('/api/v1/work-orders/work/evidence/proof'),
+      ),
     ).toBe(false);
     // The default overview is lazy; the timeline loads authenticated,
-    // signature-checked thumbnails and reuses those bytes for preview.
+    // signature-checked thumbnails and separately requests a larger preview.
     fireEvent.click(await screen.findByRole('tab', { name: 'Tiến độ' }));
     if (allowed) {
       await screen.findByRole('img', { name: 'Ảnh kết quả sửa chữa' });
@@ -149,22 +154,36 @@ it.each([true, false])(
       expect(
         await within(dialog).findByRole('img', { name: 'Ảnh kết quả sửa chữa' }),
       ).toHaveAttribute('src', 'blob:synthetic-work-evidence');
-      expect(createUrl).toHaveBeenCalledWith(expect.objectContaining({ type: 'image/png' }));
+      expect(createUrl).toHaveBeenCalledWith(expect.objectContaining({ type: 'image/jpeg' }));
       expect(
         mocks.request.mock.calls.filter(
-          ([path]) => path === '/api/v1/work-orders/work/evidence/proof',
+          ([path]) => path === '/api/v1/work-orders/work/evidence/proof?variant=thumbnail',
         ),
       ).toHaveLength(1);
+      expect(mocks.request).toHaveBeenCalledWith(
+        '/api/v1/work-orders/work/evidence/proof?variant=preview',
+        { signal: expect.any(AbortSignal) },
+        'blob',
+      );
     } else {
       expect(await screen.findByText('Không tải được ảnh')).toBeVisible();
       expect(screen.getByRole('button', { name: 'Xem Ảnh kết quả sửa chữa' })).toBeDisabled();
       expect(screen.queryByRole('img', { name: 'Ảnh kết quả sửa chữa' })).toBeNull();
+      expect(createUrl).not.toHaveBeenCalled();
+      expect(
+        mocks.request.mock.calls.some(
+          ([path]) => path === '/api/v1/work-orders/work/evidence/proof?variant=preview',
+        ),
+      ).toBe(false);
     }
     expect(mocks.request).toHaveBeenCalledWith(
-      '/api/v1/work-orders/work/evidence/proof',
+      '/api/v1/work-orders/work/evidence/proof?variant=thumbnail',
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
       'blob',
     );
+    expect(
+      mocks.request.mock.calls.some(([path]) => path === '/api/v1/work-orders/work/evidence/proof'),
+    ).toBe(false);
     view.unmount();
     if (allowed) expect(revokeUrl).toHaveBeenCalledWith('blob:synthetic-work-evidence');
   },

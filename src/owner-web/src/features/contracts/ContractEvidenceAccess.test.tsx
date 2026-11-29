@@ -45,7 +45,12 @@ it('allows Owner to view or download each handover and meter photo through its p
 
   fireEvent.click(screen.getByRole('button', { name: 'Xem Ảnh bàn giao 1' }));
   await waitFor(() =>
-    expect(handoverEvidence).toHaveBeenCalledWith('contract', 'photo', expect.any(AbortSignal)),
+    expect(handoverEvidence).toHaveBeenCalledWith(
+      'contract',
+      'photo',
+      expect.any(AbortSignal),
+      'preview',
+    ),
   );
   expect(screen.getByRole('dialog')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));

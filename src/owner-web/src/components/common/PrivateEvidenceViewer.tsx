@@ -241,8 +241,9 @@ export function PrivateEvidenceViewer({
   const mounted = useRef(true);
   const previewUrl = useRef<string | null>(null);
   const previewLease = useRef<ReturnType<typeof browserPrivateImages.acquire> | null>(null);
-  const ownImageScope = useRef({});
-  const scope = imageScope ?? ownImageScope.current;
+  const [ownImageScope] = useState(() => ({}));
+  const scope = imageScope ?? ownImageScope;
+  const hasImageVariant = !!fetchImageVariant;
   const temporaryUrls = useRef(new Set<string>());
   const timeouts = useRef(new Set<number>());
   // Files are private and never enter browser disk cache or public URLs.
@@ -392,7 +393,7 @@ export function PrivateEvidenceViewer({
     expectedSize,
     thumbnailIdentity,
     scope,
-    !!fetchImageVariant,
+    hasImageVariant,
   ]);
 
   useEffect(() => {

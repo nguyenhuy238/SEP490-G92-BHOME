@@ -710,7 +710,7 @@ it('loads a saved room-check photo through the private evidence API after remoun
   ];
   const original = state.request.getMockImplementation()!;
   state.request.mockImplementation(async (path: string, init?: { method?: string }) => {
-    if (path.endsWith(`/move-out/evidence/${id}`)) {
+    if (path.endsWith(`/move-out/evidence/${id}?variant=thumbnail`)) {
       const photo = new Blob([new Uint8Array([255, 216, 255, 217])], {
         type: 'image/jpeg',
       });
@@ -727,9 +727,11 @@ it('loads a saved room-check photo through the private evidence API after remoun
   fireEvent.click(screen.getByRole('button', { name: roomHandoverChecks[0]!.label }));
   expect(screen.getByText(/Ảnh kiểm tra khu vực .*1 ảnh/)).toBeTruthy();
   await screen.findByRole('img', { name: 'Ảnh minh chứng 1' });
-  expect(state.request.mock.calls.some(([path]) => path.endsWith(`/move-out/evidence/${id}`))).toBe(
-    true,
-  );
+  expect(
+    state.request.mock.calls.some(([path]) =>
+      path.endsWith(`/move-out/evidence/${id}?variant=thumbnail`),
+    ),
+  ).toBe(true);
   view.unmount();
   expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:private-preview');
 });

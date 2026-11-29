@@ -12,6 +12,7 @@ import type { Incident, WorkOrder } from '../services/incidents';
 
 const s = vi.hoisted(() => ({
   role: 'Staff',
+  platform: 'ios',
   preview: false,
   params: {} as Record<string, string>,
   request: vi.fn(),
@@ -68,7 +69,11 @@ vi.mock('expo-file-system', () => ({
 type C = { children?: React.ReactNode };
 vi.mock('react-native', () => ({
   StyleSheet: { create: (value: unknown) => value },
-  Platform: { OS: 'ios' },
+  Platform: {
+    get OS() {
+      return s.platform;
+    },
+  },
   ScrollView: ({ children }: C) => <div>{children}</div>,
   View: ({ children }: C) => <div>{children}</div>,
   Image: ({
@@ -361,6 +366,7 @@ function respond(path: string, init?: RequestInit): unknown {
   throw new Error('Unexpected endpoint: ' + path);
 }
 beforeEach(() => {
+  s.platform = 'ios';
   api.queryCache.dispose();
   api.queryCache = new QueryCache();
   vi.clearAllMocks();
@@ -524,6 +530,7 @@ it('retains the controlled maintenance queue page and resets it on filter change
   expect(setPage).toHaveBeenCalledWith(1);
 });
 it('loads authenticated WorkOrder thumbnails only after Staff opens the progress tab', async () => {
+  s.platform = 'web';
   s.params = { workOrderId: wid };
   s.request.mockImplementation(async (path, init) => {
     if (path === `/api/v1/work-orders/${wid}/evidence`)
@@ -537,24 +544,29 @@ it('loads authenticated WorkOrder thumbnails only after Staff opens the progress
           length: 8,
         },
       ];
-    if (path === `/api/v1/work-orders/${wid}/evidence/${eid}`)
+    if (path === `/api/v1/work-orders/${wid}/evidence/${eid}?variant=thumbnail`)
       return new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
     return respond(path, init);
   });
   render(<MaintenanceDetailScreen />);
   await screen.findByText(/Khắc phục rò nước/);
   expect(
-    s.request.mock.calls.some(([path]) => path === `/api/v1/work-orders/${wid}/evidence/${eid}`),
+    s.request.mock.calls.some(([path]) =>
+      path.startsWith(`/api/v1/work-orders/${wid}/evidence/${eid}`),
+    ),
   ).toBe(false);
 
   expect(screen.queryByRole('tab', { name: 'Ảnh' })).toBeNull();
   expect(screen.queryByRole('tab', { name: 'Lịch sử' })).toBeNull();
   fireEvent.click(screen.getByRole('tab', { name: 'Tiến độ' }));
-  await screen.findByAltText('Ảnh minh chứng đã tải từ máy chủ');
+  const image = await screen.findByAltText('Ảnh minh chứng đã tải từ máy chủ');
+  expect(image.getAttribute('src')).toMatch(/^blob:/);
   expect(screen.getByText('Đã kiểm tra thực tế')).toBeTruthy();
   expect(screen.queryByText('Ảnh chưa gắn với mốc tiến độ')).toBeNull();
   expect(
-    s.request.mock.calls.some(([path]) => path === `/api/v1/work-orders/${wid}/evidence/${eid}`),
+    s.request.mock.calls.some(
+      ([path]) => path === `/api/v1/work-orders/${wid}/evidence/${eid}?variant=thumbnail`,
+    ),
   ).toBe(true);
 });
 afterEach(() => {
@@ -1309,8 +1321,10 @@ it('retains input and shows backend concurrency diagnostics without reporting su
   ).toHaveProperty('value', 'Đã khóa van');
 });
 it('loads authorized evidence automatically, retries on demand and supports fullscreen preview', async () => {
-  s.request.mockResolvedValue(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]));
-  render(
+  s.platform = 'web';
+  s.request.mockImplementation(async () => new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]));
+  const revoke = vi.spyOn(URL, 'revokeObjectURL');
+  const view = render(
     <EvidenceImage
       incidentId={id}
       evidence={{
@@ -1323,13 +1337,41 @@ it('loads authorized evidence automatically, retries on demand and supports full
       }}
     />,
   );
-  await screen.findByAltText('Ảnh minh chứng đã tải từ máy chủ');
+  const first = (await screen.findByAltText('Ảnh minh chứng đã tải từ máy chủ')).getAttribute(
+    'src',
+  );
+  expect(first).toMatch(/^blob:/);
   expect(s.request).toHaveBeenCalledTimes(1);
-  expect(s.request.mock.calls[0][0]).toBe(`/api/v1/incidents/${id}/evidence/${eid}`);
+  expect(s.request).toHaveBeenCalledWith(
+    `/api/v1/incidents/${id}/evidence/${eid}?variant=thumbnail`,
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    'bytes',
+  );
   fireEvent.click(await screen.findByText('Tải lại ảnh'));
   await waitFor(() => expect(s.request).toHaveBeenCalledTimes(2));
+  const second = (await screen.findByAltText('Ảnh minh chứng đã tải từ máy chủ')).getAttribute(
+    'src',
+  );
+  expect(second).not.toBe(first);
+  expect(revoke).toHaveBeenCalledWith(first);
   fireEvent.click(screen.getByText('Xem ảnh toàn màn hình'));
-  expect(screen.getByAltText('Ảnh minh chứng toàn màn hình')).toBeTruthy();
+  await waitFor(() =>
+    expect(s.request.mock.calls[2][0]).toBe(
+      `/api/v1/incidents/${id}/evidence/${eid}?variant=preview`,
+    ),
+  );
+  await waitFor(() =>
+    expect(screen.getByAltText('Ảnh minh chứng toàn màn hình').getAttribute('src')).not.toBe(
+      second,
+    ),
+  );
+  const preview = screen.getByAltText('Ảnh minh chứng toàn màn hình').getAttribute('src');
+  expect(preview).toMatch(/^blob:/);
+  fireEvent.click(screen.getByText('Đóng ảnh'));
+  expect(revoke).toHaveBeenCalledWith(preview);
+  view.unmount();
+  expect(revoke).toHaveBeenCalledWith(second);
+  revoke.mockRestore();
 });
 it('handles gallery size and permission errors without discarding the already chosen valid photo', async () => {
   s.gallery.mockResolvedValue({

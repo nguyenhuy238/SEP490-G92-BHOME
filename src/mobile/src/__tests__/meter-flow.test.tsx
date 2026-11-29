@@ -12,6 +12,35 @@ const state = vi.hoisted(() => ({
   back: vi.fn(),
   hardwareBack: null as (() => boolean) | null,
   platform: 'android' as 'android' | 'web',
+  photoWrite: vi.fn(),
+  photoDelete: vi.fn(),
+}));
+vi.mock('expo-file-system', () => ({
+  Paths: { cache: 'file:///cache' },
+  Directory: class {
+    uri: string;
+    constructor(root: string, name: string) {
+      this.uri = root + '/' + name;
+    }
+    create() {}
+  },
+  File: class {
+    uri: string;
+    exists = false;
+    constructor(directory: { uri: string }, name: string) {
+      this.uri = directory.uri + '/' + name;
+    }
+    create() {
+      this.exists = true;
+    }
+    write(bytes: Uint8Array) {
+      state.photoWrite(this.uri, [...bytes]);
+    }
+    delete() {
+      this.exists = false;
+      state.photoDelete(this.uri);
+    }
+  },
 }));
 const api = { request: state.request, image: state.image, json: state.json };
 vi.mock('../lib/SessionProvider', () => ({
@@ -536,7 +565,7 @@ it('does not register an unsupported hardware BackHandler on Web', async () => {
 it('shows persisted completed details as read-only and returns to the same overview', async () => {
   const original = state.request.getMockImplementation()!;
   state.request.mockImplementation(async (...args: unknown[]) =>
-    String(args[0]).endsWith('/evidence')
+    String(args[0]).endsWith('/evidence?variant=preview')
       ? new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])
       : original(...args),
   );
@@ -579,7 +608,8 @@ it.each([electric, water])(
     const original = state.request.getMockImplementation()!;
     state.request.mockImplementation(async (...args: unknown[]) => {
       const path = String(args[0]);
-      if (path.endsWith('/evidence')) return new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+      if (path.endsWith('/evidence?variant=preview'))
+        return new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
       if (path.endsWith('/meter-tasks/' + meter.id))
         return {
           ...serverTasks.find((task) => task.id === meter.id),
@@ -652,21 +682,25 @@ it.each([
     };
     const original = state.request.getMockImplementation()!;
     state.request.mockImplementation(async (...args: unknown[]) => {
-      if (String(args[0]).endsWith('/evidence'))
+      if (String(args[0]).endsWith('/evidence?variant=preview'))
         return new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
       return original(...args);
     });
-    render(<MeterTaskScreen embedded taskId={meter.id} onReturn={vi.fn()} />);
+    const view = render(<MeterTaskScreen embedded taskId={meter.id} onReturn={vi.fn()} />);
     await screen.findByText(`Đã chốt: ${display}`);
     const photo = await screen.findByRole('img', { name: label });
-    expect(photo.getAttribute('src')).toBe('data:image/png;base64,iVBORw0KGgo=');
+    const uri = photo.getAttribute('src');
+    expect(uri).toMatch(/^file:\/\/\/cache\/bhome-private-photo-thumbnails\/.*\.png$/);
+    expect(state.photoWrite).toHaveBeenCalledWith(uri, [137, 80, 78, 71, 13, 10, 26, 10]);
     expect(state.request).toHaveBeenCalledWith(
-      `/api/v1/capture/readings/${readingId}/evidence`,
+      `/api/v1/capture/readings/${readingId}/evidence?variant=preview`,
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
       'bytes',
     );
     expect(state.image).not.toHaveBeenCalled();
     expect(state.json).not.toHaveBeenCalled();
+    view.unmount();
+    expect(state.photoDelete).toHaveBeenCalledWith(uri);
   },
 );
 it('preserves the confirmed reading on evidence access failure and retries only the photo', async () => {
@@ -687,7 +721,7 @@ it('preserves the confirmed reading on evidence access failure and retries only 
     .mockRejectedValueOnce(Object.assign(Error('forbidden'), { status: 403 }))
     .mockResolvedValueOnce(new Uint8Array([255, 216, 255]));
   state.request.mockImplementation(async (...args: unknown[]) =>
-    String(args[0]).endsWith('/evidence') ? photoRequest() : original(...args),
+    String(args[0]).endsWith('/evidence?variant=preview') ? photoRequest() : original(...args),
   );
   render(<MeterTaskScreen embedded taskId={electric.id} onReturn={vi.fn()} />);
   await screen.findByText('Đã chốt: 22 kWh');
@@ -695,7 +729,10 @@ it('preserves the confirmed reading on evidence access failure and retries only 
   expect(screen.queryByRole('img', { name: 'Ảnh minh chứng công tơ điện' })).toBeNull();
   fireEvent.click(retry);
   const photo = await screen.findByRole('img', { name: 'Ảnh minh chứng công tơ điện' });
-  expect(photo.getAttribute('src')).toBe('data:image/jpeg;base64,/9j/');
+  expect(photo.getAttribute('src')).toMatch(
+    /^file:\/\/\/cache\/bhome-private-photo-thumbnails\/.*\.jpg$/,
+  );
+  expect(state.photoWrite).toHaveBeenCalledWith(photo.getAttribute('src'), [255, 216, 255]);
   expect(photoRequest).toHaveBeenCalledTimes(2);
   expect(state.json).not.toHaveBeenCalled();
 });

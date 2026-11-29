@@ -40,7 +40,9 @@ internal sealed class IncidentFiles(BHomePersistenceContext context, IObjectStor
         await using var staging = context.CreateIndependentContext();
         var intents = images.Select(image => new IncidentFileUpload
         {
-            LocationId = locationId, ObjectKey = image.Key, CleanupAfter = clock.GetUtcNow().AddHours(1)
+            LocationId = locationId,
+            ObjectKey = image.Key,
+            CleanupAfter = clock.GetUtcNow().AddHours(1)
         }).ToArray();
         if (staging is Compact24DbContext compact)
         {

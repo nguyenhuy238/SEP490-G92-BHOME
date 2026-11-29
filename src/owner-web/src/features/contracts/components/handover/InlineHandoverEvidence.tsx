@@ -1,5 +1,5 @@
 import { usePrivateImage } from '../../../../components/common/usePrivateImage';
-import { useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import {
   Alert,
   Box,
@@ -28,8 +28,8 @@ export function InlineHandoverEvidence({
   imageScope?: object;
 }) {
   const dialogTitle = useId();
-  const fallbackScope = useRef({});
-  const scope = imageScope ?? fallbackScope.current;
+  const [fallbackScope] = useState(() => ({}));
+  const scope = imageScope ?? fallbackScope;
   const [expanded, setExpanded] = useState(false);
   const thumbnail = usePrivateImage(scope, imageKey + ':thumbnail', (signal) =>
     fetchImageVariant ? fetchImageVariant(signal, 'thumbnail') : fetchBlob(signal),

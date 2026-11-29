@@ -373,7 +373,10 @@ vi.mock('../../../src/mobile/src/components/CameraCapture', () => ({
       'Chụp ảnh bằng chứng điều chỉnh',
       'Chụp ảnh minh chứng',
     ].includes(label) ? (
-      <button disabled={disabled} onClick={() => void onCapture(new Uint8Array([137, 80, 78, 71]))}>
+      <button
+        disabled={disabled}
+        onClick={() => void onCapture(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]))}
+      >
         {label}
       </button>
     ) : (
@@ -874,6 +877,7 @@ it.each([false, true])(
   async (compact) => {
     mocks.role = 'Tenant';
     mocks.actor = 'tenant';
+    mocks.platform = 'web';
     let attempts = 0;
     const request = {
       id: 'request',
@@ -913,7 +917,8 @@ it.each([false, true])(
     fireEvent.click(screen.getByLabelText('Tôi đã kiểm tra ảnh bằng chứng'));
     fireEvent.click(screen.getByText('Chụp ảnh'));
     await screen.findByText('Đã tải 1/5 ảnh.');
-    expect(screen.getByAltText('Ảnh bằng chứng 1')).toBeTruthy();
+    const preview = screen.getByAltText('Ảnh bằng chứng 1').getAttribute('src');
+    expect(preview).toMatch(/^blob:/);
     fireEvent.click(screen.getByText('Gửi yêu cầu cho Owner'));
     fireEvent.click(screen.getByText('Gửi yêu cầu cho Owner'));
     await screen.findByText('Chưa xác nhận thành công. Hãy tải lại và thử lại.');
@@ -987,13 +992,15 @@ it('previews floating DEV samples and excludes deleted photos from the submitted
     expect(fillText).toHaveBeenCalledWith('BHOME - ẢNH MẪU DEV', 36, 160);
     expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1);
     expect(fetcher.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
-    expect(screen.getByAltText('Ảnh bằng chứng 1').getAttribute('src')).toBe(
-      'data:image/jpeg;base64,' + btoa(String.fromCharCode(255, 216, 255, 217)),
-    );
+    const removedUri = screen.getByAltText('Ảnh bằng chứng 1').getAttribute('src');
+    expect(removedUri).toMatch(/^blob:/);
     fireEvent.click(within(floating).getByText('Ảnh mẫu DEV'));
     await screen.findByText('Đã tải 2/5 ảnh.');
     expect(screen.getByAltText('Ảnh bằng chứng 2')).toBeTruthy();
+    const revoke = vi.spyOn(URL, 'revokeObjectURL');
+    const remainingUri = screen.getByAltText('Ảnh bằng chứng 2').getAttribute('src');
     fireEvent.click(screen.getByLabelText('Xóa ảnh bằng chứng 1'));
+    expect(revoke).toHaveBeenCalledWith(removedUri);
     expect(screen.queryByAltText('Ảnh bằng chứng 2')).toBeNull();
     expect(screen.getByText('Đã tải 1/5 ảnh.')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Lý do yêu cầu điều chỉnh'), {
@@ -1004,6 +1011,8 @@ it('previews floating DEV samples and excludes deleted photos from the submitted
     const post = fetcher.mock.calls.find(([, init]) => init?.method === 'POST');
     expect(JSON.parse(post![1]!.body as string).evidenceIds).toEqual([remainingId]);
     expect(screen.queryByRole('group', { name: 'Công cụ ảnh mẫu DEV' })).toBeNull();
+    expect(revoke).toHaveBeenCalledWith(remainingUri);
+    revoke.mockRestore();
   } finally {
     allowDemo.mockRestore();
     canvas.mockRestore();
@@ -1597,7 +1606,7 @@ it('retries an uncertain upload with the original bytes and idempotency key', as
   await waitFor(() => expect(getToastSnapshot().toast?.message).toBe('Đã tải ảnh minh chứng.'));
   expect(uploads).toHaveLength(2);
   expect(uploads[0]).toEqual(uploads[1]);
-  expect(uploads[0]!.bytes).toEqual([137, 80, 78, 71]);
+  expect(uploads[0]!.bytes).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
 });
 it('shows Owner verification only after server data loads and sends the matching version', async () => {
   mocks.role = 'Owner';
@@ -2376,7 +2385,7 @@ it('shows room authorization errors without exposing rejected private data', asy
 it('shows confirmed readings and requests evidence only through Tenant-authorized private bytes', async () => {
   mocks.role = 'Tenant';
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async (url) =>
-    String(url).endsWith(`/tenant/meter-readings/${id}/evidence`)
+    String(url).endsWith(`/tenant/meter-readings/${id}/evidence?variant=preview`)
       ? json({ privatePhotoUrl: 'MUST-NOT-LEAK' }, 403)
       : json(
           page([
@@ -2411,7 +2420,7 @@ it('shows confirmed readings and requests evidence only through Tenant-authorize
   fireEvent.click(screen.getByRole('button', { name: 'Xem ảnh bằng chứng' }));
   await screen.findByRole('alert');
   expect(fetcher.mock.calls.map(([url]) => String(url))).toContain(
-    `https://api.example.invalid/api/v1/tenant/meter-readings/${id}/evidence`,
+    `https://api.example.invalid/api/v1/tenant/meter-readings/${id}/evidence?variant=preview`,
   );
   expect(fetcher.mock.calls.every(([url]) => !String(url).includes('/capture/'))).toBe(true);
   expect(screen.queryByRole('img')).toBeNull();

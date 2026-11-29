@@ -240,7 +240,8 @@ beforeEach(() => {
   state.permission.mockResolvedValue({ granted: false });
   fetcher = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
     const value = String(url);
-    if (value.includes('?') && !value.includes('/evidence')) return json({ items: [saved], page: 1, pageSize: 20, totalCount: 1 });
+    if (value.includes('?') && !value.includes('/evidence'))
+      return json({ items: [saved], page: 1, pageSize: 20, totalCount: 1 });
     if (value.includes('/evidence')) {
       if (init?.method === 'PUT') {
         saved = { ...saved, hasEvidence: true, ownerConfirmed: false, ownerConfirmedAt: null };

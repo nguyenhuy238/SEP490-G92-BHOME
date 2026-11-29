@@ -10,7 +10,9 @@ public sealed class ImageVariantWarmupQueue
     internal sealed record Work(string Key, byte[] Bytes);
     private readonly Channel<Work> pending = Channel.CreateBounded<Work>(new BoundedChannelOptions(4)
     {
-        FullMode = BoundedChannelFullMode.Wait, SingleReader = true, SingleWriter = false
+        FullMode = BoundedChannelFullMode.Wait,
+        SingleReader = true,
+        SingleWriter = false
     });
     private readonly SemaphoreSlim slots = new(4, 4);
 

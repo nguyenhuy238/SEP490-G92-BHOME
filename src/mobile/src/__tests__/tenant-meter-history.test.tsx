@@ -72,6 +72,7 @@ vi.mock('react-native-paper', () => ({
   ),
 }));
 vi.mock('react-native', () => ({
+  Platform: { OS: 'web' },
   Modal: ({ children }: { children: React.ReactNode }) => <div role="dialog">{children}</div>,
   ScrollView: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   StyleSheet: { create: <T,>(styles: T) => styles },
@@ -82,11 +83,13 @@ vi.mock('react-native', () => ({
     children: React.ReactNode;
     accessibilityLabel?: string;
   }) => <div aria-label={accessibilityLabel}>{children}</div>,
-  Image: ({ accessibilityLabel }: { accessibilityLabel: string }) => (
-    <div role="img" aria-label={accessibilityLabel}>
-      {accessibilityLabel}
-    </div>
-  ),
+  Image: ({
+    accessibilityLabel,
+    source,
+  }: {
+    accessibilityLabel: string;
+    source: { uri: string };
+  }) => <img alt={accessibilityLabel} src={source.uri} />,
 }));
 vi.mock('../components/WorkspaceKit', () => ({
   Box: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -149,6 +152,7 @@ beforeEach(() => {
 afterEach(cleanup);
 it('uses confirmed-reading source before any Draft invoice and loads private evidence only on demand', async () => {
   state.request.mockResolvedValue(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]));
+  const revoke = vi.spyOn(URL, 'revokeObjectURL');
   render(<TenantMeterHistoryScreen />);
   expect(state.query).toHaveBeenCalledWith('/api/v1/tenant/meter-readings?page=1&pageSize=20', {
     load: loadTenantReadings,
@@ -169,11 +173,16 @@ it('uses confirmed-reading source before any Draft invoice and loads private evi
   expect(screen.getByText(/Xác nhận lúc:/)).toBeTruthy();
   expect(state.request).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Xem ảnh bằng chứng' }));
-  expect(await screen.findByRole('img', { name: 'Ảnh bằng chứng' })).toBeTruthy();
-  expect(state.request.mock.calls[0]![0]).toBe('/api/v1/tenant/meter-readings/' + id + '/evidence');
+  const uri = (await screen.findByRole('img', { name: 'Ảnh bằng chứng' })).getAttribute('src');
+  expect(uri).toMatch(/^blob:/);
+  expect(state.request.mock.calls[0]![0]).toBe(
+    '/api/v1/tenant/meter-readings/' + id + '/evidence?variant=preview',
+  );
   expect(state.request.mock.calls[0]![2]).toBe('bytes');
   fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));
   expect(screen.queryByRole('dialog')).toBeNull();
+  expect(revoke).toHaveBeenCalledWith(uri);
+  revoke.mockRestore();
 });
 it('does not query Tenant records under another role and presents empty state', () => {
   state.role = 'Staff';
