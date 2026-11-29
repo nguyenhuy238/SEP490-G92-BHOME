@@ -50,6 +50,19 @@ export const reportUi = StyleSheet.create({
   lookupBody: { paddingHorizontal: 24, flexShrink: 1 },
   // A native ScrollView needs a bounded viewport even when the lookup has only one row.
   lookupScroll: { minHeight: 56, maxHeight: 280, flexGrow: 0 },
+  // Paper's MD3 Dialog.Actions uses flexGrow: 1; on iOS this expands the footer and
+  // can make it overlap the lookup row. Keep the action footer at its natural height.
+  lookupActions: {
+    minHeight: 52,
+    flexGrow: 0,
+    flexShrink: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    paddingHorizontal: 24,
+    paddingTop: 4,
+    paddingBottom: 12,
+  },
   modalRow: {
     minHeight: 56,
     justifyContent: 'center',
