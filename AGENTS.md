@@ -55,6 +55,40 @@ After coding:
 
 Never claim a test passed unless it was executed.
 
+## 5A. Mandatory CI-first development rules
+
+These rules apply to every coding agent and every implementation, refactor, test, configuration or CI change in BHOME. They are mandatory, not optional suggestions. A working local screen or a successful compile alone is not sufficient acceptance. The current checked-out CI workflow is the source of truth for the required commands and gates; re-read it rather than relying on commands remembered from an earlier task.
+
+### Before editing
+
+- Read this file, applicable nested agent instructions, `.github/workflows/ci.yml`, and the relevant source, tests and requirements. Check `git status` and the current branch; preserve unrelated changes.
+- Identify the affected modules and downstream dependencies, including shared DTOs, `packages/client-core`, database mappings, authorization, financial rules, background jobs and all consuming clients. Determine which CI jobs and regression tests must pass before implementing the change.
+- For Backend work, inspect `src/backend/BHome.CI.slnf`, `tests/backend/ci.runsettings`, `tests/backend/ci-test-inventory.json`, `scripts/Verify-BackendTrx.py` and `scripts/Verify-StagingRegressions.py`. For CI changes, also inspect the workflow helpers and all deployment guards, not just the job being edited.
+
+### During implementation
+
+- Implement production code and meaningful regression tests together. Check normal behavior, rejection paths, permissions, data integrity, idempotency and concurrency where applicable. Preserve existing assertions and test coverage outside an explicitly approved behavior change.
+- Never delete, disable, skip, weaken or replace tests merely to make CI pass. Never bypass required checks, change expected outcomes to match incorrect code, fabricate TRX/discovery reports or mask failures with retries, `continue-on-error` or an unconditional success exit.
+- If an approved business change legitimately replaces a test, identify the exact old and replacement test names, reasons and identity IDs from real test evidence. Review the smallest necessary inventory change, retain all unrelated identities, and document the replacement in the change/PR. Do not regenerate the entire baseline to hide missing tests or relax the verifier. Preserve the existing approved skip policy; new skips require explicit review.
+- Keep test environments isolated and synthetic. Never run automated tests against the development, Staging or Production database, live payment accounts or real customer records. Use disposable PostgreSQL/Testcontainers and the configured test dependencies. Do not remove transaction, authorization, locking or payment-verification safeguards for test convenience.
+
+### Required verification before declaring work complete
+
+- Backend changes: restore and build the full solution in Release (`dotnet restore src/backend/BHome.sln`, `dotnet build src/backend/BHome.sln -c Release --no-restore`), then run `dotnet format src/backend/BHome.sln --verify-no-changes --no-restore`. Execute affected unit and integration regression tests with the current CI runsettings. A Debug-only build or a mock-only test is not a substitute for a required Release or persistence check.
+- Backend test additions, renames, removals, shared persistence changes and CI changes: run fresh discovery and compare test identities against the committed inventory. Preserve the five test assemblies selected by `BHome.CI.slnf`; the externally targeted `BHome.PlanIntegrationTests` remains opt-in. Do not run it against a live API as part of preflight.
+- Full Backend preflight: follow the current CI workflow using `Capture-BackendDiscovery.py`, `Run-BackendCiTests.py`, `Collect-BackendCiEvidence.py`, `Verify-BackendTrx.py` and `Verify-StagingRegressions.py`. The current workflow uses four class-level Integration shards with separate disposable PostgreSQL environments, the same runsettings and a final required `backend` gate. Require fresh evidence for every assembly/shard, complete discovery and inventory, no duplicate/missing cases, no unexpected skips, and all retained regressions passing. Do not treat a passing shard or successful test process as proof that the aggregate gate passes.
+- Frontend changes: use the Node version and package commands specified by CI, run lint/format checks, build shared client-core when affected, and run the relevant Owner Web, Mobile and Public Web tests, build/typecheck and browser/export checks required by the workflow. API/DTO/shared client changes require checking all affected consumers, not just the screen being edited.
+- CI/workflow, test-runner, inventory, release or deployment changes: run the entire deployment guard suite (`python3 -m unittest discover -s tests/deployment -p 'test_*.py' -v`, `python3 -m unittest discover -s tests/scripts -p 'test_email_preflight.py' -v`, `node --test tests/deployment/*.test.cjs`) and all other affected workflow checks. Check the aggregate gates, artifact handling and required check names. A test that asserts an obsolete workflow structure must be updated to verify the same safety boundary in the new structure, not removed.
+- For every change, review the diff, run `git diff --check`, check formatting for changed files and verify that no unrelated files or secrets are included. Documentation-only changes need relevant documentation/format checks, not unrelated full application suites.
+
+### Mandatory pre-commit / pre-push gate
+
+- During development, use focused tests for quick feedback. Before committing or pushing implementation changes, run the complete CI-equivalent checks for every affected area, including the full affected test suite and its evidence gates. For cross-module, financial, authentication, database, shared dependency or uncertain-scope changes, run the full relevant Backend/Frontend gates rather than guessing which tests are safe to omit. Workflow changes must also validate the complete affected workflow, not only individual helper tests.
+- Use the same SDK/Node versions, Release settings, dependency lockfiles, exclusions and environment requirements as CI. Prefer Linux/WSL and isolated Docker when the hosted runner is Linux. Do not assume a Windows-only pass proves Linux compatibility. Never reuse stale artifacts from another revision as proof that new code passed; previous reports may be used only for diagnosis or to validate an unchanged evidence set, with that limitation stated.
+- If any mandatory check fails, investigate and correct the root cause, then rerun the affected check and its downstream gates. Do not commit/push with known unresolved failures unless the user explicitly authorizes an incomplete checkpoint and the failures are disclosed. Existing unrelated failures must be identified, not hidden or silently fixed outside scope. If required checks cannot execute, report `NOT RUN` and the specific blocker; do not claim the change is CI-ready or push without explicit authorization for that unverified checkpoint.
+- Commit/push only when authorized under section 9. Never bypass Git hooks or branch protection to evade verification. A successful local preflight is not a successful GitHub Actions run; after an authorized push, inspect the new run for the exact commit when available, and report pending, failed or successful status accurately. Do not merge until required remote checks and review have passed.
+- Final report must include changed files, exact validation commands or check names, PASS/FAIL/NOT RUN results, test counts and any skips, remaining blockers, and whether the current commit has actually passed remote CI. Do not promise that CI will always pass: runner/environment failures remain possible.
+
 ---
 
 BHOME — Repository-Wide AI Engineering Instructions
