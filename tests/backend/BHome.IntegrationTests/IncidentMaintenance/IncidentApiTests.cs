@@ -345,6 +345,8 @@ public sealed partial class IncidentApiTests(IncidentFixture fixture) : IClassFi
         var ackInput = new WorkOrderAction(report.Version);
         var ack = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => Send(w.Staff, $"{Base}/{incident}/acknowledge", ackInput)));
         Assert.Single(ack, r => r.StatusCode == HttpStatusCode.OK); Assert.Single(ack, r => r.StatusCode == HttpStatusCode.Conflict);
+        var progressAfterAck = await Ok<TenantIncidentProgressView>(await w.Tenant.Client.GetAsync($"{Base}/{incident}/progress"));
+        Assert.Equal("Nhân viên đang ứng phó sự cố khẩn cấp", progressAfterAck.CurrentStep);
         var receipt = await Upload(w.Staff, incident, IncidentEvidenceKind.EmergencyAction);
         report = (await Report(w.Staff, incident))!;
         var entry = await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Base}/{incident}/emergency-actions", new EmergencyEntry(report.Version, "Synthetic containment", [receipt], 50000)));
@@ -355,9 +357,266 @@ public sealed partial class IncidentApiTests(IncidentFixture fixture) : IClassFi
             await Ok<IncidentCommandResult>(response);
         var expenses = (await w.Owner.Client.GetFromJsonAsync<ExpenseView[]>($"{Base}/{incident}/expenses"))!;
         Assert.Equal(50000m, Assert.Single(expenses).Amount);
+        var responseEvidence = await Upload(w.Staff, incident, IncidentEvidenceKind.EmergencyResponse);
+        report = (await Report(w.Staff, incident))!;
+        var submission = new EmergencyResponseSubmission(report.Version, "Đã cô lập khu vực và xử lý nguồn rò rỉ, hiện không còn nguy cơ.",
+            "Safe", null, false, [responseEvidence]);
+        await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Base}/{incident}/emergency-response/submit", submission));
         report = (await Report(w.Owner, incident))!;
-        await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Base}/{incident}/resolve", new IncidentDecision(report.Version, "Containment sufficient, no repair required")));
-        var auto = await Create(w, w.Staff, true); Assert.NotNull((await Report(w.Owner, auto))!.AcknowledgedAt);
+        Assert.Equal("PendingOwnerConfirmation", report.EmergencyResponseStatus);
+        Assert.Equal("Safe", report.EmergencySafetyStatus);
+        Assert.Equal(submission.Result, report.EmergencyResponseResult);
+        var progressAfterSubmit = await Ok<TenantIncidentProgressView>(await w.Tenant.Client.GetAsync($"{Base}/{incident}/progress"));
+        Assert.Equal("Nhân viên đã gửi kết quả ứng phó, chờ Owner xác nhận", progressAfterSubmit.CurrentStep);
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(w.Owner, $"{Base}/{incident}/resolve", new IncidentDecision(report.Version, "Bypass response review"))).StatusCode);
+        await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Base}/{incident}/emergency-response/decision",
+            new EmergencyResponseDecision(report.Version, "ConfirmAndClose", "Đã xác minh khu vực an toàn, không cần sửa chữa.")));
+        report = (await Report(w.Owner, incident))!;
+        Assert.Equal("Resolved", report.Status);
+        Assert.Equal("Contained", report.EmergencyResponseStatus);
+        Assert.Equal("ConfirmAndClose", report.EmergencyResponseDecision);
+        var tenantProgress = await Ok<TenantIncidentProgressView>(await w.Tenant.Client.GetAsync($"{Base}/{incident}/progress"));
+        Assert.Equal("Sự cố đã được kiểm soát và đóng", tenantProgress.CurrentStep);
+        Assert.DoesNotContain(tenantProgress.Events, e => e.Message.Contains(submission.Result, StringComparison.Ordinal));
+        var tenantView = (await Report(w.Tenant, incident))!;
+        Assert.Null(tenantView.EmergencyResponseStatus);
+        Assert.Null(tenantView.EmergencyResponseResult);
+        var auto = await Create(w, w.Staff, true);
+        Assert.NotNull((await Report(w.Owner, auto))!.AcknowledgedAt);
+        Assert.Equal("Responding", (await Report(w.Owner, auto))!.EmergencyResponseStatus);
+    }
+
+    [CompactPostgresFact]
+    public async Task EmergencyResponseMustBeSubmittedByAssignedStaffAndOwnerChoosesReworkOrRepair()
+    {
+        var w = await Setup(); var incident = await Create(w, emergency: true);
+        var report = (await Report(w.Staff, incident))!;
+        Assert.Equal("AwaitingAcknowledgement", report.EmergencyResponseStatus);
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(w.Staff, $"{Base}/{incident}/emergency-response/submit",
+            new EmergencyResponseSubmission(report.Version, "Ứng phó xong", "Safe", null, false, []))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(w.Owner, $"{Base}/{incident}/work-orders",
+            new WorkOrderAssign(report.Version, w.Staff.Id, "Repair before response", DateTimeOffset.UtcNow.AddDays(1)))).StatusCode);
+        await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Base}/{incident}/acknowledge", new WorkOrderAction(report.Version)));
+        report = (await Report(w.Staff, incident))!;
+        Assert.Equal("Responding", report.EmergencyResponseStatus);
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(w.Owner, $"{Base}/{incident}/cancel",
+            new IncidentDecision(report.Version, "Không thể hủy sau khi Staff đã tiếp nhận ứng phó"))).StatusCode);
+        var photo = await Upload(w.Staff, incident, IncidentEvidenceKind.EmergencyResponse);
+        report = (await Report(w.Staff, incident))!;
+        var missingRepairChoice = JsonSerializer.Serialize(new
+        {
+            version = report.Version,
+            result = "Đã cô lập tạm thời và kiểm tra khu vực liên quan.",
+            safetyStatus = "TemporarilyContained",
+            remainingRisk = "Đường ống cần thay thế, khu vực đang được cô lập.",
+            evidenceIds = new[] { photo }
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, (await SendJson(w.Staff,
+            $"{Base}/{incident}/emergency-response/submit", missingRepairChoice, Guid.NewGuid())).StatusCode);
+        report = (await Report(w.Staff, incident))!;
+        await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Base}/{incident}/emergency-response/submit",
+            new EmergencyResponseSubmission(report.Version, "Đã cô lập tạm thời, cần tiếp tục khắc phục đường ống.",
+                "TemporarilyContained", "Đường ống cần thay thế, khu vực đang được cô lập.", true, [photo])));
+        Assert.Equal(HttpStatusCode.Conflict, (await UploadResponse(w.Staff, incident, IncidentEvidenceKind.EmergencyResponse, null, Image())).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await UploadResponse(w.Staff, incident, IncidentEvidenceKind.EmergencyAction, null, Image())).StatusCode);
+        report = (await Report(w.Owner, incident))!;
+        await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Base}/{incident}/emergency-response/decision",
+            new EmergencyResponseDecision(report.Version, "RequireRework", "Cần kiểm tra thêm khu vực liền kề và xác nhận không còn rò rỉ.")));
+        report = (await Report(w.Staff, incident))!;
+        Assert.Equal("ReworkRequired", report.EmergencyResponseStatus);
+        Assert.Contains("Cần kiểm tra thêm", report.EmergencyResponseDecisionNote);
+        var nextPhoto = await Upload(w.Staff, incident, IncidentEvidenceKind.EmergencyResponse);
+        report = (await Report(w.Staff, incident))!;
+        await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Base}/{incident}/emergency-response/submit",
+            new EmergencyResponseSubmission(report.Version, "Đã kiểm tra lại, khu vực đã an toàn; vẫn cần thay đường ống.",
+                "Safe", null, true, [nextPhoto])));
+        report = (await Report(w.Owner, incident))!;
+        Assert.Equal("PendingOwnerConfirmation", report.EmergencyResponseStatus);
+        await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Base}/{incident}/emergency-response/decision",
+            new EmergencyResponseDecision(report.Version, "ConfirmAndRepair", "Đã kiểm soát được nguy cơ, cần tạo lệnh thay đường ống.")));
+        report = (await Report(w.Owner, incident))!;
+        Assert.Equal("Contained", report.EmergencyResponseStatus);
+        Assert.Equal("ConfirmAndRepair", report.EmergencyResponseDecision);
+        var work = await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Base}/{incident}/work-orders",
+            new WorkOrderAssign(report.Version, w.Staff.Id, "Thay đường ống bị hỏng", DateTimeOffset.UtcNow.AddDays(2))));
+        var order = (await Work(w.Staff, work.WorkOrderId!.Value))!;
+        Assert.Equal("Assigned", order.Status);
+        var updatedReport = (await Report(w.Owner, incident))!;
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(w.Owner, $"{Base}/{incident}/direct-completion",
+            new DirectCompletion(updatedReport.Version, 0, "Bypass work order", [], "Fixed"))).StatusCode);
+        var orderBeforeRevoke = (await Work(w.Owner, work.WorkOrderId!.Value))!;
+        await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Orders}/{work.WorkOrderId}/revoke",
+            new WorkOrderRevoke(orderBeforeRevoke.Version, "Owner xác nhận không cần tiếp tục lệnh sửa chữa này.")));
+        var afterRevoke = (await Report(w.Owner, incident))!;
+        Assert.Equal("InProgress", afterRevoke.Status);
+        await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Base}/{incident}/resolve",
+            new IncidentDecision(afterRevoke.Version, "Owner đã xác nhận tình huống an toàn và quyết định không cần sửa chữa tiếp.")));
+        Assert.Equal("Resolved", (await Report(w.Owner, incident))!.Status);
+    }
+
+    [CompactPostgresFact]
+    public async Task LegacyEmergencyWithoutResponseSnapshotRemainsOnLegacyWorkflow()
+    {
+        var w = await Setup();
+        var incident = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        var state = new
+        {
+            id = incident,
+            createdAt = now,
+            updatedAt = now,
+            locationId = w.Location,
+            roomId = (Guid?)w.Room,
+            commonArea = (string?)null,
+            assetId = (Guid?)w.Asset,
+            contractId = (Guid?)w.Contract,
+            reporterId = w.Tenant.Id,
+            reporterRole = Roles.Tenant,
+            description = "Synthetic legacy emergency without response snapshot",
+            severity = IncidentSeverity.Emergency,
+            status = IncidentStatus.Submitted,
+            type = (string?)null,
+            category = (string?)null,
+            duplicateOfId = (Guid?)null,
+            acknowledgedById = (Guid?)null,
+            acknowledgedAt = (DateTimeOffset?)null,
+            ownerDecisionAt = (DateTimeOffset?)null,
+            resolutionNote = (string?)null,
+            resolvedAt = (DateTimeOffset?)null,
+            version = 1
+        };
+        var envelope = JsonSerializer.Serialize(new
+        {
+            schemaVersion = 1,
+            recordType = "IncidentReport",
+            recordKey = incident.ToString(),
+            deleted = false,
+            state
+        }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        await using (var connection = new NpgsqlConnection(fixture.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand("""
+                INSERT INTO incident_reports(id,location_id,room_id,asset_id,reporter_user_id,severity,summary,
+                    description,status,reported_at,resolved_at,version,history)
+                VALUES(@id,@location,@room,@asset,@reporter,'EMERGENCY',@summary,@description,'Submitted',@reported,NULL,1,
+                    jsonb_build_array(CAST(@history AS jsonb)))
+                """, connection);
+            command.Parameters.AddWithValue("id", incident);
+            command.Parameters.AddWithValue("location", w.Location);
+            command.Parameters.AddWithValue("room", w.Room);
+            command.Parameters.AddWithValue("asset", w.Asset);
+            command.Parameters.AddWithValue("reporter", w.Tenant.Id);
+            command.Parameters.AddWithValue("summary", "Synthetic legacy emergency");
+            command.Parameters.AddWithValue("description", state.description);
+            command.Parameters.AddWithValue("reported", now);
+            command.Parameters.AddWithValue("history", envelope);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var report = (await Report(w.Staff, incident))!;
+        Assert.Null(report.EmergencyResponseStatus);
+        await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Base}/{incident}/acknowledge", new WorkOrderAction(report.Version)));
+        report = (await Report(w.Staff, incident))!;
+        Assert.Equal("InProgress", report.Status);
+        Assert.NotNull(report.AcknowledgedAt);
+        Assert.Null(report.EmergencyResponseStatus);
+        Assert.Equal(HttpStatusCode.Conflict, (await UploadResponse(w.Staff, incident,
+            IncidentEvidenceKind.EmergencyResponse, null, Image())).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(w.Staff, $"{Base}/{incident}/emergency-response/submit",
+            new EmergencyResponseSubmission(report.Version, "Không được chuyển legacy sang response lifecycle mới.",
+                "Safe", null, false, []))).StatusCode);
+
+        var legacyEvidence = await Upload(w.Staff, incident, IncidentEvidenceKind.EmergencyAction);
+        report = (await Report(w.Staff, incident))!;
+        await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Base}/{incident}/emergency-actions",
+            new EmergencyEntry(report.Version, "Đã cô lập khu vực theo quy trình khẩn cấp cũ.", [legacyEvidence])));
+        report = (await Report(w.Owner, incident))!;
+        Assert.Null(report.EmergencyResponseStatus);
+        await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Base}/{incident}/resolve",
+            new IncidentDecision(report.Version, "Owner xác nhận hoàn tất theo quy trình khẩn cấp cũ.")));
+        Assert.Equal("Resolved", (await Report(w.Owner, incident))!.Status);
+    }
+
+    [CompactPostgresFact]
+    public async Task EmergencyRepairVerificationPublishesClosedIncidentAsTenantCurrentStep()
+    {
+        var w = await Setup();
+        var incident = await Create(w, emergency: true);
+        var report = (await Report(w.Staff, incident))!;
+        await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Base}/{incident}/acknowledge", new WorkOrderAction(report.Version)));
+        var responseEvidence = await Upload(w.Staff, incident, IncidentEvidenceKind.EmergencyResponse);
+        report = (await Report(w.Staff, incident))!;
+        await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Base}/{incident}/emergency-response/submit",
+            new EmergencyResponseSubmission(report.Version, "Đã cô lập nguồn nguy hiểm, cần thay đường ống hỏng.",
+                "TemporarilyContained", "Đường ống đang được cô lập và chờ thay mới.", true, [responseEvidence])));
+        report = (await Report(w.Owner, incident))!;
+        await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Base}/{incident}/emergency-response/decision",
+            new EmergencyResponseDecision(report.Version, "ConfirmAndRepair", "Nguy cơ tức thời đã được kiểm soát, cần thay đường ống.")));
+        report = (await Report(w.Owner, incident))!;
+        var work = await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Base}/{incident}/work-orders",
+            new WorkOrderAssign(report.Version, w.Staff.Id, "Thay đường ống", DateTimeOffset.UtcNow.AddDays(2))));
+        await ProposeAndStart(w, work.WorkOrderId!.Value);
+        await Complete(w, incident, work.WorkOrderId.Value);
+        await Ok<IncidentCommandResult>(await Verify(w, work.WorkOrderId.Value));
+
+        Assert.Equal("Resolved", (await Report(w.Owner, incident))!.Status);
+        var tenantProgress = await Ok<TenantIncidentProgressView>(await w.Tenant.Client.GetAsync($"{Base}/{incident}/progress"));
+        Assert.Equal("Sự cố đã được kiểm soát và đóng", tenantProgress.CurrentStep);
+    }
+
+    [CompactPostgresFact]
+    public async Task EmergencyOwnerCannotCloseWhenUnsafeOrRepairStillRequiredOrCostPending()
+    {
+        var w = await Setup(); var incident = await Create(w, emergency: true);
+        var report = (await Report(w.Staff, incident))!;
+        await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Base}/{incident}/acknowledge", new WorkOrderAction(report.Version)));
+        var actionReceipt = await Upload(w.Staff, incident, IncidentEvidenceKind.EmergencyAction);
+        report = (await Report(w.Staff, incident))!;
+        await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Base}/{incident}/emergency-actions",
+            new EmergencyEntry(report.Version, "Mua vật tư ứng phó tạm thời", [actionReceipt], 25000)));
+        var responsePhoto = await Upload(w.Staff, incident, IncidentEvidenceKind.EmergencyResponse);
+        report = (await Report(w.Staff, incident))!;
+        await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Base}/{incident}/emergency-response/submit",
+            new EmergencyResponseSubmission(report.Version, "Đã cô lập nguồn nguy hiểm nhưng còn nguy cơ tái diễn.",
+                "Uncontrolled", "Nguồn nguy hiểm chưa được loại bỏ triệt để.", true, [responsePhoto])));
+        report = (await Report(w.Owner, incident))!;
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(w.Owner, $"{Base}/{incident}/emergency-response/decision",
+            new EmergencyResponseDecision(report.Version, "ConfirmAndClose", "Đóng sự cố"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(w.Owner, $"{Base}/{incident}/emergency-response/decision",
+            new EmergencyResponseDecision(report.Version, "ConfirmAndRepair", "Tạo Work Order"))).StatusCode);
+        var actions = await Ok<EmergencyActionView[]>(await w.Owner.Client.GetAsync($"{Base}/{incident}/emergency-actions"));
+        var cost = Assert.Single(actions);
+        await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Base}/{incident}/emergency-actions/{cost.Id}/cost-decision",
+            new EmergencyCostDecision(report.Version, true, "Đã kiểm tra chứng từ")));
+        Assert.Equal("PendingOwnerConfirmation", (await Report(w.Owner, incident))!.EmergencyResponseStatus);
+    }
+
+    [CompactPostgresFact]
+    public async Task EmergencySafeResponseCannotCloseUntilEveryRequestedCostHasAnOwnerDecision()
+    {
+        var w = await Setup(); var incident = await Create(w, emergency: true);
+        var report = (await Report(w.Staff, incident))!;
+        await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Base}/{incident}/acknowledge", new WorkOrderAction(report.Version)));
+        var actionPhoto = await Upload(w.Staff, incident, IncidentEvidenceKind.EmergencyAction);
+        report = (await Report(w.Staff, incident))!;
+        var action = await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Base}/{incident}/emergency-actions",
+            new EmergencyEntry(report.Version, "Đã mua vật tư để xử lý rò rỉ", [actionPhoto], 30000)));
+        var responsePhoto = await Upload(w.Staff, incident, IncidentEvidenceKind.EmergencyResponse);
+        report = (await Report(w.Staff, incident))!;
+        await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Base}/{incident}/emergency-response/submit",
+            new EmergencyResponseSubmission(report.Version, "Đã xử lý xong, khu vực an toàn và không cần sửa chữa.",
+                "Safe", null, false, [responsePhoto])));
+        report = (await Report(w.Owner, incident))!;
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(w.Owner, $"{Base}/{incident}/emergency-response/decision",
+            new EmergencyResponseDecision(report.Version, "ConfirmAndClose", "Khu vực an toàn"))).StatusCode);
+        report = (await Report(w.Owner, incident))!;
+        await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Base}/{incident}/emergency-actions/{action.ResourceId}/cost-decision",
+            new EmergencyCostDecision(report.Version, true, "Đã kiểm tra hóa đơn vật tư")));
+        report = (await Report(w.Owner, incident))!;
+        await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Base}/{incident}/emergency-response/decision",
+            new EmergencyResponseDecision(report.Version, "ConfirmAndClose", "Đã xác minh an toàn, không còn nguy cơ và không cần sửa chữa.")));
+        Assert.Equal("Resolved", (await Report(w.Owner, incident))!.Status);
     }
 
     [CompactPostgresFact]
@@ -529,6 +788,24 @@ public sealed partial class IncidentApiTests(IncidentFixture fixture) : IClassFi
         Assert.Equal("Resolved", (await Report(w.Owner, incident))!.Status);
         var history = (await w.Owner.Client.GetFromJsonAsync<IncidentPage<IncidentActivityView>>($"{Orders}/{work}/history?pageSize=100"))!;
         Assert.Single(history.Items, h => h.Action == "work_order_revoked");
+    }
+
+    [CompactPostgresFact]
+    public async Task RevokedWorkOrderCannotBeMistakenForCancelledWhenAnotherWorkOrderIsVerified()
+    {
+        var w = await Setup(); var incident = await Create(w); await Review(w, incident);
+        var first = await Assign(w, incident); var revoked = await Assign(w, incident); var final = await Assign(w, incident);
+        await ProposeAndStart(w, first); await ProposeAndStart(w, final);
+        await Complete(w, incident, first); await Ok<IncidentCommandResult>(await Verify(w, first));
+        var revokedState = (await Work(w.Owner, revoked))!;
+        await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Orders}/{revoked}/revoke",
+            new WorkOrderRevoke(revokedState.Version, "Owner must still decide the remaining repair")));
+        await Complete(w, incident, final); await Ok<IncidentCommandResult>(await Verify(w, final));
+        var pendingOwnerDecision = (await Report(w.Owner, incident))!;
+        Assert.Equal("InProgress", pendingOwnerDecision.Status);
+        await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Base}/{incident}/resolve",
+            new IncidentDecision(pendingOwnerDecision.Version, "Owner đã kiểm tra lệnh bị thu hồi và xác nhận các công việc còn lại đã hoàn tất.")));
+        Assert.Equal("Resolved", (await Report(w.Owner, incident))!.Status);
     }
 
     [CompactPostgresFact]

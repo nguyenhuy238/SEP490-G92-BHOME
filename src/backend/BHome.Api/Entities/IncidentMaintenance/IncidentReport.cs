@@ -30,6 +30,20 @@ public sealed class IncidentReport : AuditableEntity
     public int Version { get; set; } = 1;
     public bool IsOpen => Status is IncidentStatus.Submitted or IncidentStatus.InProgress;
 
+    // Emergency response is a separate lifecycle from the Incident/Work Order lifecycle.
+    // Compact24 persists these values in the append-only IncidentReport snapshot, not columns.
+    [NotMapped, JsonIgnore] public string? EmergencyResponseStatus { get; set; }
+    [NotMapped, JsonIgnore] public string? EmergencyResponseResult { get; set; }
+    [NotMapped, JsonIgnore] public string? EmergencySafetyStatus { get; set; }
+    [NotMapped, JsonIgnore] public string? EmergencyRemainingRisk { get; set; }
+    [NotMapped, JsonIgnore] public bool? EmergencyRepairRequired { get; set; }
+    [NotMapped, JsonIgnore] public Guid? EmergencyResponseSubmittedById { get; set; }
+    [NotMapped, JsonIgnore] public DateTimeOffset? EmergencyResponseSubmittedAt { get; set; }
+    [NotMapped, JsonIgnore] public string? EmergencyResponseDecision { get; set; }
+    [NotMapped, JsonIgnore] public string? EmergencyResponseDecisionNote { get; set; }
+    [NotMapped, JsonIgnore] public Guid? EmergencyResponseDecisionById { get; set; }
+    [NotMapped, JsonIgnore] public DateTimeOffset? EmergencyResponseDecisionAt { get; set; }
+
     // Physical report metadata, excluded from historical business snapshots.
     [NotMapped, JsonIgnore] public DateTimeOffset ReportedAt { get => CreatedAt; set => CreatedAt = value; }
     [NotMapped, JsonIgnore] public string Summary { get; set; } = "";
@@ -41,4 +55,9 @@ public sealed class IncidentReport : AuditableEntity
     public static bool CanResolve(IReadOnlyCollection<WorkOrderStatus> states) =>
         states.Count > 0 && states.Any(s => s == WorkOrderStatus.Verified) &&
         states.All(s => s is WorkOrderStatus.Verified or WorkOrderStatus.Cancelled);
+
+    public static bool CanResolveWorkOrders(IReadOnlyCollection<MaintenanceWorkOrder> orders) =>
+        orders.Count > 0 && orders.Any(w => w.Status == WorkOrderStatus.Verified) &&
+        orders.All(w => w.Status == WorkOrderStatus.Verified ||
+            w.Status == WorkOrderStatus.Cancelled && w.ClosureKind != "Revoked");
 }

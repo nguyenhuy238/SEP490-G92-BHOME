@@ -280,6 +280,143 @@ it('separates emergency evidence and decisions from ordinary report actions', as
   expect(await screen.findByText('Quyết định chi phí ứng phó khẩn cấp')).toBeVisible();
 });
 
+it('lets Owner confirm a safe emergency response and close the incident', async () => {
+  mocks.incident = {
+    ...baseIncident,
+    severity: 'Emergency',
+    status: 'Submitted',
+    acknowledgedAt: '2026-11-29T08:00:00Z',
+    emergencyResponseStatus: 'PendingOwnerConfirmation',
+    emergencyResponseResult: 'Đã cô lập nguồn nguy hiểm, khu vực hiện an toàn.',
+    emergencySafetyStatus: 'Safe',
+    emergencyRepairRequired: false,
+    emergencyResponseSubmittedAt: '2026-11-29T08:15:00Z',
+  };
+  mount();
+  expect(await screen.findByText('Kết quả Staff báo cáo')).toBeVisible();
+  expect(screen.getByText('Đã cô lập nguồn nguy hiểm, khu vực hiện an toàn.')).toBeVisible();
+  expect(screen.getByText('Chờ Owner xác nhận')).toBeVisible();
+  fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận an toàn và đóng sự cố' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Xác nhận ứng phó và đóng sự cố' });
+  fireEvent.change(within(dialog).getByRole('textbox', { name: 'Lý do quyết định' }), {
+    target: { value: 'Đã kiểm tra lại hiện trường, không còn nguy cơ và không cần sửa chữa.' },
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận' }));
+  await vi.waitFor(() =>
+    expect(
+      mocks.request.mock.calls.some(
+        ([path, init]) =>
+          path === '/api/v1/incidents/incident/emergency-response/decision' &&
+          init?.method === 'POST',
+      ),
+    ).toBe(true),
+  );
+  const call = mocks.request.mock.calls.find(
+    ([path, init]) => path.endsWith('/emergency-response/decision') && init?.method === 'POST',
+  );
+  expect(JSON.parse(call![1].body)).toEqual({
+    version: 7,
+    decision: 'ConfirmAndClose',
+    reason: 'Đã kiểm tra lại hiện trường, không còn nguy cơ và không cần sửa chữa.',
+  });
+  expect(screen.queryByRole('button', { name: 'Đóng không cần sửa chữa' })).not.toBeInTheDocument();
+});
+
+it('requires repair or rework when the emergency response is not fully safe', async () => {
+  mocks.incident = {
+    ...baseIncident,
+    severity: 'Emergency',
+    status: 'InProgress',
+    acknowledgedAt: '2026-11-29T08:00:00Z',
+    emergencyResponseStatus: 'PendingOwnerConfirmation',
+    emergencyResponseResult: 'Đã cô lập tạm thời, cần thay đường ống.',
+    emergencySafetyStatus: 'TemporarilyContained',
+    emergencyRemainingRisk: 'Đường ống vẫn hỏng, khu vực đang được cô lập.',
+    emergencyRepairRequired: true,
+    emergencyResponseSubmittedAt: '2026-11-29T08:15:00Z',
+  };
+  const original = mocks.request.getMockImplementation()!;
+  mocks.request.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (
+      path === '/api/v1/incidents/incident/emergency-response/decision' &&
+      init?.method === 'POST'
+    ) {
+      mocks.incident = {
+        ...mocks.incident,
+        emergencyResponseStatus: 'Contained',
+        emergencyResponseDecision: 'ConfirmAndRepair',
+        emergencyResponseDecisionNote: 'Đã kiểm soát nguy cơ, cần thay đường ống.',
+        status: 'InProgress',
+        version: 8,
+      };
+      return { incidentId: 'incident' };
+    }
+    return original(path, init);
+  });
+  mount();
+  expect(await screen.findByText('Nguy cơ còn tồn tại')).toBeVisible();
+  expect(screen.getByText('Đường ống vẫn hỏng, khu vực đang được cô lập.')).toBeVisible();
+  expect(
+    screen.queryByRole('button', { name: 'Xác nhận an toàn và đóng sự cố' }),
+  ).not.toBeInTheDocument();
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Xác nhận kiểm soát và tạo lệnh sửa chữa' }),
+  );
+  const dialog = await screen.findByRole('dialog', { name: 'Xác nhận ứng phó và chuyển sửa chữa' });
+  fireEvent.change(within(dialog).getByRole('textbox', { name: 'Lý do quyết định' }), {
+    target: { value: 'Đã kiểm soát nguy cơ tức thời, cần thay đường ống bị hỏng.' },
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận' }));
+  await screen.findByRole('button', { name: 'Giao nhân viên xử lý' });
+  const call = mocks.request.mock.calls.find(
+    ([path, init]) => path.endsWith('/emergency-response/decision') && init?.method === 'POST',
+  );
+  expect(JSON.parse(call![1].body)).toMatchObject({
+    decision: 'ConfirmAndRepair',
+    reason: 'Đã kiểm soát nguy cơ tức thời, cần thay đường ống bị hỏng.',
+  });
+  expect(screen.getByText(/Hãy tạo lệnh sửa chữa riêng/)).toBeVisible();
+});
+
+it('allows Owner to explicitly close a contained emergency after its repair order is stopped', async () => {
+  mocks.incident = {
+    ...baseIncident,
+    severity: 'Emergency',
+    status: 'InProgress',
+    emergencyResponseStatus: 'Contained',
+    emergencyResponseDecision: 'ConfirmAndRepair',
+    emergencySafetyStatus: 'Safe',
+    emergencyRepairRequired: false,
+  };
+  mocks.orders = [
+    {
+      id: 'work-revoked',
+      incidentId: 'incident',
+      locationId: 'location',
+      status: 'Cancelled',
+      closureKind: 'Revoked',
+      isOpen: false,
+      version: 2,
+    },
+  ];
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: 'Đóng sự cố sau khi dừng sửa chữa' }));
+  const dialog = await screen.findByRole('dialog', {
+    name: 'Đóng sự cố sau khi dừng lệnh sửa chữa',
+  });
+  fireEvent.change(within(dialog).getByRole('textbox', { name: 'Lý do quyết định' }), {
+    target: { value: 'Owner xác nhận nguy cơ đã được kiểm soát và không cần sửa chữa tiếp.' },
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận' }));
+  await vi.waitFor(() =>
+    expect(
+      mocks.request.mock.calls.some(
+        ([path, init]) => path === '/api/v1/incidents/incident/resolve' && init?.method === 'POST',
+      ),
+    ).toBe(true),
+  );
+});
+
 it('shows a completed incident read-only without forcing the standard repair workflow', async () => {
   mocks.incident = { ...baseIncident, status: 'Resolved', resolutionNote: 'Đã bổ sung bóng đèn' };
   mount();

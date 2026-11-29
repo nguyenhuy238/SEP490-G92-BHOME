@@ -618,6 +618,72 @@ function IncidentDetail({
                   value={query.data.acknowledgedAt ? incidentDate(query.data.acknowledgedAt) : null}
                 />
                 <Info label="Kết quả xử lý" value={query.data.resolutionNote} />
+                {role === 'Staff' && query.data.severity === 'Emergency' && (
+                  <Box>
+                    <Heading title="Kết quả ứng phó khẩn cấp" />
+                    <Pill
+                      tone={
+                        query.data.emergencyResponseStatus === 'PendingOwnerConfirmation'
+                          ? 'amber'
+                          : query.data.emergencyResponseStatus === 'Contained'
+                            ? 'green'
+                            : query.data.emergencyResponseStatus === 'ReworkRequired'
+                              ? 'red'
+                              : 'blue'
+                      }
+                    >
+                      {query.data.emergencyResponseStatus === 'AwaitingAcknowledgement'
+                        ? 'Chờ tiếp nhận'
+                        : query.data.emergencyResponseStatus === 'Responding'
+                          ? 'Đang ứng phó'
+                          : query.data.emergencyResponseStatus === 'PendingOwnerConfirmation'
+                            ? 'Chờ Owner xác nhận'
+                            : query.data.emergencyResponseStatus === 'Contained'
+                              ? query.data.emergencyResponseDecision === 'ConfirmAndRepair'
+                                ? 'Đã kiểm soát · Chuyển sửa chữa'
+                                : 'Đã kiểm soát và đóng'
+                              : query.data.emergencyResponseStatus === 'ReworkRequired'
+                                ? 'Owner yêu cầu ứng phó lại'
+                                : query.data.acknowledgedAt
+                                  ? 'Đang ứng phó'
+                                  : 'Chờ tiếp nhận'}
+                    </Pill>
+                    {query.data.emergencyResponseResult && (
+                      <Info label="Kết quả Staff gửi" value={query.data.emergencyResponseResult} />
+                    )}
+                    {query.data.emergencySafetyStatus && (
+                      <Info
+                        label="Tình trạng an toàn"
+                        value={
+                          query.data.emergencySafetyStatus === 'Safe'
+                            ? 'Đã an toàn'
+                            : query.data.emergencySafetyStatus === 'TemporarilyContained'
+                              ? 'Đã cô lập tạm thời'
+                              : 'Chưa kiểm soát được nguy cơ'
+                        }
+                      />
+                    )}
+                    <Info label="Nguy cơ còn tồn tại" value={query.data.emergencyRemainingRisk} />
+                    <Info
+                      label="Cần sửa chữa tiếp"
+                      value={
+                        query.data.emergencyRepairRequired == null
+                          ? null
+                          : query.data.emergencyRepairRequired
+                            ? 'Có'
+                            : 'Không'
+                      }
+                    />
+                    {query.data.emergencyResponseDecisionNote && (
+                      <Info label="Ý kiến Owner" value={query.data.emergencyResponseDecisionNote} />
+                    )}
+                    {query.data.emergencyResponseStatus === 'PendingOwnerConfirmation' && (
+                      <Text style={ui.muted}>
+                        Đã gửi kết quả. Chờ Owner xác nhận, không tự đóng sự cố.
+                      </Text>
+                    )}
+                  </Box>
+                )}
                 {role !== 'Tenant' && query.data.staffAvailable !== null && (
                   <Text>
                     Nhân viên tại cơ sở:{' '}

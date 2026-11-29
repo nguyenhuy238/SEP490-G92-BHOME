@@ -90,6 +90,17 @@ internal sealed class NativeIncidentSession(Compact24DbContext db)
         row.AcknowledgedAt = snapshot?.AcknowledgedAt;
         row.OwnerDecisionAt = snapshot?.OwnerDecisionAt;
         row.ResolutionNote = snapshot?.ResolutionNote;
+        row.EmergencyResponseStatus = snapshot?.EmergencyResponseStatus;
+        row.EmergencyResponseResult = snapshot?.EmergencyResponseResult;
+        row.EmergencySafetyStatus = snapshot?.EmergencySafetyStatus;
+        row.EmergencyRemainingRisk = snapshot?.EmergencyRemainingRisk;
+        row.EmergencyRepairRequired = snapshot?.EmergencyRepairRequired;
+        row.EmergencyResponseSubmittedById = snapshot?.EmergencyResponseSubmittedById;
+        row.EmergencyResponseSubmittedAt = snapshot?.EmergencyResponseSubmittedAt;
+        row.EmergencyResponseDecision = snapshot?.EmergencyResponseDecision;
+        row.EmergencyResponseDecisionNote = snapshot?.EmergencyResponseDecisionNote;
+        row.EmergencyResponseDecisionById = snapshot?.EmergencyResponseDecisionById;
+        row.EmergencyResponseDecisionAt = snapshot?.EmergencyResponseDecisionAt;
         return row;
     }
     internal static MaintenanceWorkOrder Read(BHome.Domain.Billing.OperationalTask row)

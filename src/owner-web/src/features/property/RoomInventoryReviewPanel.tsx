@@ -70,6 +70,7 @@ const states: Record<
   NotChecked: { label: 'Chưa kiểm kê', color: 'default' },
   PartiallyChecked: { label: 'Kiểm kê chưa đủ', color: 'error' },
   Matched: { label: 'Đã kiểm kê đủ', color: 'success' },
+  OwnerPending: { label: 'Chờ Owner xác nhận', color: 'warning' },
   NeedsReview: { label: 'Cần đối chiếu', color: 'warning' },
   // Compatibility while older snapshots are still served during rollout.
   Checked: { label: 'Đã kiểm kê đủ', color: 'success' },
@@ -101,11 +102,7 @@ const needsOwnerConfirmation = (room: RoomInventoryReviewRow) =>
   room.ownerInventoryConfirmed === false &&
   ((room.state as string) === 'Matched' || (room.state as string) === 'Checked');
 const effectiveState = (room: RoomInventoryReviewRow) =>
-  room.ownerInventoryConfirmed === true
-    ? 'Matched'
-    : needsOwnerConfirmation(room)
-      ? 'PartiallyChecked'
-      : room.state;
+  needsOwnerConfirmation(room) ? 'OwnerPending' : room.state;
 const isCheckedRoom = (room: RoomInventoryReviewRow) =>
   room.ownerInventoryConfirmed === true ||
   (!needsOwnerConfirmation(room) &&
@@ -510,7 +507,7 @@ export function RoomInventoryReviewPanel({
           <MenuItem value="all">Tất cả phòng</MenuItem>
           {Object.entries(states)
             .filter(([key]) =>
-              ['NotChecked', 'PartiallyChecked', 'Matched', 'NeedsReview'].includes(key),
+              ['NotChecked', 'PartiallyChecked', 'OwnerPending', 'Matched', 'NeedsReview'].includes(key),
             )
             .map(([key, state]) => (
               <MenuItem key={key} value={key}>
@@ -568,9 +565,7 @@ export function RoomInventoryReviewPanel({
           </TableHead>
           <TableBody>
             {visible.map((room) => {
-              const state = needsOwnerConfirmation(room)
-                ? { label: 'Chờ Owner xác nhận', color: 'warning' as const }
-                : (states[effectiveState(room) as string] ?? states.NeedsReview);
+              const state = states[effectiveState(room) as string] ?? states.NeedsReview;
               const count = checkedCount(room);
               return (
                 <TableRow key={room.roomId} hover>

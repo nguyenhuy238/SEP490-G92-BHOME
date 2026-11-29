@@ -60,6 +60,11 @@ public sealed record DirectCompletion(int Version, [Required] decimal? ActualCos
 public sealed record EmergencyEntry(int Version, string Note, Guid[] EvidenceIds, decimal? RequestedCost = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record EmergencyCostDecision(int Version, [Required] bool? Approve, string Reason);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record EmergencyResponseSubmission(int Version, string Result, string SafetyStatus,
+    string? RemainingRisk, bool? RepairRequired, Guid[] EvidenceIds);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record EmergencyResponseDecision(int Version, string Decision, string Reason);
 
 // Tenant views never include internal proposal, vendor, amounts, actor IDs or internal event data.
 public sealed record IncidentView(Guid Id, string Code, Guid LocationId, Guid? RoomId, string? CommonArea,
@@ -67,7 +72,11 @@ public sealed record IncidentView(Guid Id, string Code, Guid LocationId, Guid? R
     DateTimeOffset? AcknowledgedAt, string? ResolutionNote, int Version, DateTimeOffset CreatedAt,
     bool? StaffAvailable, bool EscalationEnabled = false, string? LocationName = null,
     string? RoomNumber = null, string? AssetName = null,
-    string? OpenWorkOrderStatus = null, string? AssignedStaffName = null);
+    string? OpenWorkOrderStatus = null, string? AssignedStaffName = null,
+    string? EmergencyResponseStatus = null, string? EmergencyResponseResult = null,
+    string? EmergencySafetyStatus = null, string? EmergencyRemainingRisk = null,
+    bool? EmergencyRepairRequired = null, DateTimeOffset? EmergencyResponseSubmittedAt = null,
+    string? EmergencyResponseDecision = null, string? EmergencyResponseDecisionNote = null);
 public sealed record WorkOrderView(Guid Id, Guid? IncidentId, Guid LocationId, Guid? RoomId, Guid? AssetId,
     Guid AssignedStaffId, string ExpectedOutcome, DateTimeOffset TargetCompletionAt, bool IsOverdue,
     string Status, string? InspectionResult, string? ProposedSolution, int? EstimatedMinutes, decimal? EstimatedCost,
