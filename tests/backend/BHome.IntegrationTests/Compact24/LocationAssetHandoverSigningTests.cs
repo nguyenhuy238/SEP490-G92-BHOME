@@ -741,9 +741,42 @@ public sealed class LocationAssetHandoverSigningTests(Compact24Fixture fixture) 
                 """);
         }
         Assert.Equal(HttpStatusCode.OK, (await staffClient.GetAsync(route)).StatusCode);
+        var afterReactivation = (await staffClient.GetFromJsonAsync<LocationAssetInventoryView>(
+            route + "/location-asset-inventory"))!;
+        var pendingRecheck = Assert.Single(afterReactivation.Items, item => item.IncidentRecheckRequired);
+        Assert.Equal("Resolved", pendingRecheck.IncidentStatus);
+        using (var beginRecheck = await Post(staffClient,
+            route + $"/location-asset-inventory/items/{pendingRecheck.Id}/recheck",
+            new { version = afterReactivation.Version }))
+        {
+            Assert.Equal(HttpStatusCode.OK, beginRecheck.StatusCode);
+            var begun = (await beginRecheck.Content.ReadFromJsonAsync<LocationAssetInventoryView>())!;
+            using var recheck = new HttpRequestMessage(HttpMethod.Put,
+                route + $"/location-asset-inventory/items/{pendingRecheck.Id}")
+            {
+                Content = JsonContent.Create(new
+                {
+                    version = begun.Version,
+                    @checked = true,
+                    condition = "Intact",
+                    verifiedQuantity = 1,
+                    note = "Đã kiểm tra lại tài sản sau khi xử lý sự cố.",
+                    incidentId = pendingRecheck.IncidentId
+                })
+            };
+            recheck.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+            using var rechecked = await staffClient.SendAsync(recheck);
+            Assert.Equal(HttpStatusCode.OK, rechecked.StatusCode);
+            var completedRecheck = (await rechecked.Content.ReadFromJsonAsync<LocationAssetInventoryView>())!;
+            var item = Assert.Single(completedRecheck.Items, candidate => candidate.Id == pendingRecheck.Id);
+            Assert.False(item.IncidentRecheckRequired);
+            Assert.Equal(pendingRecheck.IncidentId, item.RecheckedIncidentId);
+            Assert.Equal("Intact", item.Condition);
+        }
         task = (await ownerClient.GetFromJsonAsync<TaskView>(route))!;
         var approved = await ownerClient.PostAsJsonAsync(handover + "/approve", new { taskVersion = task.Version });
-        Assert.Equal(HttpStatusCode.OK, approved.StatusCode);
+        Assert.True(approved.StatusCode == HttpStatusCode.OK,
+            $"{approved.StatusCode}: {await approved.Content.ReadAsStringAsync()}");
         var report = (await approved.Content.ReadFromJsonAsync<LocationAssetHandoverReportView>())!;
         var ownerSigned = await ownerClient.PostAsJsonAsync(handover + "/sign", new
         {

@@ -385,7 +385,8 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
         Assert.Equal(HttpStatusCode.BadRequest, (await Post(anonymous, "/api/v1/contract-signing/accept", acceptance with { Consent = false })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await Post(anonymous, "/api/v1/contract-signing/accept", acceptance with { DocumentHash = "changed" })).StatusCode);
         foreach (var response in await Task.WhenAll(Post(anonymous, "/api/v1/contract-signing/accept", acceptance), Post(anonymous, "/api/v1/contract-signing/accept", acceptance)))
-            response.EnsureSuccessStatusCode();
+            Assert.True(response.IsSuccessStatusCode,
+                $"{response.StatusCode}: {await response.Content.ReadAsStringAsync()} {string.Join("\n", Diagnostic.Errors.TakeLast(1))}");
         Assert.Equal(HttpStatusCode.Conflict, (await Post(owner, root + "/activate", new { })).StatusCode);
         var ownerConsent = new InternalOwnerAcceptance(access.DocumentHash, access.ConsentVersion, true);
         Assert.Equal(HttpStatusCode.Forbidden, (await Post(staff, root + "/internal-signing/owner-confirmation", ownerConsent)).StatusCode);

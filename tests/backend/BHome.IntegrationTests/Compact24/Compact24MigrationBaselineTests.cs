@@ -42,15 +42,30 @@ public sealed class Compact24MigrationBaselineTests
         await db.GetService<IMigrator>().MigrateAsync("20261126000300_SePayOwnerConnections");
         Assert.False(await db.IsSchemaReadyAsync());
         Assert.True(await Compact24Schema.VerifyPreviousWorkOrderGuardAsync(db, default));
-        await db.Database.MigrateAsync();
-        Assert.True(await db.IsSchemaReadyAsync());
-        Assert.Equal(db.Database.GetMigrations(), await db.Database.GetAppliedMigrationsAsync());
-        Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         await db.Database.ExecuteSqlRawAsync("""
             INSERT INTO users(id,username,normalized_username,password_hash,roles,security_stamp,concurrency_stamp)
             VALUES ('c2400000-0000-4000-8000-000000009999','baseline.synthetic','BASELINE.SYNTHETIC','synthetic-unused-hash',ARRAY['Owner'],'synthetic-stamp','synthetic-concurrency')
             """);
+        async Task<string[]> Functions() => await db.Database.SqlQuery<string>($"""
+            SELECT proname || ':' || prosrc AS "Value" FROM pg_proc
+            WHERE pronamespace='public'::regnamespace ORDER BY proname,oid
+            """).ToArrayAsync();
+        var before = await Functions();
+        await db.GetService<IMigrator>().MigrateAsync("20261129000100_DirectWorkOrderExecution");
+        var after = await Functions();
+        const string guard = "bhome24_work_order_guard:";
+        Assert.Equal(before.Where(f => !f.StartsWith(guard, StringComparison.Ordinal)),
+            after.Where(f => !f.StartsWith(guard, StringComparison.Ordinal)));
+        Assert.NotEqual(before.Single(f => f.StartsWith(guard, StringComparison.Ordinal)),
+            after.Single(f => f.StartsWith(guard, StringComparison.Ordinal)));
+        Assert.Contains("directCostLimit", after.Single(f => f.StartsWith(guard, StringComparison.Ordinal)));
+        Assert.True(await db.IsSchemaReadyAsync());
+        Assert.Equal("20261129000100_DirectWorkOrderExecution", (await db.Database.GetAppliedMigrationsAsync()).Last());
+        Assert.Equal(1, await db.Users.CountAsync());
         await db.Database.MigrateAsync();
+        Assert.Equal(after, await Functions());
+        Assert.Equal(db.Database.GetMigrations(), await db.Database.GetAppliedMigrationsAsync());
+        Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         Assert.Equal(1, await db.Users.CountAsync());
         await db.Database.OpenConnectionAsync();
         await using var count = new NpgsqlCommand("SELECT count(*) FROM pg_tables WHERE schemaname='public'", (NpgsqlConnection)db.Database.GetDbConnection());

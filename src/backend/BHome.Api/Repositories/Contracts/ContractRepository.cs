@@ -23,6 +23,8 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
     ISetupWorkspaceStore? setup = null, IContractHandoverRepository? handoverTasks = null, TimeProvider? clock = null,
     IIdentityProtection? identityProtection = null, NativeContractSidecars? sidecars = null) : IContractRepository
 {
+    private const int ContractAdvisoryLockTimeoutSeconds = 90;
+
     // Sidecar Draft initialization is deliberately attached to persistence, not to
     // any particular contract-creation API (direct draft, Holding conversion, etc.).
     private readonly Dictionary<Guid, Contract> handoverDraftCandidates = new();
@@ -496,16 +498,28 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
         await using var transaction = await db.Database.BeginTransactionAsync(t);
         try
         {
-            await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(hashtextextended('bhome-payment-ledger-v1',0))", t);
-            var locationId = (db is Compact24DbContext
-                ? await db.Set<BHome.Domain.PropertyManagement.Room>().AsNoTracking().Where(r => r.Id == roomId).Select(r => (Guid?)r.LocationId).SingleOrDefaultAsync(t)
-                : await db.Set<Room>().AsNoTracking().Where(r => r.Id == roomId).Select(r => (Guid?)r.LocationId).SingleOrDefaultAsync(t)) ?? throw ContractException.Missing();
-            await db.Database.ExecuteSqlInterpolatedAsync(
-                $"SELECT pg_advisory_xact_lock(hashtextextended({locationId.ToString()}, 0))", t);
-            if (!(db is Compact24DbContext
-                ? (await db.Database.SqlQuery<Guid>($"SELECT id AS \"Value\" FROM rooms WHERE id={roomId} FOR UPDATE").ToArrayAsync(t)).Length != 0
-                : await db.Locked<Room>(roomId).AnyAsync(t)))
-                throw ContractException.Missing();
+            // A competing contract command can hold the global ledger lock while it
+            // renders and stores signed evidence. Allow that bounded wait to finish;
+            // restore the provider timeout before running ordinary business queries.
+            var previousCommandTimeout = db.Database.GetCommandTimeout();
+            db.Database.SetCommandTimeout(ContractAdvisoryLockTimeoutSeconds);
+            try
+            {
+                await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(hashtextextended('bhome-payment-ledger-v1',0))", t);
+                var locationId = (db is Compact24DbContext
+                    ? await db.Set<BHome.Domain.PropertyManagement.Room>().AsNoTracking().Where(r => r.Id == roomId).Select(r => (Guid?)r.LocationId).SingleOrDefaultAsync(t)
+                    : await db.Set<Room>().AsNoTracking().Where(r => r.Id == roomId).Select(r => (Guid?)r.LocationId).SingleOrDefaultAsync(t)) ?? throw ContractException.Missing();
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT pg_advisory_xact_lock(hashtextextended({locationId.ToString()}, 0))", t);
+                if (!(db is Compact24DbContext
+                    ? (await db.Database.SqlQuery<Guid>($"SELECT id AS \"Value\" FROM rooms WHERE id={roomId} FOR UPDATE").ToArrayAsync(t)).Length != 0
+                    : await db.Locked<Room>(roomId).AnyAsync(t)))
+                    throw ContractException.Missing();
+            }
+            finally
+            {
+                db.Database.SetCommandTimeout(previousCommandTimeout);
+            }
             if (db is Compact24DbContext compact)
             {
                 mutation = new(compact);

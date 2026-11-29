@@ -7,6 +7,7 @@ namespace BHome.Infrastructure.Persistence.Compact24;
 public sealed record DevelopmentDatabaseResult(string State, string? BackupDatabase = null);
 public sealed class DevelopmentDatabaseException(string code) : InvalidOperationException(
     "Compact24 Development database: " + code + ". Use scripts/Update-LocalDatabase.ps1 -Check; " +
+    "for previous Work Order schema use -UpgradeWorkOrderSchema (back up and stop the API first); " +
     "for Compact24 without Chain/RoomType use -UpgradePropertySchema; for legacy replacement use -RecreateDatabase.")
 {
     public string Code { get; } = code;
