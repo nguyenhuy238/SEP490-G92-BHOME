@@ -9,7 +9,7 @@ it('allows Tenant report detail but not maintenance finance screens', () => {
   expect(canOpenScreen('Tenant', 'incident-detail')).toBe(true);
   expect(canOpenScreen('Tenant', 'maintenance-detail')).toBe(false);
   expect(canOpenScreen('Tenant', 'owner-incidents')).toBe(false);
-  expect(activeWorkspaceTab('Tenant', 'incident-detail')).toBe('tenant-requests');
+  expect(activeWorkspaceTab('Tenant', 'incident-detail')).toBe('tenant-home');
 });
 it('keeps maintenance distinct from operational tasks and preserves Staff navigation', () => {
   const group = staffFeatureGroups.find((item) => item.title === 'Sự cố & bảo trì')!;

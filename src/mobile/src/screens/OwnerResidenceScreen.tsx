@@ -299,6 +299,7 @@ function OwnerResidenceRecord({
                 }}
               />
               <Checkbox.Item
+                mode="android"
                 label="Tôi đã kiểm tra kết quả và minh chứng"
                 status={checked ? 'checked' : 'unchecked'}
                 disabled={record.busy || record.loading || !uri}

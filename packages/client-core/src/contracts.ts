@@ -1407,6 +1407,11 @@ export const labels: Record<string, string> = {
   location_not_active: 'Location chưa hoạt động.',
   room_not_available: 'Phòng chưa sẵn sàng.',
   signed_terms_changed: 'Nội dung hợp đồng không khớp bản đã đưa đi ký.',
+  legacy_demo_snapshot_integrity_failed:
+    'Không thể xuất PDF thử nghiệm vì bản chụp hợp đồng đã lưu không khớp mã kiểm tra. Vui lòng liên hệ chủ trọ.',
+  signed_document_not_available: 'Chưa có PDF hợp đồng đã ký để tải xuống.',
+  signing_evidence_integrity_failed: 'Tài liệu ký không vượt qua kiểm tra tính toàn vẹn.',
+  sandbox_signing_not_available: 'Tài liệu thử nghiệm không khả dụng trong môi trường này.',
   contract_template_not_configured:
     'Chưa có mẫu PDF hợp đồng được phê duyệt. Liên hệ Owner để hoàn tất cấu hình trước khi ký.',
   contract_template_not_approved: 'Mẫu PDF hợp đồng chưa được phê duyệt cho môi trường này.',

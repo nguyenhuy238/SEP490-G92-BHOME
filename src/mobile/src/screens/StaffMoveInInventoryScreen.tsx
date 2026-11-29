@@ -663,6 +663,7 @@ function InventoryDetail({
               </Text>
               {editable && (
                 <Checkbox.Item
+                  mode="android"
                   label="Xác nhận phòng không có tài sản cần kiểm kê"
                   status="unchecked"
                   onPress={() => void confirmEmptyInventory()}

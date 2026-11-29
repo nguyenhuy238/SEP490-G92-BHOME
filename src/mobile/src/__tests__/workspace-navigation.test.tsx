@@ -296,7 +296,7 @@ it('restricts the feature catalog to Tenant and returns to Home through normal b
     </WorkspaceProvider>,
   );
   expect(screen.getByText('Tất cả chức năng')).toBeTruthy();
-  expect(screen.getAllByRole('tab')).toHaveLength(5);
+  expect(screen.getAllByRole('tab')).toHaveLength(4);
   expect((screen.getAllByRole('tab')[0].firstElementChild as HTMLElement).style.minHeight).toBe(
     '60px',
   );
@@ -550,7 +550,7 @@ it('provides a shared ledger refresh icon and pull-to-refresh while retaining Te
   fireEvent.click(screen.getByRole('button', { name: 'Tải lại giao dịch' }));
   fireEvent.click(screen.getByRole('button', { name: 'Kéo để tải lại' }));
   expect(refresh).toHaveBeenCalledTimes(2);
-  expect(screen.getAllByRole('tab')).toHaveLength(5);
+  expect(screen.getAllByRole('tab')).toHaveLength(4);
   expect(screen.getByRole('tab', { name: 'Hóa đơn' }).parentElement?.style.paddingBottom).toBe(
     '24px',
   );
@@ -573,7 +573,7 @@ it('uses invoice header actions while retaining Tenant tabs and bottom safe area
   fireEvent.click(screen.getByRole('button', { name: 'Quay lại' }));
   expect(refresh).toHaveBeenCalledTimes(2);
   expect(back).toHaveBeenCalledOnce();
-  expect(screen.getAllByRole('tab')).toHaveLength(5);
+  expect(screen.getAllByRole('tab')).toHaveLength(4);
   expect(screen.getByRole('tab', { name: 'Hóa đơn' }).parentElement?.style.paddingBottom).toBe(
     '24px',
   );
@@ -590,7 +590,7 @@ it('provides pull-to-refresh to Tenant My Room and leaves profile controls uncha
   );
   fireEvent.click(screen.getByRole('button', { name: 'Kéo để tải lại' }));
   expect(refresh).toHaveBeenCalledOnce();
-  expect(screen.getAllByRole('tab')).toHaveLength(5);
+  expect(screen.getAllByRole('tab')).toHaveLength(4);
   expect(screen.getByRole('tab', { name: 'Hợp đồng' }).getAttribute('aria-selected')).toBe('true');
   const back = screen.getByRole('button', { name: 'Quay lại' });
   expect(back.parentElement?.contains(screen.getByText('Phòng của tôi'))).toBe(true);
@@ -625,7 +625,7 @@ it.each([
     );
     fireEvent.click(screen.getByRole('button', { name: 'Kéo để tải lại' }));
     expect(refresh).toHaveBeenCalledOnce();
-    expect(screen.getAllByRole('tab')).toHaveLength(role === 'Tenant' ? 5 : 4);
+    expect(screen.getAllByRole('tab')).toHaveLength(4);
     expect(screen.queryByRole('button', { name: 'Tải lại hợp đồng' })).toBeNull();
   },
 );
@@ -730,7 +730,7 @@ it('renders four labeled Staff tabs at 60dp and applies Android bottom inset exa
 it.each([
   ['Owner', 'owner-home', ['Tổng quan', 'Cần xử lý', 'Vận hành', 'Tài khoản']],
   ['Staff', 'staff-home', ['Trang chủ', 'Công việc', 'Phòng', 'Cá nhân']],
-  ['Tenant', 'tenant-home', ['Trang chủ', 'Hợp đồng', 'Hóa đơn', 'Yêu cầu', 'Cá nhân']],
+  ['Tenant', 'tenant-home', ['Trang chủ', 'Hợp đồng', 'Hóa đơn', 'Cá nhân']],
 ] as const)('keeps %s destinations in the shared Staff shell', (role, home, labels) => {
   state.roles = [role];
   const view = render(
@@ -795,7 +795,6 @@ it.each(
       'Trang chủ',
       'Hợp đồng',
       'Hóa đơn',
-      'Yêu cầu',
       'Cá nhân',
     ]);
     expect(screen.getByText('Nội dung Tenant')).toBeTruthy();
@@ -963,7 +962,6 @@ it('opens the room tab through the exact existing stack route and keeps invoice 
     'Trang chủ',
     'Hợp đồng',
     'Hóa đơn',
-    'Yêu cầu',
     'Cá nhân',
   ]);
   fireEvent.click(screen.getByRole('tab', { name: 'Hợp đồng' }));

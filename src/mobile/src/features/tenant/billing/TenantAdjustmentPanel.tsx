@@ -1,4 +1,4 @@
-﻿import { useFeedbackState } from '../../../lib/useFeedbackState';
+import { useFeedbackState } from '../../../lib/useFeedbackState';
 import { showSuccess } from '../../../lib/toast';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -575,6 +575,7 @@ function RequestForm({
         }}
       />
       <Checkbox.Item
+        mode="android"
         label="Tôi đã kiểm tra ảnh bằng chứng"
         status={checked ? 'checked' : 'unchecked'}
         disabled={busy || uploading}

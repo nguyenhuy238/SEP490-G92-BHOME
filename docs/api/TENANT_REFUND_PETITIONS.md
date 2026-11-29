@@ -36,6 +36,14 @@ decisionReason,executedAt,externalReference,hasEvidence,version`.
 Số VND truyền dưới dạng **chuỗi nguyên dương**; `tenantLabel` và
 `executionIntent` chỉ xuất hiện trên Owner API.
 
+Từ 29/11/2026, đơn mới bắt buộc có `recipientBankName`, `recipientAccountNumber`
+và `recipientAccountHolder`. Số tài khoản là chuỗi chữ số (giữ số 0 đầu),
+không phải số tiền. Ba trường được lưu trong state của `TenantRefundPetitionV1`
+và trả cho chính Tenant cùng Owner có quyền xử lý. Đơn cũ thiếu thông tin
+vẫn đọc được và hiển thị chưa cung cấp. Đây chỉ là thông tin để Owner chuyển
+khoản ngoài BHOME; không xác minh quyền sở hữu tài khoản hoặc tự giải ngân.
+Không cần migration mới.
+
 Tenant POST ví dụ:
 
 ```json
@@ -43,7 +51,10 @@ Tenant POST ví dụ:
   "amount": "125000",
   "reason": "Đề nghị hoàn khoản thanh toán dư",
   "sourcePaymentId": null,
-  "sourceContractId": null
+  "sourceContractId": null,
+  "recipientBankName": "Ngan hang thu nghiem",
+  "recipientAccountNumber": "000123456",
+  "recipientAccountHolder": "TEST RECIPIENT"
 }
 ```
 

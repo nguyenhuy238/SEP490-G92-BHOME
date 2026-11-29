@@ -1769,6 +1769,7 @@ export function MoveInDraftHandoverPanel({
                   <Text variant="titleSmall">Chữ ký của khách thuê</Text>
                   <SignaturePad disabled={busy} onChange={setTenantDrawing} />
                   <Checkbox.Item
+                    mode="android"
                     label="Tôi đã xem biên bản và đồng ý nhận phòng theo hiện trạng ghi nhận, kể cả các mục có vấn đề"
                     status={acknowledged ? 'checked' : 'unchecked'}
                     disabled={busy}

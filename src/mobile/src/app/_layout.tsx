@@ -68,6 +68,7 @@ function WorkspaceNavigation() {
       <Stack.Protected guard={!!role}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="workspace/[screen]" options={{ headerShown: false }} />
+        <Stack.Screen name="tenant-requests" options={{ headerShown: false }} />
       </Stack.Protected>
       <Stack.Protected guard={role !== 'Owner'}>
         <Stack.Screen name="meter" options={{ headerShown: false, gestureEnabled: false }} />

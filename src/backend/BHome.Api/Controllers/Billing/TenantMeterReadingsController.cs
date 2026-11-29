@@ -11,7 +11,7 @@ public sealed class TenantMeterReadingsController(TenantMeterReadingService serv
 {
     [HttpGet]
     public Task<TenantMeterReadingPage> List(CancellationToken t, [FromQuery] int page = 1, [FromQuery] int pageSize = 20,
-        [FromQuery] Guid? roomId = null, [FromQuery] DateOnly? billingPeriod = null) => service.ListAsync(page, pageSize, roomId, billingPeriod, t);
+        [FromQuery] Guid? roomId = null, [FromQuery] DateOnly? billingPeriod = null, [FromQuery] DateOnly? readingMonth = null) => service.ListAsync(page, pageSize, roomId, billingPeriod, t, readingMonth);
     [HttpGet("{id:guid}/evidence")]
     public async Task<IActionResult> Evidence(Guid id, CancellationToken t)
     {

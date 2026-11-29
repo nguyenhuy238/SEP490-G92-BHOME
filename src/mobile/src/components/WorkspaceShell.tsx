@@ -61,14 +61,14 @@ const tenantPageTitles: Partial<Record<WorkspaceScreen, string>> = {
   'contract-request': 'Yêu cầu hợp đồng',
   'tenant-handovers': 'Bàn giao / Chấm dứt hợp đồng',
   'tenant-features': 'Tất cả chức năng',
-  'tenant-meters': 'Điện nước theo tháng',
+  'tenant-meters': 'Chỉ số điện nước theo tháng',
   'refund-history': 'Yêu cầu hoàn tiền đã gửi',
   'incident-history': 'Báo cáo sự cố đã gửi',
   'incident-detail': 'Chi tiết báo cáo sự cố',
   'incident-inbox': 'Thông báo sự cố và bảo trì',
-  security: 'Bảo mật tài khoản',
+  security: 'Đổi mật khẩu',
   preferences: 'Tùy chọn thông báo',
-  'personal-data-requests': 'Yêu cầu dữ liệu cá nhân',
+  'tenant-requests': 'Yêu cầu của tôi',
 };
 
 function StaffLocationSubtitle() {
@@ -198,7 +198,12 @@ export function WorkspaceShell({
   const compactMeter = staff && screen === 'meter-reading' && !preview;
   const staffIncidentList = staff && screen === 'staff-incidents' && !preview;
   const tenantRoom = role === 'Tenant' && screen === 'tenant-room' && !preview;
-  const tenantPageTitle = tenant && !preview ? tenantPageTitles[screen] : undefined;
+  const tenantPageTitle =
+    screen === 'security'
+      ? 'Đổi mật khẩu'
+      : tenant && !preview
+        ? tenantPageTitles[screen]
+        : undefined;
   const tenantResidence = role === 'Tenant' && screen === 'residence' && !preview;
   const tenantLedger = role === 'Tenant' && screen === 'billing-history' && !preview;
   const tenantIncidentForm = role === 'Tenant' && screen === 'incidents';

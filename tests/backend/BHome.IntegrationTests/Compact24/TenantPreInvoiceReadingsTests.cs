@@ -108,6 +108,15 @@ public sealed class TenantPreInvoiceReadingsTests(Compact24WorkflowFixture fixtu
         Assert.Equal(2, visible!.TotalCount);
         var newest = Assert.Single(visible.Items); Assert.Equal(readingId, newest.Id); Assert.Equal(100, newest.PreviousValue); Assert.Equal(26m, newest.Consumption);
         Assert.Equal(126m, newest.ConfirmedValue);
+        var initialDate = Today.AddDays(-2);
+        var initialMonth = new DateOnly(initialDate.Year, initialDate.Month, 1);
+        var monthly = (await tenant.GetFromJsonAsync<TenantMeterReadingPage>(route + "?readingMonth=" + period.ToString("yyyy-MM-dd")))!;
+        Assert.Equal(initialMonth == period ? 2 : 1, monthly.TotalCount);
+        Assert.Contains(monthly.Items, x => x.Id == readingId);
+        var initialMonthRows = (await tenant.GetFromJsonAsync<TenantMeterReadingPage>(route + "?readingMonth=" + initialMonth.ToString("yyyy-MM-dd")))!;
+        Assert.Contains(initialMonthRows.Items, x => x.Purpose == "Initial");
+        Assert.Empty((await outside.GetFromJsonAsync<TenantMeterReadingPage>(route + "?readingMonth=" + period.ToString("yyyy-MM-dd")))!.Items);
+        Assert.Equal(HttpStatusCode.BadRequest, (await tenant.GetAsync(route + "?readingMonth=" + period.AddDays(1).ToString("yyyy-MM-dd"))).StatusCode);
         Assert.Equal(2, (await familyClient.GetFromJsonAsync<TenantMeterReadingPage>(route))!.TotalCount);
         Assert.Empty((await outside.GetFromJsonAsync<TenantMeterReadingPage>(route))!.Items);
         Assert.Equal(0, (await tenant.GetFromJsonAsync<TenantMeterReadingPage>(route + "?roomId=" + Compact24SampleSeed.Id(43)))!.TotalCount);

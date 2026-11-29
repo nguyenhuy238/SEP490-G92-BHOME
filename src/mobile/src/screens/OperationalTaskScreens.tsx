@@ -94,6 +94,7 @@ function OwnerTaskList({ approvals }: { approvals: boolean }) {
         }}
       />
       <Checkbox.Item
+        mode="android"
         label="Chỉ công việc quá hạn"
         status={overdueOnly ? 'checked' : 'unchecked'}
         onPress={() => {
@@ -317,6 +318,7 @@ function TaskDetail({ id }: { id: string }) {
               <PrivateTaskImage taskId={id} evidence={file} number={index + 1} />
               {role === 'Staff' && actions.includes('submit') && (
                 <Checkbox.Item
+                  mode="android"
                   label={`Dùng ảnh ${index + 1} cho lần gửi này`}
                   status={selected.includes(file.id) ? 'checked' : 'unchecked'}
                   disabled={busy}
@@ -635,6 +637,7 @@ export function TaskWorkForm({
           disabled={busy}
         />
         <Checkbox.Item
+          mode="android"
           label="Bắt buộc ảnh kết quả"
           status={required ? 'checked' : 'unchecked'}
           disabled={busy}

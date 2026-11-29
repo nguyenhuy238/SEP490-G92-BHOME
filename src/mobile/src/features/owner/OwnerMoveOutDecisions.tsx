@@ -84,6 +84,7 @@ export function OwnerMoveOutDecisions({
       />
       {review && (
         <Checkbox.Item
+          mode="android"
           label="Đã đối chiếu: không phát sinh phí bổ sung hoặc thiệt hại cần thu"
           status={noCharges ? 'checked' : 'unchecked'}
           disabled={busy}
@@ -95,6 +96,7 @@ export function OwnerMoveOutDecisions({
       )}
       {review && inspection?.observed.tenantFeedback?.confirmed !== true && (
         <Checkbox.Item
+          mode="android"
           label="Tôi xử lý ngoại lệ Tenant chưa phản hồi / tranh chấp theo căn cứ đã nhập"
           status={tenantException ? 'checked' : 'unchecked'}
           onPress={() => setTenantException(!tenantException)}
@@ -102,6 +104,7 @@ export function OwnerMoveOutDecisions({
         />
       )}
       <Checkbox.Item
+        mode="android"
         label="Tôi đã kiểm tra biên bản và các nghĩa vụ hiện tại"
         status={checked ? 'checked' : 'unchecked'}
         disabled={busy}

@@ -1,7 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { Text } from 'react-native-paper';
 import { Action, Box, Heading } from '../components/WorkspaceKit';
-import { WorkspaceHeaderContext } from '../components/WorkspaceHeaderContext';
 import { ChoiceField, Input } from '../components/WorkflowControls';
 import { Pagination, QueryState } from '../components/WorkspaceQueryState';
 import { useWorkspaceQuery } from '../features/workspace/useWorkspaceQuery';
@@ -20,7 +19,6 @@ import { formatInstant } from '../../../../packages/client-core/src/localization
 export function PersonalDataRequestsScreen() {
   const { api } = useSession();
   const { role } = useWorkspace();
-  const header = React.useContext(WorkspaceHeaderContext);
   const [page, setPage] = useState(1);
   const [type, setType] = useState('Access');
   const [description, setDescription] = useState('');
@@ -54,7 +52,7 @@ export function PersonalDataRequestsScreen() {
   }
   return (
     <>
-      {!(role === 'Tenant' && header) && <Heading title="Yêu cầu dữ liệu cá nhân" />}
+      <Heading title="Yêu cầu dữ liệu cá nhân" />
       {role !== 'Owner' && (
         <Box>
           <ChoiceField

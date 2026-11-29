@@ -274,6 +274,7 @@ function OwnerInternalSigning({ api, contract, onChanged }: OwnerSigningProps) {
       )}
       {(canInvite || canConfirm) && (
         <Checkbox.Item
+          mode="android"
           label="Tôi đã đọc đúng PDF và đồng ý nội dung hợp đồng"
           status={reviewed ? 'checked' : 'unchecked'}
           disabled={busy}

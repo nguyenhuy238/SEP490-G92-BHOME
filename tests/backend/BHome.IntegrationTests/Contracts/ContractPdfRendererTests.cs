@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using BHome.Application.Contracts;
 using BHome.Infrastructure;
+using BHome.Infrastructure.Contracts;
 using iText.Kernel.Pdf;
 using iText.Kernel.Pdf.Canvas.Parser;
 using Microsoft.Extensions.Configuration;
@@ -86,6 +87,21 @@ public sealed class ContractPdfRendererTests
         Assert.DoesNotContain("CHƯA PHÊ DUYỆT", text);
         Assert.DoesNotContain("CHỈ DÙNG CHO PHÁT TRIỂN", text);
         Assert.Empty(configuration.Notice);
+        Assert.Empty(new iText.Signatures.SignatureUtil(pdf).GetSignatureNames());
+    }
+
+    [Fact]
+    public async Task TestOnlyDownloadIsVisiblyUnsignedAndPreservesSnapshotHash()
+    {
+        using var backend = Backend();
+        using var scope = backend.CreateScope();
+        var input = Snapshot() with { IsTestOnlyDownload = true };
+        var bytes = await scope.ServiceProvider.GetRequiredService<IContractDocumentRenderer>().RenderAsync(input, default);
+        using var pdf = new PdfDocument(new PdfReader(new MemoryStream(bytes)));
+        Assert.Contains("CHƯA KÝ, KHÔNG CÓ GIÁ TRỊ PHÁP LÝ", Text(pdf));
+        Assert.Equal(input.SnapshotHash, pdf.GetDocumentInfo().GetMoreInfo("BHomeSnapshotHash"));
+        Assert.Null(pdf.GetDocumentInfo().GetMoreInfo(ContractSignatureSlots.Owner));
+        Assert.Null(pdf.GetDocumentInfo().GetMoreInfo(ContractSignatureSlots.Tenant));
         Assert.Empty(new iText.Signatures.SignatureUtil(pdf).GetSignatureNames());
     }
 

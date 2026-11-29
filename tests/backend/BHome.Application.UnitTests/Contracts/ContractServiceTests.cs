@@ -16,6 +16,83 @@ namespace BHome.Application.UnitTests.Contracts;
 
 public sealed class ContractServiceTests
 {
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    public async Task LegacyDemoDocumentRequiresTestScopeAndIntactSnapshot(bool demo, bool scopeAllowed, bool intact)
+    {
+        var scope = Substitute.For<IHoldingTestScope>();
+        var renderer = Substitute.For<IContractDocumentRenderer>();
+        var r = new Rig(renderer: renderer, testScope: scope);
+        var c = await r.Create();
+        c.Status = ContractStatus.Active;
+        c.IsDevelopmentDemo = demo;
+        scope.AllowsLegacyDemoDocument(c.Room.LocationId).Returns(scopeAllowed);
+        if (!intact) c.Terms += " changed";
+        var bytes = "%PDF-synthetic"u8.ToArray();
+        renderer.RenderAsync(Arg.Any<ContractDocument>(), default).Returns(bytes);
+        using var output = new MemoryStream();
+        if (demo && scopeAllowed && intact)
+        {
+            var name = await r.Service.CopyDocumentAsync(c.Id, output, default);
+            Assert.StartsWith("TEST-ONLY-", name);
+            Assert.Equal(bytes, output.ToArray());
+            await renderer.Received(1).RenderAsync(Arg.Is<ContractDocument>(x =>
+                x.IsTestOnlyDownload && x.SnapshotHash == c.SnapshotHashOrEmpty && x.Terms == c.Terms), default);
+        }
+        else
+        {
+            var error = await Assert.ThrowsAsync<ContractException>(() => r.Service.CopyDocumentAsync(c.Id, output, default));
+            Assert.Equal(!demo ? "signed_document_not_available" : !scopeAllowed ? "sandbox_signing_not_available" : "legacy_demo_snapshot_integrity_failed", error.Code);
+            await renderer.DidNotReceive().RenderAsync(Arg.Any<ContractDocument>(), default);
+            Assert.Empty(output.ToArray());
+        }
+        Assert.Empty(c.Signatures);
+        Assert.Equal("{}", c.InternalAcceptance);
+    }
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    public async Task SandboxDocumentDownloadReadsOnlyCompleteScopedHashVerifiedArtifact(bool scopeAllowed, bool hashMatches, bool complete)
+    {
+        var scope = Substitute.For<IHoldingTestScope>();
+        var r = new Rig(testScope: scope);
+        var result = await r.Service.CreateAsync(r.Draft with { TenantUserId = null }, Guid.NewGuid(), default);
+        var c = r.Contracts.Single(x => x.Id == result.Id);
+        c.Status = ContractStatus.Active;
+        c.IsDevelopmentDemo = true;
+        c.TenantUserId = r.Tenant;
+        scope.Allows(c.Room.LocationId).Returns(scopeAllowed);
+        var bytes = "%PDF-synthetic"u8.ToArray();
+        var hash = Convert.ToHexString(SHA256.HashData(bytes));
+        var sandbox = new MainSandboxAcceptance(MainSandboxAcceptance.Kind, c.OwnerSignerId,
+            c.SnapshotHashOrEmpty, DateTimeOffset.UtcNow, "synthetic/sandbox.pdf",
+            hashMatches ? hash : "incorrect-hash", complete ? Guid.NewGuid() : null,
+            complete ? DateTimeOffset.UtcNow : null);
+        c.InternalAcceptance = JsonSerializer.Serialize(sandbox);
+        r.Storage.CopyToAsync(sandbox.DocumentKey, Arg.Any<Stream>(), default).Returns(async call =>
+            await call.Arg<Stream>().WriteAsync(bytes));
+        using var output = new MemoryStream();
+        if (scopeAllowed && hashMatches && complete)
+        {
+            Assert.StartsWith("TEST-ONLY-", await r.Service.CopyDocumentAsync(c.Id, output, default));
+            Assert.Equal(bytes, output.ToArray());
+        }
+        else
+        {
+            var error = await Assert.ThrowsAsync<ContractException>(() => r.Service.CopyDocumentAsync(c.Id, output, default));
+            Assert.Equal(!scopeAllowed ? "sandbox_signing_not_available" : !complete ? "signed_document_not_available" : "signing_evidence_integrity_failed", error.Code);
+            Assert.Empty(output.ToArray());
+        }
+        await r.Storage.Received(scopeAllowed && complete ? 1 : 0).CopyToAsync(sandbox.DocumentKey, Arg.Any<Stream>(), default);
+        Assert.Empty(c.Signatures);
+    }
+
     [Fact]
     public async Task NewMainContractRequiresConfirmedOwnerRoomInventory()
     {
@@ -424,7 +501,7 @@ public sealed class ContractServiceTests
         public Guid Owner => Contracts[0].OwnerSignerId;
         public Guid Tenant { get; } = Guid.NewGuid();
         public ContractService Service { get; }
-        public Rig(bool withInitialPayments = true, IAnonymousSigningRepository? signingInvitations = null, IInternalAcceptanceRenderer? acceptanceRenderer = null, IContractWorkflowRepository? workflowRepository = null, IHandoverInventory? inventory = null, TimeProvider? clock = null)
+        public Rig(bool withInitialPayments = true, IAnonymousSigningRepository? signingInvitations = null, IInternalAcceptanceRenderer? acceptanceRenderer = null, IContractWorkflowRepository? workflowRepository = null, IHandoverInventory? inventory = null, TimeProvider? clock = null, IContractDocumentRenderer? renderer = null, IHoldingTestScope? testScope = null)
         {
             Room.LocationId = Room.Location.Id; Resident.RoomId = Room.Id;
             Repo.RoomAsync(Room.Id, default).ReturnsForAnyArgs(Room);
@@ -471,7 +548,7 @@ public sealed class ContractServiceTests
             Positions.ReadAsync(default!, default, default!).ReturnsForAnyArgs(call => (DepositLedgerPosition?)new(Deposits.Where(d => call.Arg<Guid[]>().Contains(d.ContractId)).Sum(d => d.Amount), 0, 0, 0));
             SigningMethodsConfig.IsEnabled(SigningMethods.Otp).Returns(true);
             InventoryGate.IsConfirmedAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(true);
-            Service = new(Repo, User, new ResourceAccess(User, Staff), Signing, Storage, Files, Images, Ledger, Holdings, clock ?? new Clock(), InventoryGate, workflowRepository: workflowRepository, handoverRepository: Handovers, handoverInventory: inventory, depositPositions: Positions, holdingSettings: Settings, initialPayments: withInitialPayments ? InitialPayments : null, signingInvitations: signingInvitations, acceptanceRenderer: acceptanceRenderer, signingMethods: SigningMethodsConfig);
+            Service = new(Repo, User, new ResourceAccess(User, Staff), Signing, Storage, Files, Images, Ledger, Holdings, clock ?? new Clock(), InventoryGate, renderer: renderer, workflowRepository: workflowRepository, handoverRepository: Handovers, handoverInventory: inventory, depositPositions: Positions, holdingSettings: Settings, holdingTestScope: testScope, initialPayments: withInitialPayments ? InitialPayments : null, signingInvitations: signingInvitations, acceptanceRenderer: acceptanceRenderer, signingMethods: SigningMethodsConfig);
         }
         public ContractDraftInput Draft => new(Room.Id, User.UserId!.Value, Tenant, Resident.Id, [Resident.Id], Today.AddDays(-10), Today.AddDays(30), 3000000, 3000000, "Synthetic approved terms");
         public HoldingDraftInput HoldingDraft => new(Room.Id, User.UserId!.Value, Tenant, Resident.Id, [Resident.Id],

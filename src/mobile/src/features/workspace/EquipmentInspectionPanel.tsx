@@ -144,6 +144,7 @@ function InspectionContent({
           {editable &&
             evidence.map((file, fileIndex) => (
               <Checkbox.Item
+                mode="android"
                 key={file.id}
                 label={`Ảnh minh chứng ${fileIndex + 1}`}
                 status={

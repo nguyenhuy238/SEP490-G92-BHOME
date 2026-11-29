@@ -43,6 +43,9 @@ vi.mock('../theme/theme', () => ({
   staffColors: { blue: '#2563eb' },
 }));
 vi.mock('react-native-paper', () => ({
+  Button: ({ children, onPress }: { children: React.ReactNode; onPress: () => void }) => (
+    <button onClick={onPress}>{children}</button>
+  ),
   Text: ({
     children,
     accessibilityRole,
@@ -69,6 +72,8 @@ vi.mock('react-native-paper', () => ({
   ),
 }));
 vi.mock('react-native', () => ({
+  Modal: ({ children }: { children: React.ReactNode }) => <div role="dialog">{children}</div>,
+  ScrollView: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   StyleSheet: { create: <T,>(styles: T) => styles },
   View: ({
     children,
@@ -148,15 +153,22 @@ it('uses confirmed-reading source before any Draft invoice and loads private evi
   expect(state.query).toHaveBeenCalledWith('/api/v1/tenant/meter-readings?page=1&pageSize=20', {
     load: loadTenantReadings,
   });
+  expect(screen.getByText('Chỉ số điện nước theo tháng')).toBeTruthy();
+  expect(screen.queryByText('Đã xác nhận: 125,5')).toBeNull();
+  expect(screen.queryByText(/Số liệu đồng hồ/)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Xem hóa đơn và thanh toán' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Tháng 11/2026' }));
+  expect(screen.getByRole('dialog')).toBeTruthy();
   expect(screen.getByText('Đã xác nhận: 125,5')).toBeTruthy();
   expect(screen.getByText('Tiêu thụ: 25,5 kWh')).toBeTruthy();
+  expect(screen.getByText(/Xác nhận lúc:/)).toBeTruthy();
   expect(state.request).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Xem ảnh bằng chứng' }));
   expect(await screen.findByRole('img', { name: 'Ảnh bằng chứng' })).toBeTruthy();
   expect(state.request.mock.calls[0]![0]).toBe('/api/v1/tenant/meter-readings/' + id + '/evidence');
   expect(state.request.mock.calls[0]![2]).toBe('bytes');
-  fireEvent.click(screen.getByRole('button', { name: 'Xem hóa đơn và thanh toán' }));
-  expect(state.go).toHaveBeenCalledWith('billing-history');
+  fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
 });
 it('does not query Tenant records under another role and presents empty state', () => {
   state.role = 'Staff';
@@ -203,8 +215,11 @@ it('groups periods newest first and distinguishes zero consumption from an absen
     'Tháng 11/2026',
     'Tháng 10/2026',
   ]);
+  fireEvent.click(screen.getByRole('button', { name: 'Tháng 11/2026' }));
   expect(screen.getByText('Tiêu thụ: 0 m³')).toBeTruthy();
   expect(screen.getByText('Tiêu thụ: 25,5 kWh')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Tháng 10/2026' }));
   expect(screen.getByText('Tiêu thụ: Chỉ số mốc')).toBeTruthy();
   expect(screen.getByText('Chỉ số trước: Chưa có')).toBeTruthy();
   expect(screen.getByText('Chưa có chỉ số')).toBeTruthy();
@@ -224,9 +239,49 @@ it('shows loading and error feedback without a misleading empty state', () => {
   expect(screen.getByRole('alert').textContent).toContain('Không tải được chỉ số');
   expect(screen.queryByText('Chưa có chỉ số đã xác nhận trong thời gian ở của bạn.')).toBeNull();
 });
+it('loads all filtered pages when the selected month spans history pages', async () => {
+  state.roomId = id;
+  const water = {
+    ...data.items[0]!,
+    id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    utilityType: 'Water' as const,
+    consumption: '8',
+  };
+  state.query.mockImplementation((path: string) =>
+    path.includes('readingMonth=')
+      ? { data: null, reload: state.reload, loading: true, error: '' }
+      : { data: { ...data, pageSize: 1, totalCount: 2 }, reload: state.reload, loading: false },
+  );
+  const view = render(<TenantMeterHistoryScreen />);
+  fireEvent.click(screen.getByRole('button', { name: 'Tháng 11/2026' }));
+  expect(screen.queryByText('Chưa có chỉ số')).toBeNull();
+  const path = `/api/v1/tenant/meter-readings?page=1&pageSize=100&readingMonth=2026-11-01&roomId=${id}`;
+  const call = state.query.mock.calls.find(([queryPath]) => queryPath === path)!;
+  expect(call).toBeTruthy();
+  state.request.mockResolvedValueOnce({ ...data, pageSize: 1, totalCount: 2 });
+  state.request.mockResolvedValueOnce({
+    ...data,
+    items: [water],
+    page: 2,
+    pageSize: 1,
+    totalCount: 2,
+  });
+  const loaded = await call[1].load({ request: state.request }, path, new AbortController().signal);
+  expect(loaded.items).toEqual([data.items[0], water]);
+  expect(state.request.mock.calls[1]![0]).toBe(path.replace('page=1&', 'page=2&'));
+  state.query.mockImplementation((queryPath: string) =>
+    queryPath.includes('readingMonth=')
+      ? { data: loaded, reload: state.reload, loading: false, error: '' }
+      : { data: { ...data, pageSize: 1, totalCount: 2 }, reload: state.reload, loading: false },
+  );
+  view.rerender(<TenantMeterHistoryScreen />);
+  expect(screen.getByText('Tiêu thụ: 25,5 kWh')).toBeTruthy();
+  expect(screen.getByText('Tiêu thụ: 8 m³')).toBeTruthy();
+});
 it('does not reveal a private photo when the Tenant evidence endpoint rejects authorization', async () => {
   state.request.mockRejectedValue({ status: 403, message: 'Không có quyền xem ảnh' });
   render(<TenantMeterHistoryScreen />);
+  fireEvent.click(screen.getByRole('button', { name: 'Tháng 11/2026' }));
   fireEvent.click(screen.getByRole('button', { name: 'Xem ảnh bằng chứng' }));
   await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
   expect(screen.queryByRole('img', { name: 'Ảnh bằng chứng' })).toBeNull();

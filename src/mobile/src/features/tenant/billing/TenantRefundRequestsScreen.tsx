@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Image, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { Button, Checkbox, IconButton, Text, TextInput } from 'react-native-paper';
+import { Button, IconButton, Text, TextInput } from 'react-native-paper';
 import { formatContractMoney } from '../../../../../../packages/client-core/src/contracts';
 import { formatInstant } from '../../../../../../packages/client-core/src/localization';
 import { MoneyTextInput } from '../../../components/MoneyTextInput';
@@ -56,7 +56,9 @@ function TenantRefundRequests() {
   const [moveOutProposalId, setMoveOutProposalId] = useState('');
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
-  const [confirmed, setConfirmed] = useState(false);
+  const [recipientBankName, setRecipientBankName] = useState('');
+  const [recipientAccountNumber, setRecipientAccountNumber] = useState('');
+  const [recipientAccountHolder, setRecipientAccountHolder] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -86,7 +88,6 @@ function TenantRefundRequests() {
       route.reason?.trim().slice(0, 2000) ||
         'Đề nghị hoàn cọc sau khi xác nhận quyết toán trả phòng.',
     );
-    setConfirmed(false);
     setError('');
     setSuccess('');
     key.current = randomUUID();
@@ -122,13 +123,12 @@ function TenantRefundRequests() {
       setError('Chọn một giao dịch hoặc hợp đồng từ danh sách của bạn.');
       return;
     }
-    if (!confirmed) {
-      setError('Xác nhận số tiền và lý do trước khi gửi Owner.');
-      return;
-    }
     const input: TenantRefundRequestInput = {
       amount,
       reason,
+      recipientBankName,
+      recipientAccountNumber,
+      recipientAccountHolder,
       sourcePaymentId: paymentId || null,
       sourceContractId: contractId || null,
       ...(moveOutProposalId ? { moveOutProposalId } : {}),
@@ -151,7 +151,9 @@ function TenantRefundRequests() {
       setPaymentId('');
       setContractId('');
       setMoveOutProposalId('');
-      setConfirmed(false);
+      setRecipientBankName('');
+      setRecipientAccountNumber('');
+      setRecipientAccountHolder('');
       key.current = randomUUID();
       refresh();
     } catch (cause) {
@@ -191,10 +193,7 @@ function TenantRefundRequests() {
         </Box>
       )}
       <Box>
-        <Heading
-          title="Thông tin yêu cầu"
-          detail="Số tiền tính bằng VND, không nhập số thập phân"
-        />
+        <Heading title="Thông tin yêu cầu" />
         <MoneyTextInput
           mode="outlined"
           label="Số tiền yêu cầu hoàn (VND) *"
@@ -220,9 +219,43 @@ function TenantRefundRequests() {
           disabled={busy}
           style={ui.input}
         />
-        <Text style={ui.muted}>
-          Hai liên kết dưới đây đều không bắt buộc. Bạn có thể chọn cả hai hoặc để trống.
-        </Text>
+        <TextInput
+          mode="outlined"
+          label="Ngân hàng nhận tiền *"
+          value={recipientBankName}
+          onChangeText={(value) => {
+            setRecipientBankName(value);
+            update();
+          }}
+          maxLength={150}
+          disabled={busy}
+          style={ui.input}
+        />
+        <TextInput
+          mode="outlined"
+          label="Số tài khoản người nhận *"
+          value={recipientAccountNumber}
+          onChangeText={(value) => {
+            setRecipientAccountNumber(value);
+            update();
+          }}
+          keyboardType="number-pad"
+          maxLength={34}
+          disabled={busy}
+          style={ui.input}
+        />
+        <TextInput
+          mode="outlined"
+          label="Tên chủ tài khoản *"
+          value={recipientAccountHolder}
+          onChangeText={(value) => {
+            setRecipientAccountHolder(value);
+            update();
+          }}
+          maxLength={150}
+          disabled={busy}
+          style={ui.input}
+        />
         {!!moveOutProposalId && (
           <Text style={ui.muted}>
             Thông tin được điền từ đề xuất quyết toán trả phòng. Vui lòng kiểm tra và gửi Owner xác
@@ -258,15 +291,6 @@ function TenantRefundRequests() {
             update();
           }}
         />
-        <Checkbox.Item
-          label="Tôi xác nhận số tiền và lý do đề nghị Owner xem xét"
-          status={confirmed ? 'checked' : 'unchecked'}
-          disabled={busy}
-          onPress={() => {
-            setConfirmed(!confirmed);
-            setError('');
-          }}
-        />
         {!!error && (
           <Text accessibilityRole="alert" style={ui.red}>
             {error}
@@ -279,13 +303,8 @@ function TenantRefundRequests() {
           disabled={busy}
           onPress={() => void submit()}
         >
-          Gửi yêu cầu đến Owner
+          Gửi yêu cầu hoàn tiền
         </Button>
-        <Text style={ui.muted}>
-          {moveOutProposalId
-            ? 'Owner sẽ xét duyệt yêu cầu. Tiền hoàn cọc được chi trả và xác minh qua quyết toán cọc của hợp đồng.'
-            : 'Owner có thể chấp thuận và gửi chứng từ chuyển khoản, hoặc từ chối kèm lý do.'}
-        </Text>
       </Box>
     </View>
   );
@@ -363,6 +382,13 @@ function RefundRequestCard({ request }: { request: TenantRefundRequest }) {
         </Pill>
       </Row>
       <Text>{request.reason}</Text>
+      {!!request.recipientBankName && <Text>Ngân hàng: {request.recipientBankName}</Text>}
+      {!!request.recipientAccountNumber && (
+        <Text>Số tài khoản: {request.recipientAccountNumber}</Text>
+      )}
+      {!!request.recipientAccountHolder && (
+        <Text>Chủ tài khoản: {request.recipientAccountHolder}</Text>
+      )}
       <Text style={ui.muted}>Gửi lúc {formatInstant(request.createdAt)}</Text>
       {!!request.moveOutProposalId && (
         <View style={{ gap: 5 }}>

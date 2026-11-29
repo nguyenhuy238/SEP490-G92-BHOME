@@ -1054,6 +1054,7 @@ function LiveContractDetail({
             Ảnh chỉ ghi nhận hiện trạng phòng và tài sản. Không chụp CCCD hoặc giấy tờ cá nhân.
           </Text>
           <Checkbox.Item
+            mode="android"
             label="Tôi đã kiểm tra ảnh không có giấy tờ cá nhân"
             status={uploadChecked ? 'checked' : 'unchecked'}
             onPress={() => setUploadChecked((v) => !v)}

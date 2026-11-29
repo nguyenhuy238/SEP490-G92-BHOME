@@ -1,8 +1,5 @@
 // @vitest-environment jsdom
 import React, { useEffect } from 'react';
-vi.mock('../features/profile/TenantHouseholdPanel', () => ({
-  TenantHouseholdPanel: () => <span>Household panel</span>,
-}));
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest';
 import { MobileApi, MobileApiError } from '../lib/api';
@@ -270,10 +267,18 @@ it.each([
     );
     fireEvent.click(screen.getByText('Chỉnh sửa'));
     expect(s.go).toHaveBeenCalledWith('profile-edit');
-    fireEvent.click(screen.getByRole('button', { name: 'Bảo mật và mật khẩu' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Đổi mật khẩu' }));
     expect(s.go).toHaveBeenCalledWith('security');
-    fireEvent.click(screen.getByRole('button', { name: 'Thông báo của tôi' }));
-    expect(s.go).toHaveBeenCalledWith('notifications');
+    if (role === 'Tenant') {
+      expect(screen.queryByRole('button', { name: 'Thông báo của tôi' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Yêu cầu dữ liệu cá nhân' })).toBeNull();
+      expect(screen.queryByText('Hộ gia đình của tôi')).toBeNull();
+      expect(fetcher.mock.calls.some(([url]) => String(url).includes('/household'))).toBe(false);
+    } else {
+      fireEvent.click(screen.getByRole('button', { name: 'Thông báo của tôi' }));
+      expect(s.go).toHaveBeenCalledWith('notifications');
+      expect(screen.getByRole('button', { name: 'Yêu cầu dữ liệu cá nhân' })).toBeTruthy();
+    }
   },
 );
 it('renders null contacts, inactive status and a compact initial skeleton without fabricated verification', async () => {

@@ -171,6 +171,7 @@ public sealed record ContractDocument(Guid ContractId, Guid RoomId, Guid OwnerSi
     // Server-derived rendering context; excluded from the persisted historical document/hash format.
     [JsonIgnore] public bool IsOperatingPolicyAmendment { get; init; }
     [JsonIgnore] public bool IsInternalResidentAcceptance { get; init; }
+    [JsonIgnore] public bool IsTestOnlyDownload { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<HoldingPriceCharge>? AgreedCharges { get; init; }
 }

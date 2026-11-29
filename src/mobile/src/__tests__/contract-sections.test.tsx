@@ -522,8 +522,8 @@ it.each(['Main', 'Renewal'])(
       agreedCharges: [
         { chargeCode: 'RENT', category: 0, method: 0, rate: '3000000' },
         { chargeCode: 'ELECTRICITY', category: 1, method: 1, rate: '3800' },
-        { chargeCode: 'WATER', category: 2, method: 1, rate: '15000' },
         { chargeCode: 'INTERNET', name: 'Internet', category: 3, method: 0, rate: '100000' },
+        { chargeCode: 'WATER', category: 2, method: 1, rate: '15000' },
         { chargeCode: 'SERVICE', name: 'Vệ sinh', category: 3, method: 2, rate: '50000' },
       ],
     };
@@ -540,7 +540,10 @@ it.each(['Main', 'Renewal'])(
     expect(screen.getByText('15.000 đ/m³')).toBeTruthy();
     expect(screen.getByText('100.000 đ/tháng')).toBeTruthy();
     expect(screen.getByText('50.000 đ/người/tháng')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Tải PDF hợp đồng' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Tải PDF hợp đồng thử nghiệm' })).toBeTruthy();
+    expect(
+      screen.getByText('Giá chỉ số công tơ điện').parentElement?.nextElementSibling?.textContent,
+    ).toContain('Giá chỉ số công tơ nước');
     for (const name of [
       'Tổng quan',
       'Ký & kích hoạt',

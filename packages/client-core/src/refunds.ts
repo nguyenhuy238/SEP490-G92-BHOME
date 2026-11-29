@@ -90,6 +90,9 @@ export interface TenantRefundPetition {
   sourcePaymentId: string | null;
   sourceContractId: string | null;
   moveOutProposalId?: string | null;
+  recipientBankName?: string | null;
+  recipientAccountNumber?: string | null;
+  recipientAccountHolder?: string | null;
   createdAt: string;
   decidedAt: string | null;
   decisionReason: string | null;
@@ -111,6 +114,9 @@ export interface TenantRefundPetition {
 export interface TenantRefundPetitionInput {
   amount: string;
   reason: string;
+  recipientBankName: string;
+  recipientAccountNumber: string;
+  recipientAccountHolder: string;
   sourcePaymentId?: string | null;
   sourceContractId?: string | null;
   /** Server validates that this is the latest accepted move-out proposal and the amount matches. */

@@ -55,7 +55,9 @@ export function TenantActiveContract({
     handover?.api === api && handover.id === contract.id && handover.revision === refreshRevision
       ? handover.status
       : 'loading';
-  const charges = contract.agreedCharges?.filter((charge) => charge.chargeCode !== 'RENT');
+  const charges = contract.agreedCharges
+    ?.filter((charge) => charge.chargeCode !== 'RENT')
+    .sort((a, b) => a.category - b.category);
   const tenants = contract.occupants
     ?.map((occupant) => occupant.label)
     .filter(Boolean)
@@ -117,7 +119,8 @@ export function TenantActiveContract({
           contractKind={contract.kind}
           pdf
           downloadOnly
-          label="Tải PDF hợp đồng"
+          testOnly={contract.isDevelopmentDemo}
+          label={contract.isDevelopmentDemo ? 'Tải PDF hợp đồng thử nghiệm' : 'Tải PDF hợp đồng'}
         />
       </Box>
     </View>

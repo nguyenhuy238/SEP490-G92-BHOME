@@ -417,6 +417,7 @@ export function LocationAssetHandoverSigning({
                     disabled={busy}
                   />
                   <Checkbox.Item
+                    mode="android"
                     label="Tôi đã đọc PDF và đồng ý ký nhận bàn giao."
                     status={confirmed ? 'checked' : 'unchecked'}
                     onPress={() => setConfirmedKey(confirmed ? null : signingKey)}

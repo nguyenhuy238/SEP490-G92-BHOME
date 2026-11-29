@@ -32,6 +32,7 @@ export function ContractEvidence({
   readingId,
   pdf = false,
   downloadOnly = false,
+  testOnly = false,
   contractKind,
   number,
   label,
@@ -52,6 +53,7 @@ export function ContractEvidence({
   readingId?: string;
   pdf?: boolean;
   downloadOnly?: boolean;
+  testOnly?: boolean;
   contractKind?: string;
   number?: number;
   label?: string;
@@ -244,7 +246,12 @@ export function ContractEvidence({
               tab?.close();
               return;
             }
-            deliverWebDocument(bytes, true, contractPdfName(contractKind, contractId), tab);
+            deliverWebDocument(
+              bytes,
+              true,
+              (testOnly ? 'TEST-ONLY-' : '') + contractPdfName(contractKind, contractId),
+              tab,
+            );
           } finally {
             bytes.fill(0);
           }
@@ -305,7 +312,11 @@ export function ContractEvidence({
         temporary = new File(
           directory,
           pdf && !handoverDocumentId && !draftHandoverPdf
-            ? contractPdfName(contractKind, `${contractId.slice(0, 8)}-${randomUUID().slice(0, 8)}`)
+            ? (testOnly ? 'TEST-ONLY-' : '') +
+                contractPdfName(
+                  contractKind,
+                  `${contractId.slice(0, 8)}-${randomUUID().slice(0, 8)}`,
+                )
             : `${randomUUID()}.${pdf || handoverDocumentId || draftHandoverPdf ? 'pdf' : bytes[0] === 137 ? 'png' : 'jpg'}`,
         );
         temporary.create();
