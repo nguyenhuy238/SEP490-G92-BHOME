@@ -131,7 +131,11 @@ function UtilityReading({ reading }: { reading: TenantMeterReading }) {
           Xác nhận lúc: {formatInstant(reading.confirmedAt)}
         </Text>
       </View>
-      <TenantMeterReadingEvidence id={reading.id} label="Ảnh bằng chứng" />
+      <TenantMeterReadingEvidence
+        id={reading.id}
+        version={reading.confirmedAt}
+        label="Ảnh bằng chứng"
+      />
     </View>
   );
 }

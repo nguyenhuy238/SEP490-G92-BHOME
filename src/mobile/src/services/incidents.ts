@@ -438,11 +438,12 @@ export function incidentClient(api: Pick<MobileApi, 'request'>) {
       imageId: string,
       signal?: AbortSignal,
       workOrderId?: string | null,
+      variant?: 'thumbnail' | 'preview',
     ) =>
       api.request<Uint8Array<ArrayBuffer>>(
-        workOrderId
+        (workOrderId
           ? `${workOrderRoot}/${workOrderId}/evidence/${imageId}`
-          : `${incidentRoot}/${id}/evidence/${imageId}`,
+          : `${incidentRoot}/${id}/evidence/${imageId}`) + (variant ? '?variant=' + variant : ''),
         { signal },
         'bytes',
       ),

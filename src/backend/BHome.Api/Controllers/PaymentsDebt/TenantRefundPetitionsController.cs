@@ -27,11 +27,8 @@ public sealed class TenantRefundPetitionsController(TenantRefundPetitionService 
 
     [HttpGet("{id:guid}/evidence")]
     public async Task<IActionResult> Evidence(Guid id, CancellationToken token)
-    {
-        using var bytes = new MemoryStream();
-        var type = await service.CopyEvidenceAsync(id, bytes, true, token);
-        return File(bytes.ToArray(), type, type == "image/png" ? "chung-tu-hoan.png" : "chung-tu-hoan.jpg");
-    }
+        => await ImageDeliveryResult.BufferedAsync(this, (bytes, t) => service.CopyEvidenceAsync(id, bytes, true, t),
+            type => type == "image/png" ? "chung-tu-hoan.png" : "chung-tu-hoan.jpg", token);
 }
 
 [ApiController, Route("api/v1/owner/tenant-refund-requests"), Authorize(Roles = Roles.Owner)]
@@ -68,11 +65,8 @@ public sealed class OwnerTenantRefundPetitionsController(TenantRefundPetitionSer
 
     [HttpGet("{id:guid}/evidence")]
     public async Task<IActionResult> Evidence(Guid id, CancellationToken token)
-    {
-        using var bytes = new MemoryStream();
-        var type = await service.CopyEvidenceAsync(id, bytes, false, token);
-        return File(bytes.ToArray(), type, type == "image/png" ? "chung-tu-hoan.png" : "chung-tu-hoan.jpg");
-    }
+        => await ImageDeliveryResult.BufferedAsync(this, (bytes, t) => service.CopyEvidenceAsync(id, bytes, false, t),
+            type => type == "image/png" ? "chung-tu-hoan.png" : "chung-tu-hoan.jpg", token);
 
     public sealed class TenantRefundExecutionForm
     {

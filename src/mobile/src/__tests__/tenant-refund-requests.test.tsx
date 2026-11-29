@@ -1,3 +1,4 @@
+vi.mock('expo-file-system', () => ({ Directory: class {}, File: class {}, Paths: {} }));
 // @vitest-environment jsdom
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -55,12 +56,15 @@ vi.mock('../features/workspace/WorkspaceProvider', () => ({
   useWorkspace: () => ({ go: state.go }),
 }));
 vi.mock('../features/incidents/TenantIncidentStyle', () => ({ reportUi: {} }));
-vi.mock('../lib/SessionProvider', () => ({
-  useSession: () => ({
-    session: { userId: 'tenant-user', roles: [state.role] },
-    api: { request: state.send },
-  }),
-}));
+vi.mock('../lib/SessionProvider', () => {
+  const api = { request: state.send };
+  return {
+    useSession: () => ({
+      session: { userId: 'tenant-user', roles: [state.role] },
+      api,
+    }),
+  };
+});
 vi.mock('../lib/randomUUID', () => ({ randomUUID: () => 'dddd0000-0000-4000-8000-000000000004' }));
 vi.mock('expo-router', () => ({
   useFocusEffect: () => undefined,
@@ -111,6 +115,7 @@ vi.mock('../features/workspace/useWorkspaceQuery', () => ({
   },
 }));
 vi.mock('react-native', () => ({
+  Platform: { OS: 'web' },
   View: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   Image: ({ accessibilityLabel }: { accessibilityLabel: string }) => (
     <div role="img" aria-label={accessibilityLabel} />
@@ -234,6 +239,8 @@ import {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  URL.createObjectURL = vi.fn(() => 'blob:private-refund');
+  URL.revokeObjectURL = vi.fn();
   state.route = {};
   Object.assign(state, {
     role: 'Tenant',
@@ -566,17 +573,17 @@ it('does not fetch requests or show the form for Staff and Owner', () => {
 
 it('only loads a Completed proof through an authenticated request', async () => {
   state.proof = true;
-  state.send.mockResolvedValue(Uint8Array.from([137, 80, 78, 71, 4, 2, 1, 0]));
+  state.send.mockResolvedValue(Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]));
   render(<TenantRefundHistoryScreen />);
   fireEvent.click(screen.getByRole('button', { name: 'Xem chứng từ chuyển khoản' }));
   await waitFor(() =>
     expect(state.send).toHaveBeenCalledWith(
-      `/api/v1/tenant/refund-requests/${refundId}/evidence`,
+      `/api/v1/tenant/refund-requests/${refundId}/evidence?variant=preview`,
       expect.any(Object),
       'bytes',
     ),
   );
-  expect(screen.getByRole('img', { name: 'Chứng từ hoàn tiền Owner gửi' })).toBeTruthy();
+  expect(await screen.findByRole('img', { name: 'Chứng từ hoàn tiền Owner gửi' })).toBeTruthy();
 });
 
 it('does not show proof before Owner execution is completed', () => {

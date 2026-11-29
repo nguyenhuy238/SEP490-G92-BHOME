@@ -30,10 +30,8 @@ public sealed class RefundsController(RefundService service) : ControllerBase
     }
     [HttpGet("refund-requests/{id:guid}/evidence")]
     public async Task<IActionResult> Evidence(Guid id, CancellationToken t)
-    {
-        using var bytes = new MemoryStream(); var type = await service.CopyAsync(id, bytes, t);
-        return File(bytes.ToArray(), type, type == "image/png" ? "chung-tu-hoan.png" : "chung-tu-hoan.jpg");
-    }
+        => await ImageDeliveryResult.BufferedAsync(this, (bytes, token) => service.CopyAsync(id, bytes, token),
+            type => type == "image/png" ? "chung-tu-hoan.png" : "chung-tu-hoan.jpg", t);
     public sealed class ExecutionForm
     {
         public int ExpectedVersion { get; set; }

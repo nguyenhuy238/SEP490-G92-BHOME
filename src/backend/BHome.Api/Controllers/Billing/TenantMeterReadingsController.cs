@@ -15,7 +15,6 @@ public sealed class TenantMeterReadingsController(TenantMeterReadingService serv
     [HttpGet("{id:guid}/evidence")]
     public async Task<IActionResult> Evidence(Guid id, CancellationToken t)
     {
-        var output = new MemoryStream(); var type = await service.CopyEvidenceAsync(id, output, t);
-        output.Position = 0; return File(output, type, "bang-chung-chi-so");
+        return await ImageDeliveryResult.AuthorizedAsync(this, await service.EvidenceSourceAsync(id, t), "bang-chung-chi-so", t);
     }
 }

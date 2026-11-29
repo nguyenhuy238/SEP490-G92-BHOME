@@ -94,14 +94,8 @@ public sealed class IncidentReportsController(IncidentService service) : Control
     [HttpGet("{id:guid}/evidence/{imageId:guid}")]
     public async Task<IActionResult> Download(Guid id, Guid imageId, CancellationToken t)
     {
-        var output = new MemoryStream();
-        try
-        {
-            var type = await service.CopyEvidenceAsync(id, imageId, output, t); output.Position = 0;
-            Response.Headers.XContentTypeOptions = "nosniff";
-            return File(output, type, "incident-evidence" + (type == "image/png" ? ".png" : ".jpg"));
-        }
-        catch { await output.DisposeAsync(); throw; }
+        var source = await service.EvidenceSourceAsync(id, imageId, t);
+        return await ImageDeliveryResult.AuthorizedAsync(this, source, "incident-evidence" + (source.ContentType == "image/png" ? ".png" : ".jpg"), t);
     }
     [HttpGet("notifications")]
     public Task<IncidentPage<IncidentNotificationView>> Notifications([FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken t = default) => service.NotificationsAsync(page, pageSize, t);

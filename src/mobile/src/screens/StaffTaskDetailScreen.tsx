@@ -1,3 +1,4 @@
+import { usePrivatePhoto } from '../lib/usePrivatePhoto';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { EquipmentInspectionPanel } from '../features/workspace/EquipmentInspectionPanel';
 import { StaffAbandonMoveOutButton } from '../features/contracts/moveOut/StaffAbandonMoveOutButton';
@@ -873,31 +874,17 @@ function TaskEvidenceImage({
   file: TaskEvidence;
   number: number;
 }) {
-  const [uri, setUri] = useState('');
-  const [failure, setFailure] = useState(false);
   const [revision, setRevision] = useState(0);
   const [preview, setPreview] = useState(false);
-  useEffect(() => {
-    if (!client) return;
-    const controller = new AbortController();
-    void client
-      .imageBytes(taskId, file.id, controller.signal)
-      .then((bytes) => {
-        try {
-          if (controller.signal.aborted) return;
-          let binary = '';
-          for (let i = 0; i < bytes.length; i += 8192)
-            binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-          setUri(`data:${file.contentType};base64,${btoa(binary)}`);
-        } finally {
-          bytes.fill(0);
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setFailure(true);
-      });
-    return () => controller.abort();
-  }, [client, taskId, file.id, file.contentType, revision]);
+  const key = 'task:' + taskId + ':' + file.id;
+  const thumb = usePrivatePhoto(client, key + ':thumbnail:' + revision, (signal) =>
+    client!.imageBytes(taskId, file.id, signal, 'thumbnail'),
+  );
+  const full = usePrivatePhoto(client, preview ? key + ':preview' : null, (signal) =>
+    client!.imageBytes(taskId, file.id, signal, 'preview'),
+  );
+  const uri = thumb.uri;
+  const failure = !!thumb.error;
   return (
     <>
       <TouchableRipple
@@ -906,7 +893,6 @@ function TaskEvidenceImage({
         disabled={!failure && !uri}
         onPress={() => {
           if (failure) {
-            setFailure(false);
             setRevision(revision + 1);
           } else setPreview(true);
         }}
@@ -938,7 +924,7 @@ function TaskEvidenceImage({
             onPress={() => setPreview(false)}
           />
           <Image
-            source={{ uri }}
+            source={{ uri: full.uri || uri }}
             style={{ flex: 1, width: '100%' }}
             resizeMode="contain"
             accessibilityLabel={`Xem lớn ảnh ${number}`}

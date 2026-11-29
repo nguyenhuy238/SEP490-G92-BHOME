@@ -88,7 +88,7 @@ export function ContractEvidence({
   useEffect(() => {
     if (!thumbnail || localThumbnailUri || !(evidenceId || readingId)) return;
     let active = true;
-    const path = `/api/v1/contracts/${encodeURIComponent(contractId)}/handover/draft/evidence/${encodeURIComponent(evidenceId ?? '')}`;
+    const path = `/api/v1/contracts/${encodeURIComponent(contractId)}/handover/draft/evidence/${encodeURIComponent(evidenceId ?? '')}?variant=thumbnail`;
     const source = readingId
       ? finalMeterReading
         ? 'final-meter'
@@ -98,23 +98,23 @@ export function ContractEvidence({
         : 'contract-evidence';
     const photo = acquirePrivatePhotoThumbnail(
       api,
-      `${source}:${contractId}:${readingId ?? evidenceId}`,
+      `${source}:${contractId}:${readingId ?? evidenceId}:thumbnail`,
       (signal) => {
         if (Platform.OS === 'web')
           return readingId
             ? finalMeterReading
-              ? api.moveOutMeterEvidence(contractId, readingId, signal)
-              : api.handoverMeterEvidence(contractId, readingId, signal)
+              ? api.moveOutMeterEvidence(contractId, readingId, signal, 'thumbnail')
+              : api.handoverMeterEvidence(contractId, readingId, signal, 'thumbnail')
             : draftHandoverEvidence
               ? api.transport<Blob>(path, { signal }, 'blob')
-              : api.evidence(contractId, evidenceId!, signal);
+              : api.evidence(contractId, evidenceId!, signal, 'thumbnail');
         return readingId
           ? finalMeterReading
-            ? api.moveOutMeterEvidenceBytes(contractId, readingId, signal)
-            : api.handoverMeterEvidenceBytes(contractId, readingId, signal)
+            ? api.moveOutMeterEvidenceBytes(contractId, readingId, signal, 'thumbnail')
+            : api.handoverMeterEvidenceBytes(contractId, readingId, signal, 'thumbnail')
           : draftHandoverEvidence
             ? api.transport<Uint8Array<ArrayBuffer>>(path, { signal }, 'bytes')
-            : api.evidenceBytes(contractId, evidenceId!, signal);
+            : api.evidenceBytes(contractId, evidenceId!, signal, 'thumbnail');
       },
     );
     void photo.uri.then(

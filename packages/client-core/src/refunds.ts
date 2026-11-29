@@ -1,3 +1,4 @@
+import { imageVariantPath, type ImageVariant } from './privateImagePool';
 import type { ContractRequest, DepositDeductionPlan } from './contracts';
 import type { Page } from './invoices';
 export interface TenantRefund {
@@ -168,8 +169,8 @@ export function refundPetitionClient(request: ContractRequest) {
         body,
       });
     },
-    ownerEvidence: (id: string, signal?: AbortSignal) =>
-      request<Blob>(`${ownerRoot}/${id}/evidence`, { signal }, 'blob'),
+    ownerEvidence: (id: string, signal?: AbortSignal, variant?: ImageVariant) =>
+      request<Blob>(imageVariantPath(`${ownerRoot}/${id}/evidence`, variant), { signal }, 'blob'),
   };
 }
 export function refundClient(request: ContractRequest) {
@@ -225,8 +226,12 @@ export function refundClient(request: ContractRequest) {
         body,
       });
     },
-    evidence: (id: string, signal?: AbortSignal) =>
-      request<Blob>(`/api/v1/refund-requests/${id}/evidence`, { signal }, 'blob'),
+    evidence: (id: string, signal?: AbortSignal, variant?: ImageVariant) =>
+      request<Blob>(
+        imageVariantPath(`/api/v1/refund-requests/${id}/evidence`, variant),
+        { signal },
+        'blob',
+      ),
   };
 }
 export function refundError(error: unknown): string {

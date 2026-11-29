@@ -1,5 +1,6 @@
-﻿import React, { useEffect, useRef, useState } from 'react';
-import { Image, Platform, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Platform, View } from 'react-native';
+import { LocalEvidenceImage } from './LocalEvidenceImage';
 import * as picker from 'expo-image-picker';
 import type { ImagePickerAsset } from 'expo-image-picker';
 import { Button, IconButton, Text } from 'react-native-paper';
@@ -8,27 +9,6 @@ import { randomUUID } from '../lib/randomUUID';
 import { validateIncidentPhoto, type IncidentPhoto } from '../services/incidents';
 import { ui } from './WorkspaceKit';
 
-export function incidentPhotoUri(bytes: Uint8Array) {
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-  const parts: string[] = [];
-  let chunk = '';
-  for (let i = 0; i < bytes.length; i += 3) {
-    const a = bytes[i],
-      b = bytes[i + 1] ?? 0,
-      c = bytes[i + 2] ?? 0;
-    chunk +=
-      alphabet[a >> 2] +
-      alphabet[((a & 3) << 4) | (b >> 4)] +
-      (i + 1 < bytes.length ? alphabet[((b & 15) << 2) | (c >> 6)] : '=') +
-      (i + 2 < bytes.length ? alphabet[c & 63] : '=');
-    if (chunk.length >= 8192) {
-      parts.push(chunk);
-      chunk = '';
-    }
-  }
-  parts.push(chunk);
-  return `data:image/${bytes[0] === 137 ? 'png' : 'jpeg'};base64,${parts.join('')}`;
-}
 function decodePhoto(value: string) {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
   const clean = value.replace(/=+$/, '');
@@ -226,8 +206,8 @@ export function IncidentEvidencePicker({
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {photos.map((photo, index) => (
           <View key={photo.id} style={{ width: 100 }}>
-            <Image
-              source={{ uri: incidentPhotoUri(photo.bytes) }}
+            <LocalEvidenceImage
+              bytes={photo.bytes}
               accessibilityLabel={`Ảnh hiện trường ${index + 1}`}
               style={{ width: 100, height: 100, borderRadius: 10 }}
             />

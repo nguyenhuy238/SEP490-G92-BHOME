@@ -1486,6 +1486,9 @@ function IncidentReportSource({ incident }: { incident: Incident }) {
               filename={`su-co-report-${item.id}.jpg`}
               contentType={item.contentType}
               fetchBlob={(signal) => action.request<Blob>(path, { signal }, 'blob')}
+              fetchImageVariant={(signal, variant) =>
+                action.request<Blob>(path + '?variant=' + variant, { signal }, 'blob')
+              }
             />
           );
         })}

@@ -40,6 +40,11 @@ internal sealed class TaskEvidenceFiles(BHomePersistenceContext context, IObject
         using var data = new MemoryStream(content, false);
         await storage.PutAsync(key, data, content.Length, contentType, deadline.Token);
     }
+    public async Task EnsureExistsAsync(string key, CancellationToken t)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(t); deadline.CancelAfter(TimeSpan.FromSeconds(30));
+        await storage.EnsureExistsAsync(key, deadline.Token);
+    }
     public async Task CopyAsync(string key, Stream output, CancellationToken t)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(t); deadline.CancelAfter(TimeSpan.FromSeconds(30));

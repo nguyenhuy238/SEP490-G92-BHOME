@@ -532,6 +532,9 @@ export function SettlementReceivablesPanel({
                       label={`ảnh biên bản ${i + 1}`}
                       filename={`bien-ban-thiet-hai-${i + 1}.jpg`}
                       fetchBlob={(signal) => api.evidence(id, proof, signal)}
+                      fetchImageVariant={(signal, variant) =>
+                        api.evidence(id, proof, signal, variant)
+                      }
                       errorMessage={contractError}
                     />
                   </Stack>

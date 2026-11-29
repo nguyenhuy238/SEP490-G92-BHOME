@@ -133,11 +133,19 @@ public sealed class IncidentException(int status, string code) : Exception(code)
     public static IncidentException Conflict(string code) => new(409, code);
 }
 
+public sealed record IncidentFileWrite(string Key, byte[] Content, string ContentType);
+
 public interface IIncidentFiles
 {
     string Validate(byte[] content);
     Task PutAsync(Guid locationId, string key, byte[] content, string contentType, CancellationToken token);
+    async Task PutBatchAsync(Guid locationId, IReadOnlyList<IncidentFileWrite> images, CancellationToken token)
+    {
+        foreach (var image in images)
+            await PutAsync(locationId, image.Key, image.Content, image.ContentType, token);
+    }
     Task CopyAsync(string key, Stream output, CancellationToken token);
+    Task EnsureExistsAsync(string key, CancellationToken token) => CopyAsync(key, Stream.Null, token);
 }
 
 public interface IIncidentRepository

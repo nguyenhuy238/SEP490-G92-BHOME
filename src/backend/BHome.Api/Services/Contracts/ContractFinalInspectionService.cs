@@ -302,9 +302,8 @@ public sealed partial class ContractService
                 await storage.CopyToAsync(objectKey, buffer, t);
                 // One byte[] allocation per object instead of the previous
                 // double ToArray() for every inspection photo.
-                var content = buffer.ToArray();
-                if (image) images.Validate(content);
-                var hash = FileHash(content);
+                if (image) images.Validate(buffer.ToArray());
+                var hash = FileHash(buffer);
                 if (expectedHash is not null && hash != expectedHash)
                     throw ContractException.Conflict("inspection_evidence_integrity_failed");
                 return (photoId, hash);

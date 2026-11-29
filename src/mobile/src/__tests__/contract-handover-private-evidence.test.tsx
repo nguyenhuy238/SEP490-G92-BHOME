@@ -70,7 +70,7 @@ vi.mock('expo-file-system', () => ({
       /* no-op */
     }
     write(bytes: Uint8Array) {
-      state.write(bytes);
+      state.write(bytes.slice());
     }
     delete() {
       state.remove();
@@ -200,7 +200,7 @@ it('shows a real private photo thumbnail without public URLs and cleans the brow
   const image = await screen.findByRole('img', { name: 'Ảnh khu vực' });
   expect(image.getAttribute('src')).toBe('blob:private-test');
   expect(state.transport).toHaveBeenCalledWith(
-    `/api/v1/contracts/${contractId}/handover/draft/evidence/${evidenceId}`,
+    `/api/v1/contracts/${contractId}/handover/draft/evidence/${evidenceId}?variant=thumbnail`,
     { signal: expect.any(AbortSignal) },
     'blob',
   );
@@ -231,7 +231,7 @@ it('shares one authenticated fetch and one object URL across duplicate mounted p
   expect(await screen.findByRole('img', { name: 'Bản sao một' })).toBeTruthy();
   expect(await screen.findByRole('img', { name: 'Bản sao hai' })).toBeTruthy();
   expect(state.transport).toHaveBeenCalledExactlyOnceWith(
-    `/api/v1/contracts/${contractId}/move-out/evidence/${evidenceId}`,
+    `/api/v1/contracts/${contractId}/move-out/evidence/${evidenceId}?variant=thumbnail`,
     { signal: expect.any(AbortSignal), headers: { Accept: 'application/octet-stream' } },
     'blob',
   );
@@ -322,6 +322,7 @@ it('previews confirmed initial meter photo in the handover detail without offeri
     contractId,
     '40000000-0000-4000-8000-000000000008',
     expect.any(AbortSignal),
+    'thumbnail',
   );
   expect(state.transport).not.toHaveBeenCalled();
   expect(screen.queryByRole('button', { name: 'Tải ảnh' })).toBeNull();
@@ -343,7 +344,7 @@ it('loads a Tenant final meter thumbnail only from the authenticated contract-sc
   const image = await screen.findByRole('img', { name: 'Ảnh công tơ chốt' });
   expect(image.getAttribute('src')).toBe('blob:private-test');
   expect(state.transport).toHaveBeenCalledExactlyOnceWith(
-    finalMeterPath,
+    finalMeterPath + '?variant=thumbnail',
     { signal: expect.any(AbortSignal) },
     'blob',
   );
@@ -378,7 +379,7 @@ it('uses the same contract-scoped endpoint when opening the final meter image on
 it('reads final meter evidence as authenticated native bytes for both thumbnail and share', async () => {
   state.platform = 'android';
   const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
-  state.transport.mockResolvedValue(bytes);
+  state.transport.mockImplementation(async () => bytes.slice());
   const { unmount } = render(
     <ContractEvidence
       api={finalApi}
@@ -391,7 +392,7 @@ it('reads final meter evidence as authenticated native bytes for both thumbnail 
   );
   expect(await screen.findByRole('img', { name: 'Ảnh số chốt trên máy' })).toBeTruthy();
   expect(state.transport).toHaveBeenCalledExactlyOnceWith(
-    finalMeterPath,
+    finalMeterPath + '?variant=thumbnail',
     { signal: expect.any(AbortSignal) },
     'bytes',
   );
@@ -419,7 +420,11 @@ it('reads final meter evidence as authenticated native bytes for both thumbnail 
     'file:///private-cache/temporary.pdf',
     expect.objectContaining({ mimeType: 'image/png' }),
   );
-  expect(state.transport.mock.calls.every(([path]) => path === finalMeterPath)).toBe(true);
+  expect(
+    state.transport.mock.calls.every(
+      ([path]) => path === finalMeterPath || path === finalMeterPath + '?variant=thumbnail',
+    ),
+  ).toBe(true);
 });
 
 it('shows Tenant authorization errors for final meter evidence without falling back to Capture', async () => {
@@ -437,7 +442,7 @@ it('shows Tenant authorization errors for final meter evidence without falling b
     await screen.findByText('Tài khoản không có quyền xem ảnh công tơ chốt của hợp đồng này.'),
   ).toBeTruthy();
   expect(state.transport).toHaveBeenCalledExactlyOnceWith(
-    finalMeterPath,
+    finalMeterPath + '?variant=thumbnail',
     { signal: expect.any(AbortSignal) },
     'blob',
   );
@@ -523,7 +528,7 @@ it('shows an unsaved photo immediately from the local preview without fetching a
 it('uses an ephemeral private cached file for native thumbnails and deletes it on unmount', async () => {
   state.platform = 'android';
   const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
-  state.transport.mockResolvedValue(bytes);
+  state.transport.mockImplementation(async () => bytes.slice());
   const { unmount } = render(
     <ContractEvidence
       api={api}
@@ -536,7 +541,7 @@ it('uses an ephemeral private cached file for native thumbnails and deletes it o
   );
   expect(await screen.findByRole('img', { name: 'Ảnh trên điện thoại' })).toBeTruthy();
   expect(state.transport).toHaveBeenCalledWith(
-    `/api/v1/contracts/${contractId}/handover/draft/evidence/${evidenceId}`,
+    `/api/v1/contracts/${contractId}/handover/draft/evidence/${evidenceId}?variant=thumbnail`,
     { signal: expect.any(AbortSignal) },
     'bytes',
   );
@@ -569,7 +574,7 @@ it('opens the immutable PDF via authenticated final document endpoint on web', a
 it('shares protected image bytes on native and deletes the temporary file', async () => {
   state.platform = 'ios';
   const bytes = new Uint8Array([137, 80, 78, 71]);
-  state.transport.mockResolvedValue(bytes);
+  state.transport.mockImplementation(async () => bytes.slice());
   render(
     <ContractEvidence
       api={api}

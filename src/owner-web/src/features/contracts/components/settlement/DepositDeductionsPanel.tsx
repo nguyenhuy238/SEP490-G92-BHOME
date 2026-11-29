@@ -49,6 +49,9 @@ export function DepositDeductionsPanel({
                       label={`Ảnh biên bản ${index + 1}.${evidenceIndex + 1}`}
                       filename={`bien-ban-khau-tru-${index + 1}-${evidenceIndex + 1}.jpg`}
                       fetchBlob={(signal) => api.evidence(contractId, fileId, signal)}
+                      fetchImageVariant={(signal, variant) =>
+                        api.evidence(contractId, fileId, signal, variant)
+                      }
                       errorMessage={contractError}
                     />
                   ))}

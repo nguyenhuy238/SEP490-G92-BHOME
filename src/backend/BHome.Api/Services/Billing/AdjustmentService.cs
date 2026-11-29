@@ -138,9 +138,14 @@ public sealed partial class AdjustmentService(IAdjustmentRepository repository, 
     }
     public async Task<string> CopyEvidenceAsync(Guid id, Guid evidenceId, Stream target, CancellationToken t)
     {
+        var source = await EvidenceSourceAsync(id, evidenceId, t);
+        await source.CopyAsync(target, t); return source.ContentType;
+    }
+    public async Task<BHome.Application.Storage.AuthorizedImageSource> EvidenceSourceAsync(Guid id, Guid evidenceId, CancellationToken t)
+    {
         var request = await Request(id, t); _ = await Invoice(request.InvoiceId, t);
         var file = request.EvidenceItems.SingleOrDefault(e => e.Id == evidenceId && e.Uploaded)
             ?? throw new AdjustmentException(404, "adjustment_evidence_not_found");
-        await files.CopyAsync(file.ObjectKey, target, t); return file.ContentType;
+        return new(file.ObjectKey, file.ContentType, (output, token) => files.CopyAsync(file.ObjectKey, output, token));
     }
 }

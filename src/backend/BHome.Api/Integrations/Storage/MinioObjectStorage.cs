@@ -1,4 +1,5 @@
 using BHome.Application.Common;
+using System.Diagnostics;
 using BHome.Application.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -13,11 +14,14 @@ internal sealed class MinioObjectStorage : IObjectStorage, IDisposable
     private readonly IOptions<ObjectStorageOptions> options;
     private readonly ILogger<MinioObjectStorage> logger;
     private readonly Lazy<IMinioClient> client;
+    private readonly ImageVariantWarmupQueue? warmup;
 
-    public MinioObjectStorage(IOptions<ObjectStorageOptions> options, ILogger<MinioObjectStorage> logger)
+    public MinioObjectStorage(IOptions<ObjectStorageOptions> options, ILogger<MinioObjectStorage> logger,
+        ImageVariantWarmupQueue? warmup = null)
     {
         this.options = options;
         this.logger = logger;
+        this.warmup = warmup;
         // The SDK owns an HTTP connection pool. Share it across requests and
         // concurrent photo reads instead of rebuilding and disposing it per file.
         client = new Lazy<IMinioClient>(CreateClient);
@@ -37,6 +41,7 @@ internal sealed class MinioObjectStorage : IObjectStorage, IDisposable
 
     public async Task PutAsync(string key, Stream content, long length, string contentType, CancellationToken cancellationToken)
     {
+        var started = Stopwatch.GetTimestamp();
         try
         {
             var response = await client.Value.PutObjectAsync(new PutObjectArgs().WithBucket(options.Value.Bucket).WithObject(key)
@@ -48,6 +53,7 @@ internal sealed class MinioObjectStorage : IObjectStorage, IDisposable
                 logger.LogWarning("Object storage upload was not acknowledged");
                 throw new IntegrationUnavailableException("object storage");
             }
+            warmup?.TryEnqueue(key, content, length, contentType);
         }
         catch (MinioException error)
         {
@@ -57,10 +63,12 @@ internal sealed class MinioObjectStorage : IObjectStorage, IDisposable
                 error.GetType().Name, (int?)error.ServerResponse?.StatusCode);
             throw new IntegrationUnavailableException("object storage");
         }
+        finally { LogElapsed("put", started); }
     }
 
     public async Task CopyToAsync(string key, Stream destination, CancellationToken cancellationToken)
     {
+        var started = Stopwatch.GetTimestamp();
         var copied = false;
         try
         {
@@ -74,6 +82,30 @@ internal sealed class MinioObjectStorage : IObjectStorage, IDisposable
         }
         catch (ObjectNotFoundException) { throw new PrivateObjectNotFoundException(); }
         catch (MinioException) { throw new IntegrationUnavailableException("object storage"); }
+        finally { LogElapsed("get", started); }
+    }
+
+    public async Task EnsureExistsAsync(string key, CancellationToken cancellationToken)
+    {
+        var started = Stopwatch.GetTimestamp();
+        try
+        {
+            var response = await client.Value.StatObjectAsync(new StatObjectArgs().WithBucket(options.Value.Bucket)
+                .WithObject(key), cancellationToken);
+            // As with PUT, SDK 6 may return a default object after an HTTP
+            // transport failure. Require the metadata acknowledgement.
+            if (response is null || string.IsNullOrWhiteSpace(response.ETag))
+                throw new IntegrationUnavailableException("object storage");
+        }
+        catch (ObjectNotFoundException) { throw new PrivateObjectNotFoundException(); }
+        catch (MinioException) { throw new IntegrationUnavailableException("object storage"); }
+        finally { LogElapsed("stat", started); }
+    }
+
+    private void LogElapsed(string operation, long started)
+    {
+        logger.LogDebug("Object storage {Operation} duration {ElapsedMs} ms", operation,
+            Stopwatch.GetElapsedTime(started).TotalMilliseconds);
     }
 
     public async Task DeleteAsync(string key, CancellationToken cancellationToken)

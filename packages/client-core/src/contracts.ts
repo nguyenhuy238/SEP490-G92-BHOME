@@ -1,3 +1,4 @@
+import { imageVariantPath, type ImageVariant } from './privateImagePool';
 // D011/D012 REST contract. Amounts remain decimal strings throughout the clients.
 import {
   ApiError,
@@ -1077,9 +1078,15 @@ export function contractClient(request: ContractRequest) {
       request<AssetChange[]>(`${root}/${id}/asset-changes`, { signal }),
     assetChangePreparation: (id: string, signal?: AbortSignal) =>
       request<AssetChangePreparation>(`${root}/${id}/asset-changes/preparation`, { signal }),
-    assetChangeEvidence: (id: string, eventId: string, evidenceId: string, signal?: AbortSignal) =>
+    assetChangeEvidence: (
+      id: string,
+      eventId: string,
+      evidenceId: string,
+      signal?: AbortSignal,
+      variant?: ImageVariant,
+    ) =>
       request<Blob>(
-        `${root}/${id}/asset-changes/${eventId}/evidence/${evidenceId}`,
+        imageVariantPath(`${root}/${id}/asset-changes/${eventId}/evidence/${evidenceId}`, variant),
         { signal },
         'blob',
       ),
@@ -1088,40 +1095,87 @@ export function contractClient(request: ContractRequest) {
       eventId: string,
       evidenceId: string,
       signal?: AbortSignal,
+      variant?: ImageVariant,
     ) =>
       request<Uint8Array>(
-        `${root}/${id}/asset-changes/${eventId}/evidence/${evidenceId}`,
+        imageVariantPath(`${root}/${id}/asset-changes/${eventId}/evidence/${evidenceId}`, variant),
         { signal },
         'bytes',
       ),
-    handoverEvidence: (id: string, fileId: string, signal?: AbortSignal) =>
-      request<Blob>(root + '/' + id + '/handover/evidence/' + fileId, { signal }, 'blob'),
-    handoverEvidenceBytes: (id: string, fileId: string, signal?: AbortSignal) =>
-      request<Uint8Array>(root + '/' + id + '/handover/evidence/' + fileId, { signal }, 'bytes'),
-    handoverMeterEvidence: (id: string, readingId: string, signal?: AbortSignal) =>
-      request<Blob>(root + '/' + id + '/handover/meter-evidence/' + readingId, { signal }, 'blob'),
+    handoverEvidence: (id: string, fileId: string, signal?: AbortSignal, variant?: ImageVariant) =>
+      request<Blob>(
+        imageVariantPath(root + '/' + id + '/handover/evidence/' + fileId, variant),
+        { signal },
+        'blob',
+      ),
+    handoverEvidenceBytes: (
+      id: string,
+      fileId: string,
+      signal?: AbortSignal,
+      variant?: ImageVariant,
+    ) =>
+      request<Uint8Array>(
+        imageVariantPath(root + '/' + id + '/handover/evidence/' + fileId, variant),
+        { signal },
+        'bytes',
+      ),
+    handoverMeterEvidence: (
+      id: string,
+      readingId: string,
+      signal?: AbortSignal,
+      variant?: ImageVariant,
+    ) =>
+      request<Blob>(
+        imageVariantPath(root + '/' + id + '/handover/meter-evidence/' + readingId, variant),
+        { signal },
+        'blob',
+      ),
     /** Final reading evidence is authorized against this contract, including Tenant access. */
-    moveOutMeterEvidence: (id: string, readingId: string, signal?: AbortSignal) =>
+    moveOutMeterEvidence: (
+      id: string,
+      readingId: string,
+      signal?: AbortSignal,
+      variant?: ImageVariant,
+    ) =>
       request<Blob>(
-        `${root}/${encodeURIComponent(id)}/move-out/meter-evidence/${encodeURIComponent(readingId)}`,
+        imageVariantPath(
+          `${root}/${encodeURIComponent(id)}/move-out/meter-evidence/${encodeURIComponent(readingId)}`,
+          variant,
+        ),
         { signal },
         'blob',
       ),
-    moveOutMeterEvidenceBytes: (id: string, readingId: string, signal?: AbortSignal) =>
+    moveOutMeterEvidenceBytes: (
+      id: string,
+      readingId: string,
+      signal?: AbortSignal,
+      variant?: ImageVariant,
+    ) =>
       request<Uint8Array>(
-        `${root}/${encodeURIComponent(id)}/move-out/meter-evidence/${encodeURIComponent(readingId)}`,
+        imageVariantPath(
+          `${root}/${encodeURIComponent(id)}/move-out/meter-evidence/${encodeURIComponent(readingId)}`,
+          variant,
+        ),
         { signal },
         'bytes',
       ),
-    readingEvidence: (readingId: string, signal?: AbortSignal) =>
+    readingEvidence: (readingId: string, signal?: AbortSignal, variant?: ImageVariant) =>
       request<Blob>(
-        `/api/v1/capture/readings/${encodeURIComponent(readingId)}/evidence`,
+        imageVariantPath(
+          `/api/v1/capture/readings/${encodeURIComponent(readingId)}/evidence`,
+          variant,
+        ),
         { signal },
         'blob',
       ),
-    handoverMeterEvidenceBytes: (id: string, readingId: string, signal?: AbortSignal) =>
+    handoverMeterEvidenceBytes: (
+      id: string,
+      readingId: string,
+      signal?: AbortSignal,
+      variant?: ImageVariant,
+    ) =>
       request<Uint8Array>(
-        root + '/' + id + '/handover/meter-evidence/' + readingId,
+        imageVariantPath(root + '/' + id + '/handover/meter-evidence/' + readingId, variant),
         { signal },
         'bytes',
       ),
@@ -1203,9 +1257,9 @@ export function contractClient(request: ContractRequest) {
         { signal, headers: { Accept: 'application/pdf' } },
         'blob',
       ),
-    evidence: (id: string, evidenceId: string, signal?: AbortSignal) =>
+    evidence: (id: string, evidenceId: string, signal?: AbortSignal, variant?: ImageVariant) =>
       request<Blob>(
-        `${root}/${id}/move-out/evidence/${evidenceId}`,
+        imageVariantPath(`${root}/${id}/move-out/evidence/${evidenceId}`, variant),
         { signal, headers: { Accept: 'application/octet-stream' } },
         'blob',
       ),
@@ -1215,9 +1269,9 @@ export function contractClient(request: ContractRequest) {
         { signal, headers: { Accept: 'application/pdf' } },
         'bytes',
       ),
-    evidenceBytes: (id: string, evidenceId: string, signal?: AbortSignal) =>
+    evidenceBytes: (id: string, evidenceId: string, signal?: AbortSignal, variant?: ImageVariant) =>
       request<Uint8Array>(
-        `${root}/${id}/move-out/evidence/${evidenceId}`,
+        imageVariantPath(`${root}/${id}/move-out/evidence/${evidenceId}`, variant),
         { signal, headers: { Accept: 'application/octet-stream' } },
         'bytes',
       ),

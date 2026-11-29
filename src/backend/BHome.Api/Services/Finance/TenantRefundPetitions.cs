@@ -283,21 +283,14 @@ public sealed class TenantRefundPetitionService(
         // source-backed deposit refund ledger, never a second independent payout.
         if ((await repository.GetAsync(id, token)).State.MoveOutProposalId is not null)
             throw new FinanceException(409, "move_out_refund_use_deposit_ledger");
-        await using var buffer = new MemoryStream();
-        var block = new byte[81920];
-        while (true)
-        {
-            var count = await evidence.ReadAsync(block, token);
-            if (count == 0) break;
-            if (buffer.Length + count > 5 * 1024 * 1024)
-                throw new FinanceException(413, "refund_evidence_too_large");
-            await buffer.WriteAsync(block.AsMemory(0, count), token);
-        }
-        var bytes = buffer.ToArray();
+        PrivateImageContent validated;
+        try { validated = await PrivateImageEvidence.ReadValidatedAsync(evidence, images, token); }
+        catch (PrivateImageTooLargeException) { throw new FinanceException(413, "refund_evidence_too_large"); }
+        var bytes = validated.Bytes;
         try
         {
-            var contentType = images.Validate(bytes);
-            var sha = Convert.ToHexString(SHA256.HashData(bytes));
+            var contentType = validated.ContentType;
+            var sha = validated.Sha256;
             var fingerprint = Fingerprint(new { input = x, contentType, sha, length = bytes.Length });
             var pending = await repository.TransactionAsync(async () =>
             {
@@ -327,7 +320,7 @@ public sealed class TenantRefundPetitionService(
             }
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(TimeSpan.FromSeconds(30));
-            using (var content = new MemoryStream(bytes))
+            using (var content = new MemoryStream(bytes, writable: false))
                 await storage.PutAsync(intent.ObjectKey, content, bytes.Length, contentType, deadline.Token);
             await CopyVerifiedAsync(intent, Stream.Null, deadline.Token);
             return await repository.TransactionAsync(async () =>
@@ -359,12 +352,7 @@ public sealed class TenantRefundPetitionService(
     }
     private async Task CopyVerifiedAsync(RefundUpload upload, Stream destination, CancellationToken token)
     {
-        using var buffer = new MemoryStream();
-        await storage.CopyToAsync(upload.ObjectKey, buffer, token);
-        if (buffer.Length != upload.Length ||
-            Convert.ToHexString(SHA256.HashData(buffer.ToArray())) != upload.Sha256)
-            throw new FinanceException(409, "refund_evidence_integrity_failed");
-        buffer.Position = 0;
-        await buffer.CopyToAsync(destination, token);
+        try { await PrivateImageEvidence.CopyVerifiedAsync(storage, upload.ObjectKey, upload.Length, upload.Sha256, destination, token, StringComparison.Ordinal); }
+        catch (PrivateImageIntegrityException) { throw new FinanceException(409, "refund_evidence_integrity_failed"); }
     }
 }

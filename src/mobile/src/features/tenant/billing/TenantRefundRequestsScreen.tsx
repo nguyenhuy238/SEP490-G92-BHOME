@@ -14,7 +14,7 @@ import { reportUi } from '../../incidents/TenantIncidentStyle';
 import { useWorkspaceQuery } from '../../workspace/useWorkspaceQuery';
 import { useSession } from '../../../lib/SessionProvider';
 import { errorMessage } from '../../../lib/api';
-import { ocrPreview } from '../../../lib/automaticOcr';
+import { usePrivatePhoto } from '../../../lib/usePrivatePhoto';
 import { randomUUID } from '../../../lib/randomUUID';
 import {
   createTenantRefundRequest,
@@ -429,46 +429,27 @@ function RefundRequestCard({ request }: { request: TenantRefundRequest }) {
 
 function RefundReceiptEvidence({ id }: { id: string }) {
   const { api } = useSession();
-  const [image, setImage] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const pending = useRef<AbortController | null>(null);
-  useEffect(() => () => pending.current?.abort(), []);
-
-  async function load() {
-    if (!api || pending.current) return;
-    const controller = new AbortController();
-    pending.current = controller;
-    setError('');
-    setBusy(true);
-    try {
-      const bytes = await api.request<Uint8Array>(
-        `${tenantRefundRequestRoot}/${encodeURIComponent(id)}/evidence`,
-        { signal: controller.signal },
-        'bytes',
-      );
-      try {
-        if (
-          bytes.length > 5 * 1024 * 1024 ||
-          bytes.length < 4 ||
-          (!(bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71) &&
-            !(bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255))
-        )
-          throw new Error('Ảnh chứng từ không hợp lệ.');
-        if (!controller.signal.aborted) setImage(ocrPreview(bytes));
-      } finally {
-        bytes.fill(0);
-      }
-    } catch (cause) {
-      if (!controller.signal.aborted) setError(errorMessage(cause));
-    } finally {
-      pending.current = null;
-      if (!controller.signal.aborted) setBusy(false);
-    }
-  }
+  const [opened, setOpened] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
+  const path = tenantRefundRequestRoot + '/' + encodeURIComponent(id) + '/evidence?variant=preview';
+  const {
+    uri: image,
+    loading: busy,
+    error: failure,
+  } = usePrivatePhoto(api, opened === path ? path + ':' + retry : null, (signal) =>
+    api!.request<Uint8Array>(path, { signal }, 'bytes'),
+  );
+  const error = failure ? errorMessage(failure) : '';
   return (
     <View style={{ gap: 8 }}>
-      <Action secondary disabled={busy} onPress={() => (image ? setImage('') : void load())}>
+      <Action
+        secondary
+        disabled={busy}
+        onPress={() => {
+          if (failure) setRetry((v) => v + 1);
+          else setOpened(image ? null : path);
+        }}
+      >
         {busy
           ? 'Đang tải chứng từ…'
           : image

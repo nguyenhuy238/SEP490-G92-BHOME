@@ -24,8 +24,6 @@ public sealed class ExpensesController(ExpenseService service, ExpenseEvidenceSe
         Guid.TryParse(Request.Headers["Idempotency-Key"], out var key) ? key : Guid.Empty, Request.Body, token);
     [HttpGet("{id:guid}/evidence/{fileId:guid}")]
     public async Task<IActionResult> Download(Guid id, Guid fileId, CancellationToken token)
-    {
-        using var bytes = new MemoryStream(); var type = await evidence.CopyAsync(id, fileId, bytes, token);
-        return File(bytes.ToArray(), type, type == "image/png" ? "chung-tu.png" : "chung-tu.jpg");
-    }
+        => await ImageDeliveryResult.BufferedAsync(this, (bytes, t) => evidence.CopyAsync(id, fileId, bytes, t),
+            type => type == "image/png" ? "chung-tu.png" : "chung-tu.jpg", token);
 }

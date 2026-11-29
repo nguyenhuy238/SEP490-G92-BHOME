@@ -327,8 +327,11 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
             { report.AcknowledgedById = Actor; report.AcknowledgedAt = Now; }
             repository.Add(report);
             var entry = Activity(report, null, "submitted", "", true, new { report.Severity, report.AcknowledgedById });
-            for (var i = 0; i < images.Count; i++)
-                await StoreAsync(report, null, IncidentEvidenceKind.Report, entry.Id, images[i].Content, types[i], hashes[i], t);
+            var evidence = images.Select((image, i) => NewEvidence(report, null, IncidentEvidenceKind.Report,
+                entry.Id, image.Content, types[i], hashes[i])).ToArray();
+            await files.PutBatchAsync(report.LocationId, evidence.Select((file, i) =>
+                new IncidentFileWrite(file.ObjectKey, images[i].Content, file.ContentType)).ToArray(), t);
+            foreach (var file in evidence) repository.Add(file);
             await NotifyAsync(report, entry, await repository.RecipientsAsync(report.LocationId, Today, report.Severity == IncidentSeverity.Emergency, t), t);
             return new(report.Id);
         }, t);
@@ -656,7 +659,7 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
             var evidence = (await repository.WorkEvidenceAsync(id, t)).Where(e => e.Kind == IncidentEvidenceKind.Completion &&
                 e.ActivityId != null && e.ActivityId == order.CompletionActivityId).ToArray();
             if (evidence.Length == 0) throw IncidentException.Conflict("completion_evidence_required");
-            foreach (var image in evidence) await files.CopyAsync(image.ObjectKey, Stream.Null, t);
+            foreach (var image in evidence) await files.EnsureExistsAsync(image.ObjectKey, t);
             Transition(() => order.Verify(Actor, Now)); order.ActualCost = input.ActualCost;
             var activity = Activity(report, order, "verified", result, false, new { input.ActualCost, input.CostVarianceReason, input.AssetStatus });
             await CompleteAssetAsync(report, order, activity, input.AssetCondition, input.AssetStatus, input.ActualCost!.Value, t);
@@ -852,15 +855,15 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
         var rows = available.Where(e => ids.Contains(e.Id)).ToArray();
         if (rows.Length != ids.Length || rows.Any(e => e.WorkOrderId != order?.Id || e.Kind != kind || e.UploadedById != Actor || e.ActivityId is not null))
             throw IncidentException.Invalid("invalid_incident_evidence");
-        foreach (var row in rows) await files.CopyAsync(row.ObjectKey, Stream.Null, t);
+        foreach (var row in rows) await files.EnsureExistsAsync(row.ObjectKey, t);
         return rows;
     }
     private static void Link(IEnumerable<IncidentEvidence> rows, Guid activity)
     { foreach (var row in rows) row.ActivityId = activity; }
-    private async Task<IncidentEvidence> StoreAsync(MaintenanceContext report, Guid? work, IncidentEvidenceKind kind, Guid? activity,
-        byte[] bytes, string type, string hash, CancellationToken t)
+    private IncidentEvidence NewEvidence(MaintenanceContext report, Guid? work, IncidentEvidenceKind kind, Guid? activity,
+        byte[] bytes, string type, string hash)
     {
-        var evidence = new IncidentEvidence
+        return new IncidentEvidence
         {
             IncidentId = report.IncidentId,
             WorkOrderId = work,
@@ -873,6 +876,11 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
             ObjectKey = BHome.Application.Storage.PrivateImageKeys.Evidence(report.LocationId, report.RoomId,
                 "incidents", report.IncidentId ?? work ?? throw IncidentException.Missing(), Guid.NewGuid())
         };
+    }
+    private async Task<IncidentEvidence> StoreAsync(MaintenanceContext report, Guid? work, IncidentEvidenceKind kind, Guid? activity,
+        byte[] bytes, string type, string hash, CancellationToken t)
+    {
+        var evidence = NewEvidence(report, work, kind, activity, bytes, type, hash);
         await files.PutAsync(report.LocationId, evidence.ObjectKey, bytes, type, t); repository.Add(evidence); return evidence;
     }
     public async Task<IncidentCommandResult> UploadAsync(Guid id, Guid? workOrderId, IncidentEvidenceKind kind, Guid key, Stream stream, CancellationToken t)
@@ -960,9 +968,16 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
     }
     public async Task<string> CopyEvidenceAsync(Guid id, Guid imageId, Stream output, CancellationToken t)
     {
-        if (!(await EvidenceAsync(id, t)).Any(e => e.Id == imageId)) throw IncidentException.Missing();
-        var evidence = (await repository.EvidenceAsync(id, t)).Single(e => e.Id == imageId);
-        await files.CopyAsync(evidence.ObjectKey, output, t); return evidence.ContentType;
+        var source = await EvidenceSourceAsync(id, imageId, t);
+        await source.CopyAsync(output, t); return source.ContentType;
+    }
+    public async Task<BHome.Application.Storage.AuthorizedImageSource> EvidenceSourceAsync(Guid id, Guid imageId, CancellationToken t)
+    {
+        await PermitAsync(Permissions.Incidents.View, t);
+        var scope = await AccessAsync(await repository.IncidentAsync(id, t) ?? throw IncidentException.Missing(), t);
+        var evidence = (await repository.EvidenceAsync(id, t)).SingleOrDefault(e => e.Id == imageId &&
+            (scope.Owner || scope.Staff || e.Kind == IncidentEvidenceKind.Report)) ?? throw IncidentException.Missing();
+        return new(evidence.ObjectKey, evidence.ContentType, (output, token) => files.CopyAsync(evidence.ObjectKey, output, token));
     }
     public async Task<IncidentPage<IncidentNotificationView>> NotificationsAsync(int page, int size, CancellationToken t)
     { await PermitAsync(Permissions.Incidents.View, t); Page(page, size); return await repository.NotificationsAsync(await ScopeAsync(t), page, size, t); }

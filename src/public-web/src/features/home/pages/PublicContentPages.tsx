@@ -86,9 +86,17 @@ export function Status({
     );
   return null;
 }
-function Photo({ photo, name }: { photo: PublicPhoto; name: string }) {
+function Photo({
+  photo,
+  name,
+  variant,
+}: {
+  photo: PublicPhoto;
+  name: string;
+  variant: 'thumbnail' | 'preview';
+}) {
   const [failed, setFailed] = useState(false);
-  const url = publicPhotoUrl(photo);
+  const url = publicPhotoUrl(photo, variant);
   if (!url) return null;
   if (failed)
     return (
@@ -105,6 +113,7 @@ function Photo({ photo, name }: { photo: PublicPhoto; name: string }) {
       src={url}
       alt={`${name} — ảnh ${photo.index + 1}`}
       loading="lazy"
+      decoding="async"
       onError={() => setFailed(true)}
       sx={{
         width: '100%',
@@ -116,7 +125,15 @@ function Photo({ photo, name }: { photo: PublicPhoto; name: string }) {
     />
   );
 }
-export function Photos({ photos, name }: { photos: PublicPhoto[]; name: string }) {
+export function Photos({
+  photos,
+  name,
+  variant = 'preview',
+}: {
+  photos: PublicPhoto[];
+  name: string;
+  variant?: 'thumbnail' | 'preview';
+}) {
   if (!photos.length)
     return (
       <Box sx={{ p: 4, my: 2, bgcolor: 'action.hover', borderRadius: 2 }}>
@@ -136,7 +153,7 @@ export function Photos({ photos, name }: { photos: PublicPhoto[]; name: string }
       }}
     >
       {photos.map((photo) => (
-        <Photo key={`${photo.index}-${photo.url}`} photo={photo} name={name} />
+        <Photo key={`${photo.index}-${photo.url}`} photo={photo} name={name} variant={variant} />
       ))}
     </Box>
   );
@@ -164,7 +181,11 @@ function RoomSummary({ room, detail = false }: { room: PublicRoom; detail?: bool
     <Box component="article" sx={{ py: 2, minWidth: 0 }}>
       {!detail && (
         <>
-          <Photos photos={room.photos.slice(0, 1)} name={`Phòng ${room.roomNumber}`} />
+          <Photos
+            photos={room.photos.slice(0, 1)}
+            name={`Phòng ${room.roomNumber}`}
+            variant="thumbnail"
+          />
           <Typography variant="h6" component="h3">
             <Link to={`/rooms/${room.roomId}`}>Phòng {room.roomNumber}</Link>
           </Typography>
@@ -324,7 +345,11 @@ export function LocationsPage({ home = false }: { home?: boolean }) {
               sx={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}
             >
               <Box sx={{ px: 2 }}>
-                <Photos photos={location.photos.slice(0, 1)} name={location.name} />
+                <Photos
+                  photos={location.photos.slice(0, 1)}
+                  name={location.name}
+                  variant="thumbnail"
+                />
               </Box>
               <CardContent sx={{ flex: 1, pt: 0 }}>
                 <Typography

@@ -102,7 +102,8 @@ public sealed partial class IncidentApiTests(IncidentFixture fixture) : IClassFi
         request.Headers.Add("Idempotency-Key", key.ToString()); return await actor.Client.SendAsync(request);
     }
     private static async Task<HttpResponseMessage> Submit(Actor actor, Workspace w, bool emergency = false, Guid? key = null,
-        byte[]? photo = null, Guid? room = null, Guid? asset = null, string description = "Synthetic incident description", bool omitAsset = false)
+        byte[]? photo = null, Guid? room = null, Guid? asset = null, string description = "Synthetic incident description", bool omitAsset = false,
+        byte[][]? additionalPhotos = null)
     {
         using var form = new MultipartFormDataContent();
         form.Add(new StringContent(w.Location.ToString()), "locationId"); form.Add(new StringContent((room ?? w.Room).ToString()), "roomId");
@@ -111,6 +112,12 @@ public sealed partial class IncidentApiTests(IncidentFixture fixture) : IClassFi
         form.Add(new StringContent(emergency ? "Emergency" : "Normal"), "severity");
         if (photo is not null)
         { var content = new ByteArrayContent(photo); content.Headers.ContentType = new("image/png"); form.Add(content, "images", "synthetic.png"); }
+        foreach (var bytes in additionalPhotos ?? [])
+        {
+            var content = new ByteArrayContent(bytes);
+            content.Headers.ContentType = new("image/png");
+            form.Add(content, "images", "synthetic-additional.png");
+        }
         using var request = new HttpRequestMessage(HttpMethod.Post, Base) { Content = form };
         request.Headers.Add("Idempotency-Key", (key ?? Guid.NewGuid()).ToString()); return await actor.Client.SendAsync(request);
     }
@@ -290,6 +297,12 @@ public sealed partial class IncidentApiTests(IncidentFixture fixture) : IClassFi
         using var imageRequest = new HttpRequestMessage(HttpMethod.Get, $"{Base}/{incident}/evidence/{photo}"); imageRequest.Headers.Accept.ParseAdd("image/png");
         var denied = await stranger.Client.SendAsync(imageRequest); Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
         Assert.Equal("application/problem+json", denied.Content.Headers.ContentType!.MediaType);
+        var thumbnailPath = $"{Base}/{incident}/evidence/{photo}?variant=thumbnail";
+        var thumbnail = await w.Tenant.Client.GetAsync(thumbnailPath);
+        thumbnail.EnsureSuccessStatusCode();
+        Assert.Equal("image/jpeg", thumbnail.Content.Headers.ContentType!.MediaType);
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.Client.GetAsync(thumbnailPath)).StatusCode);
+        Assert.Equal(Image(), await w.Tenant.Client.GetByteArrayAsync($"{Base}/{incident}/evidence/{photo}"));
         Assert.DoesNotContain("objectKey", await w.Tenant.Client.GetStringAsync($"{Base}/{incident}/evidence"));
         Assert.Equal(HttpStatusCode.Forbidden, (await w.Tenant.Client.GetAsync(Orders)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await w.Tenant.Client.GetAsync($"{Base}/{incident}/expenses")).StatusCode);
@@ -549,21 +562,55 @@ public sealed partial class IncidentApiTests(IncidentFixture fixture) : IClassFi
     }
 
     [CompactPostgresFact]
+    public async Task MultiplePhotosRetainOriginalBytesAndReplayDoesNotDuplicateEvidence()
+    {
+        var w = await Setup();
+        var first = Image();
+        using var larger = new Mat(640, 800, MatType.CV_8UC3, Scalar.Black);
+        Cv2.ImEncode(".png", larger, out var second);
+        var key = Guid.NewGuid();
+        var result = await Ok<IncidentCommandResult>(await Submit(w.Tenant, w, key: key, photo: first, additionalPhotos: [second]));
+        var incident = result.IncidentId!.Value;
+        var replay = await Ok<IncidentCommandResult>(await Submit(w.Tenant, w, key: key, photo: first, additionalPhotos: [second]));
+        Assert.Equal(incident, replay.IncidentId);
+        var rows = (await w.Tenant.Client.GetFromJsonAsync<IncidentEvidenceView[]>($"{Base}/{incident}/evidence"))!;
+        Assert.Equal(2, rows.Length);
+        var originals = new List<byte[]>();
+        foreach (var row in rows)
+        {
+            var path = $"{Base}/{incident}/evidence/{row.Id}";
+            originals.Add(await w.Tenant.Client.GetByteArrayAsync(path));
+            var response = await w.Tenant.Client.GetAsync(path + "?variant=thumbnail");
+            response.EnsureSuccessStatusCode();
+            Assert.Equal("image/jpeg", response.Content.Headers.ContentType!.MediaType);
+            using var thumbnail = Cv2.ImDecode(await response.Content.ReadAsByteArrayAsync(), ImreadModes.Color);
+            Assert.False(thumbnail.Empty());
+            Assert.InRange(Math.Max(thumbnail.Width, thumbnail.Height), 1, 480);
+        }
+        Assert.Contains(originals, bytes => bytes.SequenceEqual(first));
+        Assert.Contains(originals, bytes => bytes.SequenceEqual(second));
+    }
+
+    [CompactPostgresFact]
     public async Task FailedUploadRollsBackBusinessRowsAndDurableStagingCleansOrphan()
     {
         var w = await Setup(); fixture.Storage.FailWrites = true;
-        try { Assert.Equal(HttpStatusCode.InternalServerError, (await Submit(w.Tenant, w, photo: Image())).StatusCode); }
+        try { Assert.Equal(HttpStatusCode.InternalServerError, (await Submit(w.Tenant, w, photo: Image(), additionalPhotos: [Image()])).StatusCode); }
         finally { fixture.Storage.FailWrites = false; }
         await using var scope = fixture.Factory.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetFixturePersistence();
         Assert.False(await db.Set<IncidentReport>().AnyAsync(r => r.LocationId == w.Location));
-        var upload = Assert.Single(await db.Set<IncidentFileUpload>().Where(u => u.LocationId == w.Location).ToArrayAsync());
-        Assert.True(fixture.Storage.Objects.ContainsKey(upload.ObjectKey));
+        var uploads = await db.Set<IncidentFileUpload>().Where(u => u.LocationId == w.Location).ToArrayAsync();
+        Assert.Equal(2, uploads.Length);
+        Assert.Contains(uploads, upload => fixture.Storage.Objects.ContainsKey(upload.ObjectKey));
         var runtime = scope.ServiceProvider.GetRequiredService<BHomePersistenceContext>();
         await IncidentFileCleanup.CleanupAsync(runtime, fixture.Storage, DateTimeOffset.UtcNow.AddHours(2), default);
-        Assert.False(fixture.Storage.Objects.ContainsKey(upload.ObjectKey));
-        var deletedIntent = await runtime.Set<BHome.Domain.Billing.OperationalTask>().AsNoTracking().SingleAsync(r => r.Id == upload.Id);
-        Assert.True(deletedIntent.TaskData.GetProperty("deleted").GetBoolean());
-        Assert.True(deletedIntent.History.EnumerateArray().Last().GetProperty("deleted").GetBoolean());
+        foreach (var upload in uploads)
+        {
+            Assert.False(fixture.Storage.Objects.ContainsKey(upload.ObjectKey));
+            var deletedIntent = await runtime.Set<BHome.Domain.Billing.OperationalTask>().AsNoTracking().SingleAsync(r => r.Id == upload.Id);
+            Assert.True(deletedIntent.TaskData.GetProperty("deleted").GetBoolean());
+            Assert.True(deletedIntent.History.EnumerateArray().Last().GetProperty("deleted").GetBoolean());
+        }
         var incident = await Create(w); var photo = await Upload(w.Tenant, incident, IncidentEvidenceKind.Report);
         await IncidentFileCleanup.CleanupAsync(runtime, fixture.Storage, DateTimeOffset.UtcNow.AddHours(2), default);
         Assert.Equal(HttpStatusCode.OK, (await w.Tenant.Client.GetAsync($"{Base}/{incident}/evidence/{photo}")).StatusCode);

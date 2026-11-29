@@ -563,6 +563,9 @@ function TenantRefundRequestDetails({
                   label="Chứng từ chuyển khoản hoàn"
                   filename="chung-tu-hoan-tien"
                   fetchBlob={(signal) => api.ownerEvidence(row.id, signal)}
+                  fetchImageVariant={(signal, variant) =>
+                    api.ownerEvidence(row.id, signal, variant)
+                  }
                   errorMessage={ownerError}
                 />
               )}

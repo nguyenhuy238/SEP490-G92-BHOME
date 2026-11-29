@@ -493,6 +493,9 @@ public static class DependencyInjection
         services.AddScoped<IHouseholdProfiles, HouseholdProfiles>();
         services.AddOptions<ObjectStorageOptions>().Bind(configuration.GetSection(ObjectStorageOptions.Section));
         services.AddSingleton<IObjectStorage, MinioObjectStorage>();
+        services.AddSingleton<BHome.Infrastructure.Storage.ImageVariantDelivery>();
+        services.AddSingleton<BHome.Infrastructure.Storage.ImageVariantWarmupQueue>();
+        services.AddHostedService<BHome.Infrastructure.Storage.ImageVariantWarmup>();
         services.AddOptions<JobWorkerOptions>().Bind(configuration.GetSection("Jobs"))
             .Validate(o => o.PollSeconds is >= 1 and <= 300, "Job polling must be 1-300 seconds.").ValidateOnStart();
         services.AddScoped<CompactJobPersistence>();

@@ -81,14 +81,16 @@ public sealed class TenantPreInvoiceReadingsTests(Compact24WorkflowFixture fixtu
         var before = await firstResponse.Content.ReadFromJsonAsync<TenantMeterReadingPage>(); Assert.Empty(before!.Items);
         Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync(route)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync(route)).StatusCode);
-        async Task<Guid> Confirm(Guid task, decimal value)
+        byte[]? lastPhoto = null;
+        async Task<Guid> Confirm(Guid task, decimal value, int? version = null)
         {
             using var image = new Mat(120, 300, MatType.CV_8UC3, Scalar.White);
             Cv2.PutText(image, value.ToString(System.Globalization.CultureInfo.InvariantCulture), new(10, 70), HersheyFonts.HersheySimplex, 1, Scalar.Black, 2);
-            using var photo = new ByteArrayContent(image.ImEncode(".png")); photo.Headers.ContentType = new("image/png");
+            lastPhoto = image.ImEncode(".png");
+            using var photo = new ByteArrayContent(lastPhoto); photo.Headers.ContentType = new("image/png");
             var upload = await staff.PutAsync($"/api/v1/capture/meter-tasks/{task}/evidence", photo); upload.EnsureSuccessStatusCode();
             var evidence = (await upload.Content.ReadFromJsonAsync<IdResult>())!.Id;
-            var confirmed = await staff.PostAsJsonAsync($"/api/v1/capture/meter-tasks/{task}/confirm", new MeterConfirmation(true, value, evidence));
+            var confirmed = await staff.PostAsJsonAsync($"/api/v1/capture/meter-tasks/{task}/confirm", new MeterConfirmation(true, value, evidence, version));
             Assert.True(confirmed.IsSuccessStatusCode, await confirmed.Content.ReadAsStringAsync());
             return (await confirmed.Content.ReadFromJsonAsync<ConfirmedReading>())!.Id;
         }
@@ -123,6 +125,21 @@ public sealed class TenantPreInvoiceReadingsTests(Compact24WorkflowFixture fixtu
         Assert.Equal(HttpStatusCode.NotFound, (await outside.GetAsync(route + "/" + readingId + "/evidence")).StatusCode);
         var evidenceFile = await tenant.GetAsync(route + "/" + readingId + "/evidence"); evidenceFile.EnsureSuccessStatusCode();
         Assert.Equal("image/png", evidenceFile.Content.Headers.ContentType!.MediaType);
+        Assert.Equal(lastPhoto, await evidenceFile.Content.ReadAsByteArrayAsync());
+        var imagePath = route + "/" + readingId + "/evidence";
+        var variantPath = imagePath + "?variant=thumbnail";
+        var firstThumbnail = await tenant.GetAsync(variantPath);
+        firstThumbnail.EnsureSuccessStatusCode();
+        Assert.Equal("image/jpeg", firstThumbnail.Content.Headers.ContentType!.MediaType);
+        var firstThumbnailBytes = await firstThumbnail.Content.ReadAsByteArrayAsync();
+        Assert.Equal(HttpStatusCode.NotFound, (await outside.GetAsync(variantPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync(variantPath)).StatusCode);
+        var taskVersion = (await staff.GetFromJsonAsync<MeterTaskSummary>($"/api/v1/capture/meter-tasks/{taskId}"))!.Version;
+        Assert.Equal(readingId, await Confirm(taskId, 128m, taskVersion));
+        Assert.Equal(lastPhoto, await tenant.GetByteArrayAsync(imagePath));
+        var correctedThumbnail = await tenant.GetByteArrayAsync(variantPath);
+        Assert.False(firstThumbnailBytes.SequenceEqual(correctedThumbnail));
+        Assert.Equal(correctedThumbnail, await familyClient.GetByteArrayAsync(variantPath));
         var payload = await (await tenant.GetAsync(route)).Content.ReadAsStringAsync();
         Assert.DoesNotContain("ocr", payload, StringComparison.OrdinalIgnoreCase); Assert.DoesNotContain("objectKey", payload);
         Assert.Equal(HttpStatusCode.BadRequest, (await tenant.GetAsync(route + "?pageSize=101")).StatusCode);

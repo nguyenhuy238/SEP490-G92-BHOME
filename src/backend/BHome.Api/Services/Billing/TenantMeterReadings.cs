@@ -31,7 +31,12 @@ public sealed class TenantMeterReadingService(ITenantMeterReadings store, ICurre
     }
     public async Task<string> CopyEvidenceAsync(Guid id, Stream output, CancellationToken t)
     {
+        var source = await EvidenceSourceAsync(id, t);
+        await source.CopyAsync(output, t); return source.ContentType;
+    }
+    public async Task<AuthorizedImageSource> EvidenceSourceAsync(Guid id, CancellationToken t)
+    {
         var evidence = await store.EvidenceAsync(Actor, id, t) ?? throw new InvoiceException(404, "meter_reading_not_found");
-        await storage.CopyToAsync(evidence.Key, output, t); return evidence.ContentType;
+        return new(evidence.Key, evidence.ContentType, (output, token) => storage.CopyToAsync(evidence.Key, output, token));
     }
 }
