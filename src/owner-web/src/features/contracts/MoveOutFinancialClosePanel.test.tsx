@@ -219,9 +219,7 @@ it.each(['PendingTenant', 'Disputed'] as const)(
 it('blocks financial close even after Tenant accepts if materialization needs Owner review', async () => {
   const { mutate } = setup(true, false, {}, 'Accepted', 'PendingOwnerReview');
   expect(
-    await screen.findByText(
-      /Chưa phát hành hoặc chưa đối chiếu đầy đủ phí quyết toán/,
-    ),
+    await screen.findByText(/Chưa phát hành hoặc chưa đối chiếu đầy đủ phí quyết toán/),
   ).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Lý do chốt quyết toán / căn cứ miễn thu'), {
     target: { value: 'Chốt khi tài chính hoàn tất.' },

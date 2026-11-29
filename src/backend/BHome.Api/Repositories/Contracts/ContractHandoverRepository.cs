@@ -122,8 +122,12 @@ internal sealed class ContractHandoverRepository(BHomePersistenceContext db, IOp
         task.Version++;
         await WriteTaskAsync(task, false, new OperationalTaskHistory
         {
-            TaskId = task.Id, ActorId = actor, Action = "MoveOutNoLongerLastLease", OccurredAt = now,
-            TaskVersion = task.Version, Note = "Phòng vẫn còn hợp đồng thuê khác."
+            TaskId = task.Id,
+            ActorId = actor,
+            Action = "MoveOutNoLongerLastLease",
+            OccurredAt = now,
+            TaskVersion = task.Version,
+            Note = "Phòng vẫn còn hợp đồng thuê khác."
         }, t);
         return true;
     }

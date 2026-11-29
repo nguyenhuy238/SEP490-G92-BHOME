@@ -251,7 +251,9 @@ it('shows issued charges and QR without Tenant approval or feedback mutation', a
     if (path.endsWith('/move-out')) return { status: 'PendingSettlement' } as T;
     throw new Error('Unexpected request');
   });
-  const api = contractClient(<T,>(path: string, init?: RequestInit) => request(path, init) as Promise<T>);
+  const api = contractClient(
+    <T,>(path: string, init?: RequestInit) => request(path, init) as Promise<T>,
+  );
   render(<TenantMoveOutProposalPanel api={api} contractId={contractId} onChanged={vi.fn()} />);
   expect(await screen.findByText('Tường phòng')).toBeTruthy();
   expect(screen.getByText('Sơn lại khu vực bị trầy')).toBeTruthy();
@@ -284,7 +286,11 @@ it('keeps outdated evidence isolated and never offers acceptance or dispute', as
 
 it('opens prefilled refund directly when Owner issues a refundable balance', async () => {
   const api = contractClient(<T,>(path: string) =>
-    Promise.resolve((path === proposalPath ? issuedProposal('RefundEligible') : { status: 'PendingSettlement' }) as T),
+    Promise.resolve(
+      (path === proposalPath
+        ? issuedProposal('RefundEligible')
+        : { status: 'PendingSettlement' }) as T,
+    ),
   );
   render(<TenantMoveOutProposalPanel api={api} contractId={contractId} onChanged={vi.fn()} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Gửi đơn hoàn tiền' }));
@@ -344,7 +350,11 @@ it.each(['Accepted', 'Outdated'] as const)(
       return Promise.resolve(view as T);
     });
     render(<TenantMoveOutProposalPanel api={api} contractId={contractId} onChanged={vi.fn()} />);
-    expect(await screen.findByText(status === 'Accepted' ? 'Đang chờ đối chiếu quyết toán' : /Đề xuất cũ đã thay đổi/)).toBeTruthy();
+    expect(
+      await screen.findByText(
+        status === 'Accepted' ? 'Đang chờ đối chiếu quyết toán' : /Đề xuất cũ đã thay đổi/,
+      ),
+    ).toBeTruthy();
     expect(posts).not.toHaveBeenCalled();
     expect(screen.queryByTestId('excess-payment')).toBeNull();
   },

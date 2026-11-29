@@ -47,7 +47,7 @@ public sealed partial class Compact24OwnerSetupTests
             finally { CryptographicOperations.ZeroMemory(identityBytes); }
             await BHome.IntegrationTests.Fixtures.MainDraftTestSettings.ResetOwnerPolicyAsync(db, w.Owner.Id);
             await scope.ServiceProvider.GetRequiredService<IMainDraftData>().SetSettingsAsync(w.Location,
-                new MainContractSettingsInput(w.Owner.Id, Today.AddYears(-1), null,
+                new MainContractSettingsInput(w.Owner.Id, BusinessDate.AddYears(-1), null,
                     "Synthetic payment terms", "Synthetic terms",
                     new("Synthetic handover Owner", new(1980, 1, 1), "000000000456", new(2020, 1, 1),
                         "Synthetic issuer", "Synthetic address", "0900000000"), 0), w.Owner.Id, default);
@@ -76,8 +76,8 @@ public sealed partial class Compact24OwnerSetupTests
             RepresentativeResidentId = resident.Id,
             Kind = ContractKind.Main,
             Status = ContractStatus.Active,
-            StartDate = Today.AddDays(-10),
-            EndDate = Today.AddMonths(6),
+            StartDate = BusinessDate.AddDays(-10),
+            EndDate = BusinessDate.AddMonths(6),
             RentAmount = 1000000,
             RequiredDeposit = 0,
             Terms = "Synthetic approved fixture",
@@ -89,8 +89,8 @@ public sealed partial class Compact24OwnerSetupTests
         var readings = new List<Guid>(); var image = ReviewEvidenceImage();
         foreach (var utility in new[] { UtilityType.Electricity, UtilityType.Water })
         {
-            var meter = new Meter { RoomId = w.Room, Code = "SYN-" + utility, UtilityType = utility, InstalledOn = Today.AddDays(-20) }; db.Add(meter); await db.SaveChangesAsync();
-            var task = new OperationalTask { RequiredLocationId = w.Location, ContractId = c.Id, MeterId = meter.Id, Kind = BHome.Domain.StaffOperations.OperationalTaskKind.MeterReading, ReadingDate = Today, Purpose = ReadingPurpose.Initial, MeterStatus = MeterTaskStatus.Completed, CompletedAt = DateTimeOffset.UtcNow };
+            var meter = new Meter { RoomId = w.Room, Code = "SYN-" + utility, UtilityType = utility, InstalledOn = BusinessDate.AddDays(-20) }; db.Add(meter); await db.SaveChangesAsync();
+            var task = new OperationalTask { RequiredLocationId = w.Location, ContractId = c.Id, MeterId = meter.Id, Kind = BHome.Domain.StaffOperations.OperationalTaskKind.MeterReading, ReadingDate = BusinessDate, Purpose = ReadingPurpose.Initial, MeterStatus = MeterTaskStatus.Completed, CompletedAt = DateTimeOffset.UtcNow };
             db.Add(task); await db.SaveChangesAsync();
             var evidence = new MeterEvidence { TaskId = task.Id, UploadedByUserId = w.Staff.Id, ContentType = "image/png", Length = image.Length, ObjectKey = $"synthetic/{Guid.NewGuid():N}.png", ImageHash = Convert.ToHexString(SHA256.HashData(image)), IsUploaded = true, IsLinked = true };
             using var bytes = new MemoryStream(image); await storage.PutAsync(evidence.ObjectKey, bytes, bytes.Length, "image/png", default);
@@ -100,7 +100,7 @@ public sealed partial class Compact24OwnerSetupTests
         }
         return (c.Id, readings.ToArray());
     }
-    private static async Task<Guid[]> SeedAdditionalContractOpeningReadings(Workspace w, IServiceProvider services, Guid contractId)
+    private async Task<Guid[]> SeedAdditionalContractOpeningReadings(Workspace w, IServiceProvider services, Guid contractId)
     {
         await using var scope = services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
@@ -115,7 +115,7 @@ public sealed partial class Compact24OwnerSetupTests
                 ContractId = contractId,
                 MeterId = meter.Id,
                 Kind = BHome.Domain.StaffOperations.OperationalTaskKind.MeterReading,
-                ReadingDate = Today,
+                ReadingDate = BusinessDate,
                 Purpose = ReadingPurpose.Initial,
                 MeterStatus = MeterTaskStatus.Completed,
                 CompletedAt = DateTimeOffset.UtcNow
@@ -188,7 +188,7 @@ public sealed partial class Compact24OwnerSetupTests
         var overall = await HandoverPhoto(staff, id); var issueA = await HandoverPhoto(staff, id);
         var inputs = choices.Assets.Select((a, index) => new HandoverAssetInput(a.Id, index < 7 ? "Tốt" : "Chưa được bổ sung", index < 7 ? 4 : 0,
             index < 7 ? 4 : 0, index < 7 ? 4 : 0, 0, 0, index < 7 ? 0 : 4, true, "Đã kiểm tra thực tế", index < 7 ? [] : [issueA])).ToArray();
-        var input = new HandoverInput(0, Today, "Tường, sàn, cửa đã kiểm tra", "Hai chìa khóa", "Synthetic handover", inputs, seeded.Readings[0], seeded.Readings[1], [overall], choices.InventoryToken);
+        var input = new HandoverInput(0, BusinessDate, "Tường, sàn, cửa đã kiểm tra", "Hai chìa khóa", "Synthetic handover", inputs, seeded.Readings[0], seeded.Readings[1], [overall], choices.InventoryToken);
         Assert.Equal(HttpStatusCode.Conflict, (await HandoverPost(staff, id, "handover", input with { InventoryToken = "stale" })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await HandoverPost(staff, id, "handover", input with { Assets = inputs[..7] })).StatusCode);
         var reusedOverview = await HandoverPost(staff, id, "handover", input with { EvidenceIds = [issueA] });
@@ -232,7 +232,7 @@ public sealed partial class Compact24OwnerSetupTests
         var w = await Seed(); using var host = Host(); var seeded = await SeedAssetHandover(w, host.Services, 0, 0);
         using var owner = await Client(w.Owner, host); using var staff = await Client(w.Staff, host); using var tenant = await Client(w.Tenant, host);
         var route = $"/api/v1/contracts/{seeded.Contract}/handover"; var choices = (await staff.GetFromJsonAsync<HandoverChoices>(route + "/choices"))!; Assert.False(choices.NoAssetsConfirmed);
-        var photo = await HandoverPhoto(staff, seeded.Contract); var input = new HandoverInput(0, Today, "Empty synthetic room", "Keys", "No assets", [], seeded.Readings[0], seeded.Readings[1], [photo], choices.InventoryToken);
+        var photo = await HandoverPhoto(staff, seeded.Contract); var input = new HandoverInput(0, BusinessDate, "Empty synthetic room", "Keys", "No assets", [], seeded.Readings[0], seeded.Readings[1], [photo], choices.InventoryToken);
         Assert.Equal(HttpStatusCode.Conflict, (await HandoverPost(staff, seeded.Contract, "handover", input)).StatusCode);
         await Read<HandoverInventory>(await owner.PostAsJsonAsync(ReviewRoute(w.Location) + $"/{w.Room}/no-assets", new RoomNoAssetsConfirmation(choices.InventoryToken!, "Owner physically checked no assets")));
         choices = (await staff.GetFromJsonAsync<HandoverChoices>(route + "/choices"))!;
@@ -242,13 +242,13 @@ public sealed partial class Compact24OwnerSetupTests
         Assert.Equal(HttpStatusCode.Conflict, (await HandoverPost(staff, seeded.Contract, "handover/staff-confirmation", new HandoverDecision(h.Version, ""))).StatusCode);
     }
 
-    private static async Task<Guid[]> FinalHandoverReadings(IServiceProvider services, HttpClient owner, HttpClient staff, Guid contract, Guid room)
+    private async Task<Guid[]> FinalHandoverReadings(IServiceProvider services, HttpClient owner, HttpClient staff, Guid contract, Guid room)
     {
         var result = new List<Guid>();
         await using var scope = services.CreateAsyncScope(); var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
         foreach (var meter in await db.Set<Meter>().Where(m => m.RoomId == room).OrderBy(m => m.UtilityType).ToArrayAsync())
         {
-            var task = await Read<ContractId>(await owner.PostAsJsonAsync("/api/v1/capture/meter-tasks", new { meterId = meter.Id, purpose = 2, readingDate = Today, contractId = contract }));
+            var task = await Read<ContractId>(await owner.PostAsJsonAsync("/api/v1/capture/meter-tasks", new { meterId = meter.Id, purpose = 2, readingDate = BusinessDate, contractId = contract }));
             using var image = new ByteArrayContent(ReviewEvidenceImage()); image.Headers.ContentType = new("image/png");
             var evidence = await Read<ContractId>(await staff.PutAsync($"/api/v1/capture/meter-tasks/{task.Id}/evidence", image));
             var reading = await Read<ContractId>(await staff.PostAsJsonAsync($"/api/v1/capture/meter-tasks/{task.Id}/confirm", new { humanConfirmed = true, confirmedValue = "101", evidenceId = evidence.Id }));
@@ -267,7 +267,7 @@ public sealed partial class Compact24OwnerSetupTests
         var choices = (await staff.GetFromJsonAsync<HandoverChoices>(route + "/choices"))!;
         Assert.All(choices.Assets, a => Assert.True(a.OwnerChecked));
         var photo = await HandoverPhoto(staff, id);
-        var input = new HandoverInput(0, Today, "Synthetic exact room", "Keys", "No discrepancy",
+        var input = new HandoverInput(0, BusinessDate, "Synthetic exact room", "Keys", "No discrepancy",
             choices.Assets.Select(a => new HandoverAssetInput(a.Id, "Tốt", 4, 4, 4, 0, 0, 0, true)).ToArray(), seeded.Readings[0], seeded.Readings[1], [photo], choices.InventoryToken);
         var saves = await Task.WhenAll(HandoverPost(staff, id, "handover", input), HandoverPost(staff, id, "handover", input));
         Assert.Single(saves, r => r.IsSuccessStatusCode); Assert.Single(saves, r => r.StatusCode == HttpStatusCode.Conflict);
@@ -292,19 +292,20 @@ public sealed partial class Compact24OwnerSetupTests
     [CompactPostgresFact]
     public async Task OwnerCanReviewAndRejectMoveOutExactlyOnce()
     {
+        BeginNoticePeriod();
         var w = await Seed(); using var host = Host();
         var id = (await SeedAssetHandover(w, host.Services, 0, 0)).Contract;
         using var owner = await Client(w.Owner, host);
         using var staff = await Client(w.Staff, host);
         using var tenant = await Client(w.Tenant, host);
-        var input = new TerminationInput(Today, "Synthetic tenant request");
+        var input = new TerminationInput(BusinessDate.AddDays(30), "Synthetic tenant request");
         var root = $"/api/v1/contracts/{id}";
         await Read<MoveOutView>(await HandoverPost(tenant, id, "termination-requests", input));
         Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync(root + "/move-out/review")).StatusCode);
         var before = await Read<TerminationReview>(await owner.GetAsync(root + "/move-out/review"));
         Assert.Equal("Requested", before.Status);
         Assert.Equal(input.Reason, before.Reason);
-        Assert.Equal(Today, before.ProposedDate);
+        Assert.Equal(input.ProposedDate, before.ProposedDate);
         Assert.False(string.IsNullOrWhiteSpace(before.TenantName));
         Assert.Equal(HttpStatusCode.Forbidden,
             (await HandoverPost(staff, id, "move-out/reject", new TerminationRejection("Synthetic"))).StatusCode);
@@ -347,12 +348,13 @@ public sealed partial class Compact24OwnerSetupTests
     [CompactPostgresFact]
     public async Task OwnerReviewReadsPersistedAcceptanceWithoutClosingContract()
     {
+        BeginNoticePeriod();
         var w = await Seed(); using var host = Host();
         var id = (await SeedAssetHandover(w, host.Services, 0, 0)).Contract;
         using var owner = await Client(w.Owner, host);
         using var tenant = await Client(w.Tenant, host);
         var root = $"/api/v1/contracts/{id}";
-        await Read<MoveOutView>(await HandoverPost(tenant, id, "termination-requests", new TerminationInput(Today, "Synthetic request")));
+        await Read<MoveOutView>(await HandoverPost(tenant, id, "termination-requests", new TerminationInput(BusinessDate.AddDays(30), "Synthetic request")));
         Assert.Equal("Approved", (await Read<MoveOutView>(await HandoverPost(owner, id, "move-out/approve", new { }))).Status);
         Assert.Equal(HttpStatusCode.Conflict,
             (await HandoverPost(owner, id, "move-out/reject", new TerminationRejection("Synthetic"))).StatusCode);
@@ -367,12 +369,13 @@ public sealed partial class Compact24OwnerSetupTests
     [CompactPostgresFact]
     public async Task TenantMoveOutRequestNotifiesOwnerOnceWithoutPrematureStaffAssignment()
     {
+        BeginNoticePeriod();
         var w = await Seed(); using var host = Host();
         var id = (await SeedAssetHandover(w, host.Services, 0, 0)).Contract;
         using var owner = await Client(w.Owner, host);
         using var tenant = await Client(w.Tenant, host);
         using var staff = await Client(w.Staff, host);
-        var request = new TerminationInput(Today, "Synthetic private reason");
+        var request = new TerminationInput(BusinessDate.AddDays(30), "Synthetic private reason");
         var key = Guid.NewGuid();
         Assert.Equal(HttpStatusCode.Forbidden,
             (await HandoverPost(staff, id, "termination-requests", request)).StatusCode);
@@ -396,7 +399,8 @@ public sealed partial class Compact24OwnerSetupTests
             .Where(n => n.RelatedObjectId == id && n.EventType == "MOVE_OUT_STATUS_CHANGED").ToArrayAsync();
         Assert.Single(notices, n => n.RecipientUserId == w.Owner.Id && n.AudienceRole == "Owner");
         Assert.DoesNotContain(notices, n => n.AudienceRole == "Staff" ||
-            n.RecipientUserId == w.Tenant.Id || n.RecipientUserId == otherStaff.Id);
+            n.RecipientUserId == otherStaff.Id);
+        Assert.Single(notices, n => n.RecipientUserId == w.Tenant.Id && n.AudienceRole == "Tenant");
         Assert.False(await db.Set<OperationalTask>().AnyAsync(t => t.ContractId == id &&
             t.TaskTitle.StartsWith("Kiểm tra trả phòng")));
         Assert.All(notices, n =>
@@ -406,6 +410,7 @@ public sealed partial class Compact24OwnerSetupTests
             Assert.DoesNotContain(request.Reason, n.Summary);
         });
         Assert.Equal("Approved", (await Read<MoveOutView>(await HandoverPost(owner, id, "move-out/approve", new { }))).Status);
+        AdvanceTo((await Read<MoveOutView>(await owner.GetAsync($"/api/v1/contracts/{id}/move-out"))).ProposedDate);
         await StartMoveOutTask(staff, id);
         var task = await db.Set<OperationalTask>().AsNoTracking().SingleAsync(t => t.ContractId == id &&
             t.TaskTitle.StartsWith("Kiểm tra trả phòng"));
@@ -420,13 +425,14 @@ public sealed partial class Compact24OwnerSetupTests
     [InlineData(false, "OpenWorkOrder")]
     public async Task LegacyBaselineAllowsInspectionWithoutInventingHistoricalQuantitiesOrBypassingOwnerReview(bool textOnly, string assetState)
     {
+        BeginNoticePeriod();
         var w = await Seed(); using var host = Host(); var seeded = await SeedAssetHandover(w, host.Services, 1, 1);
         using var owner = await Client(w.Owner, host); using var staff = await Client(w.Staff, host); using var tenant = await Client(w.Tenant, host);
         var id = seeded.Contract; var route = $"/api/v1/contracts/{id}";
         if (textOnly)
         {
             var old = (await staff.GetFromJsonAsync<HandoverChoices>(route + "/handover/choices"))!;
-            var snapshot = new HandoverSnapshot(Today, "S101", "Legacy condition only", "Keys", "Historical snapshot without quantities",
+            var snapshot = new HandoverSnapshot(BusinessDate, "S101", "Legacy condition only", "Keys", "Historical snapshot without quantities",
                 [old.Assets[0] with { HandedOverQuantity = null, ObservedQuantity = null, ConfiguredQuantity = null }], old.Readings.Single(r => r.UtilityType == 0), old.Readings.Single(r => r.UtilityType == 1), []);
             var json = JsonSerializer.Serialize(snapshot); var at = DateTimeOffset.UtcNow;
             await using var scope = host.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
@@ -446,9 +452,10 @@ public sealed partial class Compact24OwnerSetupTests
             db.Add(new ContractHandoverHistory { ContractId = id, Version = 1, Action = "Confirmed", ActorId = w.Staff.Id, OccurredAt = at, Snapshot = json, ElectricityReadingId = seeded.Readings[0], WaterReadingId = seeded.Readings[1] });
             await db.SaveChangesAsync();
         }
-        await Read<MoveOutView>(await HandoverPost(tenant, id, "termination-requests", new TerminationInput(Today, "Synthetic legacy leaving")));
+        await Read<MoveOutView>(await HandoverPost(tenant, id, "termination-requests", new TerminationInput(BusinessDate.AddDays(30), "Synthetic legacy leaving")));
         await Read<MoveOutView>(await HandoverPost(owner, id, "move-out/approve", new { }));
         await Read<MoveOutView>(await HandoverPost(owner, id, "move-out/schedule", new InspectionScheduleInput(DateTimeOffset.UtcNow.AddMinutes(1), w.Staff.Id)));
+        AdvanceTo((await Read<MoveOutView>(await owner.GetAsync($"/api/v1/contracts/{id}/move-out"))).ProposedDate);
         await StartMoveOutTask(staff, id);
         var readings = await FinalHandoverReadings(host.Services, owner, staff, id, w.Room);
         if (assetState != "Active")
@@ -521,7 +528,7 @@ public sealed partial class Compact24OwnerSetupTests
         Assert.Equal(HttpStatusCode.Conflict, (await HandoverPost(tenant, id, "move-out/tenant-feedback", new InspectionTenantFeedback(1, true, "Stale inspection"))).StatusCode);
     }
 
-    private static async Task<Guid> SeedHandoverRenewal(Workspace w, IServiceProvider services, Guid previous)
+    private async Task<Guid> SeedHandoverRenewal(Workspace w, IServiceProvider services, Guid previous)
     {
         await using var scope = services.CreateAsyncScope(); var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
         var prior = await db.Set<Contract>().SingleAsync(c => c.Id == previous); prior.Status = ContractStatus.Superseded;
@@ -534,8 +541,8 @@ public sealed partial class Compact24OwnerSetupTests
             Kind = ContractKind.Renewal,
             Status = ContractStatus.Active,
             PreviousContractId = previous,
-            StartDate = Today,
-            EndDate = Today.AddYears(1),
+            StartDate = BusinessDate,
+            EndDate = BusinessDate.AddYears(1),
             RentAmount = prior.RentAmount,
             ActivatedAt = DateTimeOffset.UtcNow,
             ActivatedByUserId = w.Owner.Id,
@@ -554,7 +561,7 @@ public sealed partial class Compact24OwnerSetupTests
         var id = seeded.Contract; var route = $"/api/v1/contracts/{id}";
         var choices = (await staff.GetFromJsonAsync<HandoverChoices>(route + "/handover/choices"))!; var group = Assert.Single(choices.Assets);
         var overall = await HandoverPhoto(staff, id); var problem = await HandoverPhoto(staff, id);
-        await Read<HandoverView>(await HandoverPost(staff, id, "handover", new HandoverInput(0, Today, "Synthetic", "Keys", "Thiếu một ghế", [new(group.Id, "Tốt", 3, 3, 3, 0, 0, 1, true, "Sẽ bổ sung sau", [problem])], seeded.Readings[0], seeded.Readings[1], [overall], choices.InventoryToken)));
+        await Read<HandoverView>(await HandoverPost(staff, id, "handover", new HandoverInput(0, BusinessDate, "Synthetic", "Keys", "Thiếu một ghế", [new(group.Id, "Tốt", 3, 3, 3, 0, 0, 1, true, "Sẽ bổ sung sau", [problem])], seeded.Readings[0], seeded.Readings[1], [overall], choices.InventoryToken)));
         await Read<HandoverView>(await HandoverPost(owner, id, "handover/owner-review", new HandoverOwnerReview(1, true, "Chấp nhận giao ba ghế", "Bổ sung sau")));
         await Read<HandoverView>(await HandoverPost(tenant, id, "handover/tenant-confirmation", new HandoverDecision(2, "Đồng ý ba ghế")));
         await Read<HandoverView>(await HandoverPost(staff, id, "handover/staff-confirmation", new HandoverDecision(2, "")));
@@ -562,7 +569,7 @@ public sealed partial class Compact24OwnerSetupTests
         await Read<SetupDocument>(await owner.PutAsJsonAsync($"/api/v1/assets/{asset.Id}/metadata", new AssetMetadataWrite(new("BulkQuantity", 4, null, null, null, "cái"), 0, "Owner xác nhận đã bổ sung ghế còn thiếu")));
         var preparation = (await staff.GetFromJsonAsync<AssetChangePreparation>(route + "/asset-changes/preparation"))!;
         var evidence = await HandoverPhoto(staff, id);
-        var input = new AssetChangeInput(preparation.Sources.First(s => s.AssetId == asset.Id).Id, "Supplement", Today, "Giao thêm một ghế", preparation.Inventory.StateToken,
+        var input = new AssetChangeInput(preparation.Sources.First(s => s.AssetId == asset.Id).Id, "Supplement", BusinessDate, "Giao thêm một ghế", preparation.Inventory.StateToken,
             [new(group.Id, null, asset.Id, 1, 0, "Tốt", [evidence])]);
         var eventKey = Guid.NewGuid(); var change = await Read<AssetChangeView>(await HandoverPost(staff, id, "asset-changes", input, eventKey));
         Assert.Equal(change.Id, (await Read<AssetChangeView>(await HandoverPost(staff, id, "asset-changes", input, eventKey))).Id);
@@ -592,6 +599,7 @@ public sealed partial class Compact24OwnerSetupTests
     [CompactPostgresFact]
     public async Task SharedAssetHasSeparateAcknowledgementsAndConcurrentDeparturesReleaseOnlyAfterLastTenant()
     {
+        BeginNoticePeriod();
         var w = await Seed(); var other = await Seed(); using var host = Host(); var seeded = await SeedAssetHandover(w, host.Services, 0, 0);
         using var owner = await Client(w.Owner, host); using var staff = await Client(w.Staff, host);
         using var tenant = await Client(w.Tenant, host); using var secondTenant = await Client(other.Tenant, host);
@@ -609,8 +617,8 @@ public sealed partial class Compact24OwnerSetupTests
                 RepresentativeResidentId = resident.Id,
                 Kind = ContractKind.Main,
                 Status = ContractStatus.Active,
-                StartDate = Today.AddDays(-10),
-                EndDate = Today.AddMonths(6),
+                StartDate = BusinessDate.AddDays(-10),
+                EndDate = BusinessDate.AddMonths(6),
                 RentAmount = 1000000,
                 ActivatedAt = DateTimeOffset.UtcNow,
                 ActivatedByUserId = w.Owner.Id,
@@ -626,7 +634,7 @@ public sealed partial class Compact24OwnerSetupTests
         {
             var opening = (await staff.GetFromJsonAsync<HandoverChoices>($"/api/v1/contracts/{party.Id}/handover/choices"))!;
             var photo = await HandoverPhoto(staff, party.Id);
-            await Read<HandoverView>(await HandoverPost(staff, party.Id, "handover", new HandoverInput(0, Today, "Synthetic shared room", "Private key", "No initial assets", [], party.Readings[0], party.Readings[1], [photo], opening.InventoryToken)));
+            await Read<HandoverView>(await HandoverPost(staff, party.Id, "handover", new HandoverInput(0, BusinessDate, "Synthetic shared room", "Private key", "No initial assets", [], party.Readings[0], party.Readings[1], [photo], opening.InventoryToken)));
             await Read<HandoverView>(await HandoverPost(party.Tenant, party.Id, "handover/tenant-confirmation", new HandoverDecision(1, "")));
             await Read<HandoverView>(await HandoverPost(staff, party.Id, "handover/staff-confirmation", new HandoverDecision(1, "")));
         }
@@ -634,7 +642,7 @@ public sealed partial class Compact24OwnerSetupTests
         created.EnsureSuccessStatusCode(); var assetId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var preparation = (await staff.GetFromJsonAsync<AssetChangePreparation>($"/api/v1/contracts/{seeded.Contract}/asset-changes/preparation"))!;
         var group = Assert.Single(preparation.Inventory.Groups); var evidence = await HandoverPhoto(staff, seeded.Contract);
-        var input = new AssetChangeInput(preparation.Sources.First(s => s.AssetId == assetId).Id, "Supplement", Today, "One physical shared chair", preparation.Inventory.StateToken,
+        var input = new AssetChangeInput(preparation.Sources.First(s => s.AssetId == assetId).Id, "Supplement", BusinessDate, "One physical shared chair", preparation.Inventory.StateToken,
             [new(group.Id, null, assetId, 1, 0, "Tốt", [evidence])]);
         var change = await Read<AssetChangeView>(await HandoverPost(staff, seeded.Contract, "asset-changes", input)); Assert.Equal(2, change.Data.Parties.Length);
         var firstKey = Guid.NewGuid();
@@ -651,27 +659,29 @@ public sealed partial class Compact24OwnerSetupTests
         Assert.Single(secondView.Data.Parties); Assert.Empty(secondView.Data.Acknowledgements);
         await Read<AssetChangeView>(await HandoverPost(secondTenant, secondId, $"asset-changes/{change.Id}/confirmation", new InspectionTenantFeedback(1, true, "Second Tenant received")));
         Assert.Equal(1, Assert.Single((await staff.GetFromJsonAsync<InspectionPreparation>($"/api/v1/contracts/{secondId}/move-out/inspection-preparation"))!.Baseline!.Snapshot.Assets).HandedOverQuantity);
-        var requested = await Read<MoveOutView>(await HandoverPost(tenant, seeded.Contract,
-            "termination-requests", new TerminationInput(Today, "Synthetic shared departure")));
-        Assert.Equal("AwaitingConsent", requested.Status);
-        var tenantInbox = await owner.GetFromJsonAsync<OwnerMoveOutInboxPage>($"/api/v1/contracts/move-out-inbox?locationId={w.Location}&roomId={w.Room}&stage=Tenant");
-        Assert.Contains(tenantInbox!.Items, row => row.ContractId == seeded.Contract);
-        var ownerInbox = await owner.GetFromJsonAsync<OwnerMoveOutInboxPage>($"/api/v1/contracts/move-out-inbox?locationId={w.Location}&roomId={w.Room}&stage=Owner");
-        Assert.DoesNotContain(ownerInbox!.Items, row => row.ContractId == seeded.Contract);
-        Assert.Equal(HttpStatusCode.Conflict, (await HandoverPost(owner, seeded.Contract, "move-out/approve", new { })).StatusCode);
-        var linked = await Read<MoveOutView>(await secondTenant.GetAsync($"/api/v1/contracts/{secondId}/move-out"));
-        Assert.True(linked.CanConfirm);
-        await Read<MoveOutView>(await HandoverPost(secondTenant, secondId, "move-out/consent", new MoveOutConsentInput(true, linked.Version)));
-        Assert.Equal(HttpStatusCode.Conflict, (await HandoverPost(owner, secondId, "move-out/approve", new { })).StatusCode);
-        await Read<MoveOutView>(await HandoverPost(owner, seeded.Contract, "move-out/approve", new { }));
-        var staffInbox = await owner.GetFromJsonAsync<OwnerMoveOutInboxPage>($"/api/v1/contracts/move-out-inbox?pageSize=1&locationId={w.Location}&roomId={w.Room}&stage=Staff");
-        Assert.Equal(2, staffInbox!.TotalCount);
-        Assert.Single(staffInbox.Items);
-        var roomOptions = await owner.GetFromJsonAsync<ContractChoice[]>($"/api/v1/contracts/move-out-inbox/rooms?locationId={w.Location}");
-        Assert.Equal(w.Room, Assert.Single(roomOptions!).Id);
-        Assert.Empty((await owner.GetFromJsonAsync<ContractChoice[]>($"/api/v1/contracts/move-out-inbox/rooms?locationId={Guid.NewGuid()}"))!);
-        foreach (var party in parties)
+        var due = BusinessDate.AddDays(30);
+        foreach (var party in parties.OrderBy(p => p.Id))
         {
+            var requested = await Read<MoveOutView>(await HandoverPost(party.Tenant, party.Id,
+                "termination-requests", new TerminationInput(due, "Synthetic personal departure")));
+            Assert.Equal("Requested", requested.Status);
+            Assert.Null(requested.RequiredConsents);
+            Assert.Equal(HttpStatusCode.Gone, (await HandoverPost(party.Tenant, party.Id,
+                "move-out/consent", new MoveOutConsentInput(true, requested.Version))).StatusCode);
+            await Read<MoveOutView>(await HandoverPost(owner, party.Id, "move-out/approve", new { }));
+        }
+        var departed = parties.MinBy(p => p.Id);
+        var last = parties.MaxBy(p => p.Id);
+        AdvanceTo(due);
+        await RunExpiryJob(host.Services);
+        Assert.Equal("Terminated", (await Read<ContractView>(await departed.Tenant.GetAsync($"/api/v1/contracts/{departed.Id}"))).Status);
+        Assert.Equal("Active", (await Read<ContractView>(await last.Tenant.GetAsync($"/api/v1/contracts/{last.Id}"))).Status);
+        var staffInbox = await owner.GetFromJsonAsync<OwnerMoveOutInboxPage>($"/api/v1/contracts/move-out-inbox?locationId={w.Location}&roomId={w.Room}&stage=Staff");
+        Assert.Equal(last.Id, Assert.Single(staffInbox!.Items).ContractId);
+        Assert.Equal(RoomStatus.Occupied, (await owner.GetFromJsonAsync<RoomDto>($"/api/v1/rooms/{w.Room}"))!.Status);
+        foreach (var party in new[] { last })
+        {
+
             Assert.Equal("Approved", (await Read<MoveOutView>(await owner.GetAsync($"/api/v1/contracts/{party.Id}/move-out"))).Status);
             await Read<MoveOutView>(await HandoverPost(owner, party.Id, "move-out/schedule", new InspectionScheduleInput(DateTimeOffset.UtcNow.AddMinutes(1), w.Staff.Id)));
             await StartMoveOutTask(staff, party.Id);
@@ -686,12 +696,14 @@ public sealed partial class Compact24OwnerSetupTests
             await Read<MoveOutView>(await HandoverPost(party.Tenant, party.Id, "move-out/tenant-feedback", new InspectionTenantFeedback(1, true, "Current state confirmed")));
             await Read<MoveOutView>(await HandoverPost(owner, party.Id, "move-out/inspection-review", new InspectionReviewInput(1, true, "Observed state only")));
         }
-        var completed = await Task.WhenAll(parties.Select(p => HandoverPost(owner, p.Id, "move-out/complete", new CompletionInput(Today, "Available"))));
+        var completionKey = Guid.NewGuid();
+        var completed = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => HandoverPost(owner,
+            last.Id, "move-out/complete", new CompletionInput(BusinessDate, "Available"), completionKey)));
         Assert.All(completed, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
-        var secondDocuments = (await secondTenant.GetFromJsonAsync<ContractDocumentView[]>($"/api/v1/contracts/{secondId}/handover/documents"))!;
-        Assert.DoesNotContain(secondDocuments, document => document.Kind == "MoveOutReport");
-        Assert.Equal(HttpStatusCode.NotFound, (await tenant.GetAsync($"/api/v1/contracts/{secondId}/handover/documents")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await tenant.GetAsync($"/api/v1/contracts/{secondId}/move-out/settlement-summary")).StatusCode);
+        var documents = (await last.Tenant.GetFromJsonAsync<ContractDocumentView[]>($"/api/v1/contracts/{last.Id}/handover/documents"))!;
+        Assert.DoesNotContain(documents, document => document.Kind == "MoveOutReport");
+        Assert.Equal(HttpStatusCode.NotFound, (await departed.Tenant.GetAsync($"/api/v1/contracts/{last.Id}/handover/documents")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await departed.Tenant.GetAsync($"/api/v1/contracts/{last.Id}/move-out/settlement-summary")).StatusCode);
         await using var verify = host.Services.CreateAsyncScope(); var final = verify.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
         Assert.Equal(1, await final.Set<Asset>().CountAsync(a => a.RoomId == w.Room));
         Assert.Equal(RoomStatus.Available, (await final.Set<Room>().SingleAsync(r => r.Id == w.Room)).Status);
@@ -708,7 +720,7 @@ public sealed partial class Compact24OwnerSetupTests
         var id = seeded.Contract; var route = $"/api/v1/contracts/{id}";
         var choices = (await staff.GetFromJsonAsync<HandoverChoices>(route + "/handover/choices"))!; var group = Assert.Single(choices.Assets); var old = Assert.Single(group.PhysicalAssets!);
         var photo = await HandoverPhoto(staff, id);
-        await Read<HandoverView>(await HandoverPost(staff, id, "handover", new HandoverInput(0, Today, "Synthetic", "Keys", "Original four chairs", [new(group.Id, "Tốt", 4, 4, 4, 0, 0, 0, true)], seeded.Readings[0], seeded.Readings[1], [photo], choices.InventoryToken)));
+        await Read<HandoverView>(await HandoverPost(staff, id, "handover", new HandoverInput(0, BusinessDate, "Synthetic", "Keys", "Original four chairs", [new(group.Id, "Tốt", 4, 4, 4, 0, 0, 0, true)], seeded.Readings[0], seeded.Readings[1], [photo], choices.InventoryToken)));
         await Read<HandoverView>(await HandoverPost(tenant, id, "handover/tenant-confirmation", new HandoverDecision(1, "")));
         await Read<HandoverView>(await HandoverPost(staff, id, "handover/staff-confirmation", new HandoverDecision(1, "")));
         Guid? added = null; Guid? workOrder = null;
@@ -743,7 +755,7 @@ public sealed partial class Compact24OwnerSetupTests
         else await Read<SetupDocument>(await owner.PutAsJsonAsync($"/api/v1/assets/{old.Id}/metadata", new AssetMetadataWrite(new("BulkQuantity", 3, null, null, null, "cái"), 0, "Synthetic authorized one-chair withdrawal")));
         var preparation = (await staff.GetFromJsonAsync<AssetChangePreparation>(route + "/asset-changes/preparation"))!;
         var sourceId = replacement ? workOrder!.Value : preparation.Sources.First(s => s.AssetId == old.Id).Id;
-        var input = new AssetChangeInput(sourceId, replacement ? "Replacement" : "Withdrawal", Today, "Synthetic physical change", preparation.Inventory.StateToken,
+        var input = new AssetChangeInput(sourceId, replacement ? "Replacement" : "Withdrawal", BusinessDate, "Synthetic physical change", preparation.Inventory.StateToken,
             [new(group.Id, old.Id, added, replacement ? 4 : 0, replacement ? 4 : 1, "Tốt", [photo])]);
         if (replacement)
         {
@@ -767,12 +779,13 @@ public sealed partial class Compact24OwnerSetupTests
     [InlineData(false, 4, 1, 0)]
     public async Task OwnerConfirmedMoveOutSynchronizesPhysicalQuantityPreservesTemplateAndCompletesWithUnresolvedFinance(bool sharedRoom, int observed, int worn, int damaged)
     {
+        BeginNoticePeriod();
         var w = await Seed(); var second = await Seed(); using var host = Host(); var seeded = await SeedAssetHandover(w, host.Services, 1, 1);
         using var owner = await Client(w.Owner, host); using var staff = await Client(w.Staff, host); using var tenant = await Client(w.Tenant, host);
         var id = seeded.Contract; var route = $"/api/v1/contracts/{id}";
         var choices = (await staff.GetFromJsonAsync<HandoverChoices>(route + "/handover/choices"))!; var source = Assert.Single(choices.Assets);
         var photo = await HandoverPhoto(staff, id);
-        var input = new HandoverInput(0, Today, "Phòng đã kiểm tra", "Hai chìa khóa", "Synthetic", [new(source.Id, "Tốt", 4, 4, 4, 0, 0, 0, true)], seeded.Readings[0], seeded.Readings[1], [photo], choices.InventoryToken);
+        var input = new HandoverInput(0, BusinessDate, "Phòng đã kiểm tra", "Hai chìa khóa", "Synthetic", [new(source.Id, "Tốt", 4, 4, 4, 0, 0, 0, true)], seeded.Readings[0], seeded.Readings[1], [photo], choices.InventoryToken);
         await Read<HandoverView>(await HandoverPost(staff, id, "handover", input));
         await Read<HandoverView>(await HandoverPost(tenant, id, "handover/tenant-confirmation", new HandoverDecision(1, "")));
         await Read<HandoverView>(await HandoverPost(staff, id, "handover/staff-confirmation", new HandoverDecision(1, "")));
@@ -789,8 +802,8 @@ public sealed partial class Compact24OwnerSetupTests
                 RepresentativeResidentId = resident.Id,
                 Kind = ContractKind.Main,
                 Status = ContractStatus.Active,
-                StartDate = Today.AddDays(-9),
-                EndDate = Today.AddMonths(6),
+                StartDate = BusinessDate.AddDays(-9),
+                EndDate = BusinessDate.AddMonths(6),
                 RentAmount = 1000000,
                 ActivatedAt = DateTimeOffset.UtcNow,
                 ActivatedByUserId = w.Owner.Id,
@@ -798,18 +811,32 @@ public sealed partial class Compact24OwnerSetupTests
             };
             db.Add(other); db.Add(new ContractResident { ContractId = other.Id, ResidentId = resident.Id }); await db.SaveChangesAsync(); secondId = other.Id;
         }
-        await Read<MoveOutView>(await HandoverPost(tenant, id, "termination-requests", new TerminationInput(Today, "Synthetic leaving")));
+        await Read<MoveOutView>(await HandoverPost(tenant, id, "termination-requests", new TerminationInput(BusinessDate.AddDays(30), "Synthetic leaving")));
         if (secondId is { } memberContractId)
         {
-            Assert.Equal(HttpStatusCode.Conflict, (await HandoverPost(owner, id, "move-out/approve", new { })).StatusCode);
+            var before = await owner.GetFromJsonAsync<RoomDto>($"/api/v1/rooms/{w.Room}");
             using var member = await Client(second.Tenant, host);
-            var pending = await Read<MoveOutView>(await member.GetAsync($"/api/v1/contracts/{memberContractId}/move-out"));
-            Assert.True(pending.CanConfirm);
-            await Read<MoveOutView>(await HandoverPost(member, memberContractId, "move-out/consent",
-                new MoveOutConsentInput(true, pending.Version)));
+            Assert.Equal(HttpStatusCode.NotFound, (await member.GetAsync($"/api/v1/contracts/{memberContractId}/move-out")).StatusCode);
+            Assert.Equal(HttpStatusCode.Gone, (await HandoverPost(member, memberContractId, "move-out/consent", new MoveOutConsentInput(true, 1))).StatusCode);
+            var personal = await Read<MoveOutView>(await HandoverPost(owner, id, "move-out/approve", new { }));
+            Assert.Equal("personal_termination_scheduled", personal.PendingReason);
+            AdvanceTo(personal.ProposedDate);
+            await RunExpiryJob(host.Services);
+            Assert.Equal("Terminated", (await Read<ContractView>(await tenant.GetAsync(route))).Status);
+            Assert.Equal("Active", (await Read<ContractView>(await member.GetAsync($"/api/v1/contracts/{memberContractId}"))).Status);
+            var after = await owner.GetFromJsonAsync<RoomDto>($"/api/v1/rooms/{w.Room}");
+            Assert.Equal(RoomStatus.Occupied, after!.Status);
+            Assert.Equal(before!.Version, after.Version);
+            await using var check = host.Services.CreateAsyncScope();
+            var db = check.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
+            Assert.False(await db.Set<OperationalTask>().AnyAsync(t => t.ContractId == id && t.TaskTitle.StartsWith("Kiểm tra trả phòng")));
+            var metadata = await check.ServiceProvider.GetRequiredService<ISetupWorkspaceStore>().AssetMetadataAsync([source.PhysicalAssets![0].Id], default);
+            Assert.Equal(4, metadata.Values.Single().Quantity);
+            return;
         }
         await Read<MoveOutView>(await HandoverPost(owner, id, "move-out/approve", new { }));
         await Read<MoveOutView>(await HandoverPost(owner, id, "move-out/schedule", new InspectionScheduleInput(DateTimeOffset.UtcNow.AddMinutes(1), w.Staff.Id)));
+        AdvanceTo((await Read<MoveOutView>(await owner.GetAsync($"/api/v1/contracts/{id}/move-out"))).ProposedDate);
         await StartMoveOutTask(staff, id);
         var finalReadings = await FinalHandoverReadings(host.Services, owner, staff, id, w.Room);
         var preparation = (await staff.GetFromJsonAsync<InspectionPreparation>(route + "/move-out/inspection-preparation"))!;
@@ -837,7 +864,7 @@ public sealed partial class Compact24OwnerSetupTests
         Assert.Equal(HttpStatusCode.BadRequest, (await HandoverPost(staff, id, "move-out/inspection",
             inspection with { KeyEvidenceIds = [] })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await HandoverPost(staff, id, "move-out/inspection",
-            inspection with { RoomCondition = "" })).StatusCode);
+            inspection with { RoomCondition = new string('x', 2001) })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await HandoverPost(staff, id, "move-out/inspection",
             inspection with { Assets = [inspection.Assets![0] with { Condition = observed < 4 ? "Good" : "Missing" }] })).StatusCode);
         if (observed > 0)
@@ -870,7 +897,7 @@ public sealed partial class Compact24OwnerSetupTests
             Assert.Equal(observed == 0 ? AssetStatus.Retired : AssetStatus.Active, (await store.AssetAsync(source.PhysicalAssets![0].Id, default))!.Status);
             var desired = Assert.Single(await store.ListAsync(w.Location, "DesiredAssets", default)); Assert.Equal(4, desired.Data.GetProperty("items")[0].GetProperty("quantity").GetInt32());
         }
-        var result = await Read<ContractView>(await HandoverPost(owner, id, "move-out/complete", new CompletionInput(Today, "Unavailable")));
+        var result = await Read<ContractView>(await HandoverPost(owner, id, "move-out/complete", new CompletionInput(BusinessDate, "Unavailable")));
         Assert.Equal("Terminated", result.Status);
         var documents = (await tenant.GetFromJsonAsync<ContractDocumentView[]>(route + "/handover/documents"))!;
         Assert.DoesNotContain(documents, document => document.Kind == "MoveOutReport");

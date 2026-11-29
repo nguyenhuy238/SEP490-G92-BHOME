@@ -237,7 +237,12 @@ it('shows exactly four ordered shortcuts for a verified rental, opening dedicate
     <TenantDashboard month="2026-11" contracts={[room]} activeRental={room} invoice={invoice} />,
   );
   expect(screen.getByText('Chức năng')).toBeTruthy();
-  const labels = ['Lịch sử hóa đơn', 'Báo cáo sự cố', 'Yêu cầu hoàn tiền', 'Bàn giao / Chấm dứt hợp đồng'];
+  const labels = [
+    'Lịch sử hóa đơn',
+    'Báo cáo sự cố',
+    'Yêu cầu hoàn tiền',
+    'Bàn giao / Chấm dứt hợp đồng',
+  ];
   const buttons = screen
     .getAllByRole('button')
     .filter((button) => labels.includes(button.getAttribute('aria-label') ?? ''));

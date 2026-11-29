@@ -407,8 +407,10 @@ it.each(['email_already_used', 'phone_already_used'])(
     expect(screen.queryByText(code)).toBeNull();
     expect(s.back).not.toHaveBeenCalled();
     expect(getToastSnapshot().toast).toBe(previousToast);
-    expect(document.activeElement).toBe(
-      screen.getByLabelText(code === 'email_already_used' ? 'Email' : 'Số điện thoại'),
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByLabelText(code === 'email_already_used' ? 'Email' : 'Số điện thoại'),
+      ),
     );
   },
 );

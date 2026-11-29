@@ -162,9 +162,9 @@ it('recovers the accepted fee status from the existing proposal API while the in
       : oldInbox,
   );
   mount();
-  expect(
-    (await screen.findAllByText('Đã gửi phí · Đã tạo khoản phải thu')).length,
-  ).toBeGreaterThan(0);
+  expect((await screen.findAllByText('Đã gửi phí · Đã tạo khoản phải thu')).length).toBeGreaterThan(
+    0,
+  );
   expect(mocks.transport).toHaveBeenCalledWith(
     '/api/v1/contracts/contract-1/move-out/receivables/proposal',
     { signal: expect.any(AbortSignal) },

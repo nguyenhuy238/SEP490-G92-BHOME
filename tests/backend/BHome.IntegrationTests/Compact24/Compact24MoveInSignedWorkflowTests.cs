@@ -244,7 +244,10 @@ public sealed partial class Compact24OwnerSetupTests
         var reinspectionQueue = await Read<TaskPage<TaskView>>(await staff.GetAsync(
             "/api/v1/operational-tasks?category=MoveIn&actionableOnly=true&page=1&pageSize=100"));
         var reinspectionTask = Assert.Single(reinspectionQueue.Items, item => item.Target?.ContractId == contractId);
-        Assert.Equal(inspection.ReinspectionHistory!.Last().RequestedAt, reinspectionTask.ReinspectionRequestedAt);
+        Assert.NotNull(reinspectionTask.ReinspectionRequestedAt);
+        // The history JSON retains .NET ticks; the SQL list projection uses PostgreSQL microseconds.
+        Assert.InRange((reinspectionTask.ReinspectionRequestedAt.Value -
+            inspection.ReinspectionHistory!.Last().RequestedAt).Duration(), TimeSpan.Zero, TimeSpan.FromMicroseconds(1));
         Assert.Equal(reinspectionTask.Id, reinspectionQueue.Items.First().Id);
         Assert.Equal("InProgress", inspection.MoveInTask.InventoryStatus);
         Assert.Equal(HttpStatusCode.Conflict, (await HandoverPost(staff, contractId,

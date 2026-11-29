@@ -28,6 +28,7 @@ public sealed partial class ContractLifecycleApiTests
     public async Task TenantAcceptedVerifiedMoveOutQuotePostsOnlyNetMoneyAndSePaySettlesOnce(
         int proposedFee, string expectedStatus, int expectedAmount, bool recoverPreviousConsent = false)
     {
+        BeginNoticePeriod();
         if (!await UsesCompact24()) return;
         const string account = "123456789012";
         const string secret = "SYNTHETIC-BHOME-SEPAY-TEST-SIGNING-KEY-12345678";
@@ -71,9 +72,9 @@ public sealed partial class ContractLifecycleApiTests
             });
             await db.SaveChangesAsync();
         }
-        var termination = new TerminationInput(Today, "Synthetic verified move-out quote");
+        var termination = new TerminationInput(Today.AddDays(30), "Synthetic verified move-out quote");
         await Success<MoveOutView>(await Post(w.Tenant, Path(contractId, "termination-requests"), termination));
-        await Success<MoveOutView>(await Post(w.Owner, Path(contractId, "move-out/approve")));
+        await ApproveDueMoveOut(w, contractId);
         await StartMoveOutTaskForInspection(w, contractId);
         var electricity = await FinalReading(w, contractId, UtilityType.Electricity);
         var water = await FinalReading(w, contractId, UtilityType.Water);

@@ -63,21 +63,56 @@ export function StaffAbandonMoveOutButton({
   return (
     <>
       {availability.data?.canReportAbandoned && (
-        <Button mode="outlined" onPress={() => { setError(''); setOpen(true); }}>
+        <Button
+          mode="outlined"
+          onPress={() => {
+            setError('');
+            setOpen(true);
+          }}
+        >
           Khách thuê đã bỏ đi
         </Button>
       )}
-      <Modal visible={open} transparent onRequestClose={() => { if (!busy) setOpen(false); }}>
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', padding: 16 }}>
+      <Modal
+        visible={open}
+        transparent
+        onRequestClose={() => {
+          if (!busy) setOpen(false);
+        }}
+      >
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: 'rgba(0,0,0,0.5)',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+        >
           <Box>
             <Text variant="titleMedium">Khách thuê đã bỏ đi</Text>
-            <Text>Ghi nhận lý do xác minh khách thuê đã bỏ đi. Khoản nợ chưa thanh toán vẫn được lưu.</Text>
-            <TextInput mode="outlined" multiline label="Lý do" value={reason} onChangeText={setReason} maxLength={2000} disabled={busy} />
+            <Text>
+              Ghi nhận lý do xác minh khách thuê đã bỏ đi. Khoản nợ chưa thanh toán vẫn được lưu.
+            </Text>
+            <TextInput
+              mode="outlined"
+              multiline
+              label="Lý do"
+              value={reason}
+              onChangeText={setReason}
+              maxLength={2000}
+              disabled={busy}
+            />
             {!!error && <Text style={ui.red}>{error}</Text>}
-            <Button mode="contained" disabled={busy || !reason.trim() || !availability.data?.canReportAbandoned} onPress={() => void submit()}>
+            <Button
+              mode="contained"
+              disabled={busy || !reason.trim() || !availability.data?.canReportAbandoned}
+              onPress={() => void submit()}
+            >
               Xác nhận
             </Button>
-            <Button disabled={busy} onPress={() => setOpen(false)}>Hủy</Button>
+            <Button disabled={busy} onPress={() => setOpen(false)}>
+              Hủy
+            </Button>
           </Box>
         </View>
       </Modal>

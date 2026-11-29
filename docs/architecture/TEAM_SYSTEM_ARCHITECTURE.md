@@ -229,7 +229,7 @@ InvoiceMath.Amount tính rate × quantity, phân bổ theo ngày ở thực tế
 
 SePay gửi webhook vào /api/v1/integrations/sepay/webhook (có các route theo mode/owner). Backend kiểm tra nguồn, đối soát, chống xử lý lặp, phân bổ khoản tiền và cập nhật trạng thái hợp lệ. QR trên FE không chứng minh đã thanh toán.
 
-Trả phòng: yêu cầu/đồng thuận theo luồng hợp đồng → Owner duyệt → Staff kiểm tra → Owner xử lý kết quả và đề xuất chi phí → xử lý phản hồi/quyết toán phù hợp. Các trường hợp cưỡng chế, nhiều người thuê, công nợ, tiền cọc và hoàn tiền có nhánh nghiệp vụ riêng; đọc ContractLifecycleService.cs, ContractFinalInspectionService.cs, ContractMoveOutInspectionDraftService.cs và repository liên quan trước khi sửa. Không suy ra mọi trường hợp đều dùng cùng một đường ký/xác nhận.
+Trả phòng theo [quyết định 29/11/2026](../development/PERSONAL_TERMINATION_DECISION_2026-11-29.md): Tenant gửi yêu cầu cho chính hợp đồng của mình trước ít nhất 30 ngày → Owner duyệt từng yêu cầu; không lấy đồng thuận chung cả phòng. Nếu còn hợp đồng tiếp tục ở, JOB-02 kết thúc cá nhân khi đến ngày, giữ phòng/tài sản chung và không tạo kiểm tra trả phòng vật lý. Người cuối mới có tác vụ Staff kiểm tra → Owner xử lý kết quả và đề xuất chi phí → phản hồi/quyết toán theo workflow hiện tại. Bàn giao vật lý không đồng nghĩa đã thanh toán; giữ các nhánh cưỡng chế, công nợ, tiền cọc và hoàn tiền với guard riêng. Đọc RoomMoveOutConsent.cs, ContractExpiryProcessor.cs, ContractLifecycleService.cs, ContractFinalInspectionService.cs và repository liên quan trước khi sửa.
 
 ### 7.5. Tác vụ nền và thời gian
 

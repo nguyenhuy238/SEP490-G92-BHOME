@@ -65,7 +65,6 @@ interface MoveOutProposalProgress {
 }
 
 const moveOutStates = [
-
   { value: 'Requested', label: 'Chờ duyệt yêu cầu' },
   { value: 'Approved', label: 'Nhân viên đang xử lý' },
   { value: 'Inspected', label: 'Đã có kết quả nhân viên' },
@@ -80,8 +79,10 @@ function labelFor(status: string) {
 }
 
 function progressFor(item: MoveOutInboxItem) {
-  if (item.pendingReason === 'personal_termination_scheduled') return 'Đã duyệt · Chờ ngày chấm dứt';
-  if (item.pendingReason === 'personal_termination_completed') return 'Đã chấm dứt hợp đồng cá nhân';
+  if (item.pendingReason === 'personal_termination_scheduled')
+    return 'Đã duyệt · Chờ ngày chấm dứt';
+  if (item.pendingReason === 'personal_termination_completed')
+    return 'Đã chấm dứt hợp đồng cá nhân';
   // Contract move-out and Tenant's fee decision advance independently. Show
   // the latest verified financial step instead of the earlier Staff handoff.
   if (item.status === 'Completed' || item.status === 'Settled') return labelFor(item.status);
@@ -93,8 +94,7 @@ function progressFor(item: MoveOutInboxItem) {
   )
     return labelFor(item.status);
   if (item.proposalStatus === 'Accepted' || item.proposalStatus === 'Issued') {
-    if (item.proposalSettlementStatus === 'Payable')
-      return 'Đã gửi phí · Đã tạo khoản phải thu';
+    if (item.proposalSettlementStatus === 'Payable') return 'Đã gửi phí · Đã tạo khoản phải thu';
     if (item.proposalSettlementStatus === 'RefundEligible')
       return 'Đã gửi phí · Có tiền cọc cần hoàn';
     if (item.proposalSettlementStatus === 'Settled') return 'Đã quyết toán phí trả phòng';
@@ -185,7 +185,10 @@ export function OwnerMoveOutInbox() {
               results[contractId] = {
                 proposalStatus: proposal.status === 'None' ? null : proposal.status,
                 proposalSettlementStatus:
-                  (proposal.latestProposal?.issuedSettlement ?? proposal.latestProposal?.tenantFeedback?.settlement)?.status ?? null,
+                  (
+                    proposal.latestProposal?.issuedSettlement ??
+                    proposal.latestProposal?.tenantFeedback?.settlement
+                  )?.status ?? null,
               };
             } catch (cause) {
               if (signal.aborted) throw cause;

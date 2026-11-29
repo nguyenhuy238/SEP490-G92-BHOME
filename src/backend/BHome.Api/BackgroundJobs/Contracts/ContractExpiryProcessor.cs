@@ -125,8 +125,12 @@ internal sealed class ContractExpiryProcessor(BHomePersistenceContext db, TimePr
                             db.Add(JobMoveEvent(c, move, "ExpiryInspectionOpenedBySystem", now));
                             db.SecurityAudit.Add(new SecurityAuditRecord
                             {
-                                UserId = c.OwnerSignerId, Event = "ContractExpiryInspectionOpenedBySystem",
-                                TargetId = c.Id, TargetType = "Contract", Succeeded = true, OccurredAt = now
+                                UserId = c.OwnerSignerId,
+                                Event = "ContractExpiryInspectionOpenedBySystem",
+                                TargetId = c.Id,
+                                TargetType = "Contract",
+                                Succeeded = true,
+                                OccurredAt = now
                             });
                         }
                         if (move is { Status: MoveOutStatus.Approved } && move.ProposedDate <= today &&
@@ -151,8 +155,12 @@ internal sealed class ContractExpiryProcessor(BHomePersistenceContext db, TimePr
                                 db.Add(JobMoveEvent(c, move, "PersonalTerminationCompletedBySystem", now));
                                 db.SecurityAudit.Add(new SecurityAuditRecord
                                 {
-                                    UserId = c.OwnerSignerId, Event = "ContractPersonalTerminationCompletedBySystem",
-                                    TargetId = c.Id, TargetType = "Contract", Succeeded = true, OccurredAt = now
+                                    UserId = c.OwnerSignerId,
+                                    Event = "ContractPersonalTerminationCompletedBySystem",
+                                    TargetId = c.Id,
+                                    TargetType = "Contract",
+                                    Succeeded = true,
+                                    OccurredAt = now
                                 });
                             }
                             else
@@ -164,8 +172,12 @@ internal sealed class ContractExpiryProcessor(BHomePersistenceContext db, TimePr
                                     db.Add(JobMoveEvent(c, move, "LastLeaseInspectionRequiredBySystem", now));
                                     db.SecurityAudit.Add(new SecurityAuditRecord
                                     {
-                                        UserId = c.OwnerSignerId, Event = "ContractLastLeaseInspectionRequiredBySystem",
-                                        TargetId = c.Id, TargetType = "Contract", Succeeded = true, OccurredAt = now
+                                        UserId = c.OwnerSignerId,
+                                        Event = "ContractLastLeaseInspectionRequiredBySystem",
+                                        TargetId = c.Id,
+                                        TargetType = "Contract",
+                                        Succeeded = true,
+                                        OccurredAt = now
                                     });
                                 }
                                 if (handoverTasks is not null)
@@ -336,11 +348,21 @@ internal sealed class ContractExpiryProcessor(BHomePersistenceContext db, TimePr
     private static ContractMoveOutHistory JobMoveEvent(Contract contract, ContractMoveOut move, string action, DateTimeOffset now) =>
         new()
         {
-            ContractId = contract.Id, Version = move.Version, Action = action, ActorId = contract.OwnerSignerId,
-            OccurredAt = now, Snapshot = JsonSerializer.Serialize(new
+            ContractId = contract.Id,
+            Version = move.Version,
+            Action = action,
+            ActorId = contract.OwnerSignerId,
+            OccurredAt = now,
+            Snapshot = JsonSerializer.Serialize(new
             {
-                move.Id, move.ContractId, move.ProposedDate, Status = move.Status.ToString(), move.IsExpiry,
-                move.PendingReason, Origin = "ContractExpiryJob", OwnerApproved = move.ApprovedByUserId != null
+                move.Id,
+                move.ContractId,
+                move.ProposedDate,
+                Status = move.Status.ToString(),
+                move.IsExpiry,
+                move.PendingReason,
+                Origin = "ContractExpiryJob",
+                OwnerApproved = move.ApprovedByUserId != null
             })
         };
 

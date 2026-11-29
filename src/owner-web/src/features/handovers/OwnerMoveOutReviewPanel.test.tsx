@@ -165,18 +165,30 @@ it('approves an individual request in place before staff inspection starts', asy
     expect.any(String),
   );
   expect(onChanged).toHaveBeenCalled();
-  expect(screen.queryByRole('button', { name: 'Duyệt yêu cầu chấm dứt hợp đồng' })).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Duyệt yêu cầu chấm dứt hợp đồng' }),
+  ).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Gửi phí quyết toán' })).not.toBeInTheDocument();
 });
 
 it('does not open room inspection for a scheduled individual termination', async () => {
-  vi.mocked(api.moveOut).mockResolvedValue({ status: 'Approved', pendingReason: 'personal_termination_scheduled' } as never);
-  vi.mocked(api.terminationReview).mockResolvedValue({ status: 'Approved', proposedDate: '2027-04-08', startDate: '2027-02-27', endDate: '2028-02-26' } as never);
+  vi.mocked(api.moveOut).mockResolvedValue({
+    status: 'Approved',
+    pendingReason: 'personal_termination_scheduled',
+  } as never);
+  vi.mocked(api.terminationReview).mockResolvedValue({
+    status: 'Approved',
+    proposedDate: '2027-04-08',
+    startDate: '2027-02-27',
+    endDate: '2028-02-26',
+  } as never);
   mount();
   expect(
     await screen.findByText(/Hợp đồng cá nhân sẽ chấm dứt vào ngày dự kiến/),
   ).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Duyệt yêu cầu chấm dứt hợp đồng' })).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Duyệt yêu cầu chấm dứt hợp đồng' }),
+  ).not.toBeInTheDocument();
   expect(api.inspections).not.toHaveBeenCalled();
   expect(mutation).not.toHaveBeenCalled();
 });

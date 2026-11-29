@@ -1848,7 +1848,11 @@ export function contractActions(
       ),
     );
   }
-  if ((owner || staff) && m?.status === 'Approved' && m.pendingReason !== 'personal_termination_scheduled')
+  if (
+    (owner || staff) &&
+    m?.status === 'Approved' &&
+    m.pendingReason !== 'personal_termination_scheduled'
+  )
     result.push(
       action('move-out/schedule', 'Đặt lịch kiểm tra', [
         { name: 'scheduledAt', label: 'Lịch kiểm tra (giờ Việt Nam)', type: 'schedule' },
@@ -1905,7 +1909,9 @@ export function earlyTerminationDate(
   const minimum = new Date(businessToday() + 'T00:00:00Z');
   minimum.setUTCDate(minimum.getUTCDate() + 30);
   if (date < minimum.toISOString().slice(0, 10))
-    throw new UserFeedbackError('Ngày chấm dứt hợp đồng phải cách ngày gửi yêu cầu ít nhất 30 ngày.');
+    throw new UserFeedbackError(
+      'Ngày chấm dứt hợp đồng phải cách ngày gửi yêu cầu ít nhất 30 ngày.',
+    );
   if (date < contract.startDate)
     throw new UserFeedbackError('Ngày trả phòng phải từ ngày bắt đầu hợp đồng.');
   if (date >= contract.endDate)

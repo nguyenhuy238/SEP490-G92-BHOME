@@ -36,7 +36,7 @@ public sealed partial class Compact24OwnerSetupTests
                 ContractId = id,
                 TargetRoomId = contract.RoomId,
                 TargetLabel = contract.Room.RoomNumber,
-                TaskTitle = "Kiểm tra bàn giao test",
+                TaskTitle = $"Bàn giao vào phòng {contract.Room.RoomNumber}",
                 Requirements = "Staff kiểm tra hiện trạng và ảnh thật",
                 MeterStatus = MeterTaskStatus.Assigned,
                 AssignedStaffUserId = assignedStaff,

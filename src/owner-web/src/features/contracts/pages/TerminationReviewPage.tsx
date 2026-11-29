@@ -248,7 +248,8 @@ export function TerminationReviewPanel({
                   color="text.secondary"
                   sx={{ pt: 2, borderTop: 1, borderColor: 'divider' }}
                 >
-                  Hợp đồng cá nhân sẽ chấm dứt theo ngày được duyệt; nếu là khách thuê cuối cùng, hệ thống tạo nhiệm vụ trả phòng.
+                  Hợp đồng cá nhân sẽ chấm dứt theo ngày được duyệt; nếu là khách thuê cuối cùng, hệ
+                  thống tạo nhiệm vụ trả phòng.
                 </Typography>
                 <Stack
                   direction={{ xs: 'column', sm: 'row' }}
@@ -305,7 +306,8 @@ export function TerminationReviewPanel({
             />
           ) : (
             <DialogContentText>
-              Hệ thống xử lý hợp đồng cá nhân theo ngày đề nghị. Nếu đây là khách thuê cuối cùng, hệ thống tạo nhiệm vụ kiểm tra trả phòng cho nhân viên.
+              Hệ thống xử lý hợp đồng cá nhân theo ngày đề nghị. Nếu đây là khách thuê cuối cùng, hệ
+              thống tạo nhiệm vụ kiểm tra trả phòng cho nhân viên.
             </DialogContentText>
           )}
           {message?.severity === 'error' && (

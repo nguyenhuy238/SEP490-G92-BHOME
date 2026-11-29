@@ -549,7 +549,9 @@ function LiveContractDetail({
       </>
     );
   }
-  const personalOnly = !!m && ['personal_termination_scheduled', 'personal_termination_completed'].includes(m.pendingReason);
+  const personalOnly =
+    !!m &&
+    ['personal_termination_scheduled', 'personal_termination_completed'].includes(m.pendingReason);
   const tenantAwaitingMoveOutApproval =
     role === 'Tenant' &&
     !!m &&
@@ -971,8 +973,8 @@ function LiveContractDetail({
         <Box>
           <Heading title={tenantHandoverOnly ? 'Chấm dứt hợp đồng' : 'Gia hạn & trả phòng'} />
           <Text>
-            Chưa có yêu cầu chấm dứt hợp đồng. Các thao tác khả dụng hiển thị theo trạng thái và quyền tài
-            khoản.
+            Chưa có yêu cầu chấm dứt hợp đồng. Các thao tác khả dụng hiển thị theo trạng thái và
+            quyền tài khoản.
           </Text>
         </Box>
       )}
@@ -980,12 +982,18 @@ function LiveContractDetail({
         <Box>
           <Heading
             title={m.isForced ? 'Trả phòng bắt buộc' : 'Chấm dứt hợp đồng'}
-            detail={m.pendingReason === 'personal_termination_scheduled' ? 'Đã duyệt · Chờ ngày chấm dứt' : text(m.status)}
+            detail={
+              m.pendingReason === 'personal_termination_scheduled'
+                ? 'Đã duyệt · Chờ ngày chấm dứt'
+                : text(m.status)
+            }
           />
           <Text>Ngày chấm dứt dự kiến: {displayContractDate(m.proposedDate)}</Text>
           {!!m.reason?.trim() && <Text>Lý do: {m.reason}</Text>}
           {m.pendingReason === 'personal_termination_scheduled' && (
-            <Text>Hợp đồng sẽ tự chấm dứt vào ngày đã duyệt. Các hợp đồng khác trong phòng vẫn tiếp tục.</Text>
+            <Text>
+              Hợp đồng sẽ tự chấm dứt vào ngày đã duyệt. Các hợp đồng khác trong phòng vẫn tiếp tục.
+            </Text>
           )}
           {m.isForced && (
             <Text>Hồ sơ kiểm tra hiện trạng, không xác nhận quyết toán hoặc thanh toán.</Text>
@@ -1073,19 +1081,22 @@ function LiveContractDetail({
           </Text>
         </Box>
       )}
-      {section === 'lifecycle' && !personalOnly && !tenantAwaitingMoveOutApproval && !!history.length && (
-        <Box>
-          <Heading title="Lịch sử xem xét quyết toán" />
-          {history.map((h) => (
-            <View key={h.id} style={ui.soft}>
-              <Text>
-                {formatInstant(h.reviewedAt)} · {h.settled ? 'Đã xác minh' : 'Còn chờ đối chiếu'}
-              </Text>
-              <Text>{h.decision}</Text>
-            </View>
-          ))}
-        </Box>
-      )}
+      {section === 'lifecycle' &&
+        !personalOnly &&
+        !tenantAwaitingMoveOutApproval &&
+        !!history.length && (
+          <Box>
+            <Heading title="Lịch sử xem xét quyết toán" />
+            {history.map((h) => (
+              <View key={h.id} style={ui.soft}>
+                <Text>
+                  {formatInstant(h.reviewedAt)} · {h.settled ? 'Đã xác minh' : 'Còn chờ đối chiếu'}
+                </Text>
+                <Text>{h.decision}</Text>
+              </View>
+            ))}
+          </Box>
+        )}
       {section === 'lifecycle' && m && !personalOnly && !tenantAwaitingMoveOutApproval && (
         <ContractLifecyclePanel
           api={api}

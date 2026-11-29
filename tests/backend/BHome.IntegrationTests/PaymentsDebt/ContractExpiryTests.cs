@@ -77,7 +77,9 @@ public sealed partial class PaymentLedgerTests
         Assert.Single(notices); Assert.Equal(w.Contract, notices[0].ContractId); Assert.Equal("Upcoming30", notices[0].Stage);
         Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync("/api/v1/contracts/expiry-reminders")).StatusCode);
         var owners = (await owner.GetFromJsonAsync<ContractExpiryNoticeView[]>("/api/v1/contracts/expiry-reminders"))!;
-        Assert.Single(owners, n => n.ContractId == w.Contract); Assert.Single(owners, n => n.ContractId == expired); Assert.DoesNotContain(owners, n => n.ContractId == future);
+        Assert.Single(owners, n => n.ContractId == w.Contract);
+        // The expired personal lease closes while its peers remain; its durable notice is retained below.
+        Assert.DoesNotContain(owners, n => n.ContractId == expired || n.ContractId == future);
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetFixturePersistence();
@@ -85,16 +87,17 @@ public sealed partial class PaymentLedgerTests
             var expiryMoveOut = Assert.Single(await db.Set<ContractMoveOut>()
                 .Where(m => m.ContractId == expired).ToArrayAsync());
             Assert.True(expiryMoveOut.IsExpiry);
-            Assert.Equal(MoveOutStatus.Approved, expiryMoveOut.Status);
+            Assert.Equal(MoveOutStatus.Completed, expiryMoveOut.Status);
             Assert.Equal(today.AddDays(-1), expiryMoveOut.ProposedDate);
             Assert.Null(expiryMoveOut.ApprovedByUserId); // Trigger is system-origin, not signed Owner consent.
             Assert.Null(expiryMoveOut.InspectionStaffId);
             Assert.Null(expiryMoveOut.InspectionScheduledAt);
-            Assert.Equal("inspection_and_financial_dependencies", expiryMoveOut.PendingReason);
+            Assert.Equal("personal_termination_completed", expiryMoveOut.PendingReason);
             Assert.Equal(1, await db.Set<ContractMoveOutHistory>().CountAsync(h =>
                 h.ContractId == expired && h.Action == "ExpiryInspectionOpenedBySystem"));
             Assert.False(await db.Set<ContractMoveOut>().AnyAsync(m => m.ContractId == future));
-            Assert.Equal(3, await db.Set<Contract>().CountAsync(c => c.RoomId == w.Room && c.Status == ContractStatus.Active));
+            Assert.Equal(2, await db.Set<Contract>().CountAsync(c => c.RoomId == w.Room && c.Status == ContractStatus.Active));
+            Assert.Equal(ContractStatus.Terminated, (await db.Set<Contract>().SingleAsync(c => c.Id == expired)).Status);
             Assert.Equal(RoomStatus.Occupied, (await db.Set<Room>().SingleAsync(r => r.Id == w.Room)).Status);
             await db.Set<Contract>().Where(c => c.Id == w.Contract).ExecuteUpdateAsync(s => s.SetProperty(c => c.EndDate, today.AddDays(29)));
         }

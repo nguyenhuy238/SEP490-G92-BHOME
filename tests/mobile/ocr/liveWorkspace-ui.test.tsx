@@ -1712,7 +1712,7 @@ it('renders Tenant contracts from the scoped endpoint without fetching Owner or 
       ([url]) => !String(url).includes('/capture/') && !String(url).includes('/operational-tasks'),
     ),
   ).toBe(true);
-  fireEvent.click(screen.getByRole('button', { name: 'Bàn giao / Trả phòng' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Bàn giao / Chấm dứt hợp đồng' }));
   expect(mocks.go).toHaveBeenLastCalledWith('tenant-handovers');
   expect(screen.queryByRole('button', { name: 'Thanh toán' })).toBeNull();
   cleanup();
@@ -1736,7 +1736,7 @@ it('shows an empty Tenant dashboard without preview contract or payment values',
   await screen.findByText('Chưa có hợp đồng đang hiệu lực');
   expect(screen.queryByText(/5.420.000|Hoàng Tuấn Anh|Phòng 301/)).toBeNull();
   expect(screen.queryByRole('button', { name: 'Báo cáo sự cố' })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Bàn giao / Trả phòng' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Bàn giao / Chấm dứt hợp đồng' })).toBeNull();
   expect(mocks.go).not.toHaveBeenCalled();
 });
 it('shows current invoice, backend payment status and confirmed utility quantities without initiating payment', async () => {
@@ -1851,7 +1851,7 @@ it('keeps Tenant preview free of fixture finance and preserves all feature desti
     ['Tạm trú VNeID', 'residence'],
     ['Lịch sử thanh toán', 'billing-history'],
     ['Yêu cầu của tôi', 'tenant-requests'],
-    ['Bàn giao / Trả phòng', 'checklist'],
+    ['Bàn giao / Chấm dứt hợp đồng', 'checklist'],
     ['Điện nước', 'tenant-meters'],
   ];
   for (const [label, destination] of destinations) {
@@ -3440,7 +3440,7 @@ it('keeps Home focused on monthly billing and the four verified-rental shortcuts
     'Lịch sử hóa đơn',
     'Báo cáo sự cố',
     'Yêu cầu hoàn tiền',
-    'Bàn giao / Trả phòng',
+    'Bàn giao / Chấm dứt hợp đồng',
   ])
     expect(screen.getByRole('button', { name: label })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Hợp đồng' })).toBeNull();
@@ -3456,7 +3456,7 @@ it('keeps Home focused on monthly billing and the four verified-rental shortcuts
   expect(mocks.go).toHaveBeenLastCalledWith('incidents');
   fireEvent.click(screen.getByRole('button', { name: 'Yêu cầu hoàn tiền' }));
   expect(mocks.go).toHaveBeenLastCalledWith('refund-requests');
-  fireEvent.click(screen.getByRole('button', { name: 'Bàn giao / Trả phòng' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Bàn giao / Chấm dứt hợp đồng' }));
   expect(mocks.go).toHaveBeenLastCalledWith('tenant-handovers');
   expect(screen.getByRole('button', { name: 'Xem phòng và hợp đồng' })).toBe(room);
   expect(screen.getByText(utilities.textContent!)).toBe(utilities);
@@ -3471,7 +3471,7 @@ it('reuses the feature registry and exact contract intent on the dedicated catal
   );
   fireEvent.click(screen.getByRole('button', { name: 'Hợp đồng' }));
   expect(mocks.go).toHaveBeenLastCalledWith('contract', { contractId: id });
-  fireEvent.click(screen.getByRole('button', { name: 'Bàn giao / Trả phòng' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Bàn giao / Chấm dứt hợp đồng' }));
   expect(mocks.go).toHaveBeenLastCalledWith('checklist', { contractId: id });
   fireEvent.click(screen.getByRole('button', { name: 'Thanh toán' }));
   expect(mocks.go).toHaveBeenLastCalledWith('invoice', { focus: 'payment' });

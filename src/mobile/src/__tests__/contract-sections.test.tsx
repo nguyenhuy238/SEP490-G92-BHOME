@@ -286,9 +286,7 @@ it('shows the early termination form directly in the Tenant lifecycle section', 
   expect(screen.queryByRole('button', { name: 'Yêu cầu chấm dứt trước hạn' })).toBeNull();
 
   fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu' }));
-  expect(
-    screen.getByText('Yêu cầu của bạn đang chờ chủ trọ duyệt.'),
-  ).toBeTruthy();
+  expect(screen.getByText('Yêu cầu của bạn đang chờ chủ trọ duyệt.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Gửi yêu cầu' })).toBeNull();
 });
 

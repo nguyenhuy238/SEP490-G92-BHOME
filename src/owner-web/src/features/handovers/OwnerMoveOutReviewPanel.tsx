@@ -161,7 +161,10 @@ function moveOutProgress(
       return { label: 'Cần đối chiếu dữ liệu phí', color: 'warning' as const };
     case 'Issued':
     case 'Accepted': {
-      const settlement = (proposal.latestProposal?.issuedSettlement ?? proposal.latestProposal?.tenantFeedback?.settlement)?.status;
+      const settlement = (
+        proposal.latestProposal?.issuedSettlement ??
+        proposal.latestProposal?.tenantFeedback?.settlement
+      )?.status;
       if (settlement === 'Payable')
         return { label: 'Đã gửi phí · Đã tạo khoản phải thu', color: 'success' as const };
       if (settlement === 'RefundEligible')
@@ -697,11 +700,13 @@ export function OwnerMoveOutReviewPanel({
       (query.state.data as { status?: string } | undefined)?.status === 'Completed' ? false : 5000,
   });
 
-  const reviewingRequest =
-    ['Requested', 'Rejected', 'AwaitingConsent'].includes(moveOut.data?.status ?? '');
-  const personalOnly = ['personal_termination_scheduled', 'personal_termination_completed'].includes(
-    moveOut.data?.pendingReason ?? '',
+  const reviewingRequest = ['Requested', 'Rejected', 'AwaitingConsent'].includes(
+    moveOut.data?.status ?? '',
   );
+  const personalOnly = [
+    'personal_termination_scheduled',
+    'personal_termination_completed',
+  ].includes(moveOut.data?.pendingReason ?? '');
   const inspection = useQuery({
     queryKey: ['owner-move-out-inspections', id],
     queryFn: ({ signal }) => api.inspections(id, signal),
@@ -755,7 +760,8 @@ export function OwnerMoveOutReviewPanel({
   const data = forced ? undefined : preview.data;
   const completed = moveOut.data?.status === 'Completed';
   const issued = data?.status === 'Issued' || data?.status === 'Accepted';
-  const settlement = data?.latestProposal?.issuedSettlement ?? data?.latestProposal?.tenantFeedback?.settlement;
+  const settlement =
+    data?.latestProposal?.issuedSettlement ?? data?.latestProposal?.tenantFeedback?.settlement;
   const progress = forced
     ? {
         label: completed ? 'Đã trả phòng bắt buộc' : 'Trả phòng bắt buộc',
@@ -893,7 +899,8 @@ export function OwnerMoveOutReviewPanel({
   const locked =
     completed ||
     forced ||
-    data?.status === 'Issued' || data?.status === 'Accepted' ||
+    data?.status === 'Issued' ||
+    data?.status === 'Accepted' ||
     data?.latestProposal?.tenantFeedback?.confirmed === true;
   const shownTotal = locked
     ? vndInteger(data?.latestProposal?.totalCharges)
@@ -1012,8 +1019,8 @@ export function OwnerMoveOutReviewPanel({
       {notice && <Alert severity="success">{notice}</Alert>}
       {completed && (
         <Alert severity="success">
-          Trả phòng thành công. Máy chủ đã kết thúc hợp đồng và cập nhật trạng thái phòng.
-          Các nghĩa vụ tài chính chưa thanh toán vẫn được theo dõi.
+          Trả phòng thành công. Máy chủ đã kết thúc hợp đồng và cập nhật trạng thái phòng. Các nghĩa
+          vụ tài chính chưa thanh toán vẫn được theo dõi.
         </Alert>
       )}
       {data?.status === 'Disputed' && (
@@ -1027,24 +1034,19 @@ export function OwnerMoveOutReviewPanel({
           )}
         </Alert>
       )}
-      {!completed &&
-        issued &&
-        settlement?.status === 'Payable' && (
-          <Alert severity="info">
-            Khách thuê được cấp thông tin thanh toán cho
-            số còn phải trả{' '}
-            {formatContractMoney(settlement.payableAmount)}. Chỉ
-            chuyển sang đã thanh toán sau khi SePay xác minh giao dịch.
-          </Alert>
-        )}
-      {issued &&
-        settlement?.status === 'RefundEligible' && (
-          <Alert severity="info">
-            Khách thuê có thể gửi yêu cầu hoàn cọc{' '}
-            {formatContractMoney(settlement.refundAmount)}. chủ
-            trọ duyệt đơn và thực hiện hoàn từ sổ hoàn cọc đã đối chiếu, không chuyển khoản trùng.
-          </Alert>
-        )}
+      {!completed && issued && settlement?.status === 'Payable' && (
+        <Alert severity="info">
+          Khách thuê được cấp thông tin thanh toán cho số còn phải trả{' '}
+          {formatContractMoney(settlement.payableAmount)}. Chỉ chuyển sang đã thanh toán sau khi
+          SePay xác minh giao dịch.
+        </Alert>
+      )}
+      {issued && settlement?.status === 'RefundEligible' && (
+        <Alert severity="info">
+          Khách thuê có thể gửi yêu cầu hoàn cọc {formatContractMoney(settlement.refundAmount)}. chủ
+          trọ duyệt đơn và thực hiện hoàn từ sổ hoàn cọc đã đối chiếu, không chuyển khoản trùng.
+        </Alert>
+      )}
       {working && (
         <>
           <Alert severity="info">
@@ -1438,9 +1440,7 @@ export function OwnerMoveOutReviewPanel({
                           disabled={!canSend}
                           onConfirm={send}
                         >
-                          {data.status === 'Disputed'
-                            ? 'Gửi lại phí'
-                            : 'Gửi phí quyết toán'}
+                          {data.status === 'Disputed' ? 'Gửi lại phí' : 'Gửi phí quyết toán'}
                         </ConfirmActionButton>
                       </>
                     )}

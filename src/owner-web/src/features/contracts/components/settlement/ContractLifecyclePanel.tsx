@@ -65,7 +65,11 @@ export function ContractLifecyclePanel(props: {
   moveOut: MoveOut;
   onChanged: () => void;
 }) {
-  if (['personal_termination_scheduled', 'personal_termination_completed'].includes(props.moveOut.pendingReason)) {
+  if (
+    ['personal_termination_scheduled', 'personal_termination_completed'].includes(
+      props.moveOut.pendingReason,
+    )
+  ) {
     return (
       <Alert severity="success">
         {props.moveOut.pendingReason === 'personal_termination_completed'

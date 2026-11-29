@@ -4,10 +4,8 @@ import { Button, Icon, Text, TouchableRipple } from 'react-native-paper';
 import {
   contractError,
   formatContractMoney,
-
   type ContractClient,
   type MoveOutProposalCharge,
-
   type MoveOutProposalPreview,
 } from '../../../../../../packages/client-core/src/contracts';
 import { Action, Pill } from '../../../components/WorkspaceKit';
@@ -29,7 +27,6 @@ type DisplayState = {
   view: ProposalView | null;
   error: string;
 };
-
 
 const styles = StyleSheet.create({
   root: { gap: 14, minWidth: 0 },
@@ -329,15 +326,21 @@ export function TenantMoveOutProposalPanel({
     const refresh = () => {
       if (loading) return;
       loading = true;
-      void api.moveOutProposal(contractId, controller.signal).then(
-      (view) => {
-        if (!controller.signal.aborted) setSnapshot({ api, contractId, revision, view, error: '' });
-      },
-      (cause) => {
-        if (!controller.signal.aborted)
-          setSnapshot({ api, contractId, revision, view: null, error: contractError(cause) });
-      },
-      ).finally(() => { loading = false; });
+      void api
+        .moveOutProposal(contractId, controller.signal)
+        .then(
+          (view) => {
+            if (!controller.signal.aborted)
+              setSnapshot({ api, contractId, revision, view, error: '' });
+          },
+          (cause) => {
+            if (!controller.signal.aborted)
+              setSnapshot({ api, contractId, revision, view: null, error: contractError(cause) });
+          },
+        )
+        .finally(() => {
+          loading = false;
+        });
     };
     refresh();
     const timer = setInterval(refresh, 5000);
@@ -431,7 +434,9 @@ export function TenantMoveOutProposalPanel({
           </Pill>
         </View>
         {!!current?.error && <Text style={styles.error}>{current.error}</Text>}
-        <Button compact onPress={() => setRevision((value) => value + 1)}>Tải lại phí quyết toán</Button>
+        <Button compact onPress={() => setRevision((value) => value + 1)}>
+          Tải lại phí quyết toán
+        </Button>
         {current?.view && !proposal && (
           <Text style={styles.subtle}>Owner chưa gửi đề xuất quyết toán.</Text>
         )}
@@ -547,25 +552,21 @@ export function TenantMoveOutProposalPanel({
             )}
           </View>
 
-
-          {!completed && issued &&
+          {!completed &&
+            issued &&
             settlement?.status === 'RefundEligible' &&
             /^[1-9]\d*(?:\.0+)?$/.test(settlement.refundAmount) && (
               <View style={styles.statusCard}>
                 <Text style={styles.sectionTitle}>Đề nghị hoàn tiền cọc</Text>
                 <Text style={styles.note}>
-                  Bạn có thể gửi yêu cầu hoàn{' '}
-                  {formatContractMoney(settlement.refundAmount)} cho Owner
-                  xem xét.
+                  Bạn có thể gửi yêu cầu hoàn {formatContractMoney(settlement.refundAmount)} cho
+                  Owner xem xét.
                 </Text>
                 <Action
                   onPress={() =>
                     go('refund-requests', {
                       sourceContractId: contractId,
-                      amount: settlement!.refundAmount.replace(
-                        /\.0+$/,
-                        '',
-                      ),
+                      amount: settlement!.refundAmount.replace(/\.0+$/, ''),
                       moveOutProposalId: proposal.id,
                       reason: 'Đề nghị hoàn cọc theo quyết toán trả phòng.',
                     })
@@ -582,10 +583,7 @@ export function TenantMoveOutProposalPanel({
             !current.view.forced &&
             (settlement.payableReceivables?.length ?? 0) > 0 && (
               <View style={styles.section}>
-                <MoneyLine
-                  label="Tổng cần thanh toán"
-                  amount={settlement.payableAmount}
-                />
+                <MoneyLine label="Tổng cần thanh toán" amount={settlement.payableAmount} />
                 {settlement.payableReceivables?.map((charge) => (
                   <TenantMoveOutExcessPayment
                     key={charge.id}
@@ -613,18 +611,19 @@ export function TenantMoveOutProposalPanel({
           {issued && settlement?.status === 'PendingOwnerReview' && (
             <View style={styles.statusCard}>
               <Text style={styles.sectionTitle}>Đang chờ đối chiếu quyết toán</Text>
-              <Text style={styles.subtle}>Chủ trọ cần hoàn tất đối chiếu trước khi khoản thanh toán hoặc hoàn cọc xuất hiện.</Text>
+              <Text style={styles.subtle}>
+                Chủ trọ cần hoàn tất đối chiếu trước khi khoản thanh toán hoặc hoàn cọc xuất hiện.
+              </Text>
             </View>
           )}
-          {issued &&
-            settlement?.status === 'Settled' && (
-              <View style={styles.statusCard}>
-                <Text style={styles.note}>
-                  Đã đối chiếu xong phí trả phòng và tiền cọc. Không còn khoản cần thanh toán hoặc
-                  hoàn thêm theo quyết toán này.
-                </Text>
-              </View>
-            )}
+          {issued && settlement?.status === 'Settled' && (
+            <View style={styles.statusCard}>
+              <Text style={styles.note}>
+                Đã đối chiếu xong phí trả phòng và tiền cọc. Không còn khoản cần thanh toán hoặc
+                hoàn thêm theo quyết toán này.
+              </Text>
+            </View>
+          )}
         </>
       )}
 

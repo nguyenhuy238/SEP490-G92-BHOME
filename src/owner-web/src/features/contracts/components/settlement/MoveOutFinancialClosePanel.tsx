@@ -93,7 +93,10 @@ export function MoveOutFinancialClosePanel({
     !!tenantProposal.data?.latestProposal &&
     (!['Accepted', 'Issued'].includes(tenantProposal.data.status) ||
       !['Payable', 'RefundEligible', 'Settled'].includes(
-        (tenantProposal.data.latestProposal.issuedSettlement ?? tenantProposal.data.latestProposal.tenantFeedback?.settlement)?.status ?? '',
+        (
+          tenantProposal.data.latestProposal.issuedSettlement ??
+          tenantProposal.data.latestProposal.tenantFeedback?.settlement
+        )?.status ?? '',
       ));
   const beneficiaries = Array.isArray(source.data?.beneficiaries) ? source.data.beneficiaries : [];
   const validReview =
@@ -233,7 +236,8 @@ export function MoveOutFinancialClosePanel({
         )}
         {tenantProposalUnresolved && (
           <Alert severity="warning">
-            Chưa phát hành hoặc chưa đối chiếu đầy đủ phí quyết toán. Chủ trọ cần kiểm tra dữ liệu trước khi chốt.
+            Chưa phát hành hoặc chưa đối chiếu đầy đủ phí quyết toán. Chủ trọ cần kiểm tra dữ liệu
+            trước khi chốt.
           </Alert>
         )}
         {source.error && <Alert severity="error">{contractError(source.error)}</Alert>}
