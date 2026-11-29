@@ -27,6 +27,10 @@ internal static class IdentityFieldRegions
         }
     }
 
+    // Contrast enhancement of isolated labels can introduce spurious proposals.
+    // A wholly unsuccessful page must not acquire its first field from such a retry.
+    public static bool CanRecover(OcrProposal proposal) => !proposal.IsFallback && proposal.ProposedFields.Count > 0;
+
     public static bool Complete(OcrDocumentKind kind, Size size, IReadOnlyList<RotatedRect> regions, IReadOnlyList<OcrLine> lines)
     {
         if (lines.Count < 2) return false;

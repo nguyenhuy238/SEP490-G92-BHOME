@@ -114,8 +114,11 @@ public static class OcrFieldParser
             IdentityOcrEvidence.CheckMrz(lines, fields, confidence, warnings);
             if (fields.Count == 0)
             {
+                // An interrupted scan cannot establish that the document layout
+                // is unsupported. Surface the actual processing-time limit.
+                var interrupted = warnings.Contains("ocr_partial") || warnings.Contains("ocr_timeout");
                 warnings.RemoveAll(warning => warning == "ocr_partial");
-                warnings.Add("unsupported_or_unreadable_layout");
+                warnings.Add(interrupted ? "ocr_timeout" : "unsupported_or_unreadable_layout");
             }
         }
         if (confidence.Values.Any(x => x < .8f)) warnings.Add("low_confidence");
@@ -151,6 +154,12 @@ public static class OcrFieldParser
             var match = MatchLabel(value, pattern);
             if (!match.Success) return value;
             value = value[match.Length..].Trim(' ', ':', '/', '-');
+            // A blurred bilingual separator can be recognized as a digit or
+            // vertical bar. Discard it only before the very same known label;
+            // retain real address numbers and all other observed values.
+            var separator = Regex.Match(value, @"^[71|]\s+", RegexOptions.CultureInvariant, RegexTimeout);
+            if (separator.Success && MatchLabel(value[separator.Length..], pattern).Success)
+                value = value[separator.Length..];
         }
     }
 

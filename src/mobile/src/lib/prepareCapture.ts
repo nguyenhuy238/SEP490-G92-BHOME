@@ -23,8 +23,8 @@ export async function prepareCapture(
   const context = ImageManipulator.manipulate(picture);
   const evidence = purpose === 'evidence';
   // Keep enough detail to localize the card before the server resizes its crop.
-  // Identity keeps all pixels allowed by the API; oversized encodings are
-  // rejected rather than silently degrading text to force a successful upload.
+  // Identity keeps all pixels allowed by the API. Try a bounded high-quality
+  // JPEG fallback before asking the user to retake an oversized photo.
   let scale = evidence
     ? Math.min(1, 1600 / Math.max(width, height))
     : purpose === 'identity'
@@ -36,7 +36,8 @@ export async function prepareCapture(
       : Math.min(1, Math.sqrt(captureMaxPixels / (width * height)));
   try {
     // Bounded retries re-encode from the native source, never from a compressed JPEG.
-    for (let attempt = 0; attempt < (purpose === 'identity' ? 1 : 3); attempt++) {
+    const identityQualities = [1, 0.95, 0.9] as const;
+    for (let attempt = 0; attempt < 3; attempt++) {
       if (!current()) throw new Error('Capture session ended.');
       context.reset();
       if (scale < 1)
@@ -49,7 +50,7 @@ export async function prepareCapture(
       try {
         const output = await image.saveAsync({
           format: SaveFormat.JPEG,
-          compress: evidence ? 0.85 : purpose === 'identity' ? 1 : 0.95,
+          compress: evidence ? 0.85 : purpose === 'identity' ? identityQualities[attempt]! : 0.95,
         });
         uri = output.uri;
         const file = new File(uri);
@@ -58,7 +59,8 @@ export async function prepareCapture(
           uri = '';
           return owned;
         }
-        scale *= Math.min(0.85, Math.sqrt(captureMaxBytes / Math.max(1, file.size)) * 0.95);
+        if (purpose !== 'identity')
+          scale *= Math.min(0.85, Math.sqrt(captureMaxBytes / Math.max(1, file.size)) * 0.95);
       } finally {
         try {
           if (uri) {

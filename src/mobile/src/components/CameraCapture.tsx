@@ -256,7 +256,7 @@ export function CameraCapture({
       if (alive.current && epoch === generation.current)
         setError(
           failure instanceof IdentityCaptureTooLargeError
-            ? 'Ảnh vượt giới hạn 5 MB. Hãy chụp để thẻ chiếm phần lớn khung, hoặc nhập thủ công; ảnh không được tự giảm chất lượng để gửi.'
+            ? 'Ảnh vẫn vượt giới hạn 5 MB. Hãy chụp lại để thẻ chiếm phần lớn khung hoặc nhập thủ công.'
             : presentation === 'meter' || presentation === 'evidence'
               ? 'Không xử lý được ảnh. Hãy chụp lại.'
               : 'Không xử lý được ảnh. Bạn có thể chụp lại hoặc nhập thủ công.',

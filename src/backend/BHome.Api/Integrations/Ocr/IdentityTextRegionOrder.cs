@@ -43,7 +43,10 @@ internal static class IdentityTextRegionOrder
         OcrDocumentKind.IdentityFront => region.Center.X >= image.Width * .25 &&
             region.Center.Y >= image.Height * .25 && region.Center.Y <= image.Height * .72 &&
             (region.Center.Y >= image.Height * .38 || Math.Max(region.Size.Width, region.Size.Height) <= image.Width * .48) ? 0 :
-            region.Center.Y > image.Height * .72 && region.Center.Y <= image.Height * .98 ? 1 : 2,
+            // The bottom-left date is easily starved by larger address rows.
+            region.Center.X <= image.Width * .32 && region.Center.Y > image.Height * .82 &&
+            region.Center.Y <= image.Height * .98 ? 1 :
+            region.Center.Y > image.Height * .72 && region.Center.Y <= image.Height * .98 ? 2 : 3,
         OcrDocumentKind.IdentityBack => region.Center.X <= image.Width * .8 &&
             region.Center.Y >= image.Height * .03 && region.Center.Y <= image.Height * .55 ? 0 : 2,
         _ => 2

@@ -13,7 +13,7 @@ namespace BHome.Infrastructure.Ocr;
 // One detector + recognizer per process. No network, file writes or image logging.
 public sealed class OnnxOcrEngine : IOcrEngine, IOcrAnalysisEngine, IExperimentalMeterAnalysisEngine, IDisposable
 {
-    public const string Version = "ocrdoc-ppocrv6-vi-run6-9b534643-yolo2-cache1-category2-identity-budget8";
+    public const string Version = "ocrdoc-ppocrv6-vi-run6-9b534643-yolo2-cache1-category2-identity-staging11";
     private readonly OcrOptions options;
     private readonly IImagePreprocessor preprocessor;
     private readonly InferenceSession detector;
@@ -233,6 +233,7 @@ public sealed class OnnxOcrEngine : IOcrEngine, IOcrAnalysisEngine, IExperimenta
     private OcrText Recognize(ReadOnlyMemory<byte> image, OcrDocumentKind kind, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        var timeoutMilliseconds = options.TimeoutFor(kind);
         // Preprocessing consumes the same request deadline as recognition. Do
         // not let a late decorative line discard identity fields already read.
         var clock = Stopwatch.StartNew();
@@ -280,15 +281,23 @@ public sealed class OnnxOcrEngine : IOcrEngine, IOcrAnalysisEngine, IExperimenta
                 regions = Detect(source, run, token);
             }
             var orientationCorrected = axisCorrected;
-            var orientationKnown = false;
+            // Probe the inexpensive expected QR corner before the text orientation
+            // probe. Keep normal text recognition and evidence reconciliation.
+            IReadOnlyList<IdentityFieldObservation> earlyIdentity = [];
+            if (kind == OcrDocumentKind.IdentityFront && clock.ElapsedMilliseconds < timeoutMilliseconds / 3)
+            {
+                try { earlyIdentity = IdentityQrReader.Read(source, token, cornerOnly: true); }
+                catch (OpenCVException) { /* Text recognition remains available. */ }
+            }
+            var orientationKnown = earlyIdentity.Count > 0;
             Dictionary<RotatedRect, OcrLine>? identityLines = null;
-            if (kind is OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack &&
-                IdentityOrientation.Probe(regions) is { } probe && clock.ElapsedMilliseconds < options.TimeoutMilliseconds / 3)
+            if (!orientationKnown && kind is OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack &&
+                IdentityOrientation.Probe(regions) is { } probe && clock.ElapsedMilliseconds < timeoutMilliseconds / 3)
             {
                 // Probe one alphabetic line before spending the page budget on
                 // upside-down text. Reuse an upright probe in the normal pass.
                 using var probeTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-                probeTimeout.CancelAfter(options.TimeoutMilliseconds / 4);
+                probeTimeout.CancelAfter(Math.Min(2000, timeoutMilliseconds / 4));
                 using var probeRun = new RunOptions { LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_FATAL };
                 using var probeRegistration = probeTimeout.Token.Register(() => probeRun.Terminate = true);
                 try
@@ -320,15 +329,18 @@ public sealed class OnnxOcrEngine : IOcrEngine, IOcrAnalysisEngine, IExperimenta
             // The expected chip-card QR is inexpensive to probe before the
             // long OCR pass. Keep it as independent evidence for reconciliation,
             // never as proof that the card was verified.
-            IReadOnlyList<IdentityFieldObservation> earlyIdentity = [];
-            if (kind == OcrDocumentKind.IdentityFront && clock.ElapsedMilliseconds < options.TimeoutMilliseconds / 3)
+            if (kind == OcrDocumentKind.IdentityFront && earlyIdentity.Count == 0 && orientationCorrected &&
+                clock.ElapsedMilliseconds < timeoutMilliseconds / 3)
             {
                 try { earlyIdentity = IdentityQrReader.Read(source, token, cornerOnly: true); }
                 catch (OpenCVException) { /* Text recognition remains available. */ }
             }
             var text = ReadPage(source, regions, kind, run, token,
                 recognizedLines: identityLines,
-                identityClock: kind is OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack ? clock : null);
+                identityClock: kind is OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack ? clock : null,
+                // On slower hosts leave a separate recovery window instead of
+                // spending the full deadline on decorative or low-value rows.
+                identityRecoveryReserve: timeoutMilliseconds > 9000 ? 2500 : 0);
             if (earlyIdentity.Count > 0)
                 text = text with { IdentityObservations = earlyIdentity, Warnings = [.. text.Warnings, "identity_qr_read"] };
             var proposal = OcrFieldParser.Parse(text, kind);
@@ -339,13 +351,13 @@ public sealed class OnnxOcrEngine : IOcrEngine, IOcrAnalysisEngine, IExperimenta
                 (kind is OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack ||
                     !proposal.Warnings.Any(warning => warning is "multiple_reading_regions" or "text_region_limit")) &&
                 (proposal.IsFallback || proposal.MissingFields.Count > 0) && regions.Count > 0 &&
-                clock.ElapsedMilliseconds < options.TimeoutMilliseconds / 2)
+                clock.ElapsedMilliseconds < timeoutMilliseconds / 2)
             {
                 using var retry = CancellationTokenSource.CreateLinkedTokenSource(token);
                 // An optional identity rotation must not discard fields already read
                 // by consuming the entire request deadline. Meter conflict checks remain strict.
                 if (kind is OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack)
-                    retry.CancelAfter(options.TimeoutMilliseconds / 4);
+                    retry.CancelAfter(Math.Min(3500, timeoutMilliseconds / 4));
                 using var retryRun = new RunOptions { LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_FATAL };
                 using var retryRegistration = retry.Token.Register(() => retryRun.Terminate = true);
                 try
@@ -385,9 +397,11 @@ public sealed class OnnxOcrEngine : IOcrEngine, IOcrAnalysisEngine, IExperimenta
 
     private OcrText RecoverIdentityFields(Mat source, List<RotatedRect> regions, OcrText text, OcrDocumentKind kind, Stopwatch clock, CancellationToken token)
     {
+        var timeoutMilliseconds = options.TimeoutFor(kind);
+        var reserve = IdentityReturnReserve(timeoutMilliseconds);
         var observations = text.IdentityObservations.ToList();
         var warnings = text.Warnings.ToList();
-        if (kind == OcrDocumentKind.IdentityFront && observations.Count == 0 && clock.ElapsedMilliseconds < options.TimeoutMilliseconds - 3000)
+        if (kind == OcrDocumentKind.IdentityFront && observations.Count == 0 && clock.ElapsedMilliseconds < timeoutMilliseconds - reserve - 2000)
         {
             try
             {
@@ -398,39 +412,51 @@ public sealed class OnnxOcrEngine : IOcrEngine, IOcrAnalysisEngine, IExperimenta
         }
         text = text with { IdentityObservations = observations };
         var proposal = OcrFieldParser.Parse(text, kind);
-        foreach (var target in IdentityFieldRegions.MissingOrUncertain(proposal, source.Size(), kind)
-            .Where(target => !proposal.IsFallback || target.Field is "citizenIdentityNumber" or "fullName" or "dateOfIssue").Take(4))
+        // Gender/nationality share a crop. Run each distinct region at most once;
+        // re-evaluate after each result rather than repeatedly scanning a recovered field.
+        foreach (var group in IdentityFieldRegions.MissingOrUncertain(proposal, source.Size(), kind).GroupBy(target => target.Region))
         {
+            if (!IdentityFieldRegions.CanRecover(proposal)) break;
             token.ThrowIfCancellationRequested();
-            var remaining = options.TimeoutMilliseconds - clock.ElapsedMilliseconds - 1200;
+            var wanted = IdentityFieldRegions.MissingOrUncertain(proposal, source.Size(), kind)
+                .Where(target => target.Region == group.Key)
+                .Select(target => target.Field).ToArray();
+            if (wanted.Length == 0) continue;
+            var remaining = timeoutMilliseconds - clock.ElapsedMilliseconds - reserve;
             if (remaining < 500) break;
+            var attemptMilliseconds = (int)Math.Min(timeoutMilliseconds > 9000 ? 3000 : 1500, remaining);
+            var attemptDeadline = clock.ElapsedMilliseconds + attemptMilliseconds;
             using var retry = CancellationTokenSource.CreateLinkedTokenSource(token);
-            retry.CancelAfter((int)Math.Min(1500, remaining));
+            retry.CancelAfter(attemptMilliseconds);
             using var run = new RunOptions { LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_FATAL };
             using var registration = retry.Token.Register(() => run.Terminate = true);
-            using var roi = new Mat(source, target.Region);
+            using var roi = new Mat(source, group.Key);
             using var enhanced = new Mat();
             try
             {
                 Cv2.CvtColor(roi, enhanced, ColorConversionCodes.BGR2GRAY);
                 using (var clahe = Cv2.CreateCLAHE(1.5, new Size(8, 8))) clahe.Apply(enhanced, enhanced);
                 Cv2.CvtColor(enhanced, enhanced, ColorConversionCodes.GRAY2BGR);
-                var recovered = ReadPage(enhanced, Detect(enhanced, run, retry.Token), kind, run, retry.Token, identityClock: clock);
+                var recovered = ReadPage(enhanced, Detect(enhanced, run, retry.Token), kind, run, retry.Token,
+                    identityClock: clock, identityAttemptDeadline: attemptDeadline);
                 var candidate = OcrFieldParser.Parse(recovered, kind);
-                if (candidate.ProposedFields.TryGetValue(target.Field, out var value))
-                    observations.Add(new(target.Field, value, candidate.Confidence.GetValueOrDefault(target.Field), "region"));
+                foreach (var field in wanted)
+                    if (candidate.ProposedFields.TryGetValue(field, out var value))
+                        observations.Add(new(field, value, candidate.Confidence.GetValueOrDefault(field), "region"));
+                proposal = OcrFieldParser.Parse(text with { IdentityObservations = observations }, kind);
                 warnings.Add("identity_region_retry");
             }
             catch (Exception exception) when (exception is OperationCanceledException or OnnxRuntimeException && retry.IsCancellationRequested && !token.IsCancellationRequested)
-            { warnings.Add("ocr_partial"); break; }
+            { warnings.Add("ocr_partial"); }
             finally { if (!enhanced.Empty()) enhanced.SetTo(Scalar.All(0)); }
         }
         var mrzRows = kind == OcrDocumentKind.IdentityBack ? IdentityFieldRegions.MrzRows(regions, text.Lines, source.Size()) : [];
         if (mrzRows.Count >= 2 && text.Lines.Count(line => line.Text.Contains('<')) < 2 &&
-            clock.ElapsedMilliseconds < options.TimeoutMilliseconds - 3000)
+            clock.ElapsedMilliseconds < timeoutMilliseconds - reserve - 2000)
         {
             using var retry = CancellationTokenSource.CreateLinkedTokenSource(token);
-            retry.CancelAfter(1800);
+            retry.CancelAfter((int)Math.Min(timeoutMilliseconds > 9000 ? 3000 : 1800,
+                timeoutMilliseconds - clock.ElapsedMilliseconds - reserve));
             using var run = new RunOptions { LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_FATAL };
             using var registration = retry.Token.Register(() => run.Terminate = true);
             var read = new List<OcrLine>();
@@ -453,8 +479,12 @@ public sealed class OnnxOcrEngine : IOcrEngine, IOcrAnalysisEngine, IExperimenta
         return text with { IdentityObservations = observations, Warnings = warnings.Distinct().ToArray() };
     }
 
+    private static int IdentityReturnReserve(int timeoutMilliseconds) =>
+        Math.Min(timeoutMilliseconds > 9000 ? 2000 : 1000, timeoutMilliseconds / 4);
+
     private OcrText ReadPage(Mat source, List<RotatedRect> regions, OcrDocumentKind? kind, RunOptions run, CancellationToken token,
-        Dictionary<RotatedRect, OcrLine>? recognizedLines = null, Stopwatch? identityClock = null)
+        Dictionary<RotatedRect, OcrLine>? recognizedLines = null, Stopwatch? identityClock = null,
+        int identityRecoveryReserve = 0, long? identityAttemptDeadline = null)
     {
         var lines = new List<OcrLine>();
         var warnings = new List<string>();
@@ -466,21 +496,26 @@ public sealed class OnnxOcrEngine : IOcrEngine, IOcrAnalysisEngine, IExperimenta
         var profile = kind.GetValueOrDefault(); // used only inside a known-meter branch
         // Native inference termination is cooperative. Leave room for it to
         // finish and for parsing before the outer service's hard deadline.
-        var identityReturnReserve = Math.Min(1000, options.TimeoutMilliseconds / 4);
-        if (identityClock is not null) regions = IdentityTextRegionOrder.Prioritize(regions, source.Size(), kind);
+        var timeoutMilliseconds = options.TimeoutFor(kind);
+        var identityReturnReserve = identityAttemptDeadline.HasValue ? 250 : IdentityReturnReserve(timeoutMilliseconds) + identityRecoveryReserve;
+        var identityDeadline = identityAttemptDeadline ?? timeoutMilliseconds;
+        // Region crops are not complete cards: do not apply whole-card geometry
+        // or early-completion rules to their local coordinates.
+        if (identityClock is not null && !identityAttemptDeadline.HasValue)
+            regions = IdentityTextRegionOrder.Prioritize(regions, source.Size(), kind);
         if (regions.Count > options.MaxTextRegions) warnings.Add("text_region_limit");
         foreach (var region in regions.Take(options.MaxTextRegions))
         {
             token.ThrowIfCancellationRequested();
-            using var crop = Crop(source, region);
-            var narrow = Math.Ceiling(48d * crop.Width / crop.Height) <= 320;
             // Leave time to parse/return completed identity lines. Give the next
             // line its own cancellable run instead of guessing its cost from a
             // slower bilingual label and prematurely discarding names/dates.
             // Meter passes must still inspect all candidate readings for conflicts.
             if (identityClock is not null && identityClock.ElapsedMilliseconds >=
-                options.TimeoutMilliseconds - identityReturnReserve - Math.Min(100, options.TimeoutMilliseconds / 10))
+                identityDeadline - identityReturnReserve - Math.Min(100, timeoutMilliseconds / 10))
             { warnings.Add("ocr_partial"); break; }
+            using var crop = Crop(source, region);
+            var narrow = Math.Ceiling(48d * crop.Width / crop.Height) <= 320;
             // Neutral and meter passes have identical recognizer input for the 320 bucket.
             // Wider neutral text may use 640 or word splitting, so it must be reread.
             // Meter-specific numeric splitting/refinement/conflict checks still run below.
@@ -492,7 +527,7 @@ public sealed class OnnxOcrEngine : IOcrEngine, IOcrAnalysisEngine, IExperimenta
                 else
                 {
                     using var lineTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-                    lineTimeout.CancelAfter((int)Math.Max(1, options.TimeoutMilliseconds - identityClock.ElapsedMilliseconds - identityReturnReserve));
+                    lineTimeout.CancelAfter((int)Math.Max(1, identityDeadline - identityClock.ElapsedMilliseconds - identityReturnReserve));
                     using var lineRun = new RunOptions { LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_FATAL };
                     using var lineRegistration = lineTimeout.Token.Register(() => lineRun.Terminate = true);
                     try { line = ReadLine(crop, lineRun, wideLine: true); }
@@ -528,7 +563,8 @@ public sealed class OnnxOcrEngine : IOcrEngine, IOcrAnalysisEngine, IExperimenta
                 lineRegions.Add(region);
                 // A complete front requires eight distinct fields. Avoid repeatedly
                 // parsing an obviously incomplete page, including its spatial label searches.
-                if (identityClock is not null && lines.Count >= (kind == OcrDocumentKind.IdentityFront ? 8 : 2) &&
+                if (identityClock is not null && !identityAttemptDeadline.HasValue &&
+                    lines.Count >= (kind == OcrDocumentKind.IdentityFront ? 8 : 2) &&
                     IdentityFieldRegions.Complete(kind!.Value, source.Size(), regions, lines)) break;
             }
         }
