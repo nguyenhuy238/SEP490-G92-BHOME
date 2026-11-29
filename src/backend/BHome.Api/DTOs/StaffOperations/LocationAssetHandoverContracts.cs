@@ -31,6 +31,7 @@ public sealed record LocationAssetHandoverArchiveAssetView(
     Guid? PriorStaffTaskId, Guid? PriorStaffUserId)
 {
     public string? Unit { get; init; }
+    public int? VerifiedQuantity { get; init; }
 }
 
 public sealed record LocationAssetHandoverArchiveReportView(

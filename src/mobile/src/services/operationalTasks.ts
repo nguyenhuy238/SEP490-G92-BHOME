@@ -123,6 +123,8 @@ export const taskActionLabels: Record<string, string> = {
   evidence_uploaded: 'Tải ảnh kết quả',
   location_asset_inventory_created: 'Tạo kiểm kê tài sản toàn cơ sở',
   location_asset_inventory_item_checked: 'Cập nhật xác nhận tài sản',
+  location_asset_inventory_incident_recheck_started: 'Bắt đầu kiểm kê lại sau xử lý sự cố',
+  location_asset_inventory_incident_rechecked: 'Xác nhận kết quả kiểm kê lại',
   location_asset_handover_approved: 'Owner đã duyệt biên bản',
   location_asset_handover_owner_signed: 'Owner đã ký xác nhận',
   location_asset_handover_rework_requested: 'Owner yêu cầu kiểm tra lại',

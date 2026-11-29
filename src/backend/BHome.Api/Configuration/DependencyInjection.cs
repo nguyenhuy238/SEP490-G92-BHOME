@@ -247,6 +247,7 @@ public static class DependencyInjection
         services.AddScoped<BHome.Application.PropertyManagement.RoomInventoryReviewService>();
         services.AddScoped<BHome.Application.PropertyManagement.CommonAssetInventoryReviewService>();
         services.AddScoped<BHome.Application.Contracts.IHandoverInventory>(p => p.GetRequiredService<BHome.Application.PropertyManagement.RoomInventoryReviewService>());
+        services.AddScoped<BHome.Application.Contracts.IContractRoomInventoryGate>(p => p.GetRequiredService<BHome.Application.PropertyManagement.RoomInventoryReviewService>());
         services.AddScoped<BHome.Application.PropertyManagement.AssetCountObservationService>();
         services.AddScoped<BHome.Application.PropertyManagement.SetupEvidenceService>();
         services.AddScoped<BHome.Infrastructure.Modules.PropertyManagement.AssetTemplateSyncJob>();

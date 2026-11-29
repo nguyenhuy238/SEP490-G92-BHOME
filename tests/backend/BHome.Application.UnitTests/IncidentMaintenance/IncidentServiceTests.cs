@@ -51,6 +51,85 @@ public sealed class IncidentServiceTests
         Assert.Null(view.ActualCost); Assert.Null(view.EstimatedCost); Assert.Null(view.Vendor); Assert.Equal("Assigned", view.Status);
     }
     [Fact]
+    public async Task RevocationPreservesIncidentAndBlocksReasonOnlyOrEvidenceFreeResolution()
+    {
+        var owner = new User(Roles.Owner);
+        var repository = Substitute.For<IIncidentRepository>();
+        repository.ActiveRoleAsync(owner.UserId!.Value, Roles.Owner, default).Returns(true);
+        var report = new IncidentReport
+        {
+            LocationId = Guid.NewGuid(),
+            ReporterId = Guid.NewGuid(),
+            Status = IncidentStatus.InProgress,
+            Type = "Technical",
+            Category = "Water",
+            OwnerDecisionAt = DateTimeOffset.UtcNow
+        };
+        var work = new MaintenanceWorkOrder { IncidentId = report.Id, LocationId = report.LocationId, AssignedStaffId = Guid.NewGuid() };
+        repository.IncidentAsync(report.Id, default).Returns(report);
+        repository.WorkOrderAsync(work.Id, default).Returns(work);
+        repository.WorkOrdersAsync(report.Id, default).Returns([work]);
+        repository.EmergencyActionsAsync(report.Id, default).Returns([]);
+        repository.EvidenceAsync(report.Id, default).Returns([]);
+        repository.TransactionAsync<IncidentCommandResult>(Arg.Any<Guid>(), Arg.Any<Guid?>(), Arg.Any<Guid>(),
+            Arg.Any<Guid>(), Arg.Any<Func<Task<IncidentCommandResult>>>(), default)
+            .Returns(call => call.ArgAt<Func<Task<IncidentCommandResult>>>(4)());
+        var service = Service(repository, owner);
+        await service.RevokeWorkOrderAsync(work.Id, new(work.Version, "Owner takes responsibility"), Guid.NewGuid(), default);
+        Assert.Equal(IncidentStatus.InProgress, report.Status);
+        Assert.Equal(WorkOrderStatus.Cancelled, work.Status);
+        Assert.Equal("Revoked", work.ClosureKind);
+        Assert.Null(report.ResolvedAt);
+        Assert.Equal("Revoked", IncidentProjection.Work(work, DateTimeOffset.UtcNow, true).ClosureKind);
+        repository.Received(1).Add(Arg.Is<object>(value => value is IncidentActivity && ((IncidentActivity)value).Action == "work_order_revoked"));
+        Assert.Equal("work_order_verification_required", (await Assert.ThrowsAsync<IncidentException>(() =>
+            service.DecideAsync(report.Id, "resolve", new(report.Version, "No evidence"), Guid.NewGuid(), default))).Code);
+        Assert.Equal("completion_evidence_required", (await Assert.ThrowsAsync<IncidentException>(() =>
+            service.DirectAsync(report.Id, new(report.Version, 0, "Fixed", [], null), Guid.NewGuid(), default))).Code);
+        repository.DidNotReceive().Add(Arg.Is<object>(value => value is MaintenanceExpense || value is MaintenanceHistory));
+        Assert.Null(report.ResolvedAt);
+    }
+
+    [Fact]
+    public async Task DirectAssignmentProgressDoesNotOverwriteProposalAndVerificationRejectsNonzeroCost()
+    {
+        var staff = new User(Roles.Staff);
+        var repository = Substitute.For<IIncidentRepository>();
+        var report = new IncidentReport { LocationId = Guid.NewGuid(), Status = IncidentStatus.InProgress };
+        var work = new MaintenanceWorkOrder
+        {
+            IncidentId = report.Id,
+            LocationId = report.LocationId,
+            AssignedStaffId = staff.UserId!.Value,
+            AssignmentMode = "DirectExecution",
+            EstimatedCost = 0
+        };
+        repository.ActiveRoleAsync(staff.UserId.Value, Roles.Staff, default).Returns(true);
+        repository.StaffAssignedAsync(staff.UserId.Value, report.LocationId, Arg.Any<DateOnly>(), default).Returns(true);
+        repository.IncidentAsync(report.Id, default).Returns(report);
+        repository.WorkOrderAsync(work.Id, default).Returns(work);
+        repository.WorkEvidenceAsync(work.Id, default).Returns([]);
+        repository.TransactionAsync<IncidentCommandResult>(Arg.Any<Guid>(), Arg.Any<Guid?>(), Arg.Any<Guid>(),
+            Arg.Any<Guid>(), Arg.Any<Func<Task<IncidentCommandResult>>>(), default)
+            .Returns(call => call.ArgAt<Func<Task<IncidentCommandResult>>>(4)());
+        var service = Service(repository, staff);
+        await service.ActAsync(work.Id, "start", new(work.Version), Guid.NewGuid(), default);
+        await service.ActAsync(work.Id, "progress", new(work.Version, "First update"), Guid.NewGuid(), default);
+        await service.ActAsync(work.Id, "progress", new(work.Version, "Second update"), Guid.NewGuid(), default);
+        Assert.Equal(WorkOrderStatus.InProgress, work.Status);
+        Assert.Null(work.ProposedSolution);
+        Assert.Equal(0, work.ProposalVersion);
+        repository.Received(1).Add(Arg.Is<object>(value => value is IncidentActivity && ((IncidentActivity)value).Action == "progress" && ((IncidentActivity)value).Note == "First update"));
+        repository.Received(1).Add(Arg.Is<object>(value => value is IncidentActivity && ((IncidentActivity)value).Action == "progress" && ((IncidentActivity)value).Note == "Second update"));
+        work.Submit(Guid.NewGuid());
+        var owner = new User(Roles.Owner);
+        repository.ActiveRoleAsync(owner.UserId!.Value, Roles.Owner, default).Returns(true);
+        Assert.Equal("direct_cost_limit_exceeded", (await Assert.ThrowsAsync<IncidentException>(() =>
+            Service(repository, owner).VerifyAsync(work.Id, new(work.Version, 10000, "Fixed", "Variance", null), Guid.NewGuid(), default))).Code);
+        Assert.Equal(WorkOrderStatus.PendingVerification, work.Status);
+        repository.DidNotReceive().Add(Arg.Is<object>(value => value is MaintenanceExpense));
+    }
+    [Fact]
     public async Task TenantProgressProjectsOnlyPublicMilestonesAndHidesInternalWorkOrderData()
     {
         var user = new User(Roles.Tenant);

@@ -8,13 +8,28 @@ public sealed record RoomNoAssetsConfirmation(string StateToken, string Reason);
 
 // Uses the same configuration resolution and stable verification mappings as Owner inventory review.
 // Staff receives only operational quantities/condition, never acquisition costs or the Owner-only API.
-public sealed partial class RoomInventoryReviewService : IHandoverInventory
+public sealed partial class RoomInventoryReviewService : IHandoverInventory, IContractRoomInventoryGate
 {
     private async Task<RoomContext> HandoverContext(Guid room, CancellationToken t)
     {
         var location = await RoomScope(room, false, t);
         return (await SnapshotAsync(location, true, [], t)).Rooms.SingleOrDefault(r => r.Room.Id == room)
             ?? throw new PropertyException(404, "resource_not_found");
+    }
+
+    public async Task<bool> IsConfirmedAsync(Guid roomId, CancellationToken token)
+    {
+        return (await HandoverContext(roomId, token)).ContractInventoryConfirmed;
+    }
+
+    public async Task<IReadOnlySet<Guid>> ConfirmedRoomIdsAsync(Guid locationId, IReadOnlyCollection<Guid> roomIds, CancellationToken token)
+    {
+        await Scope(locationId, false, token);
+        if (roomIds.Count == 0) return new HashSet<Guid>();
+        var requested = roomIds.ToHashSet();
+        var snapshot = await SnapshotAsync(locationId, true, [], token);
+        return snapshot.Rooms.Where(room => requested.Contains(room.Room.Id) && room.ContractInventoryConfirmed)
+            .Select(room => room.Room.Id).ToHashSet();
     }
 
     private static HandoverPhysicalAsset PhysicalView(Physical p) =>

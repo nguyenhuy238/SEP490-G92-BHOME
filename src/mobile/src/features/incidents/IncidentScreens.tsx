@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { Icon, IconButton, Text, TouchableRipple } from 'react-native-paper';
@@ -79,22 +79,8 @@ function StaffIncidentListHeader({
   query: { reload: () => void; loading: boolean };
   emergency: boolean;
 }) {
-  const { role, go } = useWorkspace();
   const title = emergency ? 'Sự cố khẩn cấp' : 'Báo cáo sự cố';
-  const openInbox = useCallback(() => go('incident-inbox'), [go]);
-  const action = useMemo(
-    () =>
-      role === 'Staff' && !emergency
-        ? {
-            icon: 'bell-outline',
-            accessibilityLabel: 'Thông báo sự cố và bảo trì',
-            onPress: openInbox,
-            disabled: false,
-          }
-        : undefined,
-    [emergency, openInbox, role],
-  );
-  const inHeader = useWorkspaceHeaderRefresh(query.reload, query.loading, { title, action });
+  const inHeader = useWorkspaceHeaderRefresh(query.reload, query.loading, { title });
   if (inHeader) return null;
   if (emergency)
     return (
@@ -110,11 +96,6 @@ function StaffIncidentListHeader({
       <Text variant="titleLarge" style={incidentStyles.reportTitle}>
         {title}
       </Text>
-      <IconButton
-        icon="bell-outline"
-        accessibilityLabel="Thông báo sự cố và bảo trì"
-        onPress={openInbox}
-      />
     </View>
   );
 }
@@ -182,15 +163,7 @@ function IncidentMeta({ label, value }: { label: string; value: string | null | 
   );
 }
 
-function IncidentReportCard({
-  report,
-  role,
-  onPress,
-}: {
-  report: Incident;
-  role: string | null;
-  onPress: () => void;
-}) {
+function IncidentReportCard({ report, onPress }: { report: Incident; onPress: () => void }) {
   const statusTone =
     report.status === 'Resolved'
       ? 'green'
@@ -229,8 +202,6 @@ function IncidentReportCard({
         <IncidentMeta label="Cơ sở" value={report.locationName} />
         {!!report.roomNumber && <IncidentMeta label="Khu vực chung" value={report.commonArea} />}
         <IncidentMeta label="Tài sản" value={report.assetName} />
-        {role !== 'Tenant' && <IncidentMeta label="Loại sự cố" value={report.type} />}
-        {role !== 'Tenant' && <IncidentMeta label="Nhóm sự cố" value={report.category} />}
       </View>
       <Action onPress={onPress}>Xem chi tiết báo cáo</Action>
     </Box>
@@ -390,7 +361,6 @@ export function IncidentListScreen({
             <IncidentReportCard
               key={report.id}
               report={report}
-              role={role}
               onPress={() =>
                 go('incident-detail', {
                   incidentId: report.id,
@@ -643,8 +613,6 @@ function IncidentDetail({
                 </Pill>
                 <Text>{query.data.description}</Text>
                 <Info label="Khu vực chung" value={query.data.commonArea} />
-                {role !== 'Tenant' && <Info label="Loại sự cố" value={query.data.type} />}
-                {role !== 'Tenant' && <Info label="Nhóm sự cố" value={query.data.category} />}
                 <Info
                   label="Tiếp nhận khẩn cấp lúc"
                   value={query.data.acknowledgedAt ? incidentDate(query.data.acknowledgedAt) : null}
@@ -660,6 +628,11 @@ function IncidentDetail({
                 )}
               </Box>
               <IncidentPlace report={query.data} />
+              {role === 'Staff' && work.data && work.data.totalCount > 0 && (
+                <Action secondary onPress={() => setStaffTab('work')}>
+                  Xem công việc liên quan ({work.data.totalCount})
+                </Action>
+              )}
               {role === 'Tenant' && (
                 <Box>
                   <Heading
@@ -827,7 +800,9 @@ function WorkCard({
               {proactive ? 'Bảo trì chủ động' : 'Từ báo cáo sự cố'}
             </Text>
           </View>
-          <Pill tone={work.isOverdue ? 'red' : 'neutral'}>{incidentText(work.status)}</Pill>
+          <Pill tone={work.isOverdue ? 'red' : 'neutral'}>
+            {work.closureKind === 'Revoked' ? 'Đã thu hồi phân công' : incidentText(work.status)}
+          </Pill>
         </View>
         <Text variant="bodySmall" style={ui.muted}>
           {work.locationName} ·{' '}
@@ -1032,7 +1007,7 @@ function StaffWorkOverview({ work, actor }: { work: WorkOrder; actor?: string })
                   : 'blue'
             }
           >
-            {incidentText(work.status)}
+            {work.closureKind === 'Revoked' ? 'Đã thu hồi phân công' : incidentText(work.status)}
           </Pill>
           {work.isOverdue && <Pill tone="red">Quá hạn hoàn thành</Pill>}
         </View>
@@ -1058,6 +1033,20 @@ function StaffWorkOverview({ work, actor }: { work: WorkOrder; actor?: string })
         />
         <WorkFact label="Hạn hoàn thành" value={incidentDate(work.targetCompletionAt)} />
         <WorkFact label="Kết quả yêu cầu" value={work.expectedOutcome} />
+        <WorkFact
+          label="Cách thực hiện"
+          value={
+            work.assignmentMode === 'DirectExecution'
+              ? 'Thực hiện trực tiếp'
+              : 'Gửi phương án để duyệt'
+          }
+        />
+        {work.assignmentMode === 'DirectExecution' && (
+          <WorkFact
+            label="Hạn mức chi phí được phép"
+            value={incidentMoney(work.directCostLimit ?? work.estimatedCost ?? 0)}
+          />
+        )}
       </WorkFacts>
       {hasResult && (
         <WorkFacts title="Kết quả sửa chữa">
@@ -1238,9 +1227,11 @@ function WorkDetail({
           onChange={setStaffTab}
           tabs={[
             { id: 'overview', label: 'Tổng quan' },
-            { id: 'proposal', label: 'Phương án' },
-            { id: 'photos', label: 'Ảnh' },
-            { id: 'history', label: 'Lịch sử' },
+            ...(work.assignmentMode === 'DirectExecution'
+              ? []
+              : [{ id: 'proposal', label: 'Phương án' }]),
+            { id: 'execution', label: 'Thực hiện' },
+            { id: 'progress', label: 'Tiến độ' },
           ]}
         />
       )}
@@ -1339,7 +1330,7 @@ function WorkDetail({
           )}
           {role === 'Staff' && staffTab === 'proposal' && <StaffWorkProposal work={work} />}
           {role === 'Staff' &&
-            staffTab === 'proposal' &&
+            (staffTab === 'proposal' || staffTab === 'execution') &&
             (work.assignedStaffId !== session?.userId ? (
               <Text>
                 Lệnh này được phân công cho nhân viên khác. Bạn chỉ có thể xem hồ sơ, không thể đề
@@ -1348,40 +1339,60 @@ function WorkDetail({
             ) : work.incidentId ? (
               incident.data ? (
                 <IncidentActionPanel
-                  key={`${work.version}:${incident.data.version}`}
+                  key={`${work.version}:${incident.data.version}:${staffTab}`}
                   report={incident.data}
                   work={work}
                   role="Staff"
+                  actionGroup={staffTab === 'proposal' ? 'proposal' : 'execution'}
                 />
               ) : (
                 <QueryState {...incident} />
               )
             ) : (
-              <IncidentActionPanel key={work.version} work={work} role="Staff" />
+              <IncidentActionPanel
+                key={`${work.version}:${staffTab}`}
+                work={work}
+                role="Staff"
+                actionGroup={staffTab === 'proposal' ? 'proposal' : 'execution'}
+              />
             ))}
+          {role === 'Staff' && staffTab === 'execution' && (
+            <Box>
+              <Heading title="Tiến độ đã cập nhật" />
+              <QueryState {...history} />
+              {history.data && (
+                <IncidentTimeline
+                  items={history.data.items.filter((item) =>
+                    ['start', 'progress', 'blocker', 'submit', 'rework'].includes(item.action),
+                  )}
+                  owner={false}
+                />
+              )}
+              <Action secondary onPress={() => setStaffTab('progress')}>
+                Xem toàn bộ tiến độ và ảnh
+              </Action>
+            </Box>
+          )}
           {role !== 'Staff' && !work.incidentId && (
             <IncidentActionPanel key={work.version} work={work} role={role!} />
           )}
-          {(role !== 'Staff' || staffTab === 'photos') && (
+          {(role !== 'Staff' || staffTab === 'progress') && (
             <>
-              <Heading title="Ảnh kiểm tra và kết quả" />
-              <QueryState {...evidence} />
-              {evidence.data?.filter((image) => image.workOrderId === id).length === 0 && (
-                <Text>Chưa có ảnh của lệnh sửa chữa này.</Text>
-              )}
-              {evidence.data
-                ?.filter((image) => image.workOrderId === id)
-                .map((image) => (
-                  <EvidenceImage key={image.id} incidentId={work.incidentId} evidence={image} />
-                ))}
-            </>
-          )}
-          {(role !== 'Staff' || staffTab === 'history') && (
-            <>
-              <Heading title="Lịch sử hoạt động của lệnh sửa chữa" />
+              <Heading title="Tiến độ công việc" />
               <QueryState {...history} />
+              <QueryState {...evidence} />
               {history.data && (
-                <IncidentTimeline items={history.data.items} owner={role === 'Owner'} />
+                <IncidentTimeline
+                  items={history.data.items}
+                  owner={role === 'Owner'}
+                  incidentId={work.incidentId}
+                  actorId={session?.userId}
+                  assignedStaffId={work.assignedStaffId}
+                  assignedStaffName={work.assignedStaffName}
+                  evidence={evidence.data?.filter(
+                    (image) => image.workOrderId === id && (image.activityId || historyPage === 1),
+                  )}
+                />
               )}
               <Pager query={history} page={historyPage} setPage={setHistoryPage} />
               <Heading title="Lịch sử bảo trì và hiện trạng tài sản" />

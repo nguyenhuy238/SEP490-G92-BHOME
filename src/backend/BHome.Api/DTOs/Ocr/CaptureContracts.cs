@@ -39,6 +39,8 @@ public sealed record NamedResource(Guid Id, string Label, Guid? ParentId = null,
     public IReadOnlyList<string>? CurrentTenantLabels { get; init; }
     public bool? WaitingForOwnerSignature { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? OwnerInventoryConfirmed { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateOnly? InstalledOn { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? IsActive { get; init; }

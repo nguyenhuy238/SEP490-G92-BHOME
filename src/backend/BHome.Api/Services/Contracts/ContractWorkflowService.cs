@@ -34,11 +34,14 @@ public sealed partial class ContractService
             null, "financial_ledger_and_deposit_policy");
     }
 
-    public Task<ContractPreparation> PreparationAsync(Guid? locationId, CancellationToken t)
+    public async Task<ContractPreparation> PreparationAsync(Guid? locationId, CancellationToken t)
     {
         Role(Roles.Owner, Roles.Staff);
         if (locationId == Guid.Empty) throw ContractException.Invalid("invalid_location");
-        return Workflow.PreparationAsync(new(Actor, user.IsInRole(Roles.Owner), user.IsInRole(Roles.Staff), false, Today), locationId, t);
+        var result = await Workflow.PreparationAsync(new(Actor, user.IsInRole(Roles.Owner), user.IsInRole(Roles.Staff), false, Today), locationId, t);
+        if (locationId is not { } location || result.Rooms.Count == 0) return result;
+        var confirmed = await inventoryGate.ConfirmedRoomIdsAsync(location, result.Rooms.Select(room => room.Id).ToArray(), t);
+        return result with { Rooms = result.Rooms.Select(room => room with { OwnerInventoryConfirmed = confirmed.Contains(room.Id) }).ToArray() };
     }
 
     public Task<IReadOnlyList<ContractChoice>> TenantAccountsAsync(CancellationToken t)

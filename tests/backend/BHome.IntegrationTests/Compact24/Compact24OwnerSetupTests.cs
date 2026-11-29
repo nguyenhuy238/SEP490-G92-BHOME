@@ -587,6 +587,7 @@ public sealed partial class Compact24OwnerSetupTests(Compact24Fixture fixture) :
         }
         async Task<HttpResponseMessage> Post(HttpClient client, string path, object? input = null)
         { client.DefaultRequestHeaders.Remove("Idempotency-Key"); client.DefaultRequestHeaders.Add("Idempotency-Key", Guid.NewGuid().ToString()); return input is null ? await client.PostAsync(path, null) : await client.PostAsJsonAsync(path, input); }
+        await BHome.IntegrationTests.Fixtures.OwnerInventoryTestSetup.ConfirmAsync(owner, w.Location, w.Room);
         var quote = await ConfigureHoldingPolicyAsync(owner, w.Room, "Synthetic Holding terms");
         var input = new HoldingDraftInput(w.Room, w.Owner.Id, w.Tenant.Id, resident, [resident], quote.StartDate, quote.EndDate, quote.ExpiresAt, quote.HoldingDeposit, quote.Terms, 1, quote.SettingsVersion);
         var a = (await Read<ContractId>(await Post(owner, "/api/v1/contracts/holdings", input))).Id;

@@ -88,4 +88,32 @@ public sealed class LocationAssetHandoverNewLayoutPdfTests
         Assert.Contains("THÔNG TIN TRUY VẾT KỸ THUẬT", Text(pdf));
         Assert.Contains("PAdES", Text(pdf));
     }
+
+    [Fact]
+    public void ActualLayoutExcludesMissingUnitsAndKeepsDamagedUnitsAndUnknownCounts()
+    {
+        var report = Report();
+        var items = report.Items.Select(item => item with
+        {
+            VerifiedQuantity = item.Condition switch
+            {
+                "Intact" => item.Quantity,
+                "Damaged" => item.Quantity,
+                "Missing" => 1,
+                _ => null
+            }
+        }).ToArray();
+        using var pdf = new PdfDocument(new PdfReader(new MemoryStream(
+            LocationAssetHandoverPdfRenderer.Render(report with { LayoutVersion = 3, Items = items }, default))));
+        var text = Text(pdf);
+        Assert.Contains("Số lượng theo danh mục: 8 cái", text);
+        Assert.Contains("Số lượng thực tế bàn giao đã xác nhận: 5 cái", text);
+        Assert.Contains("Chưa xác định số lượng: 1 mục", text);
+        Assert.Contains("SL bàn giao", text);
+        Assert.Contains("thiếu 2 cái", text);
+        Assert.Contains("Tài sản hư hỏng", text);
+        using var old = new PdfDocument(new PdfReader(new MemoryStream(
+            LocationAssetHandoverPdfRenderer.Render(report with { LayoutVersion = 2 }, default))));
+        Assert.DoesNotContain("Số lượng thực tế bàn giao đã xác nhận", Text(old));
+    }
 }

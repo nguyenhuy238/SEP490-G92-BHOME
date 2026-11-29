@@ -7,6 +7,7 @@ namespace BHome.Infrastructure.Persistence.Compact24;
 public sealed record DevelopmentDatabaseResult(string State, string? BackupDatabase = null);
 public sealed class DevelopmentDatabaseException(string code) : InvalidOperationException(
     "Compact24 Development database: " + code + ". Use scripts/Update-LocalDatabase.ps1 -Check; " +
+    "for previous Work Order schema use -UpgradeWorkOrderSchema (back up and stop the API first); " +
     "for Compact24 without Chain/RoomType use -UpgradePropertySchema; for legacy replacement use -RecreateDatabase.")
 {
     public string Code { get; } = code;
@@ -50,6 +51,11 @@ public static class Compact24DevelopmentDatabase
             if (await ReadyAsync(target, token)) return new("READY");
             await using (var property = new Compact24DbContext(new DbContextOptionsBuilder<Compact24DbContext>().UseNpgsql(target).Options))
             {
+                if (await Compact24Schema.VerifyPreviousWorkOrderGuardAsync(property, token))
+                {
+                    if (checkOnly) return new("RUNTIME_MIGRATION_REQUIRED");
+                    throw new DevelopmentDatabaseException("runtime_migration_requires_explicit_command");
+                }
                 if (await Compact24Schema.CanRefreshPropertyAsync(property, token))
                 {
                     if (checkOnly) return new("PROPERTY_UPGRADE_REQUIRED");

@@ -23,6 +23,8 @@ type RoomOption = {
   label: string;
   floor?: string | null;
   capacity?: number;
+  remainingCapacity?: number | null;
+  disabledReason?: string;
 };
 
 const capacities = [0, 1, 2, 3, 4, 'custom'] as const;
@@ -325,20 +327,30 @@ export function HoldingRoomPicker({
                                 <Pressable
                                   key={room.id}
                                   accessibilityRole="button"
-                                  accessibilityLabel={
-                                    room.capacity
-                                      ? `${room.label} · ${room.capacity} người`
-                                      : room.label
-                                  }
-                                  accessibilityState={{ selected: picked, disabled }}
-                                  disabled={disabled}
-                                  onPress={() => setDraftId(room.id)}
+                                  accessibilityLabel={[
+                                    room.label,
+                                    room.capacity ? `${room.capacity} người` : '',
+                                    room.remainingCapacity == null
+                                      ? ''
+                                      : `Còn ${room.remainingCapacity} chỗ`,
+                                    room.disabledReason,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                  accessibilityState={{
+                                    selected: picked,
+                                    disabled: disabled || !!room.disabledReason,
+                                  }}
+                                  disabled={disabled || !!room.disabledReason}
+                                  onPress={() => {
+                                    if (!disabled && !room.disabledReason) setDraftId(room.id);
+                                  }}
                                   style={({ pressed }) => [
                                     styles.room,
                                     { width: twoColumns ? '48.5%' : '100%' },
                                     picked && styles.roomSelected,
                                     pressed && styles.pressed,
-                                    disabled && styles.disabled,
+                                    (disabled || !!room.disabledReason) && styles.disabled,
                                   ]}
                                 >
                                   <View style={styles.roomTitleRow}>
@@ -362,6 +374,18 @@ export function HoldingRoomPicker({
                                       <Text style={styles.secondary}>{room.capacity} người</Text>
                                     </View>
                                   )}
+                                  {room.remainingCapacity != null && (
+                                    <Text style={styles.secondary}>
+                                      {room.remainingCapacity === 0
+                                        ? 'Đã đủ người'
+                                        : `Còn ${room.remainingCapacity} chỗ`}
+                                    </Text>
+                                  )}
+                                  {!!room.disabledReason && (
+                                    <Text style={{ color: colors.red, fontSize: 12 }}>
+                                      {room.disabledReason}
+                                    </Text>
+                                  )}
                                 </Pressable>
                               );
                             })}
@@ -382,11 +406,14 @@ export function HoldingRoomPicker({
                 <Button
                   mode="contained"
                   buttonColor={staffColors.navy}
-                  disabled={!draftRoom || loading || !!error || disabled}
+                  disabled={
+                    !draftRoom || !!draftRoom.disabledReason || loading || !!error || disabled
+                  }
                   style={styles.confirmButton}
                   contentStyle={styles.confirmContent}
                   onPress={() => {
-                    if (!draftRoom || loading || error || disabled) return;
+                    if (!draftRoom || draftRoom.disabledReason || loading || error || disabled)
+                      return;
                     onChange(draftRoom.id);
                     close();
                   }}

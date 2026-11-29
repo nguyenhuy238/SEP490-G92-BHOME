@@ -1,6 +1,6 @@
 import { useState, type MouseEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Link, useInRouterContext } from 'react-router';
+import { useInRouterContext } from 'react-router';
 import { Building2, CalendarDays, MapPinned, UserRound } from 'lucide-react';
 import {
   Alert,
@@ -29,10 +29,10 @@ import { UserFeedbackError } from '../../../../../packages/client-core/src/api';
 import { mutationKeys } from '../../../../../packages/client-core/src/contracts';
 import { formatInstant } from '../../../../../packages/client-core/src/localization';
 import { PrivateEvidenceViewer } from '../../components/common/PrivateEvidenceViewer';
-import { IncidentEvidencePreview } from './IncidentEvidencePreview';
+import { IncidentActivityTimeline, type IncidentActivity } from './IncidentActivityTimeline';
 import { OwnerFeedback, OwnerPagination, OwnerTable } from '../../components/common/OwnerWorkspace';
 import { useOwnerAction, useOwnerQuery, type OwnerPage } from '../../hooks/useOwnerWorkspace';
-import { todayVietnam, type Staff, type StaffAssignment } from '../staff/staffContracts';
+import { type Staff } from '../staff/staffContracts';
 import { IncidentCommandDialog, type IncidentCommand } from './IncidentCommandDialog';
 import { WorkOrderDetailWorkspace } from './WorkOrderDetailWorkspace';
 import { operationalTabs } from '../tasks/components/operationalDetailLayout';
@@ -40,6 +40,7 @@ import {
   formatIncidentMoney,
   incidentStatuses,
   statusText,
+  workStatusText,
   type Incident,
   type IncidentEvidence,
   type WorkOrder,
@@ -55,18 +56,10 @@ const assetFields: IncidentCommand['fields'] = [
 const tabs = [
   { key: 'overview', label: 'Tổng quan' },
   { key: 'repair', label: 'Sửa chữa & xử lý' },
-  { key: 'evidence', label: 'Ảnh & bằng chứng' },
   { key: 'cost', label: 'Chi phí' },
-  { key: 'history', label: 'Lịch sử' },
+  { key: 'progress', label: 'Tiến độ' },
 ] as const;
 type DetailTab = (typeof tabs)[number]['key'];
-type IncidentActivity = {
-  id: string;
-  action: string;
-  note: string;
-  occurredAt: string;
-  actorId: string | null;
-};
 type EmergencyAction = {
   id: string;
   activityId: string;
@@ -90,7 +83,7 @@ type WorkspaceAction = {
 
 const historyLabels: Record<string, string> = {
   submitted: 'Đã gửi báo cáo',
-  reviewed: 'Đã phân loại sự cố',
+  reviewed: 'Đã tiếp nhận báo cáo',
   assigned: 'Đã giao nhân viên xử lý',
   acknowledged: 'Nhân viên đã tiếp nhận',
   emergency_action: 'Đã ghi nhận ứng phó khẩn cấp',
@@ -111,6 +104,8 @@ const historyLabels: Record<string, string> = {
   rework: 'Yêu cầu làm lại',
   reassigned: 'Đã đổi nhân viên phụ trách',
   work_order_cancelled: 'Đã hủy lệnh sửa chữa',
+  work_order_revoked: 'Owner đã thu hồi công việc',
+  direct_execution_fallback: 'Chuyển sang lập phương án',
   fast_repair_started: 'Đã bắt đầu sửa nhanh',
   fast_repair_blocked: 'Sửa nhanh không đủ điều kiện',
   asset_proposed: 'Đã đề xuất liên kết tài sản',
@@ -129,33 +124,31 @@ function workflow(incident: Incident, orders: WorkOrder[], totalOrders?: number)
   }
   if (totalOrders === 0 && ['InProgress', 'Resolved'].includes(incident.status)) {
     return {
-      steps: ['Đã báo cáo', 'Phân loại', 'Quyết định xử lý', 'Đã giải quyết'],
-      reached: incident.status === 'Resolved' ? 4 : 2,
+      steps: ['Đã báo cáo', 'Quyết định xử lý', 'Đã giải quyết'],
+      reached: incident.status === 'Resolved' ? 3 : 1,
       stopped: false,
     };
   }
   const current = orders.find((order) => !['Verified', 'Cancelled'].includes(order.status));
   const currentStatus = current?.status ?? incident.openWorkOrderStatus;
   let reached = 1;
-  if (incident.type) reached = 2;
-  if (incident.status === 'InProgress') reached = 3;
+  if (incident.status === 'InProgress') reached = 2;
   if (
     currentStatus === 'InProgress' ||
     (currentStatus === 'PendingApproval' && current?.planApproved)
   )
-    reached = 4;
+    reached = 3;
   if (
     currentStatus === 'PendingVerification' ||
     (incident.status === 'InProgress' &&
       orders.some((order) => order.status === 'Verified') &&
       !currentStatus)
   )
-    reached = 5;
-  if (incident.status === 'Resolved') reached = 7;
+    reached = 4;
+  if (incident.status === 'Resolved') reached = 6;
   return {
     steps: [
       'Đã báo cáo',
-      'Phân loại',
       'Giao xử lý',
       'Phương án / sửa nhanh',
       'Thực hiện',
@@ -322,7 +315,6 @@ function IncidentDetailBody({
   const [workPage, setWorkPage] = useState(1);
   const [workChoice, setSelectedWork] = useState<string | undefined>(initialWorkOrderId);
   const [command, setCommand] = useState<IncidentCommand | null>(null);
-  const [continueCreate, setContinueCreate] = useState(false);
   const [showCosts, setShowCosts] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const cache = useQueryClient();
@@ -340,12 +332,12 @@ function IncidentDetailBody({
     workChoice ?? (reportMode ? '' : (openWork?.id ?? works.data?.items[0]?.id ?? ''));
   const embeddedWork = !reportMode || !onOpenWorkOrder;
   const activeCosts = tab === 'cost' || (reportMode && tab === 'overview' && showCosts);
-  const activeEvidence = tab === 'evidence' || (reportMode && tab === 'overview');
+  const activeEvidence = tab === 'progress';
   const visibleTabs = reportMode
     ? ([
         { key: 'overview', label: 'Nội dung báo cáo' },
         { key: 'repair', label: 'Công việc liên quan' },
-        { key: 'history', label: 'Lịch sử' },
+        { key: 'progress', label: 'Tiến độ' },
       ] as const)
     : tabs;
   const selectedWorkRecord = works.data?.items.find((work) => work.id === selectedWork);
@@ -364,22 +356,19 @@ function IncidentDetailBody({
   const needStaff = editable && canConfirmNoOpenWork;
   const evidenceEnabled =
     activeEvidence ||
-    (editable &&
-      (!canConfirmNoOpenWork || !!incident?.type || incident?.severity === 'Emergency')) ||
+    (editable && (canConfirmNoOpenWork || incident?.severity === 'Emergency')) ||
     (activeCosts && incident?.severity === 'Emergency');
   const history = useOwnerQuery<OwnerPage<IncidentActivity>>(
     ['incident-history', id, historyPage],
     `${incidentRoot}/${id}/history?page=${historyPage}&pageSize=20`,
-    tab === 'history' || (activeCosts && incident?.severity === 'Emergency'),
+    tab === 'progress' || (activeCosts && incident?.severity === 'Emergency'),
   );
   const evidence = useOwnerQuery<IncidentEvidence[]>(
     ['incident-evidence', id],
     `${incidentRoot}/${id}/evidence`,
     evidenceEnabled,
   );
-  const reportEvidence = evidence.data?.filter(
-    (item) => !item.workOrderId || (!reportMode && !selectedWork),
-  );
+  const reportEvidence = evidence.data?.filter((item) => !item.workOrderId);
   const emergency = useOwnerQuery<EmergencyAction[]>(
     ['incident-emergency', id],
     `${incidentRoot}/${id}/emergency-actions`,
@@ -390,36 +379,13 @@ function IncidentDetailBody({
     `${incidentRoot}/${id}/expenses`,
     activeCosts,
   );
-  const assignments = useOwnerQuery<StaffAssignment[]>(
+  const assignments = useOwnerQuery<{ staffId: string | null; available: boolean }>(
     ['incident-responsibility', incident?.locationId],
-    `/api/v1/staff-location-assignments?locationId=${incident?.locationId}`,
-    needStaff,
-  );
-  const staffDirectory = useOwnerQuery<OwnerPage<Staff>>(
-    ['incident-staff-directory'],
-    '/api/v1/staff?page=1&pageSize=100',
+    `/api/v1/work-orders/assignment?locationId=${incident?.locationId}`,
     needStaff,
   );
   const action = useOwnerAction();
-  const today = todayVietnam();
-  const eligibleStaff = new Set(
-    (assignments.data ?? [])
-      .filter((x) => x.startDate <= today && x.endDate >= today)
-      .map((x) => x.staffUserId),
-  );
-  const staffOptions = (staffDirectory.data?.items ?? [])
-    .filter(
-      (staff) =>
-        staff.isActive &&
-        staff.employment?.status === 'Active' &&
-        staff.employment.startDate <= today &&
-        (!staff.employment.endDate || staff.employment.endDate >= today) &&
-        eligibleStaff.has(staff.userId),
-    )
-    .map((staff) => ({ id: staff.userId, label: staff.fullName || staff.email }));
-  const currentStaff = assignments.data?.find(
-    (x) => x.startDate <= today && x.endDate >= today,
-  )?.staffUserId;
+  const currentStaff = assignments.data?.staffId ?? undefined;
   const responsibleStaff = openWork?.assignedStaffId ?? currentStaff;
 
   function open(
@@ -437,9 +403,34 @@ function IncidentDetailBody({
       version: incident.version,
       fields,
       extra,
+      initialValues:
+        operation === 'work-orders'
+          ? {
+              assignmentMode: 'ProposalRequired',
+              directCostLimit: '0',
+              description: incident.description,
+            }
+          : undefined,
+      directEvidence:
+        operation === 'direct-completion'
+          ? {
+              incidentId: id,
+              existingIds:
+                evidence.data
+                  ?.filter((image) => image.kind === 'Direct' && !image.activityId)
+                  .map((image) => image.id) ?? [],
+            }
+          : undefined,
       source:
-        reportMode && (operation === 'work-orders' || operation === 'review') ? (
-          <IncidentReportSource incident={incident} />
+        reportMode && operation === 'work-orders' ? (
+          <>
+            <IncidentReportSource incident={incident} />
+            {operation === 'work-orders' && (
+              <Typography variant="body2" color="text.secondary">
+                Tự động giao cho nhân viên đang phụ trách cơ sở.
+              </Typography>
+            )}
+          </>
         ) : undefined,
       onSaved:
         onSaved ?? (reportMode && operation === 'work-orders' ? () => setTab('repair') : undefined),
@@ -458,72 +449,55 @@ function IncidentDetailBody({
 
   const commands: WorkspaceAction[] = [];
   if (incident && editable) {
-    if (incident.status === 'Submitted') {
-      commands.push({
-        key: 'review',
-        label: incident.type && incident.category ? 'Cập nhật phân loại' : 'Phân loại sự cố',
-        perform: () =>
-          open('review', 'Phân loại sự cố', [
-            { name: 'type', label: 'Loại sự cố' },
-            { name: 'category', label: 'Nhóm xử lý' },
-          ]),
-      });
-    }
     if (canConfirmNoOpenWork || (!openWork && !works.isFetching)) {
-      const staffUnavailable = !!assignments.error || !!staffDirectory.error;
-      const staffLoading =
-        assignments.isFetching ||
-        staffDirectory.isFetching ||
-        !assignments.data ||
-        !staffDirectory.data;
+      const staffUnavailable = !!assignments.error;
+      const staffLoading = assignments.isFetching || !assignments.data;
       commands.push({
         key: 'assign',
         label: 'Giao nhân viên xử lý',
         perform: () =>
           open('work-orders', 'Giao lệnh sửa chữa', [
-            { name: 'staffId', label: 'Nhân viên phụ trách', type: 'staff', options: staffOptions },
+            { name: 'description', label: 'Nội dung công việc' },
             { name: 'expectedOutcome', label: 'Kết quả cần đạt' },
             { name: 'targetCompletionAt', label: 'Hạn hoàn thành (giờ Việt Nam)', type: 'instant' },
+            {
+              name: 'assignmentMode',
+              label: 'Cách giao việc',
+              type: 'select',
+              options: [
+                { id: 'ProposalRequired', label: 'Khảo sát và đề xuất phương án' },
+                { id: 'DirectExecution', label: 'Thực hiện trực tiếp' },
+              ],
+            },
+            {
+              name: 'directCostLimit',
+              label: 'Hạn mức chi phí được duyệt (VND)',
+              type: 'money',
+              visibleWhen: { field: 'assignmentMode', value: 'DirectExecution' },
+            },
           ]),
         disabled:
-          !canConfirmNoOpenWork ||
-          !incident.type ||
-          !incident.category ||
-          staffLoading ||
-          staffUnavailable ||
-          !staffOptions.length,
+          !canConfirmNoOpenWork || staffLoading || staffUnavailable || !assignments.data?.available,
         reason: !canConfirmNoOpenWork
           ? 'Chưa xác nhận được tất cả lệnh sửa chữa của sự cố.'
-          : !incident.type || !incident.category
-            ? 'Cần phân loại sự cố trước.'
-            : staffUnavailable
-              ? 'Không tải được dữ liệu phân công. Hãy tải lại để kiểm tra nhân viên hợp lệ.'
-              : staffLoading
-                ? 'Đang kiểm tra nhân viên được phân công.'
-                : !staffOptions.length
-                  ? 'Không có nhân viên đang hoạt động và có phân công hợp lệ tại cơ sở.'
-                  : undefined,
+          : staffUnavailable
+            ? 'Không tải được dữ liệu phân công. Hãy tải lại để kiểm tra nhân viên hợp lệ.'
+            : staffLoading
+              ? 'Đang kiểm tra nhân viên được phân công.'
+              : !assignments.data?.available
+                ? 'Cơ sở cần có đúng một nhân viên đang hoạt động và có phân công hợp lệ.'
+                : undefined,
       });
-      if (incident.type) {
+      {
         commands.push({
           key: 'direct',
           label: 'Owner xử lý trực tiếp',
           perform: () =>
-            open(
-              'direct-completion',
-              'Xác nhận Owner xử lý trực tiếp',
-              [
-                { name: 'actualCost', label: 'Chi phí thực tế (VND)', type: 'money' },
-                { name: 'result', label: 'Kết quả xử lý' },
-                ...(incident.assetId ? assetFields : []),
-              ],
-              {
-                evidenceIds:
-                  evidence.data
-                    ?.filter((image) => image.kind === 'Direct' && !image.activityId)
-                    .map((image) => image.id) ?? [],
-              },
-            ),
+            open('direct-completion', 'Xác nhận Owner xử lý trực tiếp', [
+              { name: 'actualCost', label: 'Chi phí thực tế (VND)', type: 'money' },
+              { name: 'result', label: 'Kết quả xử lý' },
+              ...(incident.assetId ? assetFields : []),
+            ]),
           disabled:
             !canConfirmNoOpenWork || evidence.isFetching || !evidence.data || !!evidence.error,
           reason: !canConfirmNoOpenWork
@@ -603,22 +577,6 @@ function IncidentDetailBody({
   }
 
   const assignCommand = commands.find((entry) => entry.key === 'assign');
-  // Consume the requested continuation only after the refreshed server version
-  // and eligibility queries settle; render-time guarded adjustment avoids an effect
-  // that opens a stale command after a record change.
-  if (
-    continueCreate &&
-    !command &&
-    incident &&
-    !detail.isFetching &&
-    !works.isFetching &&
-    !assignments.isFetching &&
-    !staffDirectory.isFetching
-  ) {
-    setContinueCreate(false);
-    if (editable && assignCommand && !assignCommand.disabled) assignCommand.perform();
-  }
-
   const pendingEmergencyCost =
     incident?.severity === 'Emergency' &&
     emergency.data?.some((entry) => entry.requestedCost != null && entry.costApproved == null);
@@ -635,8 +593,6 @@ function IncidentDetailBody({
           } else setTab('cost');
         },
       };
-    } else if (incident.status === 'Submitted' && (!incident.type || !incident.category)) {
-      primary = commands.find((command) => command.key === 'review');
     } else if (openWork) {
       const workLabels: Record<string, string> = {
         Assigned: 'Xem lệnh đã giao',
@@ -671,24 +627,6 @@ function IncidentDetailBody({
         label: 'Xem công việc xử lý',
         perform: () => setTab('repair'),
       };
-    } else if (editable && canConfirmNoOpenWork && (!incident.type || !incident.category)) {
-      const review = commands.find((entry) => entry.key === 'review');
-      if (review)
-        primary = {
-          ...review,
-          label: 'Tạo công việc xử lý',
-          perform: () =>
-            open(
-              'review',
-              'Phân loại sự cố · Bước 1/2',
-              [
-                { name: 'type', label: 'Loại sự cố' },
-                { name: 'category', label: 'Nhóm xử lý' },
-              ],
-              undefined,
-              () => setContinueCreate(true),
-            ),
-        };
     } else if (editable && assignCommand) {
       primary = { ...assignCommand, label: 'Tạo công việc xử lý' };
     }
@@ -702,23 +640,21 @@ function IncidentDetailBody({
         : 'Hồ sơ đã kết thúc. Có thể xem bằng chứng và lịch sử quyết định.'
       : primary?.key === 'emergency-cost'
         ? 'Có yêu cầu chi phí ứng phó khẩn cấp đang chờ Owner quyết định.'
-        : primary?.key === 'review'
-          ? 'Báo cáo cần được phân loại để xác định cách xử lý.'
-          : openWork?.assetProposalPending
-            ? 'Có đề xuất liên kết tài sản cần Owner quyết định.'
-            : openWork?.status === 'PendingApproval' && openWork.planApproved
-              ? 'Phương án đã duyệt, đang chờ Staff bắt đầu sửa chữa.'
-              : openWork?.status === 'PendingApproval'
-                ? 'Phương án đang chờ Owner xem xét và quyết định.'
-                : openWork?.status === 'PendingVerification'
-                  ? 'Staff đã gửi kết quả; Owner cần kiểm tra trước khi xác nhận.'
-                  : openWork?.status === 'Assigned'
-                    ? 'Lệnh đã giao, đang chờ Staff kiểm tra và đề xuất.'
-                    : openWork?.status === 'InProgress'
-                      ? 'Staff đang thực hiện phương án được duyệt.'
-                      : canConfirmNoOpenWork
-                        ? 'Chọn người phụ trách hợp lệ hoặc xử lý trực tiếp tại cơ sở.'
-                        : 'Mở danh sách lệnh để đối chiếu công việc còn đang xử lý.';
+        : openWork?.assetProposalPending
+          ? 'Có đề xuất liên kết tài sản cần Owner quyết định.'
+          : openWork?.status === 'PendingApproval' && openWork.planApproved
+            ? 'Phương án đã duyệt, đang chờ Staff bắt đầu sửa chữa.'
+            : openWork?.status === 'PendingApproval'
+              ? 'Phương án đang chờ Owner xem xét và quyết định.'
+              : openWork?.status === 'PendingVerification'
+                ? 'Staff đã gửi kết quả; Owner cần kiểm tra trước khi xác nhận.'
+                : openWork?.status === 'Assigned'
+                  ? 'Lệnh đã giao, đang chờ Staff kiểm tra và đề xuất.'
+                  : openWork?.status === 'InProgress'
+                    ? 'Staff đang thực hiện phương án được duyệt.'
+                    : canConfirmNoOpenWork
+                      ? 'Chọn người phụ trách hợp lệ hoặc xử lý trực tiếp tại cơ sở.'
+                      : 'Mở danh sách lệnh để đối chiếu công việc còn đang xử lý.';
 
   return (
     <Stack spacing={2.25} sx={{ minWidth: 0, width: '100%' }}>
@@ -817,8 +753,8 @@ function IncidentDetailBody({
                 ? [emergency.refetch()]
                 : []),
               ...(activeCosts && incident?.severity === 'Emergency' ? [history.refetch()] : []),
-              ...(tab === 'history' ? [history.refetch()] : []),
-              ...(needStaff ? [assignments.refetch(), staffDirectory.refetch()] : []),
+              ...(tab === 'progress' ? [history.refetch()] : []),
+              ...(needStaff ? [assignments.refetch()] : []),
             ])
           }
         >
@@ -1081,7 +1017,7 @@ function IncidentDetailBody({
                             {work.description || work.expectedOutcome || 'Lệnh sửa chữa'} ·{' '}
                             {work.status === 'PendingApproval' && work.planApproved
                               ? 'Đã duyệt, chờ bắt đầu'
-                              : statusText(work.status)}
+                              : workStatusText(work)}
                           </MenuItem>
                         ))}
                       </TextField>
@@ -1129,8 +1065,6 @@ function IncidentDetailBody({
                       gap: 2,
                     }}
                   >
-                    <ReadValue label="Phân loại">{incident.type || 'Chưa phân loại'}</ReadValue>
-                    <ReadValue label="Nhóm xử lý">{incident.category || 'Chưa có'}</ReadValue>
                     {(!inDialog || reportMode) && (
                       <ReadValue label="Cơ sở">
                         {incident.locationName || 'Cơ sở liên quan'}
@@ -1213,7 +1147,7 @@ function IncidentDetailBody({
                         render: (work) =>
                           work.status === 'PendingApproval' && work.planApproved
                             ? 'Đã duyệt, chờ bắt đầu'
-                            : statusText(work.status),
+                            : workStatusText(work),
                       },
                       {
                         label: 'Hạn hoàn thành',
@@ -1233,49 +1167,34 @@ function IncidentDetailBody({
               )}
               {activeEvidence && (
                 <Stack spacing={2}>
-                  <SectionHeading
-                    title={reportMode ? 'Ảnh báo cáo và bằng chứng' : 'Ảnh báo cáo và xử lý sự cố'}
-                  />
-                  <OwnerFeedback busy={evidence.isFetching} error={evidence.error} />
-                  {!evidence.isFetching && !evidence.error && !reportEvidence?.length && (
-                    <Typography variant="body2" color="text.secondary">
-                      Chưa có ảnh được ghi nhận cho sự cố này.
-                    </Typography>
-                  )}
-                  <Box
-                    sx={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 250px), 1fr))',
-                      gap: 1.5,
+                  <SectionHeading title="Tiến độ báo cáo" />
+                  <IncidentActivityTimeline
+                    activities={(history.data?.items ?? []).filter(
+                      (item) => !item.workOrderId || reportMode,
+                    )}
+                    evidence={reportEvidence ?? []}
+                    labels={historyLabels}
+                    evidencePath={incidentRoot + '/' + id + '/evidence'}
+                    page={historyPage}
+                    total={history.data?.totalCount ?? 0}
+                    busy={history.isFetching || evidence.isFetching}
+                    error={
+                      history.error
+                        ? 'Không tải được hoạt động.'
+                        : evidence.error
+                          ? 'Không tải được ảnh minh chứng.'
+                          : undefined
+                    }
+                    reload={() => {
+                      void Promise.all([history.refetch(), evidence.refetch()]);
                     }}
-                  >
-                    {reportEvidence?.map((item) => {
-                      const path = `${incidentRoot}/${id}/evidence/${item.id}`;
-                      const label = evidenceLabel(item.kind);
-                      return (
-                        <Paper
-                          key={item.id}
-                          variant="outlined"
-                          sx={{ p: 1.5, borderRadius: 1.5, minWidth: 0 }}
-                        >
-                          <Stack spacing={1}>
-                            <IncidentEvidencePreview path={path} alt={label} />
-                            <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                              {label}
-                            </Typography>
-                            <PrivateEvidenceViewer
-                              label={label}
-                              filename={`su-co-${item.kind}-${item.id}.jpg`}
-                              contentType={item.contentType}
-                              fetchBlob={(signal) => action.request<Blob>(path, { signal }, 'blob')}
-                              previewButtonLabel="Xem ảnh"
-                            />
-                          </Stack>
-                        </Paper>
-                      );
-                    })}
-                  </Box>
-                  {editable && canConfirmNoOpenWork && incident.type && (
+                    changePage={setHistoryPage}
+                    actorName={(actorId) =>
+                      works.data?.items.find((work) => work.assignedStaffId === actorId)
+                        ?.assignedStaffName
+                    }
+                  />
+                  {editable && canConfirmNoOpenWork && (
                     <>
                       <Divider />
                       <SectionHeading title="Bằng chứng Owner xử lý trực tiếp" />
@@ -1373,23 +1292,13 @@ function IncidentDetailBody({
                                   : 'Ứng phó khẩn cấp'}
                                 {activity?.note ? ` · ${activity.note}` : ''}
                               </Typography>
-                              {evidence.data
-                                ?.filter((image) => image.activityId === entry.activityId)
-                                .map((image) => (
-                                  <PrivateEvidenceViewer
-                                    key={image.id}
-                                    label="Ảnh ứng phó khẩn cấp"
-                                    filename={`ung-pho-khan-cap-${image.id}.jpg`}
-                                    contentType={image.contentType}
-                                    fetchBlob={(signal) =>
-                                      action.request<Blob>(
-                                        `${incidentRoot}/${id}/evidence/${image.id}`,
-                                        { signal },
-                                        'blob',
-                                      )
-                                    }
-                                  />
-                                ))}
+                              {!!evidence.data?.some(
+                                (image) => image.activityId === entry.activityId,
+                              ) && (
+                                <Button size="small" onClick={() => setTab('progress')}>
+                                  Xem ảnh tại Tiến độ
+                                </Button>
+                              )}
                               {editable &&
                                 entry.requestedCost != null &&
                                 entry.costApproved == null && (
@@ -1472,44 +1381,6 @@ function IncidentDetailBody({
                   ))}
                 </Stack>
               )}
-              {tab === 'history' && (
-                <Stack spacing={1.25}>
-                  <SectionHeading
-                    title="Lịch sử toàn sự cố"
-                    detail="Các quyết định và cập nhật đã ghi trên máy chủ."
-                  />
-                  <OwnerFeedback busy={history.isFetching} error={history.error} />
-                  {!history.isFetching && !history.error && !history.data?.items.length && (
-                    <Typography variant="body2" color="text.secondary">
-                      Chưa có hoạt động được ghi nhận.
-                    </Typography>
-                  )}
-                  {history.data?.items.map((item) => (
-                    <Box
-                      key={item.id}
-                      sx={{ borderBottom: '1px solid', borderColor: 'divider', pb: 1.5 }}
-                    >
-                      <Typography sx={{ fontWeight: 700 }}>
-                        {historyLabels[item.action] ?? 'Đã cập nhật công việc'}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        {formatInstant(item.occurredAt)}
-                      </Typography>
-                      {item.note && (
-                        <Typography sx={{ mt: 0.5, overflowWrap: 'anywhere' }}>
-                          {item.note}
-                        </Typography>
-                      )}
-                    </Box>
-                  ))}
-                  <OwnerPagination
-                    page={historyPage}
-                    total={history.data?.totalCount ?? 0}
-                    change={setHistoryPage}
-                    busy={history.isFetching}
-                  />
-                </Stack>
-              )}
               {reportMode && !onOpenWorkOrder && tab === 'repair' && selectedWork && (
                 <WorkOrderDetailWorkspace
                   key={selectedWork}
@@ -1525,22 +1396,8 @@ function IncidentDetailBody({
                     id={selectedWork}
                     embedded={{
                       incidentId: id,
-                      section:
-                        tab === 'repair'
-                          ? 'repair'
-                          : tab === 'evidence'
-                            ? 'photos'
-                            : tab === 'cost'
-                              ? 'costs'
-                              : 'history',
-                      onSectionChange: (section) =>
-                        setTab(
-                          section === 'photos'
-                            ? 'evidence'
-                            : section === 'costs'
-                              ? 'cost'
-                              : section,
-                        ),
+                      section: tab === 'repair' ? 'repair' : tab === 'cost' ? 'costs' : 'progress',
+                      onSectionChange: (section) => setTab(section === 'costs' ? 'cost' : section),
                     }}
                   />
                 </Stack>
@@ -1635,19 +1492,6 @@ function IncidentReportSource({ incident }: { incident: Incident }) {
       </Stack>
     </Paper>
   );
-}
-
-function evidenceLabel(kind: string) {
-  const labels: Record<string, string> = {
-    Report: 'Ảnh báo cáo ban đầu',
-    Direct: 'Ảnh Owner xử lý trực tiếp',
-    EmergencyAction: 'Ảnh ứng phó khẩn cấp',
-    Inspection: 'Ảnh kiểm tra',
-    Completion: 'Ảnh kết quả sửa chữa',
-    Before: 'Ảnh trước sửa chữa',
-    After: 'Ảnh sau sửa chữa',
-  };
-  return labels[kind] || 'Bằng chứng đính kèm';
 }
 
 function DirectEvidenceUpload({
@@ -1770,14 +1614,6 @@ function IncidentRecordContext({
       {routed && (
         <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
           {onRepair && <Button onClick={onRepair}>Các lệnh sửa chữa</Button>}
-          {roomId && (
-            <Button component={Link} to={`/rooms/${encodeURIComponent(roomId)}`}>
-              Mở phòng
-            </Button>
-          )}
-          <Button component={Link} to={`/locations/${encodeURIComponent(locationId)}/investment`}>
-            Chi phí tại cơ sở
-          </Button>
         </Stack>
       )}
     </Stack>

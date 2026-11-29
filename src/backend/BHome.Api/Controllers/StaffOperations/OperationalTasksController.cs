@@ -47,6 +47,14 @@ public sealed class OperationalTasksController(OperationalTaskService service) :
     public Task<LocationAssetInventoryView> UpdateLocationAssetInventoryItem(Guid id, Guid itemId,
         LocationAssetInventoryItemWrite input, CancellationToken t) =>
         service.UpdateLocationAssetInventoryItemAsync(id, itemId, input, Key(), t);
+    [HttpPost("{id:guid}/location-asset-inventory/items/{itemId:guid}/recheck"), Authorize(Policy = Permissions.OperationalTasks.Execute)]
+    public Task<LocationAssetInventoryView> BeginLocationAssetInventoryRecheck(Guid id, Guid itemId,
+        LocationAssetInventoryRecheckStart input, CancellationToken t) =>
+        service.BeginLocationAssetInventoryRecheckAsync(id, itemId, input, Key(), t);
+    [HttpPost("{id:guid}/location-asset-inventory/quick-confirm"), Authorize(Policy = Permissions.OperationalTasks.Execute)]
+    public Task<LocationAssetInventoryView> QuickConfirmLocationAssetInventory(Guid id,
+        LocationAssetInventoryQuickConfirm input, CancellationToken t) =>
+        service.QuickConfirmLocationAssetInventoryAsync(id, input, Key(), t);
     [HttpPut("{id:guid}"), Authorize(Policy = Permissions.OperationalTasks.Manage)]
     public Task<TaskView> Update(Guid id, TaskUpdate input, CancellationToken t) => service.UpdateAsync(id, input, Key(), t);
     [HttpPost("{id:guid}/assign"), Authorize(Policy = Permissions.OperationalTasks.Manage)]

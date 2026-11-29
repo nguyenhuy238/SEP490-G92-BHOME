@@ -14,6 +14,7 @@ using Microsoft.Extensions.Logging;
 using System.Text.Json;
 using System.Security.Cryptography;
 using BHome.Application.Ocr;
+using BHome.Application.IdentityAccess;
 using Native = BHome.Domain.Entities;
 
 namespace BHome.Infrastructure.Contracts;
@@ -22,6 +23,8 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
     ISetupWorkspaceStore? setup = null, IContractHandoverRepository? handoverTasks = null, TimeProvider? clock = null,
     IIdentityProtection? identityProtection = null, NativeContractSidecars? sidecars = null) : IContractRepository
 {
+    private const int ContractAdvisoryLockTimeoutSeconds = 90;
+
     // Sidecar Draft initialization is deliberately attached to persistence, not to
     // any particular contract-creation API (direct draft, Holding conversion, etc.).
     private readonly Dictionary<Guid, Contract> handoverDraftCandidates = new();
@@ -89,6 +92,11 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
         if (locationId is { } location) query = query.Where(c => c.Room.LocationId == location);
         if (status is { } state) query = query.Where(c => c.Status == state);
         if (scope.Kind is { } kind) query = query.Where(c => c.Kind == kind);
+        if (scope.Search is { Length: > 0 } search)
+        {
+            var matches = await RepresentativeMatchesAsync(query, scope, search, false, t);
+            query = query.Where(c => matches.Contains(c.Id));
+        }
         var total = await query.CountAsync(t);
         var items = await query.OrderByDescending(c => c.StartDate).ThenBy(c => c.Id)
             .Skip((page - 1) * pageSize).Take(pageSize)
@@ -97,9 +105,10 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
                 Summary = new ContractSummary(c.Id, c.RoomId, c.Room.LocationId, c.Room.Location.Name, c.Room.RoomNumber,
                 c.Kind.ToString(), c.Status.ToString(), c.StartDate, c.EndDate, c.RentAmount,
                 c.Kind == ContractKind.Main && c.DraftMetadata != "{}" && c.Status == ContractStatus.Draft,
-                c.RequiredDeposit, c.HoldingExpiryAt, null, null),
+                c.RequiredDeposit, c.HoldingExpiryAt, null, null, null),
                 c.AgreedPriceSnapshot,
-                c.RepresentativeResidentId
+                c.RepresentativeResidentId,
+                c.OwnerSignerId
             }).ToArrayAsync(t);
         var representativeIds = items.Select(row => row.RepresentativeResidentId).Distinct().ToArray();
         var customers = identityProtection is not null && representativeIds.Length > 0
@@ -109,7 +118,7 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
         {
             var summary = row.Summary;
             if (customers.TryGetValue(row.RepresentativeResidentId, out var primary))
-                summary = summary with { RepresentativeName = ContractResidentDisplay.Read(primary, identityProtection).Name };
+                summary = WithRepresentative(summary, primary, scope, row.OwnerSignerId);
             if (summary.Kind != "Holding") return summary;
             if (customers.TryGetValue(row.RepresentativeResidentId, out var resident))
                 summary = summary with { HoldingCustomer = ReadHoldingCustomer(resident) };
@@ -141,6 +150,11 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
                                     person.Id == m.ResidentId && person.CurrentRoomId == c.RoomId && person.UserId == scope.ActorId))) ||
                          scope.Staff && db.EligibleStaffIds(scope.Today).Contains(scope.ActorId) && assigned.Contains(l.Id))
                     select new { Contract = c, LocationId = l.Id, LocationName = l.Name, r.RoomNumber };
+        if (scope.Search is { Length: > 0 } search)
+        {
+            var matches = await RepresentativeMatchesAsync(query.Select(row => row.Contract), scope, search, true, t);
+            query = query.Where(row => matches.Contains(row.Contract.Id));
+        }
         var total = await query.CountAsync(t);
         var rows = await query.OrderByDescending(c => c.Contract.StartDate).ThenBy(c => c.Contract.Id)
             .Skip((page - 1) * pageSize).Take(pageSize).ToArrayAsync(t);
@@ -157,7 +171,7 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
                 c.Kind == BHome.Domain.TenantContracts.ContractKind.Main && c.DraftMetadata != "{}" && c.Status == ContractStatus.Draft,
                 c.RequiredDeposit, c.HoldingExpiryAt);
             if (customers.TryGetValue(c.RepresentativeResidentId, out var resident))
-                summary = summary with { RepresentativeName = ContractResidentDisplay.Read(resident, identityProtection).Name };
+                summary = WithRepresentative(summary, resident, scope, c.OwnerSignerId);
             if (c.Kind != BHome.Domain.TenantContracts.ContractKind.Holding) return summary;
             if (resident is not null) summary = summary with { HoldingCustomer = ReadHoldingCustomer(resident) };
             if (summary.HoldingExpiresAt is not null) return summary;
@@ -171,6 +185,78 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
             return summary;
         }).ToArray();
         return new(items, page, pageSize, total);
+    }
+
+    private ContractSummary WithRepresentative(ContractSummary summary, Resident resident, ContractListScope scope, Guid ownerSignerId)
+    {
+        var (name, number) = ContractResidentDisplay.Read(resident, identityProtection);
+        return summary with
+        {
+            RepresentativeName = name,
+            RepresentativeCitizenNumber = scope.Owner && ownerSignerId == scope.ActorId &&
+                resident.OwnerUserId == scope.ActorId ? number : null
+        };
+    }
+
+    private async Task<Guid[]> RepresentativeMatchesAsync(IQueryable<Contract> contracts, ContractListScope scope,
+        string search, bool native, CancellationToken t)
+    {
+        if (!scope.Owner || identityProtection is null) return [];
+        // Personal identity and draft contact details are encrypted. Read only
+        // representatives of already scoped contracts, in batches, before paging.
+        var candidates = await contracts.Where(c => c.OwnerSignerId == scope.ActorId)
+            .Select(c => new { c.Id, c.RepresentativeResidentId, c.TenantUserId, c.DraftMetadata }).ToArrayAsync(t);
+        if (candidates.Length == 0) return [];
+        var ids = candidates.Select(c => c.RepresentativeResidentId).Distinct().ToArray();
+        var residentQuery = db.Set<Resident>().AsNoTracking()
+            .Where(r => ids.Contains(r.Id) && r.VerificationStatus == IdentityVerificationStatus.Verified);
+        var residents = await (native
+            ? residentQuery.Where(r => r.IdentityOwnerScopeId == scope.ActorId)
+            : residentQuery.Where(r => r.OwnerUserId == scope.ActorId)).ToArrayAsync(t);
+        if (native) residents = residents.Select(NativeResidentPersistence.Read).ToArray();
+        var identities = residents.ToDictionary(r => r.Id, r => ContractResidentDisplay.Read(r, identityProtection));
+        var compactSearch = new string(search.Where(c => c is not (' ' or '-' or '.' or '(' or ')')).ToArray());
+        var numeric = compactSearch.Length > 0 && compactSearch.TrimStart('+').All(c => c is >= '0' and <= '9');
+        if (!numeric) return candidates.Where(c => identities.TryGetValue(c.RepresentativeResidentId, out var identity) &&
+            identity.Name.Contains(search, StringComparison.OrdinalIgnoreCase)).Select(c => c.Id).ToArray();
+        var normalizedPhone = ContactPhone.Normalize(search) ?? LoginIdentifier.NormalizePhone(search);
+        var linkedAccounts = residents.ToDictionary(r => r.Id, r => r.TenantUserId);
+        var userIds = candidates.Where(c => linkedAccounts.ContainsKey(c.RepresentativeResidentId))
+            .Select(c => c.TenantUserId ?? linkedAccounts[c.RepresentativeResidentId])
+            .Where(id => id.HasValue).Select(id => id!.Value).Distinct().ToArray();
+        var phones = normalizedPhone is not null && userIds.Length > 0
+            ? await db.Users.AsNoTracking().Where(u => userIds.Contains(u.Id))
+                .Select(u => new { u.Id, u.PhoneNumber }).ToDictionaryAsync(u => u.Id, u => u.PhoneNumber, t)
+            : new Dictionary<Guid, string?>();
+        return candidates.Where(c =>
+        {
+            if (!identities.TryGetValue(c.RepresentativeResidentId, out var identity)) return false;
+            if (identity.Number == compactSearch) return true;
+            if (normalizedPhone is null) return false;
+            // Prefer the account designated in this contract; older unsigned
+            // contracts can lack that link while the representative now has one.
+            var account = c.TenantUserId ?? linkedAccounts[c.RepresentativeResidentId];
+            var phone = ReadDraftRepresentativePhone(c.Id, scope.ActorId, c.RepresentativeResidentId, c.DraftMetadata)
+                ?? (account is { } id && phones.TryGetValue(id, out var linkedPhone) ? linkedPhone : null);
+            return normalizedPhone == (ContactPhone.Normalize(phone) ?? LoginIdentifier.NormalizePhone(phone));
+        }).Select(c => c.Id).ToArray();
+    }
+
+    private string? ReadDraftRepresentativePhone(Guid contractId, Guid ownerId, Guid representativeId, string metadata)
+    {
+        if (identityProtection is null || string.IsNullOrWhiteSpace(metadata) || metadata == "{}") return null;
+        byte[]? bytes = null;
+        try
+        {
+            var envelope = JsonSerializer.Deserialize<EncryptedIdentity>(metadata);
+            if (envelope is null) return null;
+            bytes = identityProtection.Decrypt(envelope, new(ownerId, contractId));
+            var input = JsonSerializer.Deserialize<MainDraftState>(bytes)?.Input;
+            return input?.RepresentativeResidentId == representativeId && !string.IsNullOrWhiteSpace(input.TenantPhone) ? input.TenantPhone : null;
+        }
+        catch (Exception e) when (e is JsonException or CryptographicException or ArgumentException or InvalidOperationException)
+        { return null; }
+        finally { if (bytes is not null) CryptographicOperations.ZeroMemory(bytes); }
     }
     public async Task FlushAsync(CancellationToken t)
     {
@@ -412,16 +498,28 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
         await using var transaction = await db.Database.BeginTransactionAsync(t);
         try
         {
-            await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(hashtextextended('bhome-payment-ledger-v1',0))", t);
-            var locationId = (db is Compact24DbContext
-                ? await db.Set<BHome.Domain.PropertyManagement.Room>().AsNoTracking().Where(r => r.Id == roomId).Select(r => (Guid?)r.LocationId).SingleOrDefaultAsync(t)
-                : await db.Set<Room>().AsNoTracking().Where(r => r.Id == roomId).Select(r => (Guid?)r.LocationId).SingleOrDefaultAsync(t)) ?? throw ContractException.Missing();
-            await db.Database.ExecuteSqlInterpolatedAsync(
-                $"SELECT pg_advisory_xact_lock(hashtextextended({locationId.ToString()}, 0))", t);
-            if (!(db is Compact24DbContext
-                ? (await db.Database.SqlQuery<Guid>($"SELECT id AS \"Value\" FROM rooms WHERE id={roomId} FOR UPDATE").ToArrayAsync(t)).Length != 0
-                : await db.Locked<Room>(roomId).AnyAsync(t)))
-                throw ContractException.Missing();
+            // A competing contract command can hold the global ledger lock while it
+            // renders and stores signed evidence. Allow that bounded wait to finish;
+            // restore the provider timeout before running ordinary business queries.
+            var previousCommandTimeout = db.Database.GetCommandTimeout();
+            db.Database.SetCommandTimeout(ContractAdvisoryLockTimeoutSeconds);
+            try
+            {
+                await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(hashtextextended('bhome-payment-ledger-v1',0))", t);
+                var locationId = (db is Compact24DbContext
+                    ? await db.Set<BHome.Domain.PropertyManagement.Room>().AsNoTracking().Where(r => r.Id == roomId).Select(r => (Guid?)r.LocationId).SingleOrDefaultAsync(t)
+                    : await db.Set<Room>().AsNoTracking().Where(r => r.Id == roomId).Select(r => (Guid?)r.LocationId).SingleOrDefaultAsync(t)) ?? throw ContractException.Missing();
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT pg_advisory_xact_lock(hashtextextended({locationId.ToString()}, 0))", t);
+                if (!(db is Compact24DbContext
+                    ? (await db.Database.SqlQuery<Guid>($"SELECT id AS \"Value\" FROM rooms WHERE id={roomId} FOR UPDATE").ToArrayAsync(t)).Length != 0
+                    : await db.Locked<Room>(roomId).AnyAsync(t)))
+                    throw ContractException.Missing();
+            }
+            finally
+            {
+                db.Database.SetCommandTimeout(previousCommandTimeout);
+            }
             if (db is Compact24DbContext compact)
             {
                 mutation = new(compact);
