@@ -29,8 +29,123 @@ jobs:
           path: ${{ runner.temp }}/ci-scope.json
           if-no-files-found: error
           retention-days: 7
-  backend:
+  backend-unit:
     runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Configure isolated .NET SDK installation
+        # Runner paths are available inside steps, not job-level env expressions.
+        run: |
+          echo "DOTNET_INSTALL_DIR=$RUNNER_TEMP/.dotnet" >> "$GITHUB_ENV"
+          echo "DOTNET_ROOT=$RUNNER_TEMP/.dotnet" >> "$GITHUB_ENV"
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '8.0.x'
+      - name: Verify .NET SDK installation
+        run: dotnet --info
+      - name: Resolve installed .NET SDK for dependency cache
+        id: dotnet-sdk
+        run: echo "version=$(dotnet --version)" >> "$GITHUB_OUTPUT"
+      # Only cache downloaded packages. Restore and build still validate the current source.
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ runner.arch }}-${{ steps.dotnet-sdk.outputs.version }}-${{ hashFiles('global.json', '**/*.csproj', '**/*.props', '**/*.targets', '**/NuGet.Config', '**/nuget.config', '**/packages.lock.json', '**/*.sln', '**/*.slnf') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-${{ runner.arch }}-${{ steps.dotnet-sdk.outputs.version }}-
+      - run: dotnet restore src/backend/BHome.sln
+      # Build the full solution, but execute only the four CI unit assemblies here.
+      # BHome.PlanIntegrationTests remains opt-in (it contacts a running API).
+      - run: dotnet build src/backend/BHome.sln -c Release --no-restore
+      - name: Discover current unit test inventory
+        run: python3 scripts/Capture-BackendDiscovery.py "$RUNNER_TEMP/backend-unit/discovery" --kind unit
+      - name: Run all four unit test assemblies
+        run: python3 scripts/Run-BackendCiTests.py unit "$RUNNER_TEMP/backend-unit/discovery/discovery.json" "$RUNNER_TEMP/backend-unit/trx"
+      - name: Upload unit evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: backend-part-unit
+          path: ${{ runner.temp }}/backend-unit/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+  backend-format:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Configure isolated .NET SDK installation
+        # Runner paths are available inside steps, not job-level env expressions.
+        run: |
+          echo "DOTNET_INSTALL_DIR=$RUNNER_TEMP/.dotnet" >> "$GITHUB_ENV"
+          echo "DOTNET_ROOT=$RUNNER_TEMP/.dotnet" >> "$GITHUB_ENV"
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '8.0.x'
+      - name: Verify .NET SDK installation
+        run: dotnet --info
+      - name: Resolve installed .NET SDK for dependency cache
+        id: dotnet-sdk
+        run: echo "version=$(dotnet --version)" >> "$GITHUB_OUTPUT"
+      # Only cache downloaded packages. Restore and build still validate the current source.
+      - name: Restore NuGet package cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ runner.arch }}-${{ steps.dotnet-sdk.outputs.version }}-${{ hashFiles('global.json', '**/*.csproj', '**/*.props', '**/*.targets', '**/NuGet.Config', '**/nuget.config', '**/packages.lock.json', '**/*.sln', '**/*.slnf') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-${{ runner.arch }}-${{ steps.dotnet-sdk.outputs.version }}-
+      - run: dotnet restore src/backend/BHome.sln
+      - run: dotnet format src/backend/BHome.sln --verify-no-changes --no-restore
+      - name: Verify SePay team configuration scripts without private credentials
+        shell: pwsh
+        run: ./scripts/Test-SePaySandboxScripts.ps1
+  backend-test-images:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      # Capture tests use the same source-built MinIO image as local Compose.
+      - name: Set up dependency image cache
+        uses: docker/setup-buildx-action@v3
+      - name: Build MinIO image for integration tests
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/Minio.Dockerfile
+          load: true
+          tags: bhome/minio-local:2025-10-15
+          cache-from: type=gha,scope=backend-minio
+          cache-to: type=gha,mode=max,scope=backend-minio,ignore-error=true
+      - name: Build LibreOffice image for contract PDF integration tests
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/ContractConverter.Dockerfile
+          load: true
+          tags: bhome/contract-converter:local
+          cache-from: type=gha,scope=backend-converter
+          cache-to: type=gha,mode=max,scope=backend-converter,ignore-error=true
+      # Build the two source-pinned test images once per run, not once per shard.
+      - name: Package integration dependency images
+        shell: bash
+        run: |
+          docker image save bhome/minio-local:2025-10-15 bhome/contract-converter:local | zstd -T2 -3 -o "$RUNNER_TEMP/backend-test-images.tar.zst"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: backend-test-images
+          path: ${{ runner.temp }}/backend-test-images.tar.zst
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+  backend-integration:
+    needs: backend-test-images
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     services:
       compact_postgres:
         image: postgres:16-alpine
@@ -62,40 +177,26 @@ jobs:
         id: dotnet-sdk
         run: echo "version=$(dotnet --version)" >> "$GITHUB_OUTPUT"
       # Only cache downloaded packages. Restore and build still validate the current source.
-      - name: Cache NuGet packages
-        uses: actions/cache@v4
+      - name: Restore NuGet package cache
+        uses: actions/cache/restore@v4
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ runner.arch }}-${{ steps.dotnet-sdk.outputs.version }}-${{ hashFiles('global.json', '**/*.csproj', '**/*.props', '**/*.targets', '**/NuGet.Config', '**/nuget.config', '**/packages.lock.json', '**/*.sln', '**/*.slnf') }}
           restore-keys: |
             nuget-${{ runner.os }}-${{ runner.arch }}-${{ steps.dotnet-sdk.outputs.version }}-
-      - run: dotnet restore src/backend/BHome.sln
-      - run: dotnet build src/backend/BHome.sln -c Release --no-restore
-      - run: dotnet format src/backend/BHome.sln --verify-no-changes --no-restore
-      - name: Verify SePay team configuration scripts without private credentials
-        shell: pwsh
-        run: ./scripts/Test-SePaySandboxScripts.ps1
-      # Capture tests use the same source-built MinIO image as local Compose.
-      - name: Set up dependency image cache
-        uses: docker/setup-buildx-action@v3
-      - name: Build MinIO image for integration tests
-        uses: docker/build-push-action@v6
+      # Building the integration project independently is cheaper than transferring
+      # multi-GB build outputs to every runner. Each checkout is the same CI revision.
+      - run: dotnet restore tests/backend/BHome.IntegrationTests/BHome.IntegrationTests.csproj
+      - run: dotnet build tests/backend/BHome.IntegrationTests/BHome.IntegrationTests.csproj -c Release --no-restore
+      - uses: actions/download-artifact@v5
         with:
-          context: .
-          file: deploy/docker/Minio.Dockerfile
-          load: true
-          tags: bhome/minio-local:2025-10-15
-          cache-from: type=gha,scope=backend-minio
-          cache-to: type=gha,mode=max,scope=backend-minio,ignore-error=true
-      - name: Build LibreOffice image for contract PDF integration tests
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: deploy/docker/ContractConverter.Dockerfile
-          load: true
-          tags: bhome/contract-converter:local
-          cache-from: type=gha,scope=backend-converter
-          cache-to: type=gha,mode=max,scope=backend-converter,ignore-error=true
+          name: backend-test-images
+          path: ${{ runner.temp }}/backend-test-images
+      - name: Load the same dependency images on this isolated runner
+        shell: bash
+        run: |
+          zstd -dc "$RUNNER_TEMP/backend-test-images/backend-test-images.tar.zst" | docker load
+          docker image inspect bhome/minio-local:2025-10-15 bhome/contract-converter:local >/dev/null
       - name: Capture disposable Compact24 statements without bind parameters
         env:
           COMPACT_POSTGRES: ${{ job.services.compact_postgres.id }}
@@ -107,17 +208,36 @@ jobs:
           docker exec "$COMPACT_POSTGRES" psql -U bhome_ci -d postgres -c "SELECT pg_reload_conf()"
           docker logs --follow "$COMPACT_POSTGRES" > "$RUNNER_TEMP/bhome-compact24-statements.log" 2>&1 &
           echo "BHOME_COMPACT24_QUERY_LOG=$RUNNER_TEMP/bhome-compact24-statements.log" >> "$GITHUB_ENV"
-      # CI runs only in-process/unit and isolated Testcontainers suites. The separate
-      # BHome.PlanIntegrationTests project is a manually opted-in black-box suite that
-      # contacts a running API and is unsafe to run as part of a default solution test.
-      # Build/format still check the complete BHome.sln, including that project.
-      - name: Discover the current backend test inventory
-        run: python3 scripts/Capture-BackendDiscovery.py "$RUNNER_TEMP/bhome-backend-discovery"
+      - name: Discover all current integration tests
+        run: python3 scripts/Capture-BackendDiscovery.py "$RUNNER_TEMP/backend-integration/discovery" --kind integration
         env:
           BHOME_COMPACT24_TEST_ADMIN: Host=127.0.0.1;Port=${{ job.services.compact_postgres.ports['5432'] }};Database=postgres;Username=bhome_ci;Password=synthetic-ci-only
-      - run: dotnet test src/backend/BHome.CI.slnf -c Release --no-build --settings tests/backend/ci.runsettings --logger trx --results-directory "$RUNNER_TEMP/bhome-backend-trx" -m:1
+      - name: Run integration shard ${{ matrix.shard }}
+        run: python3 scripts/Run-BackendCiTests.py integration "$RUNNER_TEMP/backend-integration/discovery/discovery.json" "$RUNNER_TEMP/backend-integration/trx" --shard ${{ matrix.shard }}
         env:
           BHOME_COMPACT24_TEST_ADMIN: Host=127.0.0.1;Port=${{ job.services.compact_postgres.ports['5432'] }};Database=postgres;Username=bhome_ci;Password=synthetic-ci-only
+      - name: Upload shard evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: backend-part-integration-${{ matrix.shard }}
+          path: ${{ runner.temp }}/backend-integration/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+  # Preserve the required check name and reject every missing/failed backend job.
+  backend:
+    if: ${{ always() }}
+    needs: [backend-unit, backend-format, backend-test-images, backend-integration]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: backend-part-*
+          path: ${{ runner.temp }}/backend-parts
+      - name: Collect all raw reports and verify consistent discovery
+        run: python3 scripts/Collect-BackendCiEvidence.py "$RUNNER_TEMP/backend-parts" "$RUNNER_TEMP/bhome-backend-trx" "$RUNNER_TEMP/bhome-backend-discovery" --shards 4
       # Preserve concise test outcomes even if verbose Testcontainers logs are
       # too large for the Actions job-log download endpoint.
       - name: Require retained regressions and SePay mode isolation to execute and pass
@@ -125,7 +245,15 @@ jobs:
         run: python3 scripts/Verify-StagingRegressions.py "$RUNNER_TEMP/bhome-backend-trx"
       - name: Require evidence for all backend test assemblies
         if: ${{ !cancelled() }}
-        run: python3 scripts/Verify-BackendTrx.py "$RUNNER_TEMP/bhome-backend-trx" tests/backend/ci-test-inventory.json --discovery "$RUNNER_TEMP/bhome-backend-discovery/discovery.json"
+        run: python3 scripts/Verify-BackendTrx.py "$RUNNER_TEMP/bhome-backend-trx" tests/backend/ci-test-inventory.json --integration-shards 4 --discovery "$RUNNER_TEMP/bhome-backend-discovery/discovery.json"
+      - name: Require every backend job
+        if: ${{ !cancelled() }}
+        env:
+          UNIT: ${{ needs.backend-unit.result }}
+          FORMAT: ${{ needs.backend-format.result }}
+          IMAGES: ${{ needs.backend-test-images.result }}
+          INTEGRATION: ${{ needs.backend-integration.result }}
+        run: test "$UNIT" = success && test "$FORMAT" = success && test "$IMAGES" = success && test "$INTEGRATION" = success
       - name: Upload backend test results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v6
