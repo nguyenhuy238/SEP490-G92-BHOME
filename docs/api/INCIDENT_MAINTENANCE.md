@@ -99,11 +99,57 @@ Chỉ Backend. Owner toàn hệ thống, Staff theo phân công Location hiện 
 | POST `/incidents/{id}/resolve`                                  | Owner quyết định không cần xử lý; reason; không có Work Order hoặc toàn Cancelled; không còn emergency cost chờ quyết định                                                                                                                                                                 |
 | POST `/incidents/{id}/work-orders`                              | Owner, sau review; assignee active đúng Location; trả 201 Work Order                                                                                                                                                                                                                       |
 | POST `/incidents/{id}/direct-completion`                        | Owner; không có Work Order chưa Cancelled; review + result/ảnh/cost/condition bắt buộc                                                                                                                                                                                                     |
+| POST `/incidents/{id}/emergency-response/submit`                | Staff đang phụ trách Location, Emergency đã acknowledge; result, safetyStatus, remainingRisk, repairRequired, 1–5 ảnh EmergencyResponse; chuyển chờ Owner                                                                                                                                  |
+| POST `/incidents/{id}/emergency-response/decision`              | Owner; `ConfirmAndClose`, `ConfirmAndRepair` hoặc `RequireRework`; reason bắt buộc                                                                                                                                                                                                         |
 | GET `/incidents/{id}/expenses`                                  | Chỉ Owner, expense đã xác nhận; không đại diện thanh toán ngân hàng                                                                                                                                                                                                                        |
 
 Submit là `multipart/form-data`: `locationId`, một trong `roomId` hoặc `commonArea`, `assetId` tùy chọn, `severity` bắt buộc, `description` 10–8000 ký tự sau trim, `images` 0–5 file PNG/JPEG. Server kiểm tra Room/Asset thuộc đúng Location và common area; Tenant chỉ Room của tenancy hoặc common area của Location đó. Report và ảnh được submit cùng workflow; upload lỗi không tạo report xác nhận. Không có Draft Incident.
 
-Review:
+### Emergency response riêng với vòng đời sửa chữa
+
+Incident khẩn cấp mới có state ứng phó riêng, lưu trong snapshot lịch sử IncidentReport Compact24; không thêm bảng hoặc migration. `IncidentStatus` vẫn là Submitted/InProgress/Resolved... và không được dùng thay state ứng phó.
+
+| `emergencyResponseStatus`  | Ý nghĩa                                                                                          |
+| -------------------------- | ------------------------------------------------------------------------------------------------ |
+| `AwaitingAcknowledgement`  | Chờ Staff tiếp nhận; Staff là reporter thì hệ thống auto-ack và vào Responding                   |
+| `Responding`               | Staff đã tiếp nhận, có thể ghi emergency action và gửi kết quả ứng phó                           |
+| `PendingOwnerConfirmation` | Staff đã gửi kết quả + ảnh; chờ Owner quyết định                                                 |
+| `ReworkRequired`           | Owner yêu cầu ứng phó bổ sung; Staff được gửi kết quả mới, các lần gửi cũ vẫn ở activity history |
+| `Contained`                | Owner đã xác nhận kiểm soát; quyết định tiếp theo là đóng hoặc tạo Work Order sửa chữa           |
+
+Staff submit:
+
+```json
+{
+  "version": 3,
+  "result": "Đã cô lập nguồn nguy hiểm và kiểm tra khu vực liên quan.",
+  "safetyStatus": "TemporarilyContained",
+  "remainingRisk": "Đường ống cần thay mới, khu vực đang được cô lập.",
+  "repairRequired": true,
+  "evidenceIds": ["uuid"]
+}
+```
+
+`safetyStatus` nhận `Safe`, `TemporarilyContained` hoặc `Uncontrolled`. Nếu chưa Safe, `remainingRisk` bắt buộc. Cần ít nhất một ảnh và tối đa 5 ảnh `EmergencyResponse`; ảnh chỉ Staff được giao upload trong Responding/ReworkRequired. Staff không có quyền đóng Incident.
+
+Owner decision:
+
+```json
+{
+  "version": 4,
+  "decision": "ConfirmAndRepair",
+  "reason": "Nguy cơ tức thời đã được kiểm soát, cần thay đường ống."
+}
+```
+
+- `ConfirmAndClose`: chỉ khi Staff báo `Safe`, không cần sửa chữa, không còn Work Order đang mở và mọi chi phí khẩn cấp đã có quyết định. Nếu có Work Order cũ đã đóng/thu hồi, đây vẫn là quyết định đóng tường minh của Owner, không phải tự động coi thu hồi là hoàn tất.
+- `ConfirmAndRepair`: chỉ khi nguy cơ không còn ở trạng thái `Uncontrolled`; đánh dấu Contained và cho phép Owner tạo Work Order bằng route hiện hữu. Work Order chỉ tự đóng Incident sau khi được Owner Verified và không còn chi phí khẩn cấp chờ quyết định.
+- `RequireRework`: ghi lý do, chuyển về ReworkRequired và thông báo Staff; lần submit tiếp theo tạo activity/evidence mới, không ghi đè lịch sử cũ.
+- Nếu Work Order sau `ConfirmAndRepair` bị hủy/thu hồi, không tự coi thu hồi là hoàn thành và không tự đóng Incident. Owner chỉ có thể đóng thủ công sau khi mọi Work Order đã dừng/hoàn tất, không còn chi phí chờ và kết quả ứng phó báo `Safe`; quyết định này phải có reason.
+
+Với Incident khẩn cấp mới, generic `/resolve` và `/direct-completion` không thể bỏ qua vòng đời ứng phó; Work Order assignment/execution chỉ được phép sau Owner `ConfirmAndRepair`. Snapshot cũ không có `emergencyResponseStatus` tiếp tục đọc theo legacy lifecycle để không làm mắc kẹt hồ sơ đang xử lý.
+
+### Review
 
 ```json
 { "version": 1, "type": "Technical", "category": "Water" }
@@ -124,7 +170,7 @@ Assign:
 
 Mỗi report có thể có nhiều Work Order. Giữ quyết định phân công hiện có: tối đa một Staff/Location/ngày. Không tự tạo Staff/ca trực. Thiếu Staff không cản submit; Owner thấy `staffAvailable=false` và không thể giao người không đủ điều kiện.
 
-Lifecycle: Submitted → InProgress → Resolved/Rejected/Duplicate/Cancelled. Emergency acknowledgement và Owner review là metadata, không thêm status.
+Lifecycle Incident chung: Submitted → InProgress → Resolved/Rejected/Duplicate/Cancelled. Normal incident giữ nguyên lifecycle này. Emergency bổ sung `emergencyResponseStatus` độc lập như mục trên; acknowledgement vẫn là timestamp/actor, nhưng không thay thế thao tác Staff gửi kết quả ứng phó và Owner xác nhận.
 
 ## Work Order
 
@@ -174,8 +220,8 @@ Tạo high-priority in-app notifications cùng transaction cho mọi Owner activ
 ## Evidence và thông báo
 
 - `PUT /incidents/{id}/evidence?kind=Report|EmergencyAction|Inspection|Completion|Direct[&workOrderId=uuid]`: raw `image/png`/`image/jpeg`, tối đa **5.000.000 bytes**, trả resourceId của ảnh.
-- Report tối đa 5 ảnh tổng. Các nhóm action/proposal/completion/direct chọn tối đa 5 ảnh mỗi entry; tối đa 5 ảnh staged chưa liên kết cho mỗi actor/kind/Work Order tại một thời điểm.
-- Inspection/Completion cần workOrderId đúng Incident và đúng assignee/state. EmergencyAction/Direct/Report không nhận workOrderId. Direct chỉ Owner. Tenant chỉ thêm Report evidence trước Owner decision và vẫn thuộc đúng tenancy gốc.
+- Report tối đa 5 ảnh tổng. Các nhóm emergency action/emergency response/proposal/completion/direct chọn tối đa 5 ảnh mỗi entry; tối đa 5 ảnh staged chưa liên kết cho mỗi actor/kind/Work Order tại một thời điểm.
+- Inspection/Completion cần workOrderId đúng Incident và đúng assignee/state. EmergencyAction/EmergencyResponse/Direct/Report không nhận workOrderId. EmergencyResponse chỉ Staff được giao và đã acknowledge trong Responding/ReworkRequired. Direct chỉ Owner. Tenant chỉ thêm Report evidence trước Owner decision và vẫn thuộc đúng tenancy gốc.
 - Chỉ PNG/JPEG có header hợp lệ và decode được; giới hạn 12 triệu pixel để bảo vệ tài nguyên. Không tin MIME hoặc filename; không trả object key/public URL.
 - `GET /incidents/{id}/evidence`: metadata theo scope; `GET .../evidence/{imageId}` authorize lại trước tải. Tenant chỉ thấy ảnh Report của chính report mình; không ảnh internal repair/receipt.
 - Evidence được chọn phải đúng kind/Work Order/actor, chưa gắn entry khác, tồn tại trong storage. Completion history đã liên kết được giữ khi rework; không sửa hoặc chuyển sang lần nộp khác.

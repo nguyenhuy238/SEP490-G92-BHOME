@@ -46,6 +46,9 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
         await PermitAsync(Permissions.WorkOrders.Execute, t);
         if (work.AssignedStaffId != Actor || !await repository.StaffAssignedAsync(Actor, report.LocationId, Today, t))
             throw IncidentException.Missing();
+        if (report.Report is { Severity: IncidentSeverity.Emergency, EmergencyResponseStatus: not null } incident &&
+            (incident.EmergencyResponseStatus != "Contained" || incident.EmergencyResponseDecision != "ConfirmAndRepair"))
+            throw IncidentException.Conflict("emergency_response_confirmation_required");
     }
     private static string Text(string? value, int min = 1, int max = 8000)
     {
@@ -137,6 +140,10 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
                     "reviewed" => "Owner đã tiếp nhận và phân loại sự cố",
                     "assigned" => "Đã giao nhân viên kiểm tra và xử lý",
                     "acknowledged" => "Nhân viên đã xác nhận tiếp nhận sự cố khẩn cấp",
+                    "emergency_response_submitted" => "Nhân viên đã gửi kết quả ứng phó khẩn cấp, chờ Owner xác nhận",
+                    "emergency_response_rework" => "Owner yêu cầu nhân viên tiếp tục ứng phó sự cố khẩn cấp",
+                    "emergency_response_confirmed_repair" => "Owner đã xác nhận tình huống được kiểm soát, chuyển sang sửa chữa",
+                    "emergency_response_confirmed_close" => "Owner đã xác nhận tình huống được kiểm soát và đóng sự cố",
                     "direct_completed" => "Owner đã hoàn tất xử lý trực tiếp",
                     "resolved" => "Sự cố đã được xác nhận giải quyết",
                     "reject" => "Báo cáo đã được xem xét và từ chối",
@@ -203,6 +210,31 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
                 _ => "Đang xử lý"
             }
         };
+        if (report.Severity == IncidentSeverity.Emergency && report.EmergencyResponseStatus is { } emergencyState)
+        {
+            current = emergencyState switch
+            {
+                "AwaitingAcknowledgement" => "Đang chờ nhân viên tiếp nhận sự cố khẩn cấp",
+                "Responding" => "Nhân viên đang ứng phó sự cố khẩn cấp",
+                "PendingOwnerConfirmation" => "Nhân viên đã gửi kết quả ứng phó, chờ Owner xác nhận",
+                "ReworkRequired" => "Owner yêu cầu nhân viên tiếp tục ứng phó sự cố khẩn cấp",
+                "Contained" when report.Status == IncidentStatus.Resolved => "Sự cố đã được kiểm soát và đóng",
+                "Contained" when report.EmergencyResponseDecision == "ConfirmAndRepair" && latest is null => "Tình huống đã được kiểm soát, chờ tạo lệnh sửa chữa",
+                "Contained" when report.EmergencyResponseDecision == "ConfirmAndRepair" => latest!.Status switch
+                {
+                    WorkOrderStatus.Assigned => "Đã giao nhân viên sửa chữa, chờ kiểm tra thực tế",
+                    WorkOrderStatus.PendingApproval => "Nhân viên đã gửi phương án sửa chữa, chờ Owner phê duyệt",
+                    WorkOrderStatus.InProgress => "Nhân viên đang sửa chữa sau ứng phó khẩn cấp",
+                    WorkOrderStatus.PendingVerification => "Đã sửa xong, chờ Owner xác nhận kết quả",
+                    WorkOrderStatus.Verified => "Công việc sửa chữa đã được Owner xác nhận hoàn thành",
+                    WorkOrderStatus.Cancelled => "Lệnh sửa chữa đã dừng, Owner đang cập nhật hướng xử lý",
+                    _ => current
+                },
+                _ => current
+            };
+        }
+        else if (report.Severity == IncidentSeverity.Emergency && report.AcknowledgedAt is not null && latest is null)
+            current = "Nhân viên đang ứng phó sự cố khẩn cấp";
         return new(current, events.OrderBy(item => item.OccurredAt).ToArray());
     }
     public async Task<IncidentPage<WorkOrderView>> WorkOrdersAsync(IncidentQuery query, CancellationToken t)
@@ -323,10 +355,20 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
                 Description = description,
                 Severity = input.Severity
             };
-            if (role == Roles.Staff && report.Severity == IncidentSeverity.Emergency)
-            { report.AcknowledgedById = Actor; report.AcknowledgedAt = Now; }
+            if (report.Severity == IncidentSeverity.Emergency)
+            {
+                report.EmergencyResponseStatus = role == Roles.Staff ? "Responding" : "AwaitingAcknowledgement";
+                if (role == Roles.Staff)
+                {
+                    report.Status = IncidentStatus.InProgress;
+                    report.AcknowledgedById = Actor;
+                    report.AcknowledgedAt = Now;
+                }
+            }
             repository.Add(report);
             var entry = Activity(report, null, "submitted", "", true, new { report.Severity, report.AcknowledgedById });
+            if (role == Roles.Staff && report.Severity == IncidentSeverity.Emergency)
+                Activity(report, null, "acknowledged", "", true, new { report.AcknowledgedById, report.AcknowledgedAt });
             var evidence = images.Select((image, i) => NewEvidence(report, null, IncidentEvidenceKind.Report,
                 entry.Id, image.Content, types[i], hashes[i])).ToArray();
             await files.PutBatchAsync(report.LocationId, evidence.Select((file, i) =>
@@ -375,9 +417,12 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
             if (action == "cancel" && !scope.Owner && (report.ReporterId != Actor || report.OwnerDecisionAt is not null))
                 throw new IncidentException(403, "reporter_cannot_cancel_after_owner_decision");
             if (action != "cancel" || scope.Owner) await PermitAsync(Permissions.Incidents.Manage, t);
+            if (report.Severity == IncidentSeverity.Emergency && report.EmergencyResponseStatus is not null &&
+                report.EmergencyResponseStatus != "AwaitingAcknowledgement" && (action is "reject" or "duplicate" or "cancel"))
+                throw IncidentException.Conflict("emergency_response_decision_required");
             var orders = await repository.WorkOrdersAsync(id, t);
             if (orders.Any(w => w.IsOpen)) throw IncidentException.Conflict("open_work_orders_require_cancellation");
-            if (orders.Any(w => w.Status == WorkOrderStatus.Verified) && action is "reject" or "duplicate")
+            if (orders.Any(w => w.Status == WorkOrderStatus.Verified) && (action is "reject" or "duplicate"))
                 throw IncidentException.Conflict("verified_work_cannot_be_rejected");
             await NoPendingCostsAsync(report, t);
             if (action == "duplicate")
@@ -389,7 +434,15 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
                     throw IncidentException.Invalid("invalid_duplicate_reference");
                 report.DuplicateOfId = original;
             }
-            if (action == "resolve" && orders.Any(w => w.Status != WorkOrderStatus.Cancelled || w.ClosureKind == "Revoked"))
+            if (action == "resolve" && report.Severity == IncidentSeverity.Emergency && report.EmergencyResponseStatus is not null &&
+                (report.EmergencyResponseStatus != "Contained" || report.EmergencyResponseDecision != "ConfirmAndRepair" ||
+                 orders.Count == 0 || report.EmergencySafetyStatus != "Safe"))
+                throw IncidentException.Conflict("emergency_response_confirmation_required");
+            if (action == "resolve" && orders.Any(w => w.Status != WorkOrderStatus.Cancelled || w.ClosureKind == "Revoked") &&
+                !(report.Severity == IncidentSeverity.Emergency && report.EmergencyResponseStatus == "Contained" &&
+                  report.EmergencyResponseDecision == "ConfirmAndRepair") &&
+                (!orders.Any(w => w.ClosureKind == "Revoked") ||
+                 !IncidentReport.CanResolveWorkOrders(orders.Where(w => w.ClosureKind != "Revoked").ToArray())))
                 throw IncidentException.Conflict("work_order_verification_required");
             report.Status = action switch
             {
@@ -408,6 +461,11 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
     public Task<IncidentCommandResult> AssignAsync(Guid id, WorkOrderAssign input, Guid key, CancellationToken t) =>
         MutateAsync(id, input.Version, key, "assign", input, Permissions.Incidents.Manage, async report =>
         {
+            if (report.Severity == IncidentSeverity.Emergency && report.EmergencyResponseStatus is not null &&
+                (report.EmergencyResponseStatus != "Contained" || report.EmergencyResponseDecision != "ConfirmAndRepair"))
+                throw IncidentException.Conflict("emergency_response_confirmation_required");
+            if (report.Severity == IncidentSeverity.Emergency && (await repository.WorkOrdersAsync(id, t)).Any(w => w.IsOpen))
+                throw IncidentException.Conflict("emergency_repair_work_order_already_open");
             var staff = await repository.ResponsibleStaffAsync(report.LocationId, Today, t) ?? throw IncidentException.Conflict("staff_unavailable");
             if (input.StaffId is { } requested && requested != staff) throw IncidentException.Conflict("staff_unavailable");
             if (input.TargetCompletionAt <= Now)
@@ -444,6 +502,9 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
             if (!await repository.StaffAssignedAsync(Actor, report.LocationId, Today, t)) throw IncidentException.Missing();
             if (report.AcknowledgedAt is not null) throw IncidentException.Conflict("already_acknowledged");
             report.AcknowledgedById = Actor; report.AcknowledgedAt = Now;
+            // Keep pre-lifecycle Emergency snapshots on their legacy workflow.
+            if (report.EmergencyResponseStatus is not null) report.EmergencyResponseStatus = "Responding";
+            report.Status = IncidentStatus.InProgress;
             var activity = Activity(report, null, "acknowledged", "", true, new { report.AcknowledgedById });
             await NotifyAsync(report, activity, (await repository.RecipientsAsync(report.LocationId, Today, false, t)).Append(report.ReporterId).ToArray(), t);
             return new(id);
@@ -457,6 +518,10 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
                 throw new IncidentException(403, "incident_permission_denied");
             if (report.Severity != IncidentSeverity.Emergency) throw IncidentException.Conflict("emergency_required");
             if (!scope.Owner && report.AcknowledgedAt is null) throw IncidentException.Conflict("acknowledgement_required");
+            if (!scope.Owner && (report.EmergencyResponseStatus is "PendingOwnerConfirmation" or "Contained"))
+                throw IncidentException.Conflict("emergency_response_already_submitted");
+            if (!scope.Owner && report.EmergencyResponseStatus == "ReworkRequired")
+                report.EmergencyResponseStatus = "Responding";
             Money(input.RequestedCost);
             var evidence = await SelectEvidenceAsync(report, null, IncidentEvidenceKind.EmergencyAction, input.EvidenceIds, t);
             if (input.RequestedCost > 0 && evidence.Count == 0) throw IncidentException.Conflict("cost_receipt_required");
@@ -479,6 +544,114 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
             var activity = Activity(report, null, "emergency_cost_decided", reason, false, new { entry.Id, input.Approve, entry.RequestedCost });
             if (input.Approve.Value) Expense(report, null, entry.Id, "EmergencyAction", entry.Id, entry.RequestedCost.Value);
             await TryResolveAsync(report, activity, t); return new(id, ResourceId: entryId);
+        }, t);
+
+    public Task<IncidentCommandResult> SubmitEmergencyResponseAsync(Guid id, EmergencyResponseSubmission input, Guid key, CancellationToken t) =>
+        MutateAsync(id, input.Version, key, "emergency-response-submit", input, Permissions.Incidents.Respond, async report =>
+        {
+            if (report.Severity != IncidentSeverity.Emergency) throw IncidentException.Conflict("emergency_required");
+            if (!await repository.StaffAssignedAsync(Actor, report.LocationId, Today, t)) throw IncidentException.Missing();
+            if (report.AcknowledgedAt is null) throw IncidentException.Conflict("acknowledgement_required");
+            if (report.EmergencyResponseStatus is not ("Responding" or "ReworkRequired"))
+                throw IncidentException.Conflict("emergency_response_not_editable");
+            if (input.EvidenceIds is null || input.EvidenceIds.Length is < 1 or > MaximumImages)
+                throw IncidentException.Conflict("emergency_response_evidence_required");
+
+            var result = Text(input.Result, 10, 4000);
+            var safety = input.SafetyStatus?.Trim();
+            if (safety is not ("Safe" or "TemporarilyContained" or "Uncontrolled"))
+                throw IncidentException.Invalid("invalid_emergency_safety_status");
+            if (input.RepairRequired is null)
+                throw IncidentException.Invalid("emergency_repair_decision_required");
+            var remainingRisk = string.IsNullOrWhiteSpace(input.RemainingRisk) ? null : Text(input.RemainingRisk, 1, 2000);
+            if (safety != "Safe" && remainingRisk is null)
+                throw IncidentException.Invalid("emergency_remaining_risk_required");
+
+            var evidence = await SelectEvidenceAsync(report, null, IncidentEvidenceKind.EmergencyResponse, input.EvidenceIds, t);
+            var activity = Activity(report, null, "emergency_response_submitted", "Nhân viên đã gửi kết quả ứng phó khẩn cấp.", true,
+                new { Result = result, SafetyStatus = safety, RemainingRisk = remainingRisk, input.RepairRequired, input.EvidenceIds });
+            Link(evidence, activity.Id);
+            report.EmergencyResponseStatus = "PendingOwnerConfirmation";
+            report.Status = IncidentStatus.InProgress;
+            report.EmergencyResponseResult = result;
+            report.EmergencySafetyStatus = safety;
+            report.EmergencyRemainingRisk = remainingRisk;
+            report.EmergencyRepairRequired = input.RepairRequired.Value;
+            report.EmergencyResponseSubmittedById = Actor;
+            report.EmergencyResponseSubmittedAt = Now;
+            report.EmergencyResponseDecision = null;
+            report.EmergencyResponseDecisionNote = null;
+            report.EmergencyResponseDecisionById = null;
+            report.EmergencyResponseDecisionAt = null;
+            await NotifyAsync(report, activity, await repository.RecipientsAsync(report.LocationId, Today, false, t), t);
+            return new(id, ResourceId: activity.Id);
+        }, t);
+
+    public Task<IncidentCommandResult> DecideEmergencyResponseAsync(Guid id, EmergencyResponseDecision input, Guid key, CancellationToken t) =>
+        MutateAsync(id, input.Version, key, "emergency-response-decision", input, Permissions.Incidents.Manage, async report =>
+        {
+            if (report.Severity != IncidentSeverity.Emergency) throw IncidentException.Conflict("emergency_required");
+            if (report.EmergencyResponseStatus != "PendingOwnerConfirmation")
+                throw IncidentException.Conflict("emergency_response_not_pending_owner");
+            var decision = input.Decision?.Trim();
+            if (decision is not ("ConfirmAndClose" or "ConfirmAndRepair" or "RequireRework"))
+                throw IncidentException.Invalid("invalid_emergency_response_decision");
+            var reason = Text(input.Reason, decision == "RequireRework" ? 10 : 1, 2000);
+            var orders = await repository.WorkOrdersAsync(id, t);
+            if (orders.Any(w => w.IsOpen)) throw IncidentException.Conflict("open_work_orders_require_resolution");
+            if (decision == "ConfirmAndClose")
+            {
+                if (report.EmergencySafetyStatus != "Safe" || report.EmergencyRepairRequired == true)
+                    throw IncidentException.Conflict("emergency_repair_or_rework_required");
+                await NoPendingCostsAsync(report, t);
+                report.EmergencyResponseStatus = "Contained";
+                report.Status = IncidentStatus.Resolved;
+                report.ResolvedAt = Now;
+                report.ResolutionNote = reason;
+                report.OwnerDecisionAt ??= Now;
+                report.EmergencyResponseDecision = decision;
+                report.EmergencyResponseDecisionNote = reason;
+                report.EmergencyResponseDecisionById = Actor;
+                report.EmergencyResponseDecisionAt = Now;
+                var activity = Activity(report, null, "emergency_response_confirmed_close",
+                    "Owner đã xác nhận tình huống được kiểm soát và đóng sự cố.", true,
+                    new { Decision = decision, Reason = reason, report.EmergencyResponseSubmittedAt });
+                await NotifyAsync(report, activity, [report.ReporterId], t);
+                return new(id, ResourceId: activity.Id);
+            }
+
+            if (decision == "ConfirmAndRepair")
+            {
+                if (report.EmergencySafetyStatus == "Uncontrolled")
+                    throw IncidentException.Conflict("emergency_not_contained_rework_required");
+                report.EmergencyResponseStatus = "Contained";
+                report.Status = IncidentStatus.InProgress;
+                report.OwnerDecisionAt ??= Now;
+                report.EmergencyResponseDecision = decision;
+                report.EmergencyResponseDecisionNote = reason;
+                report.EmergencyResponseDecisionById = Actor;
+                report.EmergencyResponseDecisionAt = Now;
+                var activity = Activity(report, null, "emergency_response_confirmed_repair",
+                    "Owner đã xác nhận tình huống được kiểm soát và chuyển sang sửa chữa.", true,
+                    new { Decision = decision, Reason = reason, report.EmergencyResponseSubmittedAt });
+                var staff = await repository.ResponsibleStaffAsync(report.LocationId, Today, t);
+                await NotifyAsync(report, activity, staff is { } assigned ? [report.ReporterId, assigned] : [report.ReporterId], t);
+                return new(id, ResourceId: activity.Id);
+            }
+
+            report.EmergencyResponseStatus = "ReworkRequired";
+            report.Status = IncidentStatus.InProgress;
+            report.OwnerDecisionAt ??= Now;
+            report.EmergencyResponseDecision = decision;
+            report.EmergencyResponseDecisionNote = reason;
+            report.EmergencyResponseDecisionById = Actor;
+            report.EmergencyResponseDecisionAt = Now;
+            var rework = Activity(report, null, "emergency_response_rework",
+                "Owner yêu cầu nhân viên tiếp tục ứng phó sự cố khẩn cấp.", true,
+                new { Decision = decision, Reason = reason, report.EmergencyResponseSubmittedAt });
+            var responsible = await repository.ResponsibleStaffAsync(report.LocationId, Today, t);
+            await NotifyAsync(report, rework, responsible is { } currentStaff ? [report.ReporterId, currentStaff] : [report.ReporterId], t);
+            return new(id, ResourceId: rework.Id);
         }, t);
 
     private async Task<IncidentCommandResult> WorkMutationAsync(Guid id, int version, Guid key, string operation, object input,
@@ -706,6 +879,8 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
     public Task<IncidentCommandResult> DirectAsync(Guid id, DirectCompletion input, Guid key, CancellationToken t) =>
         MutateAsync(id, input.Version, key, "direct-completion", input, Permissions.Incidents.Manage, async report =>
         {
+            if (report.Severity == IncidentSeverity.Emergency && report.EmergencyResponseStatus is not null)
+                throw IncidentException.Conflict("emergency_requires_response_decision");
             var orders = await repository.WorkOrdersAsync(id, t);
             if (orders.Any(w => w.IsOpen)) throw IncidentException.Conflict("existing_work_requires_verification");
             await NoPendingCostsAsync(report, t); Money(input.ActualCost, true);
@@ -729,7 +904,9 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
         if (context.Report is not { } report) return;
         // Queries include current tracked changes; concurrent writes share the Location transaction lock.
         var orders = await repository.WorkOrdersAsync(report.Id, t);
-        if (!IncidentReport.CanResolve(orders.Select(w => w.Status).ToArray()) ||
+        if (report.Severity == IncidentSeverity.Emergency && report.EmergencyResponseStatus is not null &&
+            (report.EmergencyResponseStatus != "Contained" || report.EmergencyResponseDecision != "ConfirmAndRepair")) return;
+        if (!IncidentReport.CanResolveWorkOrders(orders) ||
             (await repository.EmergencyActionsAsync(report.Id, t)).Any(e => e.RequestedCost.HasValue && e.CostApproved is null)) return;
         report.Status = IncidentStatus.Resolved; report.ResolvedAt = Now; report.ResolutionNote = "Công việc đã được Owner xác minh hoàn tất.";
         var activity = Activity(report, null, "resolved", report.ResolutionNote, true, new { CauseActivityId = cause.Id });
@@ -919,6 +1096,17 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
                     {
                         if (!scope.Owner && !(scope.Staff && await repository.StaffAssignedAsync(Actor, report.LocationId, Today, t)))
                             throw new IncidentException(403, "incident_permission_denied");
+                        if (!scope.Owner && (report.EmergencyResponseStatus is "PendingOwnerConfirmation" or "Contained"))
+                            throw IncidentException.Conflict("emergency_response_already_submitted");
+                    }
+                    else if (kind == IncidentEvidenceKind.EmergencyResponse)
+                    {
+                        if (!scope.Staff || scope.Owner || !await repository.StaffAssignedAsync(Actor, report.LocationId, Today, t))
+                            throw new IncidentException(403, "incident_permission_denied");
+                        if (report.Severity != IncidentSeverity.Emergency) throw IncidentException.Conflict("emergency_required");
+                        if (report.AcknowledgedAt is null) throw IncidentException.Conflict("acknowledgement_required");
+                        if (report.EmergencyResponseStatus is not ("Responding" or "ReworkRequired"))
+                            throw IncidentException.Conflict("emergency_response_not_editable");
                     }
                     else
                     {
@@ -932,11 +1120,16 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
                     new { workOrderId, kind, Hash = hash }, Authorize, async () =>
                 {
                     var report = await repository.IncidentAsync(id, t) ?? throw IncidentException.Missing(); Open(report);
-                    if (kind is IncidentEvidenceKind.Report or IncidentEvidenceKind.Direct or IncidentEvidenceKind.EmergencyAction && workOrderId is not null)
+                    if ((kind is IncidentEvidenceKind.Report or IncidentEvidenceKind.Direct or IncidentEvidenceKind.EmergencyAction or IncidentEvidenceKind.EmergencyResponse) && workOrderId is not null)
                         throw IncidentException.Invalid("invalid_evidence_scope");
                     if (kind == IncidentEvidenceKind.Report && (report.Status != IncidentStatus.Submitted || report.OwnerDecisionAt is not null))
                         throw IncidentException.Conflict("report_evidence_locked");
                     if (kind == IncidentEvidenceKind.EmergencyAction && report.Severity != IncidentSeverity.Emergency) throw IncidentException.Conflict("emergency_required");
+                    if (kind == IncidentEvidenceKind.EmergencyAction && (report.EmergencyResponseStatus is "PendingOwnerConfirmation" or "Contained"))
+                        throw IncidentException.Conflict("emergency_response_already_submitted");
+                    if (kind == IncidentEvidenceKind.EmergencyResponse && (report.Severity != IncidentSeverity.Emergency ||
+                        report.AcknowledgedAt is null || report.EmergencyResponseStatus is not ("Responding" or "ReworkRequired")))
+                        throw IncidentException.Conflict("emergency_response_not_editable");
                     if (workOrderId is { } workId)
                     {
                         var order = await repository.WorkOrderAsync(workId, t) ?? throw IncidentException.Missing();
@@ -996,7 +1189,15 @@ public static class IncidentProjection
     public static IncidentView Report(IncidentReport r, bool? available, bool tenant = false) => new(r.Id, "INC-" + r.Id.ToString("N"), r.LocationId,
         r.RoomId, r.CommonArea, r.AssetId, r.Description, r.Severity.ToString(), r.Status.ToString(),
         tenant ? null : r.Type, tenant ? null : r.Category, r.AcknowledgedAt,
-        !tenant || r.Status == IncidentStatus.Resolved ? r.ResolutionNote : null, r.Version, r.CreatedAt, available);
+        !tenant || r.Status == IncidentStatus.Resolved ? r.ResolutionNote : null, r.Version, r.CreatedAt, available,
+        EmergencyResponseStatus: tenant ? null : r.EmergencyResponseStatus,
+        EmergencyResponseResult: tenant ? null : r.EmergencyResponseResult,
+        EmergencySafetyStatus: tenant ? null : r.EmergencySafetyStatus,
+        EmergencyRemainingRisk: tenant ? null : r.EmergencyRemainingRisk,
+        EmergencyRepairRequired: tenant ? null : r.EmergencyRepairRequired,
+        EmergencyResponseSubmittedAt: tenant ? null : r.EmergencyResponseSubmittedAt,
+        EmergencyResponseDecision: tenant ? null : r.EmergencyResponseDecision,
+        EmergencyResponseDecisionNote: tenant ? null : r.EmergencyResponseDecisionNote);
     public static WorkOrderView Work(MaintenanceWorkOrder w, DateTimeOffset now, bool financial) => new(w.Id, w.IncidentId,
         w.LocationId, w.RoomId, w.AssetId, w.AssignedStaffId, w.ExpectedOutcome, w.TargetCompletionAt, w.IsOpen && w.TargetCompletionAt < now,
         w.Status.ToString(), w.InspectionResult, w.ProposedSolution, w.EstimatedMinutes, financial ? w.EstimatedCost : null,

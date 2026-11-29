@@ -35,8 +35,12 @@ export function IncidentLookupDialog<T>({
     <ContextPortal>
       <Dialog visible onDismiss={close} style={s.dialog}>
         <Dialog.Title>{title}</Dialog.Title>
-        <Dialog.ScrollArea>
-          <ScrollView keyboardShouldPersistTaps="handled">
+        <View style={s.lookupBody}>
+          <ScrollView
+            style={s.lookupScroll}
+            keyboardShouldPersistTaps="handled"
+            testID="incident-lookup-scroll"
+          >
             {Array.from({ length: pages }, (_, index) => (
               <LookupPage
                 key={index + 1}
@@ -53,7 +57,7 @@ export function IncidentLookupDialog<T>({
               />
             ))}
           </ScrollView>
-        </Dialog.ScrollArea>
+        </View>
         <Dialog.Actions>
           <Button onPress={close}>Đóng</Button>
         </Dialog.Actions>

@@ -580,6 +580,7 @@ const actionLabels: Record<string, string> = {
   blocker: 'Báo vướng mắc',
   'plan-decision': 'Quyết định phương án',
   'emergency-actions': 'Ghi hành động khẩn cấp',
+  'emergency-response/submit': 'Gửi kết quả ứng phó khẩn cấp',
   start: 'Bắt đầu sửa chữa',
   acknowledge: 'Tiếp nhận khẩn cấp',
   rework: 'Yêu cầu làm lại',
@@ -1295,6 +1296,41 @@ it('refreshes the Incident version after uploading Emergency evidence before sen
     requestedCost: 50000,
   });
 });
+it('Staff submits a separate emergency response result with safety state, repair decision and evidence', async () => {
+  s.role = 'Staff';
+  report.severity = 'Emergency';
+  report.status = 'InProgress';
+  report.acknowledgedAt = '2026-11-11T00:00:00Z';
+  report.emergencyResponseStatus = 'Responding';
+  s.request.mockImplementation(async (path, init) =>
+    path === `/api/v1/incidents/${id}` && !init?.method
+      ? { ...report, version: 5 }
+      : respond(path, init),
+  );
+  render(<IncidentActionPanel report={report} role="Staff" />);
+  choose('Chọn thao tác', 'emergency-response/submit');
+  choose('Kết quả ứng phó đã thực hiện', 'Đã cô lập khu vực và ngắt nguồn nguy hiểm.');
+  choose('Tình trạng an toàn hiện tại', 'TemporarilyContained');
+  choose(
+    'Nguy cơ còn tồn tại và biện pháp kiểm soát',
+    'Đường ống vẫn hỏng, khu vực đang được cô lập.',
+  );
+  choose('Có cần sửa chữa sau ứng phó không?', 'true');
+  await photo();
+  confirm();
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi kết quả ứng phó khẩn cấp' }));
+  await waitFor(() => expect(mutations()).toHaveLength(2));
+  expect(mutations()[0][0]).toBe(`/api/v1/incidents/${id}/evidence?kind=5`);
+  expect(mutations()[1][0]).toBe(`/api/v1/incidents/${id}/emergency-response/submit`);
+  expect(JSON.parse(mutations()[1][1].body)).toMatchObject({
+    version: 5,
+    result: 'Đã cô lập khu vực và ngắt nguồn nguy hiểm.',
+    safetyStatus: 'TemporarilyContained',
+    remainingRisk: 'Đường ống vẫn hỏng, khu vực đang được cô lập.',
+    repairRequired: true,
+    evidenceIds: [eid],
+  });
+});
 it('retains input and shows backend concurrency diagnostics without reporting success', async () => {
   s.role = 'Staff';
   report.severity = 'Emergency';
@@ -1439,6 +1475,46 @@ it('maps known owner event fields and guards emergency acknowledgements against 
   expect(eventFacts('broken')).toEqual([]);
   expect(incidentActions(report, 'Staff')).toEqual([]);
   expect(incidentActions({ ...report, severity: 'Emergency' }, 'Staff')).toEqual(['acknowledge']);
+  expect(
+    incidentActions(
+      {
+        ...report,
+        severity: 'Emergency',
+        acknowledgedAt: '2026-11-11T00:00:00Z',
+        emergencyResponseStatus: null,
+      },
+      'Staff',
+    ),
+  ).toEqual(['emergency-actions']);
+  expect(
+    incidentActions(
+      {
+        ...report,
+        severity: 'Emergency',
+        acknowledgedAt: '2026-11-11T00:00:00Z',
+        emergencyResponseStatus: 'Responding',
+      },
+      'Staff',
+    ),
+  ).toEqual(['emergency-response/submit', 'emergency-actions']);
+  expect(
+    incidentActions(
+      { ...report, severity: 'Emergency', emergencyResponseStatus: 'PendingOwnerConfirmation' },
+      'Staff',
+    ),
+  ).toEqual([]);
+  expect(
+    incidentActions(
+      { ...report, severity: 'Emergency', emergencyResponseStatus: 'Contained' },
+      'Staff',
+    ),
+  ).toEqual([]);
+  expect(
+    incidentActions(
+      { ...report, severity: 'Emergency', emergencyResponseStatus: 'ReworkRequired' },
+      'Staff',
+    ),
+  ).toEqual(['emergency-response/submit', 'emergency-actions']);
   expect(incidentActions({ ...report, status: 'Resolved' }, 'Owner')).toEqual([]);
 });
 

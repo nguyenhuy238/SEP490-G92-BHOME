@@ -49,6 +49,9 @@ import {
 const incidentRoot = '/api/v1/incidents';
 const workRoot = '/api/v1/work-orders';
 const reasonFields: IncidentCommand['fields'] = [{ name: 'reason', label: 'Lý do quyết định' }];
+const emergencyReworkReasonFields: IncidentCommand['fields'] = [
+  { name: 'reason', label: 'Lý do yêu cầu ứng phó lại', minLength: 10, maxLength: 2000 },
+];
 const assetFields: IncidentCommand['fields'] = [
   { name: 'assetStatus', label: 'Trạng thái tài sản sau xử lý', type: 'asset' },
   { name: 'assetCondition', label: 'Tình trạng tài sản sau xử lý' },
@@ -87,6 +90,10 @@ const historyLabels: Record<string, string> = {
   assigned: 'Đã giao nhân viên xử lý',
   acknowledged: 'Nhân viên đã tiếp nhận',
   emergency_action: 'Đã ghi nhận ứng phó khẩn cấp',
+  emergency_response_submitted: 'Staff đã gửi kết quả ứng phó',
+  emergency_response_rework: 'Owner yêu cầu ứng phó lại',
+  emergency_response_confirmed_repair: 'Owner xác nhận kiểm soát và chuyển sửa chữa',
+  emergency_response_confirmed_close: 'Owner xác nhận kiểm soát và đóng sự cố',
   emergency_cost_decided: 'Đã quyết định chi phí khẩn cấp',
   rejected: 'Đã từ chối báo cáo',
   duplicate: 'Đã đánh dấu báo cáo trùng',
@@ -346,6 +353,11 @@ function IncidentDetailBody({
     !detail.isFetching &&
     !detail.error &&
     ['Submitted', 'InProgress'].includes(incident.status);
+  const managedEmergency = incident?.severity === 'Emergency' && !!incident.emergencyResponseStatus;
+  const emergencyResponsePending = incident?.emergencyResponseStatus === 'PendingOwnerConfirmation';
+  const emergencyRepairAuthorized =
+    incident?.emergencyResponseStatus === 'Contained' &&
+    incident.emergencyResponseDecision === 'ConfirmAndRepair';
   const canConfirmNoOpenWork =
     !!works.data &&
     !works.isFetching &&
@@ -369,6 +381,9 @@ function IncidentDetailBody({
     evidenceEnabled,
   );
   const reportEvidence = evidence.data?.filter((item) => !item.workOrderId);
+  const emergencyResponseEvidence = evidence.data?.filter(
+    (item) => item.kind === 'EmergencyResponse' && !item.workOrderId,
+  );
   const emergency = useOwnerQuery<EmergencyAction[]>(
     ['incident-emergency', id],
     `${incidentRoot}/${id}/emergency-actions`,
@@ -387,6 +402,16 @@ function IncidentDetailBody({
   const action = useOwnerAction();
   const currentStaff = assignments.data?.staffId ?? undefined;
   const responsibleStaff = openWork?.assignedStaffId ?? currentStaff;
+  const pendingEmergencyCost =
+    incident?.severity === 'Emergency' &&
+    emergency.data?.some((entry) => entry.requestedCost != null && entry.costApproved == null);
+  const canCloseAfterEmergencyRepair =
+    managedEmergency &&
+    emergencyRepairAuthorized &&
+    incident?.emergencySafetyStatus === 'Safe' &&
+    !works.isFetching &&
+    (works.data?.totalCount ?? 0) > 0 &&
+    !openWork;
 
   function open(
     operation: string,
@@ -449,7 +474,10 @@ function IncidentDetailBody({
 
   const commands: WorkspaceAction[] = [];
   if (incident && editable) {
-    if (canConfirmNoOpenWork || (!openWork && !works.isFetching)) {
+    if (
+      (!managedEmergency || emergencyRepairAuthorized) &&
+      (canConfirmNoOpenWork || (!openWork && !works.isFetching))
+    ) {
       const staffUnavailable = !!assignments.error;
       const staffLoading = assignments.isFetching || !assignments.data;
       commands.push({
@@ -489,21 +517,23 @@ function IncidentDetailBody({
                 : undefined,
       });
       {
-        commands.push({
-          key: 'direct',
-          label: 'Owner xử lý trực tiếp',
-          perform: () =>
-            open('direct-completion', 'Xác nhận Owner xử lý trực tiếp', [
-              { name: 'actualCost', label: 'Chi phí thực tế (VND)', type: 'money' },
-              { name: 'result', label: 'Kết quả xử lý' },
-              ...(incident.assetId ? assetFields : []),
-            ]),
-          disabled:
-            !canConfirmNoOpenWork || evidence.isFetching || !evidence.data || !!evidence.error,
-          reason: !canConfirmNoOpenWork
-            ? 'Còn lệnh sửa chữa hoặc danh sách lệnh chưa được xác nhận.'
-            : 'Cần tải bằng chứng hiện có trước khi xác nhận xử lý trực tiếp.',
-        });
+        if (!managedEmergency) {
+          commands.push({
+            key: 'direct',
+            label: 'Owner xử lý trực tiếp',
+            perform: () =>
+              open('direct-completion', 'Xác nhận Owner xử lý trực tiếp', [
+                { name: 'actualCost', label: 'Chi phí thực tế (VND)', type: 'money' },
+                { name: 'result', label: 'Kết quả xử lý' },
+                ...(incident.assetId ? assetFields : []),
+              ]),
+            disabled:
+              !canConfirmNoOpenWork || evidence.isFetching || !evidence.data || !!evidence.error,
+            reason: !canConfirmNoOpenWork
+              ? 'Còn lệnh sửa chữa hoặc danh sách lệnh chưa được xác nhận.'
+              : 'Cần tải bằng chứng hiện có trước khi xác nhận xử lý trực tiếp.',
+          });
+        }
       }
     }
     if (incident.severity === 'Emergency') {
@@ -534,7 +564,72 @@ function IncidentDetailBody({
         reason: 'Đang tải ảnh ứng phó để bảo toàn danh sách bằng chứng.',
       });
     }
-    if (incident.status === 'Submitted') {
+    if (canCloseAfterEmergencyRepair) {
+      commands.push({
+        key: 'emergency-close-after-repair',
+        label: 'Đóng sự cố sau khi dừng sửa chữa',
+        perform: () => open('resolve', 'Đóng sự cố sau khi dừng lệnh sửa chữa', reasonFields),
+        disabled: !!pendingEmergencyCost,
+        reason: pendingEmergencyCost
+          ? 'Cần quyết định toàn bộ chi phí ứng phó trước khi đóng sự cố.'
+          : undefined,
+      });
+    }
+    if (emergencyResponsePending) {
+      const canCloseEmergency =
+        incident.emergencySafetyStatus === 'Safe' &&
+        incident.emergencyRepairRequired !== true &&
+        !pendingEmergencyCost;
+      const canConfirmRepair = incident.emergencySafetyStatus !== 'Uncontrolled';
+      commands.push(
+        {
+          key: 'emergency-confirm-close',
+          label: 'Xác nhận an toàn và đóng sự cố',
+          perform: () =>
+            open('emergency-response/decision', 'Xác nhận ứng phó và đóng sự cố', reasonFields, {
+              decision: 'ConfirmAndClose',
+            }),
+          disabled: !canCloseEmergency,
+          reason: pendingEmergencyCost
+            ? 'Cần quyết định toàn bộ chi phí ứng phó trước khi đóng sự cố.'
+            : incident.emergencySafetyStatus !== 'Safe'
+              ? 'Chỉ được đóng khi Staff xác nhận khu vực đã an toàn hoàn toàn.'
+              : incident.emergencyRepairRequired
+                ? 'Staff đã ghi nhận cần sửa chữa tiếp; hãy xác nhận và tạo lệnh sửa chữa.'
+                : undefined,
+        },
+        {
+          key: 'emergency-confirm-repair',
+          label: 'Xác nhận kiểm soát và tạo lệnh sửa chữa',
+          perform: () =>
+            open(
+              'emergency-response/decision',
+              'Xác nhận ứng phó và chuyển sửa chữa',
+              reasonFields,
+              { decision: 'ConfirmAndRepair' },
+            ),
+          disabled: !canConfirmRepair,
+          reason: 'Chưa thể chuyển sửa chữa khi Staff xác nhận nguy cơ vẫn chưa được kiểm soát.',
+        },
+        {
+          key: 'emergency-rework',
+          label: 'Yêu cầu Staff ứng phó lại',
+          perform: () =>
+            open(
+              'emergency-response/decision',
+              'Yêu cầu ứng phó khẩn cấp bổ sung',
+              emergencyReworkReasonFields,
+              {
+                decision: 'RequireRework',
+              },
+            ),
+        },
+      );
+    }
+    if (
+      incident.status === 'Submitted' &&
+      (!managedEmergency || incident.emergencyResponseStatus === 'AwaitingAcknowledgement')
+    ) {
       commands.push(
         {
           key: 'reject',
@@ -567,19 +662,20 @@ function IncidentDetailBody({
           perform: () => open('cancel', 'Hủy xử lý sự cố', reasonFields),
           destructive: true,
         },
-        {
-          key: 'resolve',
-          label: 'Đóng không cần sửa chữa',
-          perform: () => open('resolve', 'Đóng sự cố không cần sửa chữa', reasonFields),
-        },
+        ...(!managedEmergency
+          ? [
+              {
+                key: 'resolve',
+                label: 'Đóng không cần sửa chữa',
+                perform: () => open('resolve', 'Đóng sự cố không cần sửa chữa', reasonFields),
+              },
+            ]
+          : []),
       );
     }
   }
 
   const assignCommand = commands.find((entry) => entry.key === 'assign');
-  const pendingEmergencyCost =
-    incident?.severity === 'Emergency' &&
-    emergency.data?.some((entry) => entry.requestedCost != null && entry.costApproved == null);
   let primary: WorkspaceAction | undefined;
   if (editable && incident) {
     if (pendingEmergencyCost) {
@@ -593,6 +689,14 @@ function IncidentDetailBody({
           } else setTab('cost');
         },
       };
+    } else if (emergencyResponsePending) {
+      const preferred =
+        incident.emergencySafetyStatus === 'Uncontrolled'
+          ? 'emergency-rework'
+          : incident.emergencySafetyStatus === 'Safe' && incident.emergencyRepairRequired !== true
+            ? 'emergency-confirm-close'
+            : 'emergency-confirm-repair';
+      primary = commands.find((command) => command.key === preferred);
     } else if (openWork) {
       const workLabels: Record<string, string> = {
         Assigned: 'Xem lệnh đã giao',
@@ -609,6 +713,10 @@ function IncidentDetailBody({
             : workLabels[openWork.status] || 'Mở lệnh sửa chữa',
         perform: () => openRepair(openWork.id),
       };
+    } else if (managedEmergency && !emergencyRepairAuthorized) {
+      primary = undefined;
+    } else if (canCloseAfterEmergencyRepair) {
+      primary = commands.find((command) => command.key === 'emergency-close-after-repair');
     } else if (canConfirmNoOpenWork) {
       primary = commands.find((command) => command.key === 'assign');
     } else {
@@ -835,6 +943,122 @@ function IncidentDetailBody({
                 ? 'Đã cấu hình leo thang.'
                 : 'Chưa bật leo thang tự động.'}
             </Alert>
+          )}
+          {incident.severity === 'Emergency' && incident.emergencyResponseStatus && (
+            <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
+              <Stack spacing={1.5}>
+                <Stack
+                  direction={{ xs: 'column', sm: 'row' }}
+                  spacing={1}
+                  sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between' }}
+                >
+                  <SectionHeading
+                    title="Kết quả ứng phó khẩn cấp"
+                    detail={
+                      incident.emergencyResponseSubmittedAt
+                        ? `Staff gửi lúc ${formatInstant(incident.emergencyResponseSubmittedAt)}`
+                        : 'Theo dõi vòng đời ứng phó riêng với lệnh sửa chữa.'
+                    }
+                  />
+                  <Chip
+                    size="small"
+                    color={
+                      incident.emergencyResponseStatus === 'PendingOwnerConfirmation'
+                        ? 'warning'
+                        : incident.emergencyResponseStatus === 'Contained'
+                          ? 'success'
+                          : incident.emergencyResponseStatus === 'ReworkRequired'
+                            ? 'error'
+                            : 'info'
+                    }
+                    label={
+                      incident.emergencyResponseStatus === 'AwaitingAcknowledgement'
+                        ? 'Chờ Staff tiếp nhận'
+                        : incident.emergencyResponseStatus === 'Responding'
+                          ? 'Staff đang ứng phó'
+                          : incident.emergencyResponseStatus === 'PendingOwnerConfirmation'
+                            ? 'Chờ Owner xác nhận'
+                            : incident.emergencyResponseStatus === 'Contained'
+                              ? incident.emergencyResponseDecision === 'ConfirmAndRepair'
+                                ? 'Đã kiểm soát · Chuyển sửa chữa'
+                                : 'Đã kiểm soát và đóng'
+                              : 'Yêu cầu ứng phó lại'
+                    }
+                  />
+                </Stack>
+                {incident.emergencyResponseResult ? (
+                  <ReadValue label="Kết quả Staff báo cáo">
+                    {incident.emergencyResponseResult}
+                  </ReadValue>
+                ) : (
+                  <Typography variant="body2" color="text.secondary">
+                    {incident.emergencyResponseStatus === 'AwaitingAcknowledgement'
+                      ? 'Chưa có Staff xác nhận tiếp nhận.'
+                      : 'Staff chưa gửi kết quả hoàn tất ứng phó.'}
+                  </Typography>
+                )}
+                {incident.emergencySafetyStatus && (
+                  <ReadValue label="Tình trạng an toàn hiện tại">
+                    {incident.emergencySafetyStatus === 'Safe'
+                      ? 'Đã an toàn, không còn nguy cơ'
+                      : incident.emergencySafetyStatus === 'TemporarilyContained'
+                        ? 'Đã cô lập tạm thời'
+                        : 'Chưa kiểm soát được nguy cơ'}
+                  </ReadValue>
+                )}
+                {incident.emergencyRemainingRisk && (
+                  <ReadValue label="Nguy cơ còn tồn tại">
+                    {incident.emergencyRemainingRisk}
+                  </ReadValue>
+                )}
+                {incident.emergencyRepairRequired != null && (
+                  <ReadValue label="Đánh giá cần sửa chữa tiếp">
+                    {incident.emergencyRepairRequired ? 'Có' : 'Không'}
+                  </ReadValue>
+                )}
+                {incident.emergencyResponseDecisionNote && (
+                  <ReadValue label="Quyết định gần nhất của Owner">
+                    {incident.emergencyResponseDecisionNote}
+                  </ReadValue>
+                )}
+                {!!emergencyResponseEvidence?.length && (
+                  <Stack spacing={1}>
+                    <Typography variant="body2" sx={{ fontWeight: 650 }}>
+                      Ảnh minh chứng kết quả ứng phó ({emergencyResponseEvidence.length})
+                    </Typography>
+                    {emergencyResponseEvidence.map((item, index) => (
+                      <PrivateEvidenceViewer
+                        key={item.id}
+                        label={`ảnh kết quả ứng phó ${index + 1}`}
+                        filename={`su-co-emergency-response-${item.id}.${item.contentType === 'image/png' ? 'png' : 'jpg'}`}
+                        contentType={item.contentType}
+                        fetchBlob={(signal) =>
+                          action.request<Blob>(
+                            `${incidentRoot}/${id}/evidence/${item.id}`,
+                            { signal },
+                            'blob',
+                          )
+                        }
+                      />
+                    ))}
+                  </Stack>
+                )}
+                {emergencyResponsePending && editable && (
+                  <Alert severity="info" variant="outlined">
+                    Staff đã gửi kết quả. Owner cần xác nhận tình huống đã được kiểm soát, yêu cầu
+                    ứng phó lại hoặc chuyển sang sửa chữa.
+                  </Alert>
+                )}
+                {incident.emergencyResponseStatus === 'Contained' &&
+                  incident.emergencyResponseDecision === 'ConfirmAndRepair' &&
+                  editable && (
+                    <Alert severity="success" variant="outlined">
+                      Đã xác nhận kiểm soát nguy cơ. Hãy tạo lệnh sửa chữa riêng bên dưới để xử lý
+                      hư hỏng còn lại.
+                    </Alert>
+                  )}
+              </Stack>
+            </Paper>
           )}
           {incident.severity === 'Emergency' && editable && (
             <OwnerFeedback error={emergency.error} />

@@ -84,6 +84,15 @@ public sealed class WorkOrderRulesTests
         Assert.True(IncidentReport.CanResolve([WorkOrderStatus.Verified, WorkOrderStatus.Verified]));
     }
     [Fact]
+    public void RevokedWorkOrderIsNotEquivalentToOwnerCancelledWorkForAutomaticClosure()
+    {
+        var verified = new MaintenanceWorkOrder { Status = WorkOrderStatus.Verified };
+        var revoked = new MaintenanceWorkOrder { Status = WorkOrderStatus.Cancelled, ClosureKind = "Revoked" };
+        var cancelled = new MaintenanceWorkOrder { Status = WorkOrderStatus.Cancelled, ClosureKind = "Cancelled" };
+        Assert.False(IncidentReport.CanResolveWorkOrders([verified, revoked]));
+        Assert.True(IncidentReport.CanResolveWorkOrders([verified, cancelled]));
+    }
+    [Fact]
     public void FastRepairUsesPolicyEvidenceAndAlwaysRequiresVerification()
     {
         var work = new MaintenanceWorkOrder { EstimatedCost = 0 };
