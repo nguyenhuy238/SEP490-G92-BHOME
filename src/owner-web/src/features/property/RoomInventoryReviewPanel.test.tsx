@@ -186,7 +186,9 @@ it('allows Owner to confirm a matched room that only has previous Staff verifica
   expect(screen.queryByText('P.102')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Kiểm kê P.101' }));
   const dialog = within(screen.getByRole('dialog'));
-  expect(dialog.getAllByRole('checkbox', { name: 'Đã kiểm tra và đủ theo thiết lập · Ghế (P.101)' })[0]).toBeChecked();
+  expect(
+    dialog.getAllByRole('checkbox', { name: 'Đã kiểm tra và đủ theo thiết lập · Ghế (P.101)' })[0],
+  ).toBeChecked();
   expect(dialog.getByRole('button', { name: 'Xác nhận đã kiểm tra' })).toBeEnabled();
   fireEvent.click(dialog.getByRole('button', { name: 'Xác nhận đã kiểm tra' }));
   await waitFor(() => expect(writes).toHaveLength(1));

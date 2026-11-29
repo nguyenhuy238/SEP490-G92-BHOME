@@ -507,7 +507,9 @@ export function RoomInventoryReviewPanel({
           <MenuItem value="all">Tất cả phòng</MenuItem>
           {Object.entries(states)
             .filter(([key]) =>
-              ['NotChecked', 'PartiallyChecked', 'OwnerPending', 'Matched', 'NeedsReview'].includes(key),
+              ['NotChecked', 'PartiallyChecked', 'OwnerPending', 'Matched', 'NeedsReview'].includes(
+                key,
+              ),
             )
             .map(([key, state]) => (
               <MenuItem key={key} value={key}>
