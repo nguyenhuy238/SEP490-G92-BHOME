@@ -21,12 +21,17 @@ import type { MobileApi } from '../../../lib/api';
 const guidPattern = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 
 function monthKey(reading: TenantMeterReading) {
-  // Initial/Final readings may have no billing period. Display them in the
-  // month of the actual reading without inventing a billing period.
+  // Initial/Final readings may have no billing period.
   return (reading.billingPeriod ?? reading.readingDate).slice(0, 7);
 }
 
-function monthLabel(key: string) {
+function groupKey(reading: TenantMeterReading) {
+  const month = monthKey(reading);
+  return reading.purpose === 'Initial' ? `${month}:initial` : month;
+}
+
+function groupLabel(key: string) {
+  if (key.endsWith(':initial')) return 'Khởi tạo chỉ số công tơ';
   const [year, month] = key.split('-');
   return `Tháng ${month}/${year}`;
 }
@@ -34,7 +39,7 @@ function monthLabel(key: string) {
 function groupedByMonth(readings: TenantMeterReading[]) {
   const months = new Map<string, TenantMeterReading[]>();
   for (const reading of readings) {
-    const key = monthKey(reading);
+    const key = groupKey(reading);
     const rows = months.get(key) ?? [];
     rows.push(reading);
     months.set(key, rows);
@@ -82,53 +87,48 @@ function UtilityReading({ reading }: { reading: TenantMeterReading }) {
   const hasConsumption = reading.consumption !== null;
 
   return (
-    <View style={styles.reading} accessibilityLabel={`${label} phòng ${reading.roomNumber}`}>
-      <View style={styles.readingTitle}>
-        <Text variant="titleMedium" style={styles.utilityName}>
-          {label} · Phòng {reading.roomNumber}
-        </Text>
-        <Text variant="labelSmall" style={styles.unit}>
-          {unit}
-        </Text>
-      </View>
+    <View style={styles.reading} accessibilityLabel={label}>
+      <Text variant="titleMedium" style={styles.utilityName}>
+        {label}
+      </Text>
 
       <View style={styles.usageArea}>
-        <Text variant="titleLarge" style={[styles.usage, !hasConsumption && styles.unknownUsage]}>
-          Tiêu thụ:{' '}
-          {reading.consumption !== null
-            ? `${formatBillingDecimal(reading.consumption)} ${unit}`
-            : isBaseline
-              ? 'Chỉ số mốc'
-              : 'Chưa có chỉ số'}
+        <Text
+          variant="titleLarge"
+          style={[styles.usage, !isBaseline && !hasConsumption && styles.unknownUsage]}
+        >
+          {isBaseline
+            ? `Chỉ số khởi tạo: ${formatBillingDecimal(reading.confirmedValue)} ${unit}`
+            : `Tiêu thụ: ${reading.consumption !== null ? `${formatBillingDecimal(reading.consumption)} ${unit}` : 'Chưa có chỉ số'}`}
         </Text>
       </View>
 
-      <View style={styles.readingValues}>
-        <View style={styles.valueCell}>
-          <Text variant="labelSmall" style={styles.muted}>
-            Đầu kỳ
-          </Text>
-          <Text variant="bodyMedium" style={styles.readingValue}>
-            Chỉ số trước:{' '}
-            {reading.previousValue === null
-              ? 'Chưa có'
-              : formatBillingDecimal(reading.previousValue)}
-          </Text>
+      {!isBaseline && (
+        <View style={styles.readingValues}>
+          <View style={styles.valueCell}>
+            <Text variant="labelSmall" style={styles.muted}>
+              Chỉ số đầu kỳ
+            </Text>
+            <Text variant="bodyMedium" style={styles.readingValue}>
+              {reading.previousValue === null
+                ? 'Chưa có'
+                : `${formatBillingDecimal(reading.previousValue)} ${unit}`}
+            </Text>
+          </View>
+          <View style={styles.valueCell}>
+            <Text variant="labelSmall" style={styles.muted}>
+              Chỉ số cuối kỳ
+            </Text>
+            <Text variant="bodyMedium" style={styles.readingValue}>
+              {formatBillingDecimal(reading.confirmedValue)} {unit}
+            </Text>
+          </View>
         </View>
-        <View style={styles.valueCell}>
-          <Text variant="labelSmall" style={styles.muted}>
-            Cuối kỳ
-          </Text>
-          <Text variant="bodyMedium" style={styles.readingValue}>
-            Đã xác nhận: {formatBillingDecimal(reading.confirmedValue)}
-          </Text>
-        </View>
-      </View>
+      )}
 
       <View style={styles.details}>
         <Text variant="bodySmall" style={styles.muted}>
           Xác nhận lúc: {formatInstant(reading.confirmedAt)}
-          {reading.status === 'Corrected' ? ' · Đã hiệu chỉnh' : ''}
         </Text>
       </View>
       <TenantMeterReadingEvidence id={reading.id} label="Ảnh bằng chứng" />
@@ -191,13 +191,13 @@ export function TenantMeterHistoryScreen() {
         <Box key={group.key} style={styles.monthCard}>
           <TouchableRipple
             accessibilityRole="button"
-            accessibilityLabel={monthLabel(group.key)}
+            accessibilityLabel={groupLabel(group.key)}
             onPress={() => setSelectedMonth(group.key)}
           >
             <View style={styles.monthRow}>
               <Icon source="calendar-month-outline" size={22} color={c.blue} />
               <Text variant="titleMedium" style={styles.monthHeading}>
-                {monthLabel(group.key)}
+                {groupLabel(group.key)}
               </Text>
               <Icon source="chevron-right" size={24} color={c.muted} />
             </View>
@@ -207,7 +207,7 @@ export function TenantMeterHistoryScreen() {
       {selected && (
         <MonthDetails
           key={selected.key}
-          month={selected.key}
+          group={selected.key}
           readings={selected.readings}
           completeHistory={query.data!.totalCount <= query.data!.items.length}
           roomId={validRoomId}
@@ -231,18 +231,19 @@ export function TenantMeterHistoryScreen() {
 }
 
 function MonthDetails({
-  month,
+  group,
   readings,
   completeHistory,
   roomId,
   onClose,
 }: {
-  month: string;
+  group: string;
   readings: TenantMeterReading[];
   completeHistory: boolean;
   roomId?: string;
   onClose: () => void;
 }) {
+  const month = group.split(':')[0];
   const query = useWorkspaceQuery<TenantMeterReadingPage>(
     completeHistory
       ? null
@@ -251,14 +252,14 @@ function MonthDetails({
   );
   const entries = completeHistory
     ? readings
-    : query.data && groupedByMonth(query.data.items).find((group) => group.key === month)?.readings;
+    : query.data && groupedByMonth(query.data.items).find((entry) => entry.key === group)?.readings;
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
         <View style={styles.modalPanel} accessibilityViewIsModal>
           <View style={styles.modalHeader}>
             <Text variant="titleLarge" style={styles.monthHeading}>
-              {monthLabel(month)}
+              {groupLabel(group)}
             </Text>
             <Button onPress={onClose}>Đóng</Button>
           </View>
@@ -318,22 +319,7 @@ const styles = StyleSheet.create({
   utilityGroup: { gap: 16 },
   divider: { height: 1, backgroundColor: c.border },
   reading: { gap: 12 },
-  readingTitle: {
-    flexDirection: 'row',
-    gap: 8,
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-  },
   utilityName: { color: c.navy, flexShrink: 1 },
-  unit: {
-    color: c.blue,
-    backgroundColor: c.tint,
-    overflow: 'hidden',
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-  },
   usageArea: { gap: 3 },
   usage: { color: c.navy, fontVariant: ['tabular-nums'], flexShrink: 1 },
   unknownUsage: { color: c.muted },

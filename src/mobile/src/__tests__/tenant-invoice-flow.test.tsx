@@ -489,18 +489,22 @@ describe('Tenant Invoice, VietQR Payment & Notification Flow', () => {
     setApi(fetcher);
     render(<TenantMeterHistoryScreen />);
 
-    expect(await screen.findAllByText('Ngày đo: 01/11/2026 · Kỳ 2026-11')).toHaveLength(2);
-    expect(screen.getByText('Chỉ số trước: 1.000')).toBeTruthy();
-    expect(screen.getByText('Đã xác nhận: 1.120')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Tháng 11/2026' }));
+    expect(screen.getByText('1.000 kWh')).toBeTruthy();
+    expect(screen.getByText('1.120 kWh')).toBeTruthy();
     expect(screen.getByText('Tiêu thụ: 120 kWh')).toBeTruthy();
-    expect(screen.getByText('Chỉ số trước: 50')).toBeTruthy();
-    expect(screen.getByText('Đã xác nhận: 58')).toBeTruthy();
+    expect(screen.getByText('50 m³')).toBeTruthy();
+    expect(screen.getByText('58 m³')).toBeTruthy();
     expect(screen.getByText('Tiêu thụ: 8 m³')).toBeTruthy();
-    expect(screen.getByText('Chỉ số trước: Chưa có')).toBeTruthy();
-    expect(screen.getByText('Tiêu thụ: Chỉ số mốc')).toBeTruthy();
-
-    fireEvent.click(screen.getByText('Xem hóa đơn và thanh toán'));
-    expect(mocks.go).toHaveBeenCalledWith('billing-history');
+    expect(screen.queryByText('Chỉ số khởi tạo: 1.000 kWh')).toBeNull();
+    expect(screen.getAllByText('Chỉ số đầu kỳ')).toHaveLength(2);
+    expect(screen.getAllByText('Chỉ số cuối kỳ')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Khởi tạo chỉ số công tơ' }));
+    expect(screen.getByText('Chỉ số khởi tạo: 1.000 kWh')).toBeTruthy();
+    expect(screen.queryByText('Chỉ số đầu kỳ')).toBeNull();
+    expect(screen.queryByText('Chỉ số cuối kỳ')).toBeNull();
+    expect(screen.queryByText('Xem hóa đơn và thanh toán')).toBeNull();
   });
 
   it('Test 3: renders Draft Invoice with full charge breakdown (Rent, Electricity, Water, ServiceFee, Other) and hides VietQR payment', async () => {

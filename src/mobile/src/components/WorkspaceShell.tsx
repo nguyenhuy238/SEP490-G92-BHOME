@@ -281,14 +281,14 @@ export function WorkspaceShell({
               setLocationPickerOpen(true);
               return;
             }
-            go(preview ? homeScreen[role] : role === 'Owner' ? 'operations' : 'contract');
+            go(preview || tenant ? homeScreen[role] : role === 'Owner' ? 'operations' : 'contract');
           }}
           accessibilityRole="button"
           accessibilityLabel={
             staff && !preview
               ? 'Đổi cơ sở'
               : role === 'Tenant'
-                ? 'Xem hợp đồng của bạn'
+                ? 'Về trang chủ'
                 : 'Xem cơ sở được phép'
           }
           style={[ui.grow, lightWorkspace && styles.staffBrandAction]}

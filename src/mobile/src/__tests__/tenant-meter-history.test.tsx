@@ -154,12 +154,17 @@ it('uses confirmed-reading source before any Draft invoice and loads private evi
     load: loadTenantReadings,
   });
   expect(screen.getByText('Chỉ số điện nước theo tháng')).toBeTruthy();
-  expect(screen.queryByText('Đã xác nhận: 125,5')).toBeNull();
+  expect(screen.queryByText('125,5 kWh')).toBeNull();
   expect(screen.queryByText(/Số liệu đồng hồ/)).toBeNull();
   expect(screen.queryByRole('button', { name: 'Xem hóa đơn và thanh toán' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Tháng 11/2026' }));
   expect(screen.getByRole('dialog')).toBeTruthy();
-  expect(screen.getByText('Đã xác nhận: 125,5')).toBeTruthy();
+  expect(screen.getByText('Chỉ số đầu kỳ')).toBeTruthy();
+  expect(screen.getByText('100 kWh')).toBeTruthy();
+  expect(screen.getByText('Chỉ số cuối kỳ')).toBeTruthy();
+  expect(screen.getByText('125,5 kWh')).toBeTruthy();
+  expect(screen.queryByText(/Phòng S101/)).toBeNull();
+  expect(screen.queryByText(/^kWh$/)).toBeNull();
   expect(screen.getByText('Tiêu thụ: 25,5 kWh')).toBeTruthy();
   expect(screen.getByText(/Xác nhận lúc:/)).toBeTruthy();
   expect(state.request).not.toHaveBeenCalled();
@@ -191,6 +196,7 @@ it('groups periods newest first and distinguishes zero consumption from an absen
       previousValue: null,
       confirmedValue: '100',
       consumption: null,
+      status: 'Corrected',
     },
     {
       ...data.items[0]!,
@@ -213,15 +219,18 @@ it('groups periods newest first and distinguishes zero consumption from an absen
   render(<TenantMeterHistoryScreen />);
   expect(screen.getAllByText(/^Tháng \d{2}\/\d{4}$/).map((x) => x.textContent)).toEqual([
     'Tháng 11/2026',
-    'Tháng 10/2026',
   ]);
   fireEvent.click(screen.getByRole('button', { name: 'Tháng 11/2026' }));
   expect(screen.getByText('Tiêu thụ: 0 m³')).toBeTruthy();
   expect(screen.getByText('Tiêu thụ: 25,5 kWh')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Tháng 10/2026' }));
-  expect(screen.getByText('Tiêu thụ: Chỉ số mốc')).toBeTruthy();
-  expect(screen.getByText('Chỉ số trước: Chưa có')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Khởi tạo chỉ số công tơ' }));
+  expect(screen.getAllByText('Khởi tạo chỉ số công tơ')).toHaveLength(2);
+  expect(screen.getByText('Chỉ số khởi tạo: 100 kWh')).toBeTruthy();
+  expect(screen.queryByText(/Tiêu thụ:/)).toBeNull();
+  expect(screen.queryByText('Chỉ số đầu kỳ')).toBeNull();
+  expect(screen.queryByText('Chỉ số cuối kỳ')).toBeNull();
+  expect(screen.queryByText(/Đã hiệu chỉnh/)).toBeNull();
   expect(screen.getByText('Chưa có chỉ số')).toBeTruthy();
 });
 it('shows loading and error feedback without a misleading empty state', () => {

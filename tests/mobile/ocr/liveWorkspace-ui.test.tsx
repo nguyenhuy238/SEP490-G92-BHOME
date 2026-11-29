@@ -1956,11 +1956,14 @@ it('toggles each password independently and validates length before sending', as
     expect(field.getAttribute('type')).toBe('password');
   }
   fireEvent.change(current, { target: { value: 'Synthetic-Old!2026' } });
-  for (const value of ['Short!1', 'A'.repeat(1025)]) {
+  for (const [value, message] of [
+    ['Short!1', 'ít nhất 12 ký tự'],
+    ['A'.repeat(1025), 'vượt quá độ dài cho phép'],
+  ] as const) {
     fireEvent.change(password, { target: { value } });
     fireEvent.change(confirm, { target: { value } });
     fireEvent.click(screen.getByRole('button', { name: 'Đổi mật khẩu' }));
-    expect(screen.getByRole('alert').textContent).toContain('12 đến 1024');
+    expect(screen.getByRole('alert').textContent).toContain(message);
     expect(fetcher).not.toHaveBeenCalled();
   }
   fireEvent.click(screen.getByLabelText('Hiện mật khẩu hiện tại'));
@@ -2399,7 +2402,7 @@ it('shows confirmed readings and requests evidence only through Tenant-authorize
   setApi(fetcher);
   render(<TenantMeterHistoryScreen />);
   fireEvent.click(await screen.findByRole('button', { name: 'Tháng 11/2026' }));
-  await screen.findByText('Đã xác nhận: 125,5');
+  await screen.findByText('125,5 kWh');
   expect(screen.getByText('Tiêu thụ: 25,5 kWh')).toBeTruthy();
   expect(screen.queryByText(/999999/)).toBeNull();
   expect(fetcher.mock.calls.every(([url]) => String(url).includes('/tenant/meter-readings?'))).toBe(

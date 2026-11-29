@@ -22,13 +22,15 @@ export function AccountSecurityScreen() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const inputs = useRef<Record<string, unknown>>({});
   const rules = [
-    { label: 'Từ 12 đến 1024 ký tự', valid: password.length >= 12 && password.length <= 1024 },
-    { label: 'Chữ hoa', valid: /\p{Lu}/u.test(password) },
-    { label: 'Chữ thường', valid: /\p{Ll}/u.test(password) },
-    { label: 'Chữ số', valid: /\p{Nd}/u.test(password) },
-    { label: 'Ký tự đặc biệt', valid: /[^\p{L}\p{N}]/u.test(password) },
-    { label: 'Khác mật khẩu hiện tại', valid: password !== current },
+    { label: 'ít nhất 12 ký tự', valid: password.length >= 12 },
+    { label: 'chữ hoa', valid: /\p{Lu}/u.test(password) },
+    { label: 'chữ thường', valid: /\p{Ll}/u.test(password) },
+    { label: 'ký tự đặc biệt', valid: /[^\p{L}\p{N}]/u.test(password) },
+    { label: 'chữ số', valid: /\p{Nd}/u.test(password) },
+    { label: 'khác mật khẩu hiện tại', valid: password !== current },
+    { label: 'không vượt quá độ dài cho phép', valid: password.length <= 1024 },
   ];
+  const missingRules = rules.filter((rule) => !rule.valid).map((rule) => rule.label);
   function invalid(field: string, message: string) {
     setFieldErrors({ [field]: message });
     setError('');
@@ -85,7 +87,12 @@ export function AccountSecurityScreen() {
       return;
     }
     if (password.length < 12 || password.length > 1024) {
-      invalid('newPassword', 'Mật khẩu mới phải từ 12 đến 1024 ký tự.');
+      invalid(
+        'newPassword',
+        password.length < 12
+          ? 'Mật khẩu mới phải có ít nhất 12 ký tự.'
+          : 'Mật khẩu mới vượt quá độ dài cho phép.',
+      );
       return;
     }
     if (current === password) {
@@ -206,15 +213,10 @@ export function AccountSecurityScreen() {
             {fieldErrors.newPassword}
           </Text>
         )}
-        {!!password && (
-          <>
-            <Text variant="labelMedium">Yêu cầu mật khẩu mới</Text>
-            {rules.map((rule) => (
-              <Text key={rule.label} variant="bodySmall" style={rule.valid ? ui.green : ui.red}>
-                {rule.valid ? '✓' : '○'} {rule.label}
-              </Text>
-            ))}
-          </>
+        {!!password && missingRules.length > 0 && !fieldErrors.newPassword && (
+          <Text variant="bodySmall" style={ui.red}>
+            Cần: {missingRules.join(', ')}.
+          </Text>
         )}
         <TextInput
           ref={(target: unknown) => {

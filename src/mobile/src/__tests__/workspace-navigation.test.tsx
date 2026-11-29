@@ -800,6 +800,19 @@ it.each(
     expect(screen.getByText('Nội dung Tenant')).toBeTruthy();
   },
 );
+it('returns to Tenant home when the brand is pressed on a child screen', () => {
+  state.roles = ['Tenant'];
+  render(
+    <WorkspaceProvider>
+      <WorkspaceShell screen="tenant-meters">
+        <span>Nội dung Tenant</span>
+      </WorkspaceShell>
+    </WorkspaceProvider>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Về trang chủ' }));
+  expect(state.dismissTo).toHaveBeenCalledWith('/(tabs)/tenant-home');
+  expect(state.push).not.toHaveBeenCalled();
+});
 it.each(['MoveIn', 'MoveOut'])(
   'returns from the %s handover queue to Staff home instead of reopening an inspection',
   (tab) => {
