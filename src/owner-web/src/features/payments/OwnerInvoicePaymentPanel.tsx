@@ -811,6 +811,9 @@ export function ReconcileTransfer({
                   contentType={data.statementEvidence.contentType}
                   expectedSize={data.statementEvidence.length}
                   fetchBlob={(signal) => api.transferEvidence(data.id, signal)}
+                  fetchImageVariant={(signal, variant) =>
+                    api.transferEvidence(data.id, signal, variant)
+                  }
                   errorMessage={paymentError}
                 />
               </Stack>

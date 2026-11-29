@@ -38,11 +38,11 @@ internal sealed class TenantMeterReadingsRepository(BHomePersistenceContext db) 
             db.Set<InvoiceItem>().Any(line => line.MeterReadingId == reading.Id &&
                 db.Set<InvoiceRecipient>().Any(recipient => recipient.InvoiceId == line.InvoiceId && recipient.TenantUserId == actor)))
         select new ReadingRow { Reading = reading, Task = task, Meter = meter, Room = room, Evidence = evidence };
-    public async Task<TenantMeterReadingPage> ListAsync(Guid actor, int page, int size, Guid? room, DateOnly? period, CancellationToken t)
+    public async Task<TenantMeterReadingPage> ListAsync(Guid actor, int page, int size, Guid? room, DateOnly? period, CancellationToken t, DateOnly? readingMonth = null)
     {
         if (db is Compact24DbContext compact)
         {
-            var nativeQuery = from reading in NativeBillingMeterQueries.TenantVisible(compact, actor)
+            var nativeQuery = from reading in NativeBillingMeterQueries.TenantVisible(compact, actor, readingMonth)
                               join task in compact.Set<BHome.Domain.Billing.OperationalTask>().AsNoTracking() on reading.OperationalTaskId equals task.Id
                               join meter in compact.Set<BHome.Domain.Billing.Meter>().AsNoTracking() on reading.MeterId equals meter.Id
                               join nativeRoom in compact.Set<BHome.Domain.PropertyManagement.Room>().AsNoTracking() on meter.RoomId equals nativeRoom.Id
@@ -65,6 +65,12 @@ internal sealed class TenantMeterReadingsRepository(BHomePersistenceContext db) 
         var query = Visible(actor);
         if (room is { } roomId) query = query.Where(r => r.Room.Id == roomId);
         if (period is { } billingPeriod) query = query.Where(r => r.Task.BillingPeriod == billingPeriod);
+        if (readingMonth is { } month)
+        {
+            var through = new DateOnly(month.Year, month.Month, DateTime.DaysInMonth(month.Year, month.Month));
+            query = query.Where(r => (r.Task.BillingPeriod ?? r.Task.ReadingDate) >= month &&
+                (r.Task.BillingPeriod ?? r.Task.ReadingDate) <= through);
+        }
         var total = await query.CountAsync(t);
         var items = await query.OrderByDescending(r => r.Task.ReadingDate).ThenByDescending(r => r.Reading.ConfirmedAt).ThenBy(r => r.Reading.Id)
             .Skip((page - 1) * size).Take(size).Select(r => new TenantMeterReading(r.Reading.Id, r.Room.Id, r.Room.RoomNumber, r.Room.Location.Name,

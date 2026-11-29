@@ -287,6 +287,10 @@ describe('Guest public feedback', () => {
       ),
     );
     show();
+    expect(await screen.findByRole('img', { name: `${location.name} — ảnh 1` })).toHaveAttribute(
+      'src',
+      `/api/v1/public/locations/${id}/photos/0?variant=thumbnail`,
+    );
     fireEvent.error(await screen.findByRole('img', { name: `${location.name} — ảnh 1` }));
     expect(
       screen

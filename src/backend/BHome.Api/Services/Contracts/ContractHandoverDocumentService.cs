@@ -65,7 +65,7 @@ public sealed partial class ContractService
                 }
                 using var image = new MemoryStream();
                 await storage.CopyToAsync(recorded.EvidenceObjectKey, image, t);
-                if (image.Length > 5 * 1024 * 1024 || FileHash(image.ToArray()) != accepted.EvidenceHash)
+                if (image.Length > 5 * 1024 * 1024 || FileHash(image) != accepted.EvidenceHash)
                     throw ContractException.Conflict("handover_evidence_integrity_failed");
                 photos.Add(new(recorded.EvidenceId,
                     $"Chỉ số {(recorded.UtilityType == 0 ? "điện" : "nước")} lần đầu · " +
@@ -82,7 +82,7 @@ public sealed partial class ContractService
         // The staged unique object key also prevents an aborted attempt from overwriting committed bytes.
         await files.PutAsync(c.RoomId, fileRecord.ObjectKey, bytesPdf, fileRecord.ContentType, t);
         using var check = new MemoryStream(); await storage.CopyToAsync(fileRecord.ObjectKey, check, t);
-        if (check.Length != fileRecord.Length || FileHash(check.ToArray()) != fileRecord.FileHash) throw ContractException.Conflict("contract_document_integrity_failed");
+        if (check.Length != fileRecord.Length || FileHash(check) != fileRecord.FileHash) throw ContractException.Conflict("contract_document_integrity_failed");
         repository.Add(fileRecord); Audit("ContractHandoverDocumentStored", c.Id); return DocumentView(fileRecord);
     }
     public async Task<IReadOnlyList<ContractDocumentView>> HandoverDocumentsAsync(Guid id, CancellationToken t)

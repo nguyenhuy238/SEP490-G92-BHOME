@@ -120,6 +120,7 @@ public sealed record SigningRecoveryInput([Required, StringLength(200, MinimumLe
 public sealed record SignatureView(Guid Id, Guid SignerUserId, string Status, DateTimeOffset? SignedAt, string Method = "",
     DateTimeOffset? ExpiresAt = null, string? CertificateSubject = null, string? CertificateIssuer = null);
 public sealed record ContractOccupantView(Guid Id, string Label, bool Representative);
+public sealed record RoomOccupantView(Guid Id, string Label);
 public sealed record HoldingCustomerView(string FullName, string MaskedCitizenNumber);
 public sealed record ContractView(Guid Id, Guid RoomId, string Kind, string Status, DateOnly StartDate, DateOnly EndDate,
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal MonthlyRent, [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal RequiredDeposit, string Terms, Guid? PreviousContractId,
@@ -130,7 +131,8 @@ public sealed record ContractView(Guid Id, Guid RoomId, string Kind, string Stat
     DateTimeOffset? HoldingExpiresAt = null, short? ReservedCapacity = null, DateTimeOffset? ApprovedAt = null,
     DateTimeOffset? PriceLockedAt = null, string? PriceLockTrigger = null, Guid? ConvertedMainContractId = null,
     string SigningMode = "", string SnapshotHash = "", IReadOnlyList<HoldingPriceCharge>? AgreedCharges = null, bool InitialPaymentRequired = false,
-    bool OwnerOnlySandboxConfirmed = false, bool SandboxTenantSimulated = false, string? PaymentMode = null, HoldingCustomerView? HoldingCustomer = null);
+    bool OwnerOnlySandboxConfirmed = false, bool SandboxTenantSimulated = false, string? PaymentMode = null, HoldingCustomerView? HoldingCustomer = null,
+    IReadOnlyList<RoomOccupantView>? RoomOccupants = null);
 public sealed record ActivationReadiness(bool Ready, [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal VerifiedDeposit, [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal RemainingDeposit,
     IReadOnlyList<string> Blockers);
 public interface IAdministrativeContractReadiness
@@ -169,6 +171,7 @@ public sealed record ContractDocument(Guid ContractId, Guid RoomId, Guid OwnerSi
     // Server-derived rendering context; excluded from the persisted historical document/hash format.
     [JsonIgnore] public bool IsOperatingPolicyAmendment { get; init; }
     [JsonIgnore] public bool IsInternalResidentAcceptance { get; init; }
+    [JsonIgnore] public bool IsTestOnlyDownload { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<HoldingPriceCharge>? AgreedCharges { get; init; }
 }

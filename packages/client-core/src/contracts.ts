@@ -1,3 +1,4 @@
+import { imageVariantPath, type ImageVariant } from './privateImagePool';
 // D011/D012 REST contract. Amounts remain decimal strings throughout the clients.
 import {
   ApiError,
@@ -92,6 +93,7 @@ export interface ContractView {
   roomNumber?: string;
   locationName?: string;
   occupants?: { id: string; label: string; representative: boolean }[] | null;
+  roomOccupants?: { id: string; label: string }[] | null;
   holdingExpiresAt?: string | null;
   approvedAt?: string | null;
   priceLockedAt?: string | null;
@@ -1076,9 +1078,15 @@ export function contractClient(request: ContractRequest) {
       request<AssetChange[]>(`${root}/${id}/asset-changes`, { signal }),
     assetChangePreparation: (id: string, signal?: AbortSignal) =>
       request<AssetChangePreparation>(`${root}/${id}/asset-changes/preparation`, { signal }),
-    assetChangeEvidence: (id: string, eventId: string, evidenceId: string, signal?: AbortSignal) =>
+    assetChangeEvidence: (
+      id: string,
+      eventId: string,
+      evidenceId: string,
+      signal?: AbortSignal,
+      variant?: ImageVariant,
+    ) =>
       request<Blob>(
-        `${root}/${id}/asset-changes/${eventId}/evidence/${evidenceId}`,
+        imageVariantPath(`${root}/${id}/asset-changes/${eventId}/evidence/${evidenceId}`, variant),
         { signal },
         'blob',
       ),
@@ -1087,40 +1095,87 @@ export function contractClient(request: ContractRequest) {
       eventId: string,
       evidenceId: string,
       signal?: AbortSignal,
+      variant?: ImageVariant,
     ) =>
       request<Uint8Array>(
-        `${root}/${id}/asset-changes/${eventId}/evidence/${evidenceId}`,
+        imageVariantPath(`${root}/${id}/asset-changes/${eventId}/evidence/${evidenceId}`, variant),
         { signal },
         'bytes',
       ),
-    handoverEvidence: (id: string, fileId: string, signal?: AbortSignal) =>
-      request<Blob>(root + '/' + id + '/handover/evidence/' + fileId, { signal }, 'blob'),
-    handoverEvidenceBytes: (id: string, fileId: string, signal?: AbortSignal) =>
-      request<Uint8Array>(root + '/' + id + '/handover/evidence/' + fileId, { signal }, 'bytes'),
-    handoverMeterEvidence: (id: string, readingId: string, signal?: AbortSignal) =>
-      request<Blob>(root + '/' + id + '/handover/meter-evidence/' + readingId, { signal }, 'blob'),
+    handoverEvidence: (id: string, fileId: string, signal?: AbortSignal, variant?: ImageVariant) =>
+      request<Blob>(
+        imageVariantPath(root + '/' + id + '/handover/evidence/' + fileId, variant),
+        { signal },
+        'blob',
+      ),
+    handoverEvidenceBytes: (
+      id: string,
+      fileId: string,
+      signal?: AbortSignal,
+      variant?: ImageVariant,
+    ) =>
+      request<Uint8Array>(
+        imageVariantPath(root + '/' + id + '/handover/evidence/' + fileId, variant),
+        { signal },
+        'bytes',
+      ),
+    handoverMeterEvidence: (
+      id: string,
+      readingId: string,
+      signal?: AbortSignal,
+      variant?: ImageVariant,
+    ) =>
+      request<Blob>(
+        imageVariantPath(root + '/' + id + '/handover/meter-evidence/' + readingId, variant),
+        { signal },
+        'blob',
+      ),
     /** Final reading evidence is authorized against this contract, including Tenant access. */
-    moveOutMeterEvidence: (id: string, readingId: string, signal?: AbortSignal) =>
+    moveOutMeterEvidence: (
+      id: string,
+      readingId: string,
+      signal?: AbortSignal,
+      variant?: ImageVariant,
+    ) =>
       request<Blob>(
-        `${root}/${encodeURIComponent(id)}/move-out/meter-evidence/${encodeURIComponent(readingId)}`,
+        imageVariantPath(
+          `${root}/${encodeURIComponent(id)}/move-out/meter-evidence/${encodeURIComponent(readingId)}`,
+          variant,
+        ),
         { signal },
         'blob',
       ),
-    moveOutMeterEvidenceBytes: (id: string, readingId: string, signal?: AbortSignal) =>
+    moveOutMeterEvidenceBytes: (
+      id: string,
+      readingId: string,
+      signal?: AbortSignal,
+      variant?: ImageVariant,
+    ) =>
       request<Uint8Array>(
-        `${root}/${encodeURIComponent(id)}/move-out/meter-evidence/${encodeURIComponent(readingId)}`,
+        imageVariantPath(
+          `${root}/${encodeURIComponent(id)}/move-out/meter-evidence/${encodeURIComponent(readingId)}`,
+          variant,
+        ),
         { signal },
         'bytes',
       ),
-    readingEvidence: (readingId: string, signal?: AbortSignal) =>
+    readingEvidence: (readingId: string, signal?: AbortSignal, variant?: ImageVariant) =>
       request<Blob>(
-        `/api/v1/capture/readings/${encodeURIComponent(readingId)}/evidence`,
+        imageVariantPath(
+          `/api/v1/capture/readings/${encodeURIComponent(readingId)}/evidence`,
+          variant,
+        ),
         { signal },
         'blob',
       ),
-    handoverMeterEvidenceBytes: (id: string, readingId: string, signal?: AbortSignal) =>
+    handoverMeterEvidenceBytes: (
+      id: string,
+      readingId: string,
+      signal?: AbortSignal,
+      variant?: ImageVariant,
+    ) =>
       request<Uint8Array>(
-        root + '/' + id + '/handover/meter-evidence/' + readingId,
+        imageVariantPath(root + '/' + id + '/handover/meter-evidence/' + readingId, variant),
         { signal },
         'bytes',
       ),
@@ -1202,9 +1257,9 @@ export function contractClient(request: ContractRequest) {
         { signal, headers: { Accept: 'application/pdf' } },
         'blob',
       ),
-    evidence: (id: string, evidenceId: string, signal?: AbortSignal) =>
+    evidence: (id: string, evidenceId: string, signal?: AbortSignal, variant?: ImageVariant) =>
       request<Blob>(
-        `${root}/${id}/move-out/evidence/${evidenceId}`,
+        imageVariantPath(`${root}/${id}/move-out/evidence/${evidenceId}`, variant),
         { signal, headers: { Accept: 'application/octet-stream' } },
         'blob',
       ),
@@ -1214,9 +1269,9 @@ export function contractClient(request: ContractRequest) {
         { signal, headers: { Accept: 'application/pdf' } },
         'bytes',
       ),
-    evidenceBytes: (id: string, evidenceId: string, signal?: AbortSignal) =>
+    evidenceBytes: (id: string, evidenceId: string, signal?: AbortSignal, variant?: ImageVariant) =>
       request<Uint8Array>(
-        `${root}/${id}/move-out/evidence/${evidenceId}`,
+        imageVariantPath(`${root}/${id}/move-out/evidence/${evidenceId}`, variant),
         { signal, headers: { Accept: 'application/octet-stream' } },
         'bytes',
       ),
@@ -1406,6 +1461,11 @@ export const labels: Record<string, string> = {
   location_not_active: 'Location chưa hoạt động.',
   room_not_available: 'Phòng chưa sẵn sàng.',
   signed_terms_changed: 'Nội dung hợp đồng không khớp bản đã đưa đi ký.',
+  legacy_demo_snapshot_integrity_failed:
+    'Không thể xuất PDF thử nghiệm vì bản chụp hợp đồng đã lưu không khớp mã kiểm tra. Vui lòng liên hệ chủ trọ.',
+  signed_document_not_available: 'Chưa có PDF hợp đồng đã ký để tải xuống.',
+  signing_evidence_integrity_failed: 'Tài liệu ký không vượt qua kiểm tra tính toàn vẹn.',
+  sandbox_signing_not_available: 'Tài liệu thử nghiệm không khả dụng trong môi trường này.',
   contract_template_not_configured:
     'Chưa có mẫu PDF hợp đồng được phê duyệt. Liên hệ Owner để hoàn tất cấu hình trước khi ký.',
   contract_template_not_approved: 'Mẫu PDF hợp đồng chưa được phê duyệt cho môi trường này.',

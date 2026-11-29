@@ -163,11 +163,15 @@ public sealed partial class ContractService
 
     private async Task CopyVerifiedFile(ContractDocumentFile file, Stream output, CancellationToken t)
     {
-        using var buffer = new MemoryStream();
-        await storage.CopyToAsync(file.ObjectKey, buffer, t);
-        if (buffer.Length != file.Length || FileHash(buffer) != file.FileHash)
+        try
+        {
+            await BHome.Application.Storage.PrivateImageEvidence.CopyVerifiedAsync(storage, file.ObjectKey,
+                file.Length, file.FileHash, output, t, StringComparison.Ordinal);
+        }
+        catch (BHome.Application.Storage.PrivateImageIntegrityException)
+        {
             throw ContractException.Conflict("contract_document_integrity_failed");
-        buffer.Position = 0; await buffer.CopyToAsync(output, t);
+        }
     }
 
     public async Task<IReadOnlyList<ContractHistoryView>> HistoryAsync(Guid id, CancellationToken t)

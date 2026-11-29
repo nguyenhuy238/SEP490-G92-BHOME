@@ -162,6 +162,7 @@ export function ContractActionForm({
         ),
       )}
       <Checkbox.Item
+        mode="android"
         label="Tôi đã kiểm tra nội dung và xác nhận thao tác"
         disabled={busy}
         status={checked ? 'checked' : 'unchecked'}

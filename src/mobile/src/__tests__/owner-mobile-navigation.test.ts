@@ -21,8 +21,8 @@ it('offers four Owner monitoring tabs and preserves Staff/Tenant tabs', () => {
   ]);
   expect(tabs.Tenant.map(({ screen }) => screen)).toEqual([
     'tenant-home',
+    'tenant-room',
     'invoice',
-    'tenant-requests',
     'profile',
   ]);
 });

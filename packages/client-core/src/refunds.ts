@@ -1,3 +1,4 @@
+import { imageVariantPath, type ImageVariant } from './privateImagePool';
 import type { ContractRequest, DepositDeductionPlan } from './contracts';
 import type { Page } from './invoices';
 export interface TenantRefund {
@@ -90,6 +91,9 @@ export interface TenantRefundPetition {
   sourcePaymentId: string | null;
   sourceContractId: string | null;
   moveOutProposalId?: string | null;
+  recipientBankName?: string | null;
+  recipientAccountNumber?: string | null;
+  recipientAccountHolder?: string | null;
   createdAt: string;
   decidedAt: string | null;
   decisionReason: string | null;
@@ -111,6 +115,9 @@ export interface TenantRefundPetition {
 export interface TenantRefundPetitionInput {
   amount: string;
   reason: string;
+  recipientBankName: string;
+  recipientAccountNumber: string;
+  recipientAccountHolder: string;
   sourcePaymentId?: string | null;
   sourceContractId?: string | null;
   /** Server validates that this is the latest accepted move-out proposal and the amount matches. */
@@ -162,8 +169,8 @@ export function refundPetitionClient(request: ContractRequest) {
         body,
       });
     },
-    ownerEvidence: (id: string, signal?: AbortSignal) =>
-      request<Blob>(`${ownerRoot}/${id}/evidence`, { signal }, 'blob'),
+    ownerEvidence: (id: string, signal?: AbortSignal, variant?: ImageVariant) =>
+      request<Blob>(imageVariantPath(`${ownerRoot}/${id}/evidence`, variant), { signal }, 'blob'),
   };
 }
 export function refundClient(request: ContractRequest) {
@@ -219,8 +226,12 @@ export function refundClient(request: ContractRequest) {
         body,
       });
     },
-    evidence: (id: string, signal?: AbortSignal) =>
-      request<Blob>(`/api/v1/refund-requests/${id}/evidence`, { signal }, 'blob'),
+    evidence: (id: string, signal?: AbortSignal, variant?: ImageVariant) =>
+      request<Blob>(
+        imageVariantPath(`/api/v1/refund-requests/${id}/evidence`, variant),
+        { signal },
+        'blob',
+      ),
   };
 }
 export function refundError(error: unknown): string {

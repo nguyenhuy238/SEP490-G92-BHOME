@@ -670,6 +670,7 @@ export function MeterTaskScreen({
                   </Text>
                 )}
                 <Checkbox.Item
+                  mode="android"
                   label="Tôi đã đối chiếu ảnh và chỉ số"
                   status={checked ? 'checked' : 'unchecked'}
                   onPress={() => setChecked(!checked)}

@@ -411,6 +411,7 @@ function EvidencePhotos({
         {ids.map((evidenceId, position) => (
           <PrivateEvidenceViewer
             key={evidenceId}
+            imageScope={api}
             cacheKey={`moveout:${contractId}:${opening ? (fromDraft ? 'draft' : 'handover') : 'final'}:${evidenceId}`}
             label={`${opening ? 'Ảnh bàn giao' : 'Ảnh trả phòng'} · ${label} · ${position + 1}`}
             filename={`${opening ? 'ban-giao' : 'tra-phong'}-${position + 1}.jpg`}
@@ -424,6 +425,17 @@ function EvidencePhotos({
                     )
                   : api.handoverEvidence(contractId, evidenceId, signal)
                 : api.evidence(contractId, evidenceId, signal)
+            }
+            fetchImageVariant={(signal, variant) =>
+              opening
+                ? fromDraft
+                  ? api.transport<Blob>(
+                      `/api/v1/contracts/${encodeURIComponent(contractId)}/handover/draft/evidence/${encodeURIComponent(evidenceId)}?variant=${variant}`,
+                      { signal },
+                      'blob',
+                    )
+                  : api.handoverEvidence(contractId, evidenceId, signal, variant)
+                : api.evidence(contractId, evidenceId, signal, variant)
             }
             errorMessage={contractError}
             previewButtonLabel={ids.length === 1 ? 'Xem ảnh' : `Xem ảnh ${position + 1}`}
@@ -497,8 +509,12 @@ function MeterResults({ api, inspection }: { api: ContractClient; inspection: Fi
                   <PrivateEvidenceViewer
                     label={`Ảnh chốt công tơ ${meterLabel}`}
                     filename={name === 'electricity' ? 'cong-to-dien.jpg' : 'cong-to-nuoc.jpg'}
-                    cacheKey={`final-meter-reading:${reading.id}`}
+                    imageScope={api}
+                    cacheKey={`capture-reading:${reading.id}`}
                     fetchBlob={(signal) => api.readingEvidence(reading.id, signal)}
+                    fetchImageVariant={(signal, variant) =>
+                      api.readingEvidence(reading.id, signal, variant)
+                    }
                     errorMessage={contractError}
                     previewButtonLabel="Xem ảnh"
                     showDownload={false}
@@ -587,7 +603,12 @@ function WorkingInspectionDetails({
                   <PrivateEvidenceViewer
                     label={utility === 'electricity' ? 'Ảnh công tơ điện' : 'Ảnh công tơ nước'}
                     filename="chi-so-tra-phong.jpg"
+                    imageScope={api}
+                    cacheKey={'capture-reading:' + reading.id + ':' + reading.value}
                     fetchBlob={(signal) => api.readingEvidence(reading.id, signal)}
+                    fetchImageVariant={(signal, variant) =>
+                      api.readingEvidence(reading.id, signal, variant)
+                    }
                     errorMessage={contractError}
                     inlineThumbnail
                   />

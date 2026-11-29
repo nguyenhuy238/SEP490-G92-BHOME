@@ -147,6 +147,9 @@ function LegacyContractHandoverPanel({ api, id }: { api: ContractClient; id: str
                 label={`Ảnh bàn giao ${i + 1}`}
                 filename={`ban-giao-${i + 1}.jpg`}
                 fetchBlob={(signal) => api.handoverEvidence(sourceId, fileId, signal)}
+                fetchImageVariant={(signal, variant) =>
+                  api.handoverEvidence(sourceId, fileId, signal, variant)
+                }
                 errorMessage={contractError}
               />
             ))}
@@ -157,6 +160,9 @@ function LegacyContractHandoverPanel({ api, id }: { api: ContractClient; id: str
                   label={`${a.name} · Ảnh ${index + 1}`}
                   filename="tai-san.jpg"
                   fetchBlob={(signal) => api.handoverEvidence(sourceId, fileId, signal)}
+                  fetchImageVariant={(signal, variant) =>
+                    api.handoverEvidence(sourceId, fileId, signal, variant)
+                  }
                   errorMessage={contractError}
                 />
               )),
@@ -169,6 +175,9 @@ function LegacyContractHandoverPanel({ api, id }: { api: ContractClient; id: str
                   label={`Ảnh chỉ số ${i === 0 ? 'điện' : 'nước'}`}
                   filename={`chi-so-ban-giao-${i + 1}.jpg`}
                   fetchBlob={(signal) => api.handoverMeterEvidence(sourceId, reading.id, signal)}
+                  fetchImageVariant={(signal, variant) =>
+                    api.handoverMeterEvidence(sourceId, reading.id, signal, variant)
+                  }
                   errorMessage={contractError}
                 />
               ))}

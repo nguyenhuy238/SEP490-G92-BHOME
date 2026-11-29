@@ -95,6 +95,7 @@ public interface ITaskEvidenceFiles
     string Validate(byte[] content, int maximumBytes);
     Task PutAsync(Guid taskId, string key, byte[] content, string contentType, CancellationToken t);
     Task CopyAsync(string key, Stream output, CancellationToken t);
+    Task EnsureExistsAsync(string key, CancellationToken t) => CopyAsync(key, Stream.Null, t);
 }
 
 public interface IOperationalTaskRepository

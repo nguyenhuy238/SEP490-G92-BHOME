@@ -309,10 +309,6 @@ function ProfileEditForm({
         {!!validation.currentPassword && (
           <HelperText type="error">{validation.currentPassword}</HelperText>
         )}
-        <Text>
-          Số điện thoại là thông tin liên hệ; BHOME chưa có kênh xác minh SMS. Email mới cần được
-          xác nhận trước khi khôi phục mật khẩu.
-        </Text>
       </View>
       {!!error && (
         <View style={styles.card}>

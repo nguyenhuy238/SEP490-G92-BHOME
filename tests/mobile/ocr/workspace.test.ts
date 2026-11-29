@@ -21,7 +21,12 @@ describe('mobile workspace access boundaries', () => {
       'profile',
     ]);
     expect(tabs.Owner).toHaveLength(4);
-    expect(tabs.Tenant).toHaveLength(4);
+    expect(tabs.Tenant.map((tab) => tab.screen)).toEqual([
+      'tenant-home',
+      'tenant-room',
+      'invoice',
+      'profile',
+    ]);
   });
   it('limits the unavailable send-notification destination to Staff', () => {
     expect(canOpenScreen('Staff', 'send-notification')).toBe(true);

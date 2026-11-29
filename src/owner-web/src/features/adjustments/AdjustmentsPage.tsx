@@ -723,6 +723,7 @@ export function OwnerAdjustmentDetail({ id }: { id: string }) {
                 contentType={e.contentType}
                 expectedSize={e.length}
                 fetchBlob={(signal) => api.evidence(id, e.id, signal)}
+                fetchImageVariant={(signal, variant) => api.evidence(id, e.id, signal, variant)}
                 errorMessage={adjustmentError}
               />
             ))}

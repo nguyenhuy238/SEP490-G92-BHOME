@@ -37,11 +37,8 @@ public sealed class PaymentTransactionsController(PaymentService service) : Cont
     }
     [HttpGet("{id:guid}/evidence")]
     public async Task<IActionResult> StatementEvidence(Guid id, CancellationToken t)
-    {
-        using var bytes = new MemoryStream();
-        var type = await service.CopyStatementEvidenceAsync(id, bytes, t);
-        return File(bytes.ToArray(), type, type == "image/png" ? "sao-ke-ngan-hang.png" : "sao-ke-ngan-hang.jpg");
-    }
+        => await ImageDeliveryResult.BufferedAsync(this, (bytes, token) => service.CopyStatementEvidenceAsync(id, bytes, token),
+            type => type == "image/png" ? "sao-ke-ngan-hang.png" : "sao-ke-ngan-hang.jpg", t);
     public sealed class ManualBankTransferForm
     {
         [Required] public string Input { get; set; } = "";

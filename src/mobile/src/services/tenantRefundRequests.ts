@@ -35,6 +35,12 @@ export function refundRequestFormError(value: TenantRefundRequestInput): string 
     (value.moveOutProposalId && (!value.sourceContractId || value.sourcePaymentId))
   )
     return 'Yêu cầu hoàn cọc trả phòng phải gắn với đề xuất và đúng hợp đồng.';
+  if (!value.recipientBankName?.trim() || value.recipientBankName.trim().length > 150)
+    return 'Nhập tên ngân hàng nhận tiền.';
+  if (!value.recipientAccountHolder?.trim() || value.recipientAccountHolder.trim().length > 150)
+    return 'Nhập tên chủ tài khoản nhận tiền.';
+  if (!/^\d{1,34}$/.test(value.recipientAccountNumber?.trim() ?? ''))
+    return 'Nhập số tài khoản nhận tiền hợp lệ.';
   return '';
 }
 
@@ -81,6 +87,9 @@ export function parseTenantRefundRequest(value: unknown): TenantRefundRequest {
     !optionalId(value.sourcePaymentId) ||
     !optionalId(value.sourceContractId) ||
     (value.moveOutProposalId !== undefined && !optionalId(value.moveOutProposalId)) ||
+    (value.recipientBankName !== undefined && !optionalText(value.recipientBankName)) ||
+    (value.recipientAccountNumber !== undefined && !optionalText(value.recipientAccountNumber)) ||
+    (value.recipientAccountHolder !== undefined && !optionalText(value.recipientAccountHolder)) ||
     !instant(value.createdAt) ||
     !optionalInstant(value.decidedAt) ||
     !optionalInstant(value.executedAt) ||
@@ -101,6 +110,15 @@ export function parseTenantRefundRequest(value: unknown): TenantRefundRequest {
     sourcePaymentId: value.sourcePaymentId as string | null,
     sourceContractId: value.sourceContractId as string | null,
     moveOutProposalId: (value.moveOutProposalId ?? null) as string | null,
+    ...(value.recipientBankName !== undefined
+      ? { recipientBankName: value.recipientBankName as string | null }
+      : {}),
+    ...(value.recipientAccountNumber !== undefined
+      ? { recipientAccountNumber: value.recipientAccountNumber as string | null }
+      : {}),
+    ...(value.recipientAccountHolder !== undefined
+      ? { recipientAccountHolder: value.recipientAccountHolder as string | null }
+      : {}),
     createdAt: value.createdAt as string,
     decidedAt: value.decidedAt as string | null,
     decisionReason: value.decisionReason as string | null,
@@ -153,7 +171,13 @@ export async function createTenantRefundRequest(
   const error = refundRequestFormError(input);
   if (error) throw new Error(error);
   const response: unknown = await refundPetitionClient(api.request.bind(api)).create(
-    { ...input, reason: input.reason.trim() },
+    {
+      ...input,
+      reason: input.reason.trim(),
+      recipientBankName: input.recipientBankName.trim(),
+      recipientAccountNumber: input.recipientAccountNumber.trim(),
+      recipientAccountHolder: input.recipientAccountHolder.trim(),
+    },
     idempotencyKey,
   );
   return parseTenantRefundRequest(response);

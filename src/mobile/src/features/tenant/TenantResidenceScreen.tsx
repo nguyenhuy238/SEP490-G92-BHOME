@@ -172,6 +172,7 @@ function ResidenceRecord({
           </Button>
           {!record.error && !record.loading && (
             <Checkbox.Item
+              mode="android"
               label="Tôi đã đối chiếu dữ liệu mới"
               status="unchecked"
               onPress={record.acknowledge}
@@ -330,6 +331,7 @@ function ResidenceContent({
             <Text>Minh chứng này bao gồm những thành viên nào?</Text>
             {members.map((member) => (
               <Checkbox.Item
+                mode="android"
                 key={member.residentId}
                 label={member.residentLabel}
                 status={selectedMembers.includes(member.residentId) ? 'checked' : 'unchecked'}
@@ -387,6 +389,7 @@ function ResidenceContent({
               <>
                 <Text style={s.error}>Lưu thay đổi sẽ hủy xác nhận Owner hiện tại.</Text>
                 <Checkbox.Item
+                  mode="android"
                   label="Tôi đồng ý cập nhật và chờ Owner xác nhận lại"
                   status={resetConfirmed ? 'checked' : 'unchecked'}
                   disabled={disabled}

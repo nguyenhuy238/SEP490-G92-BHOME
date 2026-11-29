@@ -1,9 +1,7 @@
 import { Platform } from 'react-native';
 import type { ImagePickerAsset } from 'expo-image-picker';
-import {
-  residenceImageType,
-  residenceImageUri,
-} from '../../../../packages/client-core/src/residence';
+import { residenceImageType } from '../../../../packages/client-core/src/residence';
+import { createPrivatePhoto } from '../lib/privatePhotoThumbnails';
 
 export async function readResidencePhoto(asset: ImagePickerAsset) {
   if (asset.mimeType && !['image/jpeg', 'image/png'].includes(asset.mimeType))
@@ -26,7 +24,7 @@ export async function readResidencePhoto(asset: ImagePickerAsset) {
   }
   try {
     residenceImageType(bytes);
-    return { bytes, uri: residenceImageUri(bytes) };
+    return { bytes, ...(await createPrivatePhoto(bytes.slice(), new AbortController().signal)) };
   } catch (failure) {
     bytes.fill(0);
     throw failure;

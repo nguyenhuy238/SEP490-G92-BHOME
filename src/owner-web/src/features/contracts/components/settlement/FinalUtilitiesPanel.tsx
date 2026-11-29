@@ -120,6 +120,9 @@ export function FinalUtilitiesPanel({
                   label={`Ảnh mốc ${name.toLowerCase()}`}
                   filename={`moc-${row.utilityType.toLowerCase()}.jpg`}
                   fetchBlob={(signal) => api.readingEvidence(row.baseline!.readingId!, signal)}
+                  fetchImageVariant={(signal, variant) =>
+                    api.readingEvidence(row.baseline!.readingId!, signal, variant)
+                  }
                   errorMessage={contractError}
                 />
               )}
@@ -128,6 +131,9 @@ export function FinalUtilitiesPanel({
                   label={`Ảnh chốt ${name.toLowerCase()}`}
                   filename={`chot-${row.utilityType.toLowerCase()}.jpg`}
                   fetchBlob={(signal) => api.readingEvidence(row.final!.readingId!, signal)}
+                  fetchImageVariant={(signal, variant) =>
+                    api.readingEvidence(row.final!.readingId!, signal, variant)
+                  }
                   errorMessage={contractError}
                 />
               )}

@@ -182,9 +182,14 @@ export function operationalTasks(api: MobileApi) {
       api.request<TaskEvidence[]>(`${path(id)}/evidence`, { signal }),
     image: (id: string, evidenceId: string, signal?: AbortSignal) =>
       api.request<Blob>(`${path(id)}/evidence/${guid(evidenceId)}`, { signal }, 'blob'),
-    imageBytes: (id: string, evidenceId: string, signal?: AbortSignal) =>
+    imageBytes: (
+      id: string,
+      evidenceId: string,
+      signal?: AbortSignal,
+      variant?: 'thumbnail' | 'preview',
+    ) =>
       api.request<Uint8Array<ArrayBuffer>>(
-        `${path(id)}/evidence/${guid(evidenceId)}`,
+        `${path(id)}/evidence/${guid(evidenceId)}${variant ? '?variant=' + variant : ''}`,
         { signal },
         'bytes',
       ),

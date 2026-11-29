@@ -7,6 +7,7 @@ using BHome.Application.Contracts;
 using BHome.Application.Billing;
 using BHome.Application.Finance;
 using BHome.Application.PaymentsDebt.SePay;
+using BHome.Application.PropertyManagement;
 using BHome.Application.Storage;
 using BHome.Domain.Billing;
 using BHome.Domain.PaymentsDebt;
@@ -258,7 +259,7 @@ public sealed partial class ContractLifecycleApiTests
             // second refund outside the classified deposit ledger.
             var petitionPath = "/api/v1/tenant/refund-requests";
             var request = new TenantRefundPetitionInput(expectedAmount,
-                "Synthetic request for remaining move-out deposit", null, contractId, proposal.Id);
+                "Synthetic request for remaining move-out deposit", null, contractId, proposal.Id, "Test Bank", "000123456", "Test Recipient");
             var requestKey = Guid.NewGuid();
             var petition = await Success<TenantRefundPetitionView>(await Post(w.Tenant,
                 petitionPath, request, requestKey));
@@ -266,6 +267,15 @@ public sealed partial class ContractLifecycleApiTests
             Assert.Equal(proposal.Id, petition.MoveOutProposalId);
             Assert.Equal(contractId, petition.SourceContractId);
             Assert.Equal(expectedAmount, petition.Amount);
+            Assert.Equal("000123456", petition.RecipientAccountNumber);
+            Assert.Equal("Test Bank", petition.RecipientBankName);
+            Assert.Equal("Test Recipient", petition.RecipientAccountHolder);
+            var ownerPetitions = await w.Owner.Client.GetFromJsonAsync<PagedResult<TenantRefundPetitionView>>(
+                "/api/v1/owner/tenant-refund-requests?page=1&pageSize=20");
+            var ownerPetition = Assert.Single(ownerPetitions!.Items, row => row.Id == petition.Id);
+            Assert.Equal("Test Bank", ownerPetition.RecipientBankName);
+            Assert.Equal("000123456", ownerPetition.RecipientAccountNumber);
+            Assert.Equal("Test Recipient", ownerPetition.RecipientAccountHolder);
             Assert.Equal(petition.Id, (await Success<TenantRefundPetitionView>(await Post(w.Tenant,
                 petitionPath, request, requestKey))).Id);
             Assert.Equal(HttpStatusCode.Conflict, (await Post(w.Tenant, petitionPath,

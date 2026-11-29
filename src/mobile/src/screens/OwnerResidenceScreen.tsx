@@ -1,11 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { usePrivatePhoto } from '../lib/usePrivatePhoto';
+import React, { useMemo, useState } from 'react';
 import { Image } from 'react-native';
 import { Checkbox, Text } from 'react-native-paper';
 import { useLocalSearchParams } from 'expo-router';
 import {
   residenceClient,
   residenceError,
-  residenceImageUri,
   residenceStatus,
   residenceAlert,
   residenceKey,
@@ -181,31 +181,20 @@ function OwnerResidenceRecord({
     task = record.task;
   const [note, setNote] = useState(''),
     [checked, setChecked] = useState(false);
-  const [photo, setPhoto] = useState<{ task: typeof task; uri: string } | null>(null),
-    [photoError, setPhotoError] = useState('');
-  const uri = photo?.task === task ? photo.uri : '';
-  useEffect(() => {
-    if (!task?.hasEvidence) return;
-    const controller = new AbortController();
-    void service.image(task, controller.signal).then(
-      (bytes) => {
-        try {
-          if (!controller.signal.aborted) {
-            setPhoto({ task, uri: residenceImageUri(bytes) });
-            setPhotoError('');
-          }
-        } catch {
-          if (!controller.signal.aborted) setPhotoError('Không đọc được ảnh minh chứng.');
-        } finally {
-          bytes.fill(0);
-        }
-      },
-      (error) => {
-        if (!controller.signal.aborted) setPhotoError(residenceError(error));
-      },
-    );
-    return () => controller.abort();
-  }, [service, task, record.revision]);
+  const imageKey = [
+    'residence',
+    task?.contractId,
+    task?.residentId,
+    task?.reference ?? task?.resultAt,
+    record.revision,
+  ].join(':');
+  const photo = usePrivatePhoto(
+    api ?? service,
+    task?.hasEvidence ? imageKey + ':preview' : null,
+    (signal) => service.image(task!, signal, 'preview'),
+  );
+  const uri = photo.uri;
+  const photoError = photo.error ? residenceError(photo.error) : '';
   async function confirm() {
     if (
       !task ||
@@ -299,6 +288,7 @@ function OwnerResidenceRecord({
                 }}
               />
               <Checkbox.Item
+                mode="android"
                 label="Tôi đã kiểm tra kết quả và minh chứng"
                 status={checked ? 'checked' : 'unchecked'}
                 disabled={record.busy || record.loading || !uri}

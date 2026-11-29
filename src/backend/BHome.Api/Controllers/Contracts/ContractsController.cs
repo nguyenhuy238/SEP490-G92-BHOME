@@ -157,7 +157,7 @@ public sealed class ContractsController(ContractService service, ContractExpiryS
     { var pdf = await service.HandoverDraftPdfAsync(id, t); return File(pdf, "application/pdf", "bien-ban-ban-giao-draft.pdf"); }
     [HttpGet("{id:guid}/handover/draft/evidence/{fileId:guid}")]
     public async Task<IActionResult> HandoverDraftEvidence(Guid id, Guid fileId, CancellationToken t)
-    { var file = new MemoryStream(); await service.CopyHandoverDraftEvidenceAsync(id, fileId, file, t); file.Position = 0; return File(file, "application/octet-stream", "anh-bang-chung-ban-giao"); }
+    => await ImageDeliveryResult.BufferedAsync(this, async (file, token) => { await service.CopyHandoverDraftEvidenceAsync(id, fileId, file, token); return "application/octet-stream"; }, _ => "anh-bang-chung-ban-giao", t);
     [HttpPost("{id:guid}/handover/draft"), Authorize(Roles = Roles.Staff)]
     public Task<HandoverDraftView> SaveHandoverDraft(Guid id, HandoverDraftWrite input, CancellationToken t)
         => service.SaveHandoverDraftAsync(id, input, Key(), t);
@@ -208,7 +208,7 @@ public sealed class ContractsController(ContractService service, ContractExpiryS
     public Task<AssetChangeView> AssetChangeConfirmation(Guid id, Guid eventId, InspectionTenantFeedback x, CancellationToken t) => service.ConfirmAssetChangeAsync(id, eventId, x, Key(), t);
     [HttpGet("{id:guid}/asset-changes/{eventId:guid}/evidence/{evidenceId:guid}")]
     public async Task<IActionResult> AssetChangeEvidence(Guid id, Guid eventId, Guid evidenceId, CancellationToken t)
-    { var buffer = new MemoryStream(); await service.CopyAssetChangeEvidenceAsync(id, eventId, evidenceId, buffer, t); buffer.Position = 0; return File(buffer, "application/octet-stream"); }
+    => await ImageDeliveryResult.BufferedAsync(this, async (file, token) => { await service.CopyAssetChangeEvidenceAsync(id, eventId, evidenceId, file, token); return "application/octet-stream"; }, null, t);
     [HttpGet("{id:guid}/handover/documents")]
     public Task<IReadOnlyList<ContractDocumentView>> HandoverDocuments(Guid id, CancellationToken t) => service.HandoverDocumentsAsync(id, t);
     [HttpGet("{id:guid}/handover/documents/{documentId:guid}")]
@@ -224,10 +224,10 @@ public sealed class ContractsController(ContractService service, ContractExpiryS
     public Task<ContractId> UploadHandover(Guid id, CancellationToken t) => service.UploadHandoverEvidenceAsync(id, Request.Body, t);
     [HttpGet("{id:guid}/handover/evidence/{fileId:guid}")]
     public async Task<IActionResult> HandoverFile(Guid id, Guid fileId, CancellationToken t)
-    { var buffer = new MemoryStream(); await service.CopyHandoverEvidenceAsync(id, fileId, buffer, t); buffer.Position = 0; return File(buffer, "application/octet-stream", "bang-chung-ban-giao"); }
+    => await ImageDeliveryResult.BufferedAsync(this, async (file, token) => { await service.CopyHandoverEvidenceAsync(id, fileId, file, token); return "application/octet-stream"; }, _ => "bang-chung-ban-giao", t);
     [HttpGet("{id:guid}/handover/meter-evidence/{readingId:guid}")]
     public async Task<IActionResult> HandoverMeterFile(Guid id, Guid readingId, CancellationToken t)
-    { var buffer = new MemoryStream(); await service.CopyHandoverMeterEvidenceAsync(id, readingId, buffer, t); buffer.Position = 0; return File(buffer, "application/octet-stream", "chi-so-ban-giao"); }
+    => await ImageDeliveryResult.BufferedAsync(this, async (file, token) => { await service.CopyHandoverMeterEvidenceAsync(id, readingId, file, token); return "application/octet-stream"; }, _ => "chi-so-ban-giao", t);
     [HttpPost("{id:guid}/renewal-cancellation"), Authorize(Roles = Roles.Owner)]
     public Task<ContractView> CancelRenewal(Guid id, CancellationToken t) => service.CancelRenewalAsync(id, Key(), t);
     [HttpPost("{id:guid}/termination-requests"), Authorize(Roles = Roles.Tenant)]
@@ -264,18 +264,13 @@ public sealed class ContractsController(ContractService service, ContractExpiryS
     public Task<ContractId> UploadEvidence(Guid id, CancellationToken t) => service.UploadInspectionEvidenceAsync(id, Request.Body, t);
     [HttpGet("{id:guid}/move-out/evidence/{evidenceId:guid}")]
     public async Task<IActionResult> Evidence(Guid id, Guid evidenceId, CancellationToken t)
-    { var buffer = new MemoryStream(); await service.CopyInspectionEvidenceAsync(id, evidenceId, buffer, t); buffer.Position = 0; return File(buffer, "application/octet-stream", "bang-chung-kiem-tra"); }
+    => await ImageDeliveryResult.BufferedAsync(this, async (file, token) => { await service.CopyInspectionEvidenceAsync(id, evidenceId, file, token); return "application/octet-stream"; }, _ => "bang-chung-kiem-tra", t);
     // Tenant cannot use /capture/readings/{id}/evidence: it is Owner/Staff-only.
     // This private route checks both the contract entitlement and the exact
     // submitted Final inspection before reading any object from storage.
     [HttpGet("{id:guid}/move-out/meter-evidence/{readingId:guid}")]
     public async Task<IActionResult> MoveOutMeterEvidence(Guid id, Guid readingId, CancellationToken t)
-    {
-        var buffer = new MemoryStream();
-        await service.CopyMoveOutFinalMeterEvidenceAsync(id, readingId, buffer, t);
-        buffer.Position = 0;
-        return File(buffer, "application/octet-stream");
-    }
+    => await ImageDeliveryResult.BufferedAsync(this, async (file, token) => { await service.CopyMoveOutFinalMeterEvidenceAsync(id, readingId, file, token); return "application/octet-stream"; }, null, t);
     [HttpPost("{id:guid}/move-out/settlement"), Authorize(Roles = Roles.Owner)]
     public Task<MoveOutView> Settle(Guid id, SettlementInput x, CancellationToken t) => service.SettleAsync(id, x, Key(), t);
     [HttpGet("{id:guid}/move-out/settlement-history"), Authorize(Roles = Roles.Owner + "," + Roles.Tenant)]

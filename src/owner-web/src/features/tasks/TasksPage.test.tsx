@@ -646,7 +646,16 @@ it('downloads private thumbnails, opens an image dialog and revokes object URLs'
   const create = vi.fn(() => 'blob:synthetic'),
     revoke = vi.fn();
   vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: create, revokeObjectURL: revoke }));
-  mocks.request.mockResolvedValue(new Blob(['synthetic'], { type: 'image/png' }));
+  const original = new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1])], {
+    type: 'image/png',
+  });
+  const derived = new Blob([new Uint8Array([255, 216, 255, 217])], { type: 'image/jpeg' });
+  const path = '/api/v1/operational-tasks/task/evidence/evidence';
+  mocks.request.mockImplementation(async (url: string) => {
+    if (url === path) return original;
+    if (url === path + '?variant=thumbnail' || url === path + '?variant=preview') return derived;
+    throw new Error('Unexpected evidence endpoint');
+  });
   const view = render(
     <TaskEvidenceGallery
       taskId="task"
@@ -662,19 +671,31 @@ it('downloads private thumbnails, opens an image dialog and revokes object URLs'
     />,
   );
   const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
-  fireEvent.click(await screen.findByRole('button', { name: 'Tải xuống ảnh 1' }));
-  expect(anchorClick).toHaveBeenCalledOnce();
-  anchorClick.mockRestore();
-  fireEvent.click(await screen.findByRole('button', { name: 'Xem ảnh bằng chứng 1' }));
-  expect(screen.getByRole('img', { name: 'Bằng chứng 1 phóng lớn' })).toHaveAttribute(
-    'src',
-    'blob:synthetic',
+  await screen.findByRole('img', { name: 'Bằng chứng 1' });
+  expect(mocks.request).toHaveBeenCalledExactlyOnceWith(
+    path + '?variant=thumbnail',
+    { signal: expect.any(AbortSignal) },
+    'blob',
   );
+  fireEvent.click(await screen.findByRole('button', { name: 'Tải xuống Bằng chứng 1' }));
+  await waitFor(() => expect(anchorClick).toHaveBeenCalledOnce());
+  expect(create).toHaveBeenLastCalledWith(original);
+  anchorClick.mockRestore();
+  fireEvent.click(await screen.findByRole('button', { name: 'Xem Bằng chứng 1' }));
+  expect(
+    await within(screen.getByRole('dialog')).findByRole('img', { name: 'Bằng chứng 1' }),
+  ).toHaveAttribute('src', 'blob:synthetic');
   expect(mocks.request).toHaveBeenCalledWith(
     '/api/v1/operational-tasks/task/evidence/evidence',
     expect.objectContaining({ signal: expect.anything() }),
     'blob',
   );
+  expect(mocks.request).toHaveBeenCalledWith(
+    path + '?variant=preview',
+    { signal: expect.any(AbortSignal) },
+    'blob',
+  );
+  expect(mocks.request).toHaveBeenCalledTimes(3);
   view.unmount();
   expect(revoke).toHaveBeenCalledWith('blob:synthetic');
   vi.unstubAllGlobals();
@@ -696,8 +717,20 @@ it('shows evidence download failure with retry', async () => {
       ]}
     />,
   );
-  expect(await screen.findByRole('button', { name: 'Tải lại ảnh 1' })).toBeInTheDocument();
+  const retry = await screen.findByRole('button', { name: 'Tải lại ảnh' });
   expect(screen.queryByRole('img')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Xem Bằng chứng 1' })).toBeDisabled();
+  mocks.request.mockResolvedValue(
+    new Blob([new Uint8Array([255, 216, 255, 217])], { type: 'image/jpeg' }),
+  );
+  fireEvent.click(retry);
+  expect(await screen.findByRole('img', { name: 'Bằng chứng 1' })).toBeInTheDocument();
+  expect(mocks.request).toHaveBeenCalledTimes(2);
+  expect(mocks.request).toHaveBeenLastCalledWith(
+    '/api/v1/operational-tasks/task/evidence/evidence?variant=thumbnail',
+    { signal: expect.any(AbortSignal) },
+    'blob',
+  );
 });
 
 it('does not expose generic mutations for meter tasks or invalid states', () => {

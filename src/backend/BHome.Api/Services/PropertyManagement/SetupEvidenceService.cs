@@ -22,9 +22,14 @@ public sealed class SetupEvidenceService(ISetupWorkspaceStore store, ICurrentUse
     }
     public async Task<string> CopyAsync(Guid location, Guid id, Stream output, CancellationToken t)
     {
+        var source = await EvidenceSourceAsync(location, id, t);
+        await source.CopyAsync(output, t); return source.ContentType;
+    }
+    public async Task<AuthorizedImageSource> EvidenceSourceAsync(Guid location, Guid id, CancellationToken t)
+    {
         await Scope(location, false, t); var doc = await Document(id, "Evidence", false, t);
         if (doc.LocationId != location) throw new PropertyException(404, "resource_not_found");
-        await storage.CopyToAsync(doc.Data.GetProperty("objectKey").GetString()!, output, t);
-        return doc.Data.GetProperty("contentType").GetString()!;
+        var key = doc.Data.GetProperty("objectKey").GetString()!;
+        return new(key, doc.Data.GetProperty("contentType").GetString()!, (output, token) => storage.CopyToAsync(key, output, token));
     }
 }

@@ -54,6 +54,23 @@ import { WorkspaceFooterContext } from './WorkspaceFooter';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const brandMark = require('../../assets/bhome-mark.png');
 
+const tenantPageTitles: Partial<Record<WorkspaceScreen, string>> = {
+  contract: 'Hợp đồng & Vòng đời',
+  signing: 'Hợp đồng',
+  checklist: 'Bàn giao phòng',
+  'contract-request': 'Yêu cầu hợp đồng',
+  'tenant-handovers': 'Bàn giao / Chấm dứt hợp đồng',
+  'tenant-features': 'Tất cả chức năng',
+  'tenant-meters': 'Chỉ số điện nước theo tháng',
+  'refund-history': 'Yêu cầu hoàn tiền đã gửi',
+  'incident-history': 'Báo cáo sự cố đã gửi',
+  'incident-detail': 'Chi tiết báo cáo sự cố',
+  'incident-inbox': 'Thông báo sự cố và bảo trì',
+  security: 'Đổi mật khẩu',
+  preferences: 'Tùy chọn thông báo',
+  'tenant-requests': 'Yêu cầu của tôi',
+};
+
 function StaffLocationSubtitle() {
   const { staffLocationId, staffLocations, staffLocationsLoading, staffLocationsError } =
     useWorkspace();
@@ -181,6 +198,12 @@ export function WorkspaceShell({
   const compactMeter = staff && screen === 'meter-reading' && !preview;
   const staffIncidentList = staff && screen === 'staff-incidents' && !preview;
   const tenantRoom = role === 'Tenant' && screen === 'tenant-room' && !preview;
+  const tenantPageTitle =
+    screen === 'security'
+      ? 'Đổi mật khẩu'
+      : tenant && !preview
+        ? tenantPageTitles[screen]
+        : undefined;
   const tenantResidence = role === 'Tenant' && screen === 'residence' && !preview;
   const tenantLedger = role === 'Tenant' && screen === 'billing-history' && !preview;
   const tenantIncidentForm = role === 'Tenant' && screen === 'incidents';
@@ -258,14 +281,14 @@ export function WorkspaceShell({
               setLocationPickerOpen(true);
               return;
             }
-            go(preview ? homeScreen[role] : role === 'Owner' ? 'operations' : 'contract');
+            go(preview || tenant ? homeScreen[role] : role === 'Owner' ? 'operations' : 'contract');
           }}
           accessibilityRole="button"
           accessibilityLabel={
             staff && !preview
               ? 'Đổi cơ sở'
               : role === 'Tenant'
-                ? 'Xem hợp đồng của bạn'
+                ? 'Về trang chủ'
                 : 'Xem cơ sở được phép'
           }
           style={[ui.grow, lightWorkspace && styles.staffBrandAction]}
@@ -345,7 +368,7 @@ export function WorkspaceShell({
           {preview && <Badge size={8} style={styles.badge} />}
           {!preview && <NotificationBadge />}
         </View>
-        {lightWorkspace && (
+        {staff && (
           <IconButton
             icon="account-circle-outline"
             iconColor={s.navy}
@@ -479,6 +502,7 @@ export function WorkspaceShell({
               !staffInspection &&
               (profileEdit ||
                 (owner && !visibleTabs.some((tab) => tab.screen === screen)) ||
+                tenantRoom ||
                 tenantInvoice ||
                 (staff && !['staff-home', 'profile'].includes(screen) && !inlineHeaderVisible) ||
                 (role === 'Tenant' && !visibleTabs.some((tab) => tab.screen === screen)) ||
@@ -499,6 +523,8 @@ export function WorkspaceShell({
                       compactTasks ||
                       compactMeter ||
                       staffIncidentList ||
+                      tenantRoom ||
+                      tenantPageTitle ||
                       tenantResidence ||
                       tenantInvoice ||
                       tenantFeatures ||
@@ -513,6 +539,8 @@ export function WorkspaceShell({
                       compactTasks ||
                       compactMeter ||
                       staffIncidentList ||
+                      tenantRoom ||
+                      tenantPageTitle ||
                       tenantResidence ||
                       tenantInvoice ||
                       tenantFeatures ||
@@ -528,32 +556,36 @@ export function WorkspaceShell({
                   >
                     {profileEdit
                       ? 'Chỉnh sửa hồ sơ'
-                      : tenantResidence
-                        ? 'Đăng ký tạm trú'
-                        : tenantHandovers
-                          ? 'Bàn giao / Chấm dứt hợp đồng'
-                          : tenantFeatures
-                            ? 'Tất cả chức năng'
-                            : tenantInvoice
-                              ? (headerAction?.title ?? 'Hóa đơn của tôi')
-                              : staffIncidentList
-                                ? (headerAction?.title ?? 'Báo cáo sự cố')
-                                : compactTasks
-                                  ? compactTaskDetail || screen === 'maintenance-detail'
-                                    ? 'Chi tiết công việc'
-                                    : screen === 'staff-handovers'
-                                      ? 'Bàn giao / Trả phòng'
-                                      : (headerAction?.title ?? 'Công việc vận hành')
-                                  : compactContracts
-                                    ? (headerAction?.title ?? 'Hợp đồng')
-                                    : compactMeter
-                                      ? 'Ghi chỉ số điện nước'
-                                      : (headerAction?.title ?? 'Quay lại')}
+                      : tenantRoom
+                        ? 'Phòng của tôi'
+                        : tenantResidence
+                          ? 'Đăng ký tạm trú'
+                          : tenantHandovers
+                            ? 'Bàn giao / Chấm dứt hợp đồng'
+                            : tenantFeatures
+                              ? 'Tất cả chức năng'
+                              : tenantInvoice
+                                ? (headerAction?.title ?? 'Hóa đơn của tôi')
+                                : staffIncidentList
+                                  ? (headerAction?.title ?? 'Báo cáo sự cố')
+                                  : compactTasks
+                                    ? compactTaskDetail || screen === 'maintenance-detail'
+                                      ? 'Chi tiết công việc'
+                                      : screen === 'staff-handovers'
+                                        ? 'Bàn giao / Trả phòng'
+                                        : (headerAction?.title ?? 'Công việc vận hành')
+                                    : compactContracts
+                                      ? (headerAction?.title ?? 'Hợp đồng')
+                                      : compactMeter
+                                        ? 'Ghi chỉ số điện nước'
+                                        : (headerAction?.title ?? tenantPageTitle ?? 'Quay lại')}
                   </Text>
                   {(compactContracts ||
                     compactTasks ||
                     compactMeter ||
                     staffIncidentList ||
+                    tenantRoom ||
+                    tenantPageTitle ||
                     tenantInvoice ||
                     tenantResidence) &&
                     headerAction && (
@@ -582,15 +614,19 @@ export function WorkspaceShell({
                               headerAction.action?.accessibilityLabel ??
                               (tenantResidence
                                 ? 'Tải lại hồ sơ tạm trú'
-                                : compactMeter
-                                  ? 'Tải lại danh sách ghi chỉ số'
-                                  : compactTasks
-                                    ? `Tải lại ${headerAction?.title ?? 'công việc'}`
-                                    : tenantLedger
-                                      ? 'Tải lại giao dịch'
-                                      : tenantInvoice
-                                        ? 'Tải lại hóa đơn'
-                                        : 'Tải lại hợp đồng')
+                                : tenantRoom
+                                  ? 'Tải lại phòng của tôi'
+                                  : compactMeter
+                                    ? 'Tải lại danh sách ghi chỉ số'
+                                    : compactTasks
+                                      ? `Tải lại ${headerAction?.title ?? 'công việc'}`
+                                      : tenantLedger
+                                        ? 'Tải lại giao dịch'
+                                        : tenantInvoice
+                                          ? 'Tải lại hóa đơn'
+                                          : tenantPageTitle
+                                            ? `Tải lại ${headerAction.title ?? tenantPageTitle}`
+                                            : 'Tải lại hợp đồng')
                             }
                             disabled={headerAction.action?.disabled ?? headerAction.disabled}
                             onPress={headerAction.action?.onPress ?? headerAction.onRefresh}
@@ -609,6 +645,7 @@ export function WorkspaceShell({
                 compactMeter ||
                 staffIncidentList ||
                 tenantRoom ||
+                tenantPageTitle ||
                 tenantResidence ||
                 tenantInvoice ||
                 profile ||
@@ -637,7 +674,16 @@ export function WorkspaceShell({
         {(profileEdit || compactTaskDetail) && headerAction?.footer}
         {workflowFooter?.screen === screen && workflowFooter.content}
       </KeyboardAvoidingView>
-      {!insideTabs && <WorkspaceTabBar role={role} screen={screen} active={active} onSelect={go} />}
+      {!insideTabs && (
+        <WorkspaceTabBar
+          role={role}
+          screen={screen}
+          active={active}
+          onSelect={(destination) => {
+            if (destination !== 'tenant-room' || screen !== destination) go(destination);
+          }}
+        />
+      )}
       {staff && !preview && locationPickerOpen && (
         <Portal>
           <Dialog visible onDismiss={() => setLocationPickerOpen(false)}>

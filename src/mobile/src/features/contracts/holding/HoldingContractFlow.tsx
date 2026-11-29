@@ -577,6 +577,7 @@ function HoldingInternalSigning({
             )}
             <HoldingDraftDocument api={api} contract={c} role="Owner" />
             <Checkbox.Item
+              mode="android"
               label="Tôi đã đọc đúng PDF và đồng ý nội dung hợp đồng"
               status={reviewed ? 'checked' : 'unchecked'}
               disabled={busy}

@@ -479,6 +479,19 @@ function TenantRefundRequestDetails({
           </Typography>
         </Stack>
         <Divider />
+        <Stack spacing={1}>
+          <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+            Tài khoản nhận hoàn tiền
+          </Typography>
+          <DetailLine label="Ngân hàng">{row.recipientBankName || 'Chưa cung cấp'}</DetailLine>
+          <DetailLine label="Số tài khoản">
+            {row.recipientAccountNumber || 'Chưa cung cấp'}
+          </DetailLine>
+          <DetailLine label="Tên chủ tài khoản">
+            {row.recipientAccountHolder || 'Chưa cung cấp'}
+          </DetailLine>
+        </Stack>
+        <Divider />
         {row.moveOutProposalId && (
           <Alert severity="info">
             Đây là yêu cầu hoàn tiền cọc từ đề xuất quyết toán trả phòng đã được Tenant chấp thuận.
@@ -550,6 +563,9 @@ function TenantRefundRequestDetails({
                   label="Chứng từ chuyển khoản hoàn"
                   filename="chung-tu-hoan-tien"
                   fetchBlob={(signal) => api.ownerEvidence(row.id, signal)}
+                  fetchImageVariant={(signal, variant) =>
+                    api.ownerEvidence(row.id, signal, variant)
+                  }
                   errorMessage={ownerError}
                 />
               )}

@@ -378,7 +378,7 @@ public sealed partial class OperationalTaskService
                 var photos = photoIds.Length == 0 ? [] : (await repository.EvidenceAsync(taskId, t))
                     .Where(e => photoIds.Contains(e.Id) && e.UploadedByUserId == Actor && e.SubmissionId is null).ToArray();
                 if (photos.Length != photoIds.Length) throw OperationalTaskException.Invalid("invalid_task_evidence");
-                foreach (var photo in photos) await files.CopyAsync(photo.ObjectKey, Stream.Null, t);
+                foreach (var photo in photos) await files.EnsureExistsAsync(photo.ObjectKey, t);
                 var verifiedQuantity = previous.Inherited ? previous.VerifiedQuantity : VerifiedQuantity(previous, input);
                 if (!previous.Inherited && input.Checked && input.Condition == "Unassessed")
                     throw OperationalTaskException.Invalid("invalid_location_asset_inventory_item");

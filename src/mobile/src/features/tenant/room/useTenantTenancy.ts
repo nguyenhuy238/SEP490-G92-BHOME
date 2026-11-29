@@ -3,15 +3,10 @@ import { useFocusEffect } from 'expo-router';
 import type {
   ContractPage,
   ContractView,
-  HandoverView,
 } from '../../../../../../packages/client-core/src/contracts';
 import { useSession } from '../../../lib/SessionProvider';
 import { useWorkspaceQuery } from '../../workspace/useWorkspaceQuery';
-import {
-  loadTenantRoomPage,
-  loadTenantRoomContract,
-  loadTenantRoomHandover,
-} from '../../../services/tenantRoom';
+import { loadTenantRoomPage, loadTenantRoomContract } from '../../../services/tenantRoom';
 import { useTenantCurrentRental } from './TenantCurrentRentalContext';
 import { isActiveRoomRental } from './tenantContractEligibility';
 
@@ -49,40 +44,26 @@ export function useTenantTenancy(withDetails = true) {
       : null,
     withDetails ? { load: loadTenantRoomContract, notifyError: false } : undefined,
   );
-  const handover = useWorkspaceQuery<HandoverView | null>(
-    allowed &&
-      withDetails &&
-      current &&
-      detail.data?.id === current.id &&
-      detail.data.status === 'Active'
-      ? `/api/v1/contracts/${encodeURIComponent(current.id)}/handover`
-      : null,
-    { load: loadTenantRoomHandover, notifyError: false },
-  );
   const reloadContracts = contracts.reload,
-    reloadDetail = detail.reload,
-    reloadHandover = handover.reload;
+    reloadDetail = detail.reload;
   useFocusEffect(
     useCallback(() => {
       if (!allowed) return;
       reloadContracts();
       if (withDetails) {
         reloadDetail();
-        reloadHandover();
       }
-    }, [allowed, withDetails, reloadContracts, reloadDetail, reloadHandover]),
+    }, [allowed, withDetails, reloadContracts, reloadDetail]),
   );
   const reload = useCallback(() => {
     reloadContracts();
     reloadDetail();
-    reloadHandover();
-  }, [reloadContracts, reloadDetail, reloadHandover]);
+  }, [reloadContracts, reloadDetail]);
   return {
     contracts,
     items,
     current,
     detail,
-    handover,
     page,
     setPage,
     select,

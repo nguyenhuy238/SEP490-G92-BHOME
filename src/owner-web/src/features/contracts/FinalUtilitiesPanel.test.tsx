@@ -103,7 +103,7 @@ it('offers private view and download for the initial and final meter evidence', 
   fireEvent.click(await screen.findByRole('button', { name: 'Xem Ảnh mốc điện' }));
   await waitFor(() =>
     expect(request).toHaveBeenCalledWith(
-      '/api/v1/capture/readings/baseline/evidence',
+      '/api/v1/capture/readings/baseline/evidence?variant=preview',
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     ),
   );

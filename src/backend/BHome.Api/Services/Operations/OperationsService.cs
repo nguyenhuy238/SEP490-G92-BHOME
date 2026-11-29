@@ -215,9 +215,14 @@ public sealed partial class OperationsService(IOperationsRepository repository, 
 
     public async Task<string> CopyResidenceEvidenceAsync(Guid contractId, Guid residentId, Stream output, CancellationToken t)
     {
+        var source = await ResidenceEvidenceSourceAsync(contractId, residentId, t);
+        await source.CopyAsync(output, t); return source.ContentType;
+    }
+    public async Task<BHome.Application.Storage.AuthorizedImageSource> ResidenceEvidenceSourceAsync(Guid contractId, Guid residentId, CancellationToken t)
+    {
         Guid? tenant = user.IsInRole(Roles.Owner) ? null : user.IsInRole(Roles.Tenant) ? Actor : throw OperationsException.Forbidden();
         var file = await repository.ResidenceEvidenceAsync(contractId, residentId, tenant, t) ?? throw OperationsException.Missing();
-        await files.CopyAsync(file.ObjectKey, output, t); return file.ContentType;
+        return new(file.ObjectKey, file.ContentType, (output, token) => files.CopyAsync(file.ObjectKey, output, token));
     }
 
     public async Task<OperationsPage<RoomOccupancyView>> OccupancyAsync(OccupancyQuery query, CancellationToken t)
@@ -369,17 +374,21 @@ public sealed partial class OperationsService(IOperationsRepository repository, 
 
     public async Task<string> CopyPublicPhotoAsync(string targetType, Guid id, int index, Stream output, CancellationToken t)
     {
+        var source = await PublicPhotoSourceAsync(targetType, id, index, false, t);
+        await source.CopyAsync(output, t); return source.ContentType;
+    }
+    public async Task<BHome.Application.Storage.AuthorizedImageSource> PublicPhotoSourceAsync(string targetType, Guid id, int index, bool managed, CancellationToken t)
+    {
+        if (managed) Require(Permissions.PublicContent.Publish);
         if (targetType is not ("location" or "room") || index < 0) throw OperationsException.Missing();
-        var file = await repository.PublicPhotoAsync(targetType, id, index, true, t) ?? throw OperationsException.Missing();
-        await files.CopyAsync(file.ObjectKey, output, t); return file.ContentType;
+        var file = await repository.PublicPhotoAsync(targetType, id, index, !managed, t) ?? throw OperationsException.Missing();
+        return new(file.ObjectKey, file.ContentType, (output, token) => files.CopyAsync(file.ObjectKey, output, token));
     }
 
     public async Task<string> CopyManagedPublicPhotoAsync(string targetType, Guid id, int index, Stream output, CancellationToken t)
     {
-        Require(Permissions.PublicContent.Publish);
-        if (targetType is not ("location" or "room") || index < 0) throw OperationsException.Missing();
-        var file = await repository.PublicPhotoAsync(targetType, id, index, false, t) ?? throw OperationsException.Missing();
-        await files.CopyAsync(file.ObjectKey, output, t); return file.ContentType;
+        var source = await PublicPhotoSourceAsync(targetType, id, index, true, t);
+        await source.CopyAsync(output, t); return source.ContentType;
     }
 
     public async Task<IReadOnlyList<RecurringTaskTemplateView>> TemplatesAsync(Guid locationId, CancellationToken t)

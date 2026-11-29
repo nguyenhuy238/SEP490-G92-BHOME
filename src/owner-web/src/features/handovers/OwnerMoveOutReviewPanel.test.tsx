@@ -304,6 +304,7 @@ it('shows whole-number meter readings, Vietnamese item details and private openi
       'move-in-contract',
       'opening-photo',
       expect.anything(),
+      'preview',
     ),
   );
 });
@@ -332,7 +333,7 @@ it('uses the same stored handover draft photos as the Bàn giao tab even when fi
   fireEvent.click(screen.getAllByRole('button', { name: 'Xem ảnh' })[1]);
   await waitFor(() =>
     expect(api.transport).toHaveBeenCalledWith(
-      '/api/v1/contracts/contract-1/handover/draft/evidence/room-draft-photo',
+      '/api/v1/contracts/contract-1/handover/draft/evidence/room-draft-photo?variant=preview',
       expect.objectContaining({ signal: expect.anything() }),
       'blob',
     ),

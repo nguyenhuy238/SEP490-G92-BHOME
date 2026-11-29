@@ -566,7 +566,7 @@ internal sealed class CaptureRepository(BHomePersistenceContext db, CaptureScope
                 var proof = await scope.LockEvidenceAsync(x.EvidenceId, t);
                 if (proof is null || proof.TaskId != taskId || proof.UploadedByUserId != Actor || !proof.IsUploaded || proof.IsLinked || proof.CleanupAfter <= clock.GetUtcNow())
                     throw new CaptureConflictException("evidence_not_available");
-                await storage.CopyToAsync(proof.ObjectKey, Stream.Null, t);
+                await storage.EnsureExistsAsync(proof.ObjectKey, t);
                 var now = clock.GetUtcNow();
                 proof.IsLinked = true;
                 // Persist the new evidence envelope before the reading snapshot references it.
@@ -636,7 +636,7 @@ internal sealed class CaptureRepository(BHomePersistenceContext db, CaptureScope
             if (x.ConfirmedValue < previous.ConfirmedValue) throw new CaptureConflictException("meter_reset_or_rollover_requires_review");
         }
         // Verify the private object still exists before committing its reference.
-        await storage.CopyToAsync(evidence.ObjectKey, Stream.Null, t);
+        await storage.EnsureExistsAsync(evidence.ObjectKey, t);
         // A historical proposal must not mark a new manual reading as an OCR correction.
         var proposed = configuration.GetValue<bool>("Ocr:MeterRecognitionEnabled") &&
             task.OcrImageHash == evidence.ImageHash ? task.OcrProposedValue : null;
