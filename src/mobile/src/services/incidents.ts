@@ -9,7 +9,8 @@ export type IncidentStatus =
   'Submitted' | 'InProgress' | 'Resolved' | 'Rejected' | 'Duplicate' | 'Cancelled';
 export type WorkStatus =
   'Assigned' | 'PendingApproval' | 'InProgress' | 'PendingVerification' | 'Verified' | 'Cancelled';
-export type EvidenceKind = 'Report' | 'EmergencyAction' | 'Inspection' | 'Completion' | 'Direct';
+export type EvidenceKind =
+  'Report' | 'EmergencyAction' | 'Inspection' | 'Completion' | 'Direct' | 'EmergencyResponse';
 export interface IncidentPage<T> {
   items: T[];
   page: number;
@@ -30,6 +31,20 @@ export interface Incident {
   category: string | null;
   acknowledgedAt: string | null;
   resolutionNote: string | null;
+  emergencyResponseStatus?:
+    | 'AwaitingAcknowledgement'
+    | 'Responding'
+    | 'PendingOwnerConfirmation'
+    | 'Contained'
+    | 'ReworkRequired'
+    | null;
+  emergencyResponseResult?: string | null;
+  emergencySafetyStatus?: 'Safe' | 'TemporarilyContained' | 'Uncontrolled' | null;
+  emergencyRemainingRisk?: string | null;
+  emergencyRepairRequired?: boolean | null;
+  emergencyResponseSubmittedAt?: string | null;
+  emergencyResponseDecision?: 'ConfirmAndClose' | 'ConfirmAndRepair' | 'RequireRework' | null;
+  emergencyResponseDecisionNote?: string | null;
   version: number;
   createdAt: string;
   staffAvailable: boolean | null;
@@ -203,6 +218,14 @@ export interface IncidentCommands {
     evidenceIds: string[];
     requestedCost: number | null;
   };
+  'emergency-response/submit': {
+    version: number;
+    result: string;
+    safetyStatus: 'Safe' | 'TemporarilyContained' | 'Uncontrolled';
+    remainingRisk: string | null;
+    repairRequired: boolean;
+    evidenceIds: string[];
+  };
 }
 export interface IncidentDecision {
   version: number;
@@ -359,6 +382,7 @@ const evidenceKinds: Record<EvidenceKind, number> = {
   Inspection: 2,
   Completion: 3,
   Direct: 4,
+  EmergencyResponse: 5,
 };
 export function incidentClient(api: Pick<MobileApi, 'request'>) {
   const post = (path: string, input: unknown, key: string, signal?: AbortSignal) =>

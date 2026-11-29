@@ -180,6 +180,34 @@ it('allows Owner to confirm a matched room that only has previous Staff verifica
   mount();
   expect(await screen.findByText('Chờ Owner xác nhận')).toBeInTheDocument();
   expect(screen.getByRole('checkbox', { name: 'Chọn phòng P.101' })).not.toBeDisabled();
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Trạng thái kiểm kê' }));
+  fireEvent.click(screen.getByRole('option', { name: 'Chờ Owner xác nhận' }));
+  expect(screen.getByText('P.101')).toBeInTheDocument();
+  expect(screen.queryByText('P.102')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Kiểm kê P.101' }));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(
+    dialog.getAllByRole('checkbox', { name: 'Đã kiểm tra và đủ theo thiết lập · Ghế (P.101)' })[0],
+  ).toBeChecked();
+  expect(dialog.getByRole('button', { name: 'Xác nhận đã kiểm tra' })).toBeEnabled();
+  fireEvent.click(dialog.getByRole('button', { name: 'Xác nhận đã kiểm tra' }));
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0].rooms).toHaveLength(1);
+  expect(writes[0].rooms[0].roomId).toBe('a');
+  expect(await screen.findByText('Đã lưu xác nhận kiểm kê.')).toBeInTheDocument();
+});
+
+it('treats a legacy matched room with no explicit Owner confirmation flag as already matched', async () => {
+  result.rooms[0] = {
+    ...result.rooms[0],
+    state: 'Matched',
+    checkedCount: 2,
+    items: result.rooms[0].items.map((item) => ({ ...item, checked: true })),
+  };
+  mount();
+  expect(await screen.findByText('Đã kiểm kê đủ')).toBeInTheDocument();
+  expect(screen.getByRole('checkbox', { name: 'Chọn phòng P.101' })).toBeDisabled();
+  expect(writes).toHaveLength(0);
 });
 
 async function checkAndUpload(

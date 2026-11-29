@@ -34,6 +34,7 @@ const names: Record<string, string> = {
   'direct-completion': 'Xử lý trực tiếp và hoàn tất',
   acknowledge: 'Tiếp nhận khẩn cấp',
   'emergency-actions': 'Ghi hành động khẩn cấp',
+  'emergency-response/submit': 'Gửi kết quả ứng phó khẩn cấp',
   reassign: 'Đổi nhân viên',
   proposal: 'Gửi phương án sửa chữa',
   'plan-decision': 'Quyết định phương án',
@@ -63,9 +64,18 @@ export function incidentActions(report: Incident, role: string): string[] {
       ...(report.severity === 'Emergency' ? ['emergency-actions'] : []),
     ];
   if (role === 'Staff')
-    return report.severity === 'Emergency'
-      ? [report.acknowledgedAt ? 'emergency-actions' : 'acknowledge']
-      : [];
+    if (report.severity === 'Emergency') {
+      // Legacy Emergency records (null response state) remain on the original
+      // emergency-action workflow and must not be promoted by the mobile UI.
+      if (report.emergencyResponseStatus == null)
+        return report.acknowledgedAt ? ['emergency-actions'] : ['acknowledge'];
+      const state = report.emergencyResponseStatus;
+      if (state === 'AwaitingAcknowledgement') return ['acknowledge'];
+      if (state === 'Responding' || state === 'ReworkRequired')
+        return ['emergency-response/submit', 'emergency-actions'];
+      return [];
+    }
+  if (role === 'Staff') return [];
   return role === 'Tenant' && report.status === 'Submitted' && !report.type
     ? ['cancel', 'report-photo']
     : [];
@@ -196,6 +206,7 @@ export function IncidentActionPanel({
     'submit',
     'direct-completion',
     'emergency-actions',
+    'emergency-response/submit',
     'report-photo',
   ].includes(action);
   const assetOutcome =
@@ -228,9 +239,11 @@ export function IncidentActionPanel({
             ? 'Direct'
             : action === 'emergency-actions'
               ? 'EmergencyAction'
-              : action === 'report-photo'
-                ? 'Report'
-                : 'Completion';
+              : action === 'emergency-response/submit'
+                ? 'EmergencyResponse'
+                : action === 'report-photo'
+                  ? 'Report'
+                  : 'Completion';
       // Validate all scalar inputs BEFORE any evidence upload.
       let input:
         | IncidentCommands[keyof IncidentCommands]
@@ -369,6 +382,28 @@ export function IncidentActionPanel({
             note: required('note', 'Hành động đã thực hiện'),
             evidenceIds,
             requestedCost: cost,
+          };
+          break;
+        }
+        case 'emergency-response/submit': {
+          if (!photos.length)
+            throw new UserFeedbackError('Cần ít nhất một ảnh minh chứng kết quả ứng phó khẩn cấp.');
+          const safetyStatus = required('safetyStatus', 'Tình trạng an toàn') as
+            'Safe' | 'TemporarilyContained' | 'Uncontrolled';
+          const remainingRisk = values.remainingRisk?.trim() || null;
+          if (safetyStatus !== 'Safe' && !remainingRisk)
+            throw new UserFeedbackError(
+              'Cần mô tả nguy cơ còn tồn tại khi khu vực chưa an toàn hoàn toàn.',
+            );
+          if (values.repairRequired !== 'true' && values.repairRequired !== 'false')
+            throw new UserFeedbackError('Chọn rõ có cần sửa chữa sau ứng phó hay không.');
+          input = {
+            version,
+            result: required('result', 'Kết quả ứng phó', 4000),
+            safetyStatus,
+            remainingRisk,
+            repairRequired: values.repairRequired === 'true',
+            evidenceIds,
           };
           break;
         }
@@ -800,6 +835,38 @@ export function IncidentActionPanel({
           false,
           true,
         )}
+      {action === 'emergency-response/submit' && (
+        <>
+          {field('result', 'Kết quả ứng phó đã thực hiện', false, true)}
+          <ChoiceField
+            label="Tình trạng an toàn hiện tại"
+            value={values.safetyStatus ?? ''}
+            disabled={mutation.busy}
+            options={[
+              { id: 'Safe', label: 'Đã an toàn, không còn nguy cơ' },
+              { id: 'TemporarilyContained', label: 'Đã cô lập tạm thời, còn việc cần khắc phục' },
+              { id: 'Uncontrolled', label: 'Chưa kiểm soát được nguy cơ' },
+            ]}
+            onChange={(value) => set('safetyStatus', value)}
+          />
+          {values.safetyStatus &&
+            values.safetyStatus !== 'Safe' &&
+            field('remainingRisk', 'Nguy cơ còn tồn tại và biện pháp kiểm soát', false, true)}
+          <ChoiceField
+            label="Có cần sửa chữa sau ứng phó không?"
+            value={values.repairRequired ?? ''}
+            disabled={mutation.busy}
+            options={[
+              { id: 'false', label: 'Không cần sửa chữa' },
+              { id: 'true', label: 'Cần tạo lệnh sửa chữa' },
+            ]}
+            onChange={(value) => set('repairRequired', value)}
+          />
+          <Text style={ui.muted}>
+            Gửi kết quả sẽ chuyển hồ sơ sang Owner xác nhận. Bạn không thể tự đóng sự cố.
+          </Text>
+        </>
+      )}
       {action === 'rework' && (
         <>
           {field('reason', 'Lý do yêu cầu làm lại', false, true)}

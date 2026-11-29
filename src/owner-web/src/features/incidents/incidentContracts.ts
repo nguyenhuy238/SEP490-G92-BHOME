@@ -20,6 +20,20 @@ export interface Incident {
   category: string | null;
   acknowledgedAt: string | null;
   resolutionNote: string | null;
+  emergencyResponseStatus?:
+    | 'AwaitingAcknowledgement'
+    | 'Responding'
+    | 'PendingOwnerConfirmation'
+    | 'Contained'
+    | 'ReworkRequired'
+    | null;
+  emergencyResponseResult?: string | null;
+  emergencySafetyStatus?: 'Safe' | 'TemporarilyContained' | 'Uncontrolled' | null;
+  emergencyRemainingRisk?: string | null;
+  emergencyRepairRequired?: boolean | null;
+  emergencyResponseSubmittedAt?: string | null;
+  emergencyResponseDecision?: 'ConfirmAndClose' | 'ConfirmAndRepair' | 'RequireRework' | null;
+  emergencyResponseDecisionNote?: string | null;
   version: number;
   staffAvailable: boolean | null;
   escalationEnabled: boolean;

@@ -33,10 +33,19 @@ internal static class IncidentSnapshots
         _ => throw new InvalidOperationException("Unsupported incident snapshot.")
     };
     internal sealed record IncidentReportState(Guid Id, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
-        Guid LocationId, Guid? RoomId, string? CommonArea, Guid? AssetId, Guid? ContractId, Guid ReporterId, string ReporterRole, string Description, IncidentSeverity Severity, IncidentStatus Status, string? Type, string? Category, Guid? DuplicateOfId, Guid? AcknowledgedById, DateTimeOffset? AcknowledgedAt, DateTimeOffset? OwnerDecisionAt, string? ResolutionNote, DateTimeOffset? ResolvedAt, int Version)
+        Guid LocationId, Guid? RoomId, string? CommonArea, Guid? AssetId, Guid? ContractId, Guid ReporterId, string ReporterRole, string Description, IncidentSeverity Severity, IncidentStatus Status, string? Type, string? Category, Guid? DuplicateOfId, Guid? AcknowledgedById, DateTimeOffset? AcknowledgedAt, DateTimeOffset? OwnerDecisionAt, string? ResolutionNote, DateTimeOffset? ResolvedAt, int Version,
+        string? EmergencyResponseStatus = null, string? EmergencyResponseResult = null, string? EmergencySafetyStatus = null,
+        string? EmergencyRemainingRisk = null, bool? EmergencyRepairRequired = null, Guid? EmergencyResponseSubmittedById = null,
+        DateTimeOffset? EmergencyResponseSubmittedAt = null, string? EmergencyResponseDecision = null,
+        string? EmergencyResponseDecisionNote = null, Guid? EmergencyResponseDecisionById = null,
+        DateTimeOffset? EmergencyResponseDecisionAt = null)
     {
         internal static IncidentReportState From(IncidentReport value) => new(value.Id, value.CreatedAt, value.UpdatedAt,
-            value.LocationId, value.RoomId, value.CommonArea, value.AssetId, value.ContractId, value.ReporterId, value.ReporterRole, value.Description, value.Severity, value.Status, value.Type, value.Category, value.DuplicateOfId, value.AcknowledgedById, value.AcknowledgedAt, value.OwnerDecisionAt, value.ResolutionNote, value.ResolvedAt, value.Version);
+            value.LocationId, value.RoomId, value.CommonArea, value.AssetId, value.ContractId, value.ReporterId, value.ReporterRole, value.Description, value.Severity, value.Status, value.Type, value.Category, value.DuplicateOfId, value.AcknowledgedById, value.AcknowledgedAt, value.OwnerDecisionAt, value.ResolutionNote, value.ResolvedAt, value.Version,
+            value.EmergencyResponseStatus, value.EmergencyResponseResult, value.EmergencySafetyStatus, value.EmergencyRemainingRisk,
+            value.EmergencyRepairRequired, value.EmergencyResponseSubmittedById, value.EmergencyResponseSubmittedAt,
+            value.EmergencyResponseDecision, value.EmergencyResponseDecisionNote, value.EmergencyResponseDecisionById,
+            value.EmergencyResponseDecisionAt);
     }
 
     internal sealed record MaintenanceWorkOrderState(Guid Id, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
