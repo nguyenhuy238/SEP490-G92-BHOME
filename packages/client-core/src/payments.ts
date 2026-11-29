@@ -1,3 +1,4 @@
+import { imageVariantPath, type ImageVariant } from './privateImagePool';
 import { ApiError, infrastructureError, catalogError } from './api';
 import type { Page } from './invoices';
 
@@ -356,8 +357,12 @@ export function paymentClient(
       request<Page<BankTransfer>>(root + '?' + paymentQuery(filter), { signal }),
     transfer: (id: string, signal?: AbortSignal) =>
       request<BankTransfer>(`${root}/${encodeURIComponent(id)}`, { signal }),
-    transferEvidence: (id: string, signal?: AbortSignal) =>
-      request<Blob>(`${root}/${encodeURIComponent(id)}/evidence`, { signal }, 'blob'),
+    transferEvidence: (id: string, signal?: AbortSignal, variant?: ImageVariant) =>
+      request<Blob>(
+        imageVariantPath(`${root}/${encodeURIComponent(id)}/evidence`, variant),
+        { signal },
+        'blob',
+      ),
     reviews: (id: string, signal?: AbortSignal) =>
       request<Page<Reconciliation>>(`${root}/${encodeURIComponent(id)}/reconciliation-history`, {
         signal,

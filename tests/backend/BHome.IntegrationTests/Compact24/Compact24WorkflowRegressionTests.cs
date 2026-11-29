@@ -92,6 +92,7 @@ public sealed class Compact24InvoiceRegressionTests
 [Trait("Category", "CompactPostgres")]
 public sealed class Compact24PaymentRegressionTests
 {
+    [CompactPostgresFact] public Task NativeLedgerWrites() => Run(t => t.NativeLedgerWritesPreserveAtomicityAndSnapshots());
     [CompactPostgresFact] public Task DebtSummary() => Run(t => t.OwnerDebtSummaryCoversAllPagesAndExcludesSettledInvoicesWithoutExposingStaffFinance());
     [CompactPostgresFact] public Task DebtNotificationStops() => Run(t => t.DebtRemindersDeduplicateAndStopAfterVerifiedPayment());
     [CompactPostgresFact] public Task PartialAndPaidNotifications() => Run(t => t.DelayedNotificationWorkerPreservesPartialSnapshotAndOnePaidTransitionForAllThreeTenants());
@@ -209,6 +210,7 @@ public sealed class Compact24ContractRegressionTests(Compact24WorkflowFixture fi
     [CompactPostgresFact] public Task Renewal() => Run(t => t.T08_T09_RenewalPreservesSignedVersionRejectsDuplicateAndWaitsForEffectiveDate());
     [CompactPostgresFact] public Task MoveOut() => Run(t => t.T10_T11_T12_T13_T14_InspectionFinalMetersPendingSettlementAndCompletedMoveOut());
     [CompactPostgresFact] public Task MoveOutDraft() => Run(t => t.MoveOutDraftPersistsPartialItemsWithVersionedStaffWritesAndOwnerReadAccess());
+    [CompactPostgresFact] public Task OwnerInitiatedMoveOut() => Run(t => t.OwnerInitiatesMoveOutBeforeExpiryAndCreatesOneStaffTask());
     [CompactPostgresFact] public Task Handover() => Run(t => t.MoveInHandoverRequiresScopedStaffRealReadingsEvidenceAndSameVersionConfirmations());
     [CompactPostgresFact] public Task Scope() => Run(t => t.ListScopesBeforeCountingAndPagingAndReturnsOnlySafeSummaries());
     [CompactPostgresFact] public Task ScopeRevocation() => Run(t => t.ListRechecksEffectiveAssignmentsWithSameToken());

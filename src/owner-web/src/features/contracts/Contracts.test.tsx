@@ -1,6 +1,7 @@
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material';
+import { MemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import {
   contractActions,
@@ -14,19 +15,40 @@ import {
   type MoveOut,
 } from '../../../../../packages/client-core/src/contracts';
 import { theme } from '../../theme/theme';
-import { ContractDetailPanel } from './ContractDetailPanel';
-import { ContractActionDialog } from './ContractActionDialog';
+import { ContractDetailPanel } from './components/detail/ContractDetailPanel';
+import { ContractActionDialog } from './components/detail/ContractActionDialog';
 import { useContractDetail } from '../../../../../packages/client-core/src/useContractDetail';
-vi.mock('./DepositReceiptPanel', () => ({
+vi.mock('./components/settlement/DepositReceiptPanel', () => ({
   DepositReceiptPanel: () => <div>Deposit receipt workflow</div>,
 }));
-vi.mock('./HoldingDepositPanel', () => ({
+vi.mock('./components/settlement/HoldingDepositPanel', () => ({
   HoldingDepositPanel: () => <div>Holding deposit workflow</div>,
 }));
 
 const owner = '00000000-0000-0000-0000-000000000001',
   tenant = '00000000-0000-0000-0000-000000000002',
   id = '00000000-0000-0000-0000-000000000003';
+it('sends a trimmed representative search with existing list filters and omits blank search', async () => {
+  const request = vi.fn(async (path: string) => {
+    expect(path).toMatch(/^\/api\/v1\/contracts\?/);
+    return { items: [], page: 2, pageSize: 10, totalCount: 0 };
+  });
+  const api = contractClient(request as ContractRequest);
+  await api.list(2, 'Active', id, undefined, 'Main', 10, '  Nguyễn & thử  ');
+  const path = String(request.mock.calls[0]?.[0]);
+  expect(new URL(path, 'https://example.test').searchParams).toEqual(
+    new URLSearchParams({
+      page: '2',
+      pageSize: '10',
+      status: 'Active',
+      locationId: id,
+      kind: 'Main',
+      search: 'Nguyễn & thử',
+    }),
+  );
+  await api.list(2, '', '', undefined, '', 10, '   ');
+  expect(String(request.mock.calls[1]?.[0])).toBe('/api/v1/contracts?page=2&pageSize=10');
+});
 it('creates Holding payload without requiring Main rent and preserves the expiry timezone', () => {
   const body = holdingDraftPayload(
     {
@@ -76,7 +98,7 @@ const draft: ContractView = {
   appliedHoldingDeposit: '0',
 };
 
-it('only offers ordinary move-out to Tenant and forced move-out to Staff', () => {
+it('keeps shared Tenant and Staff move-out actions separate from the Owner Web initiation', () => {
   const active = { ...draft, status: 'Active', endDate: '2100-12-31' } as ContractView;
   const ownerAction = contractActions(active, null, 'Owner', owner).find(
     (a) => a.operation === 'expiry-move-out',
@@ -254,6 +276,39 @@ function setup(c = draft, ready = false, m: MoveOut | null = null) {
     ),
   };
 }
+it('opens the Owner return form from an active lease and creates the task with one request', async () => {
+  const { api, request } = setup({ ...draft, status: 'Active', endDate: '2100-12-31' });
+  const original = request.getMockImplementation()!;
+  request.mockImplementation(async (path, init, type) => {
+    if (path.endsWith('/owner-move-out') && init?.method === 'POST')
+      return { id, status: 'Approved' } as never;
+    return original(path, init, type);
+  });
+  mount(
+    <MemoryRouter>
+      <ContractDetailPanel api={api} id={id} actorId={owner} locationId={id} onChanged={vi.fn()} />
+    </MemoryRouter>,
+  );
+  fireEvent.click(await screen.findByRole('button', { name: /^Trả phòng$/ }));
+  const submit = screen.getByRole('button', { name: 'Tạo nhiệm vụ trả phòng' });
+  fireEvent.change(screen.getByLabelText('Ngày bàn giao trả phòng'), {
+    target: { value: '2099-11-24' },
+  });
+  fireEvent.click(submit);
+  expect(request.mock.calls.filter(([path]) => path.endsWith('/owner-move-out'))).toHaveLength(0);
+  fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: '  Kiểm thử trả phòng  ' } });
+  fireEvent.click(submit);
+  fireEvent.click(submit);
+  expect(await screen.findByText('Đã tạo nhiệm vụ kiểm tra trả phòng.')).toBeInTheDocument();
+  const calls = request.mock.calls.filter(([path]) => path.endsWith('/owner-move-out'));
+  expect(calls).toHaveLength(1);
+  expect(JSON.parse(String(calls[0][1]?.body))).toEqual({
+    proposedDate: '2099-11-24',
+    reason: 'Kiểm thử trả phòng',
+  });
+  expect(new Headers(calls[0][1]?.headers).get('Idempotency-Key')).toBeTruthy();
+});
+
 it('shows frozen contract charges instead of fetching mutable room rates', async () => {
   const { api, request } = setup({
     ...draft,
@@ -480,21 +535,9 @@ it('keeps settlement pending with visible history and does not offer room releas
   expect(screen.queryByRole('button', { name: 'Hoàn tất trả phòng' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Lưu biên bản trả phòng' })).not.toBeInTheDocument();
 });
-it('shows provider unavailability and never marks signing successful from a failed request', async () => {
-  const c = { ...draft, status: 'Draft', signatures: [] };
+it('shows signing service unavailability and never marks demo signing successful from a failed request', async () => {
+  const c = { ...draft, status: 'Draft', signatures: [], isDevelopmentDemo: true };
   const { api } = setup(c);
-  api.certificates = vi.fn().mockResolvedValue([
-    {
-      id,
-      provider: 'MySign',
-      serialNumber: 'SYNTHETIC',
-      providerUserIdHint: '***001',
-      validFrom: '2020-01-01T00:00:00Z',
-      validTo: '2099-01-01T00:00:00Z',
-      locked: false,
-      usable: true,
-    },
-  ]);
   const action = contractActions(c, null, 'Owner', owner).find((a) => a.operation === 'signing')!,
     success = vi.fn();
   mount(
@@ -508,11 +551,7 @@ it('shows provider unavailability and never marks signing successful from a fail
       onSuccess={success}
     />,
   );
-  await waitFor(() =>
-    expect(screen.getByRole('combobox')).not.toHaveAttribute('aria-disabled', 'true'),
-  );
-  fireEvent.mouseDown(screen.getByRole('combobox'), { button: 0 });
-  fireEvent.click(await screen.findByRole('option', { name: /MySign/ }));
+  expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
   expect(
     await screen.findByText(/Dịch vụ ký hoặc thành phần xử lý chưa sẵn sàng/),

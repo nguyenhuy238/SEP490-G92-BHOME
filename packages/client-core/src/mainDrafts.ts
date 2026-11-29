@@ -186,6 +186,8 @@ export const mainDraftMessages: Record<string, string> = {
   missing_policy_electricity: 'Chưa có giá điện hiệu lực tại ngày bắt đầu.',
   missing_policy_water: 'Chưa có giá nước hiệu lực tại ngày bắt đầu.',
   room_not_available: 'Phòng chưa đủ điều kiện lập hợp đồng.',
+  room_inventory_confirmation_required:
+    'Owner chưa hoàn tất kiểm kê tài sản của phòng. Hãy kiểm kê và xác nhận trước khi tạo hợp đồng.',
   location_address_required: 'Owner cần bổ sung địa chỉ cơ sở.',
   draft_version_or_status_changed:
     'Bản nháp đã thay đổi hoặc không còn ở trạng thái Draft. Hãy tải lại.',

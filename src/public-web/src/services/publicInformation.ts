@@ -46,8 +46,11 @@ export const publicInformation = {
     request<PublicRoom>(`/api/v1/public/rooms/${encodeURIComponent(id)}`, { signal }),
 };
 // Only the backend's anonymous photo routes may be used, never private object keys.
-export function publicPhotoUrl(photo: PublicPhoto): string | undefined {
+export function publicPhotoUrl(
+  photo: PublicPhoto,
+  variant?: 'thumbnail' | 'preview',
+): string | undefined {
   if (!/^\/api\/v1\/public\/(locations|rooms)\/[0-9a-f-]+\/photos\/\d+$/i.test(photo.url))
     return undefined;
-  return baseUrl + photo.url;
+  return baseUrl + photo.url + (variant ? `?variant=${variant}` : '');
 }

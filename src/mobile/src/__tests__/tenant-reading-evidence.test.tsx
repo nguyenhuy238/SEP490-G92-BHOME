@@ -18,9 +18,10 @@ vi.mock('../theme/theme', () => ({
   colors: { red: '#ba1a1a', muted: '#64748b', white: '#ffffff' },
   staffColors: { blue: '#2563eb' },
 }));
-vi.mock('../lib/automaticOcr', () => ({ ocrPreview: () => 'data:image/png;base64,FAKE' }));
+vi.mock('expo-file-system', () => ({ Directory: class {}, File: class {}, Paths: {} }));
 vi.mock('../lib/api', () => ({ errorMessage: () => 'Không có quyền xem bằng chứng.' }));
 vi.mock('react-native', () => ({
+  Platform: { OS: 'web' },
   StyleSheet: { create: <T,>(value: T) => value },
   View: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   Modal: ({ children, visible }: { children: React.ReactNode; visible: boolean }) =>
@@ -61,6 +62,8 @@ beforeEach(() => {
   state.actor = 'tenant-1';
   state.role = 'Tenant';
   state.request.mockReset();
+  URL.createObjectURL = vi.fn(() => 'blob:private-photo');
+  URL.revokeObjectURL = vi.fn();
 });
 afterEach(cleanup);
 
@@ -71,7 +74,7 @@ it('loads a private scoped photo on request and never leaks its cached image acr
   fireEvent.click(screen.getByRole('button', { name: 'Xem ảnh chỉ số đồng hồ' }));
   expect(await screen.findByRole('img', { name: 'Ảnh chỉ số đồng hồ' })).toBeTruthy();
   expect(state.request).toHaveBeenCalledWith(
-    `/api/v1/tenant/meter-readings/${reading}/evidence`,
+    `/api/v1/tenant/meter-readings/${reading}/evidence?variant=preview`,
     expect.objectContaining({ signal: expect.any(AbortSignal) }),
     'bytes',
   );

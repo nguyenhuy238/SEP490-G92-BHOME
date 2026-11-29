@@ -1,0 +1,46 @@
+CREATE OR REPLACE FUNCTION bhome24_work_order_guard() RETURNS trigger LANGUAGE plpgsql AS $fn$
+DECLARE s jsonb := NEW.task_data->'state'; report_location uuid;
+BEGIN
+    IF NEW.task_type<>'WORK_ORDER' THEN RETURN NEW; END IF;
+    IF NEW.incident_report_id IS NOT NULL THEN
+        SELECT location_id INTO report_location FROM incident_reports WHERE id=NEW.incident_report_id;
+        IF report_location IS DISTINCT FROM NEW.location_id OR COALESCE(s->>'source','Incident')<>'Incident' THEN
+            RAISE EXCEPTION 'Invalid incident Work Order scope' USING ERRCODE='23514';
+        END IF;
+    ELSIF s->>'source' IS DISTINCT FROM 'Proactive' OR
+        ((NEW.room_id IS NOT NULL) = (NULLIF(btrim(s->>'commonArea'),'') IS NOT NULL)) THEN
+        RAISE EXCEPTION 'Invalid proactive Work Order scope' USING ERRCODE='23514';
+    END IF;
+    IF NEW.assigned_user_id IS NULL OR NEW.location_id IS NULL OR
+       NEW.status NOT IN ('Assigned','PendingApproval','InProgress','PendingVerification','Verified','Cancelled') OR
+       s IS NULL OR (s->>'incidentId')::uuid IS DISTINCT FROM NEW.incident_report_id OR
+       (s->>'assignedStaffId')::uuid IS DISTINCT FROM NEW.assigned_user_id OR
+       (NEW.room_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM rooms WHERE id=NEW.room_id AND location_id=NEW.location_id)) OR
+       (NEW.asset_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM assets WHERE id=NEW.asset_id AND location_id=NEW.location_id
+            AND room_id IS NOT DISTINCT FROM NEW.room_id)) THEN
+        RAISE EXCEPTION 'Invalid Work Order scope or state' USING ERRCODE='23514';
+    END IF;
+    IF NEW.status IN ('InProgress','PendingVerification','Verified') THEN
+        IF s->>'assignmentMode'='DirectExecution' THEN
+            IF NOT COALESCE(jsonb_typeof(s->'directCostLimit')='number' AND
+               (s->>'directCostLimit')::numeric BETWEEN 0 AND 999999999999999999 AND
+               trunc((s->>'directCostLimit')::numeric)=(s->>'directCostLimit')::numeric AND
+               (NEW.status<>'Verified' OR (s->>'actualCost')::numeric BETWEEN 0 AND (s->>'directCostLimit')::numeric),FALSE) THEN
+                RAISE EXCEPTION 'Work Order requires valid direct execution cost limit' USING ERRCODE='23514';
+            END IF;
+        ELSIF NOT COALESCE((
+           (NEW.cost_approved_at IS NOT NULL AND NEW.cost_approved_by_user_id IS NOT NULL AND
+            s->>'approvedProposalVersion' IS NOT NULL AND s->>'approvedProposalVersion'=s->>'proposalVersion') OR
+           (COALESCE((s->>'fastRepairPolicyVersion')::int,0)>0 AND s->>'fastRepairAuthorizedAt' IS NOT NULL AND
+            NULLIF(btrim(s->>'fastRepairCategory'),'') IS NOT NULL AND
+            (s->>'estimatedCost')::numeric=0 AND (s->>'usesMaterials')::boolean=FALSE AND
+            (NEW.status<>'Verified' OR (s->>'actualCost')::numeric=0))),FALSE) THEN
+            RAISE EXCEPTION 'Work Order requires approved current plan' USING ERRCODE='23514';
+        END IF;
+    END IF;
+    IF NEW.status='Verified' AND (NEW.verified_at IS NULL OR NEW.verified_by_user_id IS NULL OR
+       s->>'actualCost' IS NULL OR s->>'completionActivityId' IS NULL) THEN
+        RAISE EXCEPTION 'Work Order requires completion and verification' USING ERRCODE='23514';
+    END IF;
+    RETURN NEW;
+END $fn$;

@@ -11,6 +11,11 @@ import { useMeterApi } from '../../meters/useMeterApi';
 import type { OwnerTask } from '../taskContracts';
 import { taskRoot } from '../useOperationalTasksApi';
 import type { LocationAssetHandoverReport } from './LocationAssetHandoverPanel';
+import {
+  inventoryQuantityFacts,
+  needsIncidentRecheck,
+  type InventoryObservation,
+} from './locationAssetInventoryFacts';
 
 type HandoverTab = 'inventory' | 'handover' | 'history';
 type MilestoneState = 'done' | 'current' | 'pending' | 'unknown';
@@ -21,12 +26,7 @@ interface InventorySnapshot {
   locationId: string;
   pendingOwnerRooms?: string[];
   pendingOwnerCommonAssets?: boolean;
-  items: {
-    checked: boolean;
-    condition?: string;
-    note?: string | null;
-    incidentId?: string | null;
-  }[];
+  items: InventoryObservation[];
 }
 
 interface ReconciliationSnapshot {
@@ -120,11 +120,19 @@ export function LocationAssetHandoverOverview({
     checklist?.items.filter(
       (item) =>
         item.checked &&
+        !needsIncidentRecheck(item) &&
         (item.condition === 'Missing' ||
           item.condition === 'Damaged' ||
           item.condition === 'NotAccessible'),
     ).length ?? 0;
-  const incidents = checklist?.items.filter((item) => !!item.incidentId).length ?? 0;
+  const incidents =
+    checklist?.items.filter((item) => !!item.incidentId && item.incidentStatus !== 'Resolved')
+      .length ?? 0;
+  const pendingRecheck =
+    !activeReport && !isArchive && !completed
+      ? (checklist?.items.filter(needsIncidentRecheck).length ?? 0)
+      : 0;
+  const quantityFacts = inventoryQuantityFacts(checklist?.items ?? []);
   const pendingOwnerCount = checklist?.pendingOwnerRooms?.length ?? 0;
 
   const phase =
@@ -140,17 +148,19 @@ export function LocationAssetHandoverOverview({
           ? 4
           : report?.status === 'PendingOwnerSignature'
             ? 3
-            : task.status === 'PendingVerification'
-              ? 2
-              : checklist
-                ? 1
-                : -1;
+            : pendingRecheck > 0
+              ? 1
+              : task.status === 'PendingVerification'
+                ? 2
+                : checklist
+                  ? 1
+                  : -1;
   const isSubmitted =
     task.status === 'PendingVerification' || (!!report && report.status !== 'Superseded');
   const approved = !!report && report.status !== 'Superseded';
   const stageDone = [
     confirmedScope,
-    confirmedScope && isSubmitted,
+    confirmedScope && isSubmitted && pendingRecheck === 0,
     confirmedScope && approved,
     confirmedScope && !!report?.ownerSignature,
     confirmedScope && !!report?.staffSignature,
@@ -228,6 +238,11 @@ export function LocationAssetHandoverOverview({
       'Owner đã ký biên bản. Staff cần xem và ký trên Mobile; Owner chỉ theo dõi ở bước này.';
     action = 'handover';
     actionLabel = 'Xem biên bản chờ ký';
+  } else if (pendingRecheck > 0) {
+    heading = 'Staff cần kiểm kê lại sau khi giải quyết sự cố';
+    guidance = `Còn ${pendingRecheck} mục chờ kiểm kê lại. Số lượng cũ chưa phải kết quả xác nhận mới.${task.status === 'PendingVerification' ? ' Owner có thể ghi quyết định ngoại lệ nếu chấp nhận hiện trạng cũ.' : ''}`;
+    action = 'inventory';
+    actionLabel = 'Xem mục chờ kiểm kê lại';
   } else if (task.status === 'PendingVerification') {
     heading = 'Owner cần đối soát kết quả Staff';
     guidance =
@@ -354,7 +369,7 @@ export function LocationAssetHandoverOverview({
           border: 1,
           borderColor: completed
             ? 'success.main'
-            : signatureMismatch || scopePending
+            : signatureMismatch || scopePending || pendingRecheck > 0
               ? 'warning.main'
               : 'divider',
           bgcolor: (theme) =>
@@ -388,6 +403,11 @@ export function LocationAssetHandoverOverview({
             {guidance && (
               <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
                 {guidance}
+              </Typography>
+            )}
+            {!isArchive && quantityFacts.summary && (
+              <Typography variant="body2" color="warning.dark" sx={{ mt: 0.5 }}>
+                Chênh lệch bàn giao: {quantityFacts.summary}
               </Typography>
             )}
           </Box>

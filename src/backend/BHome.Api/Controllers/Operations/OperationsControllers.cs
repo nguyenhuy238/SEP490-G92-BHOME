@@ -44,7 +44,7 @@ public sealed class StaffAdministrationController(OperationsService service) : C
 public sealed class ResidenceTasksController(OperationsService service) : ControllerBase
 {
     [HttpGet("tracking"), Authorize(Roles = Roles.Staff)]
-    public Task<OperationsPage<ResidenceTrackingSummary>> Tracking([FromQuery] ResidenceQuery input, CancellationToken t) => service.ResidenceTrackingAsync(input, t);
+    public Task<ResidenceTrackingPage> Tracking([FromQuery] ResidenceTrackingQuery input, CancellationToken t) => service.ResidenceTrackingAsync(input, t);
     [HttpGet] public Task<OperationsPage<ResidenceTaskView>> List([FromQuery] ResidenceQuery input, CancellationToken t) => service.ResidenceAsync(input, t);
     [HttpGet("{contractId:guid}/{residentId:guid}")] public Task<ResidenceTaskView> Get(Guid contractId, Guid residentId, CancellationToken t) => service.ResidenceAsync(contractId, residentId, t);
     [HttpPut("{contractId:guid}/{residentId:guid}")] public Task<ResidenceTaskView> Update(Guid contractId, Guid residentId, ResidenceUpdate input, CancellationToken t) => service.UpdateResidenceAsync(contractId, residentId, input, t);
@@ -60,14 +60,8 @@ public sealed class ResidenceTasksController(OperationsService service) : Contro
     [HttpGet("{contractId:guid}/{residentId:guid}/evidence")]
     public async Task<IActionResult> Download(Guid contractId, Guid residentId, CancellationToken t)
     {
-        var output = new MemoryStream();
-        try
-        {
-            var type = await service.CopyResidenceEvidenceAsync(contractId, residentId, output, t); output.Position = 0;
-            Response.Headers.XContentTypeOptions = "nosniff";
-            return File(output, type, "residence-evidence" + (type == "image/png" ? ".png" : ".jpg"));
-        }
-        catch { await output.DisposeAsync(); throw; }
+        var source = await service.ResidenceEvidenceSourceAsync(contractId, residentId, t);
+        return await ImageDeliveryResult.AuthorizedAsync(this, source, "residence-evidence" + (source.ContentType == "image/png" ? ".png" : ".jpg"), t);
     }
 }
 
@@ -95,13 +89,7 @@ public sealed class PublicContentAdministrationController(OperationsService serv
     public Task<IActionResult> RoomPhotoPreview(Guid id, int index, CancellationToken t) => PhotoPreview("room", id, index, t);
     private async Task<IActionResult> PhotoPreview(string target, Guid id, int index, CancellationToken t)
     {
-        var output = new MemoryStream();
-        try
-        {
-            var type = await service.CopyManagedPublicPhotoAsync(target, id, index, output, t); output.Position = 0;
-            Response.Headers.XContentTypeOptions = "nosniff"; return File(output, type);
-        }
-        catch { await output.DisposeAsync(); throw; }
+        return await ImageDeliveryResult.AuthorizedAsync(this, await service.PublicPhotoSourceAsync(target, id, index, true, t), null, t);
     }
     [HttpGet("locations/{id:guid}")] public Task<LocationPublicContent> Location(Guid id, CancellationToken t) => service.LocationContentAsync(id, t);
     [HttpPut("locations/{id:guid}")] public Task<LocationPublicContent> UpdateLocation(Guid id, LocationPublicContentWrite input, CancellationToken t) => service.UpdateLocationContentAsync(id, input, t);
@@ -143,13 +131,7 @@ public sealed class PublicInformationController(OperationsService service) : Con
 
     private async Task<IActionResult> Photo(string target, Guid id, int index, CancellationToken t)
     {
-        var output = new MemoryStream();
-        try
-        {
-            var type = await service.CopyPublicPhotoAsync(target, id, index, output, t); output.Position = 0;
-            Response.Headers.XContentTypeOptions = "nosniff"; return File(output, type);
-        }
-        catch { await output.DisposeAsync(); throw; }
+        return await ImageDeliveryResult.AuthorizedAsync(this, await service.PublicPhotoSourceAsync(target, id, index, false, t), null, t);
     }
 }
 

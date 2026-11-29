@@ -15,7 +15,7 @@ public sealed partial class ContractLifecycleApiTests
     private async Task<RoomDto> ConfigureProperty(Workspace workspace)
     {
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<BHomePersistenceContext>();
+        var db = scope.ServiceProvider.GetFixturePersistence();
         var room = await db.Set<Room>().Include(r => r.Location).SingleAsync(r => r.Id == workspace.Room);
         room.Location.Address = "Synthetic address";
         room.RoomTypeId = null; room.Capacity = 2;
@@ -26,6 +26,7 @@ public sealed partial class ContractLifecycleApiTests
     // Called by the Compact24 PostgreSQL 16 suite; signing/storage/settlement are explicit substitutes.
     internal async Task PropertyMutationRacesWithContractTransition(bool termination)
     {
+        if (termination) BeginNoticePeriod();
         var w = await Setup();
         await ConfigureProperty(w);
         var id = await Draft(w); await Signed(w, id); await Deposit(w, id);
@@ -58,7 +59,7 @@ public sealed partial class ContractLifecycleApiTests
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
         Assert.Contains("stale_version", await stale.Content.ReadAsStringAsync());
         await using var verify = fixture.Factory.Services.CreateAsyncScope();
-        var actual = verify.ServiceProvider.GetRequiredService<BHomePersistenceContext>();
+        var actual = verify.ServiceProvider.GetFixturePersistence();
         var history = await actual.Set<PropertyChange>().Where(a => a.TargetId == w.Room).ToArrayAsync();
         var action = termination ? "ContractTermination" : "ContractActivation";
         var change = Assert.Single(history, a => a.Action == action);
@@ -68,18 +69,10 @@ public sealed partial class ContractLifecycleApiTests
             (await actual.Set<Contract>().SingleAsync(c => c.Id == id)).Status);
     }
 
-    private async Task ConfirmedPhysicalBoundary(Workspace w, Guid id, (Actor Tenant, Guid ContractId)? member = null)
+    private async Task ConfirmedPhysicalBoundary(Workspace w, Guid id)
     {
-        await Success<MoveOutView>(await Post(w.Tenant, Path(id, "termination-requests"), new TerminationInput(Today, "Synthetic reviewed move-out")));
-        if (member is { } linked)
-        {
-            Assert.Equal(HttpStatusCode.Conflict, (await Post(w.Owner, Path(id, "move-out/approve"))).StatusCode);
-            var pending = await Success<MoveOutView>(await linked.Tenant.Client.GetAsync(Path(linked.ContractId, "move-out")));
-            Assert.True(pending.CanConfirm);
-            await Success<MoveOutView>(await Post(linked.Tenant, Path(linked.ContractId, "move-out/consent"),
-                new MoveOutConsentInput(true, pending.Version)));
-        }
-        await Success<MoveOutView>(await Post(w.Owner, Path(id, "move-out/approve")));
+        await Success<MoveOutView>(await Post(w.Tenant, Path(id, "termination-requests"), new TerminationInput(Today.AddDays(30), "Synthetic reviewed move-out")));
+        await ApproveDueMoveOut(w, id);
         await Success<MoveOutView>(await Post(w.Staff, Path(id, "move-out/schedule"), new InspectionScheduleInput(DateTimeOffset.UtcNow.AddMinutes(5))));
         await StartMoveOutTaskForInspection(w, id);
         var electricity = await FinalReading(w, id, BHome.Domain.Billing.UtilityType.Electricity);
@@ -106,6 +99,7 @@ public sealed partial class ContractLifecycleApiTests
 
     internal async Task RemainingContractKeepsRoomOccupiedWithoutVersionBump()
     {
+        BeginNoticePeriod();
         var w = await Setup(); await ConfigureProperty(w); var first = await Active(w);
         var tenant = await User(BHome.Domain.IdentityAccess.Roles.Tenant);
         var resident = new Resident
@@ -117,18 +111,25 @@ public sealed partial class ContractLifecycleApiTests
         };
         await using (var seed = fixture.Factory.Services.CreateAsyncScope())
         {
-            var db = seed.ServiceProvider.GetRequiredService<BHomePersistenceContext>();
+            var db = seed.ServiceProvider.GetFixturePersistence();
             db.Add(resident); await db.SaveChangesAsync();
         }
         var second = await Active(w with { Tenant = tenant, Resident = resident.Id });
         var before = (await w.Owner.Client.GetFromJsonAsync<RoomDto>($"/api/v1/rooms/{w.Room}"))!;
         Assert.Equal(2, before.Version);
-        await ConfirmedPhysicalBoundary(w, first, (tenant, second));
-        await Success<ContractView>(await Post(w.Owner, Path(first, "move-out/complete"), new CompletionInput(Today, "Available")));
+        var due = Today.AddDays(30);
+        await Success<MoveOutView>(await Post(w.Tenant, Path(first, "termination-requests"), new TerminationInput(due, "Synthetic individual departure")));
+        Assert.Equal(HttpStatusCode.NotFound, (await tenant.Client.GetAsync(Path(second, "move-out"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Gone, (await Post(tenant, Path(second, "move-out/consent"), new MoveOutConsentInput(true, 1))).StatusCode);
+        await ApproveDueMoveOut(w, first);
+        await using (var job = fixture.Factory.Services.CreateAsyncScope())
+            await job.ServiceProvider.GetServices<BHome.Application.Jobs.IBackgroundJobHandler>().Single(h => h.Name == "contract-expiry")
+                .ExecuteAsync(new(Guid.NewGuid(), "individual-departure", "{}"), default);
+        Assert.Equal("Terminated", (await Success<ContractView>(await w.Tenant.Client.GetAsync(Path(first)))).Status);
         var after = (await w.Owner.Client.GetFromJsonAsync<RoomDto>($"/api/v1/rooms/{w.Room}"))!;
         Assert.Equal(RoomStatus.Occupied, after.Status); Assert.Equal(before.Version, after.Version);
         await using var verify = fixture.Factory.Services.CreateAsyncScope();
-        var actual = verify.ServiceProvider.GetRequiredService<BHomePersistenceContext>();
+        var actual = verify.ServiceProvider.GetFixturePersistence();
         Assert.Equal(ContractStatus.Active, (await actual.Set<Contract>().SingleAsync(c => c.Id == second)).Status);
         Assert.False(await actual.Set<PropertyChange>().AnyAsync(c => c.TargetId == w.Room && c.Action == "ContractTermination"));
     }

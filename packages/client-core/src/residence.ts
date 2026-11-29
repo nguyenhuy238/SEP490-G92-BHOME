@@ -201,9 +201,9 @@ export function residenceClient(request: Transport) {
           reason: reason.trim(),
         }),
       }),
-    image: (task: ResidenceTask, signal?: AbortSignal) =>
+    image: (task: ResidenceTask, signal?: AbortSignal, variant?: 'thumbnail' | 'preview') =>
       request<Uint8Array<ArrayBuffer>>(
-        `${path(task.contractId, task.residentId)}/evidence`,
+        `${path(task.contractId, task.residentId)}/evidence${variant ? '?variant=' + variant : ''}`,
         { signal, headers: { Accept: 'image/png, image/jpeg' } },
         'bytes',
       ),

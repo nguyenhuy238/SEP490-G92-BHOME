@@ -20,6 +20,7 @@ import { colors as c } from '../theme/theme';
 export interface Choice {
   id: string;
   label: string;
+  disabledReason?: string;
 }
 export function ChoiceField({
   label,
@@ -80,7 +81,11 @@ export function ChoiceField({
       )}
       <Portal>
         {open && (
-          <Dialog visible={open} onDismiss={() => setOpen(false)} style={{ maxHeight: '80%' }}>
+          <Dialog
+            visible={open}
+            onDismiss={() => setOpen(false)}
+            style={{ backgroundColor: c.white }}
+          >
             <Dialog.Title>{label}</Dialog.Title>
             {searchable && (
               <TextInput
@@ -91,19 +96,42 @@ export function ChoiceField({
                 style={{ marginHorizontal: 24, marginBottom: 12 }}
               />
             )}
-            <Dialog.ScrollArea>
-              <ScrollView>
+            <Dialog.Content style={{ paddingHorizontal: 12, paddingBottom: 0 }}>
+              <ScrollView style={{ maxHeight: 280 }} keyboardShouldPersistTaps="handled">
                 {visibleOptions.map((item) => (
-                  <RadioButton.Item
-                    key={item.id}
-                    label={item.label}
-                    value={item.id}
-                    status={value === item.id ? 'checked' : 'unchecked'}
-                    onPress={() => {
-                      onChange(item.id);
-                      setOpen(false);
-                    }}
-                  />
+                  <View key={item.id}>
+                    <RadioButton.Item
+                      mode="android"
+                      label={item.label}
+                      value={item.id}
+                      disabled={!!item.disabledReason || disabled}
+                      accessibilityLabel={
+                        item.disabledReason ? `${item.label}. ${item.disabledReason}` : item.label
+                      }
+                      status={value === item.id ? 'checked' : 'unchecked'}
+                      onPress={() => {
+                        if (disabled || item.disabledReason) return;
+                        onChange(item.id);
+                        setOpen(false);
+                      }}
+                    />
+                    {!!item.disabledReason && (
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'flex-start',
+                          gap: 6,
+                          paddingHorizontal: 16,
+                          paddingBottom: 10,
+                        }}
+                      >
+                        <Icon source="alert-circle-outline" color={c.amber} size={16} />
+                        <Text variant="bodySmall" style={{ flex: 1, color: c.amber }}>
+                          {item.disabledReason}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
                 ))}
                 {!options.length && (
                   <Text style={{ padding: 20 }}>Không có lựa chọn trong phạm vi được phép.</Text>
@@ -112,7 +140,7 @@ export function ChoiceField({
                   <Text style={{ padding: 20 }}>Không tìm thấy lựa chọn phù hợp.</Text>
                 )}
               </ScrollView>
-            </Dialog.ScrollArea>
+            </Dialog.Content>
             <Dialog.Actions>
               <Button onPress={() => setOpen(false)}>Đóng</Button>
             </Dialog.Actions>

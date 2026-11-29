@@ -96,6 +96,7 @@ public sealed class PropertyContractDockerTests(PropertyContractDockerFixture fi
     public Task QuickCreateHandoverWithoutSeparateMeterJobs() =>
         new ContractLifecycleApiTests(fixture.Contracts).QuickCreateUsesExistingMetersAndUnifiedMoveIn();
     [Fact] public Task MixedStaffContractList() => new ContractLifecycleApiTests(fixture.Contracts).StaffListIncludesHoldingAndMainWithTypeSpecificFieldsAndPreservesLocationScope();
+    [Fact] public Task OwnerRepresentativeContractSearch() => new ContractLifecycleApiTests(fixture.Contracts).OwnerRepresentativeSearchFiltersBeforePagingAndProtectsCitizenNumber();
     // Preserve the retained CI identity; the location compatibility routes now
     // exercise the same Owner-global policy and its version history.
     [Fact] public Task HoldingLocationConfiguration() => new ContractLifecycleApiTests(fixture.Contracts).HoldingSettingsAreOwnerGlobalVersionedAndDoNotRewriteCreatedContracts();

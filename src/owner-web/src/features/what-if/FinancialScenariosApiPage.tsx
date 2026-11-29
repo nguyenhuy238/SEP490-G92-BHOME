@@ -9,6 +9,7 @@ import {
   Button,
   LinearProgress,
   Paper,
+  Slider,
   Stack,
   Typography,
 } from '@mui/material';
@@ -21,7 +22,7 @@ import {
   type ScenarioInput,
   type ScenarioView,
 } from '../../../../../packages/client-core/src/finance';
-import { PageHeader } from '../../components/common/PortalUI';
+import { ChartCard, PageHeader } from '../../components/common/PortalUI';
 import { OptionPicker } from '../../components/common/OptionPicker';
 import { MoneyField } from '../../components/common/MoneyField';
 import { displayContractDate } from '../../../../../packages/client-core/src/contracts';
@@ -32,6 +33,7 @@ import { downloadFinance } from '../../services/financeExport';
 import { financeMonthPeriod } from '../finance/monthPeriods';
 import { useFinanceSearch } from '../finance/financeScope';
 import { managementMoney } from '../finance/managementMoney';
+import { FinanceMetricBars } from '../finance/FinanceMetricBars';
 
 const initial: ScenarioInput = {
   name: '',
@@ -91,6 +93,11 @@ export function FinancialScenariosApiPage() {
     queryFn: ({ signal }) => api.scenarioDefaults(input.baseline, signal),
     enabled: false,
   });
+  const defaultsMatch =
+    !!defaults.data &&
+    defaults.data.baseline.from === input.baseline.from &&
+    defaults.data.baseline.to === input.baseline.to &&
+    (defaults.data.baseline.locationId ?? null) === (input.baseline.locationId ?? null);
   async function restoreDefaults() {
     if (lock.current) return;
     lock.current = true;
@@ -137,6 +144,14 @@ export function FinancialScenariosApiPage() {
     setView(null);
     setSuccess('');
     key.current = crypto.randomUUID();
+  }
+  function resetAssumptions() {
+    if (defaultsMatch) {
+      void restoreDefaults();
+    } else {
+      change({ ...input, assumptions: { ...initial.assumptions } });
+      setError('');
+    }
   }
   async function run(action: 'analyze' | 'save') {
     if (lock.current) return;
@@ -225,6 +240,7 @@ export function FinancialScenariosApiPage() {
     ['costIncreasePercent', 'Tỷ lệ tăng chi phí (%)'],
   ] as const;
   const mainFields = new Set(['monthlyRent', 'occupancyPercent', 'monthlyStaffCost']);
+  const occupancy = input.assumptions.occupancyPercent;
   function assumptionField([field, label]: (typeof fields)[number]) {
     return !field.endsWith('Percent') ? (
       <MoneyField
@@ -256,10 +272,7 @@ export function FinancialScenariosApiPage() {
   }
   return (
     <>
-      <PageHeader
-        title="Thử kịch bản tài chính"
-        subtitle="Thử thay đổi giá thuê, số phòng có khách hoặc chi phí để xem lợi nhuận dự kiến."
-      />
+      <PageHeader title="Thử kịch bản tài chính" />
       {(busy || locations.isPending || saved.isPending) && <LinearProgress />}
       {(error || locations.error || saved.error) && (
         <Alert
@@ -281,7 +294,7 @@ export function FinancialScenariosApiPage() {
         </Alert>
       )}
       {success && <Alert severity="success">{success}</Alert>}
-      <Paper variant="outlined" sx={{ p: 1.5, my: 1.5, minWidth: 0 }}>
+      <Paper variant="outlined" sx={{ p: { xs: 1.5, md: 2.5 }, my: 1.5, minWidth: 0 }}>
         <ValidatedForm
           onSubmit={(e) => {
             e.preventDefault();
@@ -289,9 +302,11 @@ export function FinancialScenariosApiPage() {
           }}
         >
           <Stack spacing={1.5}>
-            <Typography variant="body2" color="text.secondary">
-              Lấy số liệu thực tế, sửa khoản muốn thử rồi nhấn Phân tích. Dữ liệu thật không thay
-              đổi.
+            <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+              1. Chọn dữ liệu nền
+            </Typography>
+            <Typography variant="caption" color="text.secondary">
+              Không thay đổi dữ liệu thật.
             </Typography>
             <Box
               sx={{
@@ -346,7 +361,12 @@ export function FinancialScenariosApiPage() {
                 </Typography>
               </AccordionSummary>
               <AccordionDetails>
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+                <Stack
+                  direction={{ xs: 'column', sm: 'row' }}
+                  useFlexGap
+                  spacing={1}
+                  sx={{ flexWrap: 'wrap' }}
+                >
                   <TextField
                     required
                     type="date"
@@ -380,7 +400,12 @@ export function FinancialScenariosApiPage() {
                       const month = financeMonthPeriod(-1);
                       change({ ...input, baseline: { ...input.baseline, ...month } });
                     }}
-                    sx={{ alignSelf: 'center', minHeight: { xs: 44, sm: 36 } }}
+                    sx={{
+                      alignSelf: 'center',
+                      minHeight: { xs: 44, sm: 36 },
+                      whiteSpace: 'nowrap',
+                      flexShrink: 0,
+                    }}
                   >
                     Chọn tháng trước
                   </Button>
@@ -388,70 +413,79 @@ export function FinancialScenariosApiPage() {
               </AccordionDetails>
             </Accordion>
             <Button
-              variant="outlined"
+              variant="contained"
               disabled={busy}
               onClick={() => void restoreDefaults()}
               sx={{ alignSelf: 'flex-start' }}
             >
               Lấy số liệu thực tế
             </Button>
-            {defaults.data &&
-              defaults.data.baseline.from === input.baseline.from &&
-              defaults.data.baseline.to === input.baseline.to &&
-              (defaults.data.baseline.locationId ?? null) ===
-                (input.baseline.locationId ?? null) && (
-                <Box>
-                  {!!defaults.data.limitations.length && (
-                    <Alert severity="warning" sx={{ mb: 1 }}>
-                      {defaults.data.limitations.map((item) => (
-                        <Typography key={item} variant="body2">
-                          {item}
-                        </Typography>
-                      ))}
-                    </Alert>
-                  )}
-                  <Accordion variant="outlined" disableGutters>
-                    <AccordionSummary expandIcon={<ChevronDown size={18} />}>
-                      Nguồn số liệu đang dùng
-                    </AccordionSummary>
-                    <AccordionDetails>
-                      <Typography variant="body2">
-                        Dữ liệu nền tải lúc {formatInstant(defaults.data.snapshotAt)}.
+            {defaultsMatch && defaults.data && (
+              <Box>
+                {!!defaults.data.limitations.length && (
+                  <Alert severity="warning" sx={{ mb: 1 }}>
+                    {defaults.data.limitations.map((item) => (
+                      <Typography key={item} variant="body2">
+                        {item}
                       </Typography>
-                      {defaults.data.obligations && (
-                        <Typography variant="body2">
-                          Nghĩa vụ từ {displayContractDate(defaults.data.obligations.from)} đến{' '}
-                          {displayContractDate(defaults.data.obligations.to)}: định kỳ{' '}
-                          {managementMoney(defaults.data.obligations.recurringDue)} (
-                          {defaults.data.obligations.recurringCount} khoản); lương hợp đồng{' '}
-                          {managementMoney(defaults.data.obligations.contractualSalary)} (
-                          {defaults.data.obligations.staffCount} nhân viên).
-                          {defaults.data.obligations.unresolvedStaffCount > 0 &&
-                            ' Cần xác nhận thêm ' +
-                              defaults.data.obligations.unresolvedStaffCount +
-                              ' nhân viên.'}
-                        </Typography>
-                      )}
-                      {defaults.data.obligations?.rentCoverage && (
-                        <Typography variant="body2">
-                          Phòng có hợp đồng trong tháng dự báo:{' '}
-                          {defaults.data.obligations.rentCoverage.contractedRooms}/
-                          {defaults.data.obligations.rentCoverage.rooms}; ngày phòng có hợp đồng:{' '}
-                          {defaults.data.obligations.rentCoverage.occupiedRoomDays}/
-                          {defaults.data.obligations.rentCoverage.possibleRoomDays}.
-                          {defaults.data.obligations.rentCoverage.unresolvedRooms > 0 &&
-                            ' Cần xác nhận giá thuê của ' +
-                              defaults.data.obligations.rentCoverage.unresolvedRooms +
-                              ' phòng.'}
-                        </Typography>
-                      )}
-                    </AccordionDetails>
-                  </Accordion>
-                </Box>
-              )}
-            <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-              Bạn muốn thay đổi gì?
-            </Typography>
+                    ))}
+                  </Alert>
+                )}
+                <Accordion variant="outlined" disableGutters>
+                  <AccordionSummary expandIcon={<ChevronDown size={18} />}>
+                    Nguồn số liệu đang dùng
+                  </AccordionSummary>
+                  <AccordionDetails>
+                    <Typography variant="body2">
+                      Dữ liệu nền tải lúc {formatInstant(defaults.data.snapshotAt)}.
+                    </Typography>
+                    {defaults.data.obligations && (
+                      <Typography variant="body2">
+                        Nghĩa vụ từ {displayContractDate(defaults.data.obligations.from)} đến{' '}
+                        {displayContractDate(defaults.data.obligations.to)}: định kỳ{' '}
+                        {managementMoney(defaults.data.obligations.recurringDue)} (
+                        {defaults.data.obligations.recurringCount} khoản); lương hợp đồng{' '}
+                        {managementMoney(defaults.data.obligations.contractualSalary)} (
+                        {defaults.data.obligations.staffCount} nhân viên).
+                        {defaults.data.obligations.unresolvedStaffCount > 0 &&
+                          ' Cần xác nhận thêm ' +
+                            defaults.data.obligations.unresolvedStaffCount +
+                            ' nhân viên.'}
+                      </Typography>
+                    )}
+                    {defaults.data.obligations?.rentCoverage && (
+                      <Typography variant="body2">
+                        Phòng có hợp đồng trong tháng dự báo:{' '}
+                        {defaults.data.obligations.rentCoverage.contractedRooms}/
+                        {defaults.data.obligations.rentCoverage.rooms}; ngày phòng có hợp đồng:{' '}
+                        {defaults.data.obligations.rentCoverage.occupiedRoomDays}/
+                        {defaults.data.obligations.rentCoverage.possibleRoomDays}.
+                        {defaults.data.obligations.rentCoverage.unresolvedRooms > 0 &&
+                          ' Cần xác nhận giá thuê của ' +
+                            defaults.data.obligations.rentCoverage.unresolvedRooms +
+                            ' phòng.'}
+                      </Typography>
+                    )}
+                  </AccordionDetails>
+                </Accordion>
+              </Box>
+            )}
+            <Stack
+              direction="row"
+              sx={{
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 1,
+              }}
+            >
+              <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+                2. Giả định
+              </Typography>
+              <Button size="small" disabled={busy} onClick={resetAssumptions}>
+                Đặt lại giả định
+              </Button>
+            </Stack>
             <Box
               sx={{
                 display: 'grid',
@@ -460,6 +494,42 @@ export function FinancialScenariosApiPage() {
               }}
             >
               {fields.filter(([field]) => mainFields.has(field)).map(assumptionField)}
+            </Box>
+            <Box sx={{ bgcolor: 'action.hover', p: 1.5, borderRadius: 1.5 }}>
+              <Typography variant="body2" color="text.secondary">
+                Điều chỉnh nhanh mức lấp đầy
+              </Typography>
+              <Slider
+                aria-label="Điều chỉnh nhanh mức lấp đầy"
+                min={0}
+                max={100}
+                step={1}
+                value={
+                  occupancy !== '' && Number.isFinite(Number(occupancy))
+                    ? Math.max(0, Math.min(100, Number(occupancy)))
+                    : 0
+                }
+                disabled={busy}
+                onChange={(_, value) => {
+                  if (typeof value === 'number')
+                    change({
+                      ...input,
+                      assumptions: { ...input.assumptions, occupancyPercent: String(value) },
+                    });
+                }}
+                valueLabelDisplay="auto"
+                valueLabelFormat={(value) => value + '%'}
+                marks={[
+                  { value: 0, label: '0%' },
+                  { value: 50, label: '50%' },
+                  { value: 100, label: '100%' },
+                ]}
+              />
+              {occupancy === '' && (
+                <Typography variant="caption" color="text.secondary">
+                  Chưa nhập tỷ lệ.
+                </Typography>
+              )}
             </Box>
             <Accordion
               variant="outlined"
@@ -473,8 +543,7 @@ export function FinancialScenariosApiPage() {
               </AccordionSummary>
               <AccordionDetails>
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-                  Chi phí là tổng mỗi tháng cho phạm vi đã chọn. Mặc định không đầu tư thêm; sửa bên
-                  dưới nếu cần.
+                  Tổng chi phí mỗi tháng trong phạm vi đã chọn.
                 </Typography>
                 <Box
                   sx={{
@@ -500,11 +569,7 @@ export function FinancialScenariosApiPage() {
               </Button>
             </Stack>
             <Typography variant="body2" color="text.secondary" aria-live="polite">
-              {!view
-                ? 'Nhấn Phân tích để xem dự báo trước. Nút Lưu kịch bản chỉ dùng được khi đã có kết quả phân tích.'
-                : view.id
-                  ? 'Đây là kịch bản đã lưu. Nếu thay đổi giả định, hãy Phân tích lại trước khi lưu một kết quả mới.'
-                  : 'Kết quả phân tích hiện chưa được lưu. Nhấn Lưu kịch bản để giữ lại giả định và ảnh chụp dữ liệu nền.'}
+              {!view ? 'Phân tích trước khi lưu.' : view.id ? 'Đã lưu.' : 'Chưa lưu kết quả.'}
             </Typography>
           </Stack>
         </ValidatedForm>
@@ -512,7 +577,7 @@ export function FinancialScenariosApiPage() {
       {view && (
         <Box ref={resultRef} tabIndex={-1} sx={{ mt: 3, scrollMarginTop: 90, outline: 'none' }}>
           <Typography variant="h6" sx={{ mb: 1 }}>
-            Kết quả dự kiến
+            3. Kết quả dự kiến
           </Typography>
           <Result title={view.input.name} value={view} />
         </Box>
@@ -527,12 +592,12 @@ export function FinancialScenariosApiPage() {
             )
           }
         >
-          Tải kịch bản và ảnh chụp dữ liệu nền
+          Tải kịch bản
         </Button>
       )}
       {view && comparison && (
         <>
-          <Typography variant="h6">So sánh các kết quả máy chủ</Typography>
+          <Typography variant="h6">So sánh kịch bản</Typography>
           {JSON.stringify(view.input.baseline) !== JSON.stringify(comparison.input.baseline) && (
             <Alert severity="warning">
               Hai kịch bản dùng phạm vi hoặc kỳ dữ liệu nền khác nhau. Kiểm tra giả định trước khi
@@ -571,12 +636,40 @@ export function FinancialScenariosApiPage() {
               },
             ]}
           />
+          <ChartCard title="So sánh lợi nhuận tháng">
+            <FinanceMetricBars
+              label="So sánh lợi nhuận tháng"
+              items={[
+                {
+                  label: 'Đang xem: ' + view.input.name,
+                  amount: view.result.monthlyProfit,
+                  tone: 'primary',
+                },
+                {
+                  label: 'Đối chiếu: ' + comparison.input.name,
+                  amount: comparison.result.monthlyProfit,
+                  tone: 'success',
+                },
+              ]}
+            />
+          </ChartCard>
         </>
       )}
       {comparison && (
         <Box sx={{ my: 2 }}>
           <Button onClick={() => setComparison(null)}>Bỏ so sánh</Button>
-          <Result title={`So sánh: ${comparison.input.name}`} value={comparison} />
+          <Accordion
+            variant="outlined"
+            disableGutters
+            slotProps={{ transition: { unmountOnExit: true } }}
+          >
+            <AccordionSummary expandIcon={<ChevronDown size={18} />}>
+              Chi tiết kịch bản đối chiếu
+            </AccordionSummary>
+            <AccordionDetails>
+              <Result title={`So sánh: ${comparison.input.name}`} value={comparison} />
+            </AccordionDetails>
+          </Accordion>
         </Box>
       )}
       <Accordion variant="outlined" disableGutters sx={{ mt: 1.5 }}>
@@ -593,9 +686,7 @@ export function FinancialScenariosApiPage() {
                 page > 1 ? <Button onClick={() => setPage(1)}>Về trang đầu</Button> : undefined
               }
             >
-              {page > 1
-                ? 'Trang này không có kịch bản. Quay về trang đầu để xem các bản đã lưu.'
-                : 'Chưa có kịch bản đã lưu. Nhập giả định ở trên, nhấn Phân tích rồi Lưu kịch bản để giữ kết quả.'}
+              {page > 1 ? 'Không có kịch bản ở trang này.' : 'Chưa có kịch bản đã lưu.'}
             </Alert>
           )}
           {!saved.error &&
@@ -682,7 +773,10 @@ function Result({ title, value }: { title: string; value: ScenarioView }) {
     ['Dòng tiền dự báo sau đầu tư', r.forecastCashAfterInvestment],
   ] as const;
   return (
-    <Paper variant="outlined" sx={{ p: 1.5, my: 2, minWidth: 0, overflowWrap: 'anywhere' }}>
+    <Paper
+      variant="outlined"
+      sx={{ p: { xs: 1.5, md: 2 }, my: 2, minWidth: 0, overflowWrap: 'anywhere' }}
+    >
       <Typography variant="h2" component="h2">
         {title}
       </Typography>
@@ -695,19 +789,76 @@ function Result({ title, value }: { title: string; value: ScenarioView }) {
         }}
       >
         {mainFigures.map(([label, amount]) => (
-          <Typography
+          <Box
             key={label}
-            sx={{ fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere', fontWeight: 650 }}
+            role="group"
+            aria-label={label}
+            sx={{
+              bgcolor: 'action.hover',
+              p: 1.5,
+              borderRadius: 1.5,
+              fontVariantNumeric: 'tabular-nums',
+              overflowWrap: 'anywhere',
+              fontWeight: 650,
+            }}
           >
-            {label}: {amount === null ? 'Chưa xác định' : formatFinanceMoney(amount)}
-          </Typography>
+            <Typography variant="caption" color="text.secondary">
+              {label}
+            </Typography>
+            <Typography
+              variant="h5"
+              component="p"
+              sx={{
+                fontWeight: 700,
+                color: amount != null && Number(amount) < 0 ? 'error.dark' : 'text.primary',
+              }}
+            >
+              {managementMoney(amount)}
+            </Typography>
+          </Box>
         ))}
+      </Box>
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: { xs: 'minmax(0,1fr)', lg: 'repeat(2,minmax(0,1fr))' },
+          gap: 1.5,
+        }}
+      >
+        <ChartCard title="Kết quả theo tháng">
+          <FinanceMetricBars
+            label="Doanh thu, chi phí, lợi nhuận dự kiến theo tháng"
+            items={[
+              { label: 'Doanh thu', amount: r.monthlyRevenue },
+              { label: 'Chi phí vận hành', amount: r.monthlyOperatingExpenses, tone: 'warning' },
+              { label: 'Lợi nhuận', amount: r.monthlyProfit, tone: 'success' },
+            ]}
+          />
+        </ChartCard>
+        <ChartCard
+          title="Tác động tài chính"
+          subtitle={value.input.forecastMonths + ' tháng dự báo'}
+        >
+          <FinanceMetricBars
+            label="Tác động dự kiến"
+            items={[
+              { label: 'Chênh lệch LN/tháng', amount: r.monthlyProfitDifference, tone: 'success' },
+              { label: 'Dòng tiền cả kỳ', amount: r.forecastNetCashFlow },
+              { label: 'Sau đầu tư cả kỳ', amount: r.forecastCashAfterInvestment },
+            ]}
+          />
+          {r.estimatedRemainingMonths != null && !r.unavailableReason && (
+            <Typography variant="body2" sx={{ mt: 1 }}>
+              Thời gian hoàn vốn còn lại: <strong>{r.estimatedRemainingMonths + ' tháng'}</strong>
+            </Typography>
+          )}
+        </ChartCard>
       </Box>
       {r.unavailableReason && (
         <Alert severity="info">
           {r.unavailableReason === 'investment_basis_required'
-            ? 'Chưa đủ nguyên giá tài sản để dự báo vốn còn lại và thời gian hoàn vốn. Bổ sung giá mua trong dữ liệu thực tế rồi lập lại kịch bản.'
-            : 'Chưa đủ căn cứ để ước tính hoàn vốn; xem báo cáo dữ liệu nền về vốn, dòng tiền và khoản hoàn tiền.'}
+            ? 'Thiếu nguyên giá tài sản. Bổ sung giá mua để dự báo hoàn vốn.'
+            : 'Chưa đủ dữ liệu ước tính hoàn vốn.'}
         </Alert>
       )}
       {!!r.warnings?.length && (

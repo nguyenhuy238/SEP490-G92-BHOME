@@ -303,7 +303,7 @@ it('offers a complete month shortcut and distinguishes unsent filter changes fro
     expect.any(AbortSignal),
   );
   fireEvent.change(screen.getByLabelText(/Từ ngày/), { target: { value: '2026-01-01' } });
-  expect(screen.getByText(/số liệu đang hiển thị vẫn thuộc kỳ trước đó/)).toBeInTheDocument();
+  expect(screen.getByText(/Đang xem kỳ cũ/).closest('[role="alert"]')).toBeInTheDocument();
   expect(screen.getByText(/Bộ lọc đang chọn: 01\/01\/2026.*Chưa áp dụng/)).toBeInTheDocument();
   expect(
     screen.getByText(
@@ -317,7 +317,8 @@ it('loads the last complete month automatically without requiring a filter submi
   mount();
   const period = financeMonthPeriod(-1);
   await screen.findByText('Lợi nhuận vận hành: 700 ₫');
-  expect(screen.getByText(/Bộ lọc đang chọn:.*Đã tải/)).toBeInTheDocument();
+  expect(screen.getByText(/Kỳ báo cáo đã tải:/)).toBeInTheDocument();
+  expect(screen.queryByText(/Bộ lọc đang chọn:.*Đã tải/)).not.toBeInTheDocument();
   expect(mock.report).toHaveBeenCalledWith(
     { from: period.from, to: period.to, locationId: undefined, includeComparison: true },
     expect.any(AbortSignal),
@@ -416,7 +417,7 @@ it('renders the management acceptance figures and opens both periods of actual e
   expect(
     screen.getByRole('button', { name: 'Chi tiết doanh thu, chi phí & dòng tiền' }),
   ).toHaveAttribute('aria-expanded', 'false');
-  expect(screen.getByText(/Chi phí vận hành tăng 6.000.000/)).toBeVisible();
+  expect(screen.getByText(/Tăng 6.000.000/)).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Chi tiết doanh thu, chi phí & dòng tiền' }));
   for (const amount of [
     '100.000.000 ₫',

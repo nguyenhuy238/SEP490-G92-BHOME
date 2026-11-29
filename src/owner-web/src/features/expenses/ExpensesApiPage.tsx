@@ -40,7 +40,7 @@ import {
   type ExpenseInput,
 } from '../../../../../packages/client-core/src/finance';
 import { formatDraftMoney } from '../../../../../packages/client-core/src/mainDrafts';
-import { FilterToolbar, PageHeader } from '../../components/common/PortalUI';
+import { ChartCard, FilterToolbar, KPIGrid, PageHeader } from '../../components/common/PortalUI';
 import { OptionPicker } from '../../components/common/OptionPicker';
 import { useFinanceApi } from './useFinanceApi';
 import { ExpenseEvidencePanel } from './ExpenseEvidencePanel';
@@ -49,6 +49,8 @@ import { StaffCostDialog } from './StaffCostDialog';
 import { todayVietnam } from '../staff/staffContracts';
 import { useFinanceSearch } from '../finance/financeScope';
 import { invalidateFinance } from '../finance/invalidateFinance';
+import { FinanceMetricBars } from '../finance/FinanceMetricBars';
+import { managementMoney } from '../finance/managementMoney';
 
 type Editor = { value: ExpenseInput; previous?: Expense; key: string; reason: string };
 export function ExpensesApiPage() {
@@ -142,7 +144,7 @@ function ExpensesWorkspace({ initialExpense }: { initialExpense?: Expense }) {
   const report = useQuery({
     queryKey: ['financial-report', actor, reportFilter],
     queryFn: ({ signal }) => api.report(reportFilter, signal),
-    enabled: summaryOpen,
+    enabled: !routeLocation || summaryOpen,
   });
   const rows = useQuery({
     queryKey: ['expenses', actor, scopedFilter],
@@ -213,7 +215,6 @@ function ExpensesWorkspace({ initialExpense }: { initialExpense?: Expense }) {
         group={null}
         headingLevel={routeLocation ? 'h2' : 'h1'}
         title="Chi phí & đầu tư"
-        subtitle={routeLocation ? undefined : 'Ghi khoản chi và theo dõi số tiền đã trả.'}
         actions={
           <Button
             variant="contained"
@@ -243,6 +244,75 @@ function ExpensesWorkspace({ initialExpense }: { initialExpense?: Expense }) {
           </Button>
         }
       />
+      {!routeLocation && (
+        <Stack spacing={1.5} sx={{ mb: 2 }}>
+          <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+            Tổng quan vốn và chi phí
+            <Typography
+              component="span"
+              variant="caption"
+              color="text.secondary"
+              sx={{ display: 'block' }}
+            >
+              {scopedFilter.locationId ? 'Toàn cơ sở đã chọn' : 'Toàn chuỗi'} · đến{' '}
+              {today.split('-').reverse().join('/')} · Không theo bộ lọc danh sách
+            </Typography>
+          </Typography>
+          {report.isPending && <LinearProgress aria-label="Đang tải báo cáo chi phí" />}
+          {report.isError && (
+            <Alert
+              severity="warning"
+              action={<Button onClick={() => void report.refetch()}>Thử lại</Button>}
+            >
+              {financeError(report.error)}
+            </Alert>
+          )}
+          {report.data && !report.isError && (
+            <>
+              <KPIGrid
+                items={[
+                  {
+                    label: 'Vốn đầu tư ban đầu lũy kế',
+                    value: managementMoney(report.data.total.initialInvestment),
+                    tone: 'primary',
+                  },
+                  {
+                    label: 'Chi phí vận hành tháng này',
+                    value: managementMoney(report.data.total.operatingExpenses),
+                  },
+                  {
+                    label: 'Đã chi vận hành tháng này',
+                    value: managementMoney(
+                      report.data.total.management?.operatingPaymentsConfirmed,
+                    ),
+                    tone: 'success',
+                  },
+                  {
+                    label: 'Chi phí chưa thanh toán',
+                    value: managementMoney(report.data.total.management?.operatingUnpaidConfirmed),
+                    tone: 'warning',
+                  },
+                ]}
+              />
+              <ChartCard title="Cơ cấu chi phí tháng này">
+                {report.data.total.management?.expenseCategories?.length ? (
+                  <FinanceMetricBars
+                    label="Chi phí theo danh mục"
+                    items={report.data.total.management.expenseCategories.map((item) => ({
+                      label: item.category,
+                      amount: item.amount,
+                    }))}
+                  />
+                ) : (
+                  <Typography variant="body2" color="text.secondary">
+                    Chưa có dữ liệu theo danh mục.
+                  </Typography>
+                )}
+              </ChartCard>
+            </>
+          )}
+        </Stack>
+      )}
       <Accordion variant="outlined" disableGutters sx={{ mb: 1.5 }}>
         <AccordionSummary expandIcon={<ChevronDown size={18} />}>
           <Typography variant="subtitle2">Lương, chi phí định kỳ & vốn</Typography>
@@ -312,7 +382,7 @@ function ExpensesWorkspace({ initialExpense }: { initialExpense?: Expense }) {
             </DialogActions>
           </Dialog>
           {staffCostOpen && <StaffCostDialog close={() => setStaffCostOpen(false)} />}
-          {
+          {routeLocation && (
             <Accordion
               variant="outlined"
               disableGutters
@@ -365,7 +435,7 @@ function ExpensesWorkspace({ initialExpense }: { initialExpense?: Expense }) {
                 )}
               </AccordionDetails>
             </Accordion>
-          }
+          )}
         </AccordionDetails>
       </Accordion>
       {error && !editor && <Alert severity="error">{error}</Alert>}
@@ -388,6 +458,9 @@ function ExpensesWorkspace({ initialExpense }: { initialExpense?: Expense }) {
           {financeError((!invalidRange && rows.error) || locations.error)}
         </Alert>
       )}
+      <Typography component="h2" variant="h6" sx={{ mb: 1 }}>
+        Danh sách khoản chi{rows.data && !rows.error ? ' (' + rows.data.total + ')' : ''}
+      </Typography>
       <Tabs
         aria-label="Loại khoản chi"
         value={filter.expenseType || ''}
@@ -486,15 +559,12 @@ function ExpensesWorkspace({ initialExpense }: { initialExpense?: Expense }) {
           }
         >
           {hasActiveFilters
-            ? 'Không tìm thấy khoản chi theo bộ lọc hiện tại. Xem tất cả khoản chi để kiểm tra lại danh sách.'
-            : 'Chưa có khoản chi nào được ghi nhận trong phạm vi này. Chọn Ghi khoản chi để thêm khoản chi thực tế đầu tiên.'}
+            ? 'Không tìm thấy khoản chi theo bộ lọc hiện tại.'
+            : 'Chưa có khoản chi trong phạm vi này.'}
         </Alert>
       )}
       {!invalidRange && !rows.error && !!rows.data?.items.length && (
         <>
-          <Typography variant="subtitle1" sx={{ fontWeight: 750, mb: 1 }}>
-            Danh sách khoản chi ({rows.data.total})
-          </Typography>
           <Box sx={{ display: { xs: 'grid', md: 'none' }, gap: 1.25 }}>
             {rows.data.items.map((e) => (
               <Paper key={e.id} variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>
@@ -507,7 +577,13 @@ function ExpensesWorkspace({ initialExpense }: { initialExpense?: Expense }) {
                       {e.category}
                     </Typography>
                     <Typography
-                      sx={{ fontWeight: 800, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}
+                      sx={{
+                        fontWeight: 800,
+                        minWidth: 0,
+                        overflowWrap: 'anywhere',
+                        textAlign: 'right',
+                        fontVariantNumeric: 'tabular-nums',
+                      }}
                     >
                       {formatDraftMoney(e.amount)}
                     </Typography>
@@ -518,13 +594,22 @@ function ExpensesWorkspace({ initialExpense }: { initialExpense?: Expense }) {
                     {locations.data?.find((l) => l.id === e.locationId)?.label ??
                       'Cơ sở đã liên kết'}
                   </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {e.canEdit ? 'Có thể chỉnh sửa tại đây' : 'Do nghiệp vụ nguồn quản lý'}
-                  </Typography>
+                  {!e.canEdit && (
+                    <Typography variant="caption" color="text.secondary">
+                      Do nghiệp vụ nguồn quản lý
+                    </Typography>
+                  )}
                   {e.note && (
                     <Typography
                       variant="body2"
-                      sx={{ overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}
+                      sx={{
+                        overflowWrap: 'anywhere',
+                        whiteSpace: 'pre-wrap',
+                        display: '-webkit-box',
+                        WebkitLineClamp: 2,
+                        WebkitBoxOrient: 'vertical',
+                        overflow: 'hidden',
+                      }}
                     >
                       {e.note}
                     </Typography>
@@ -558,11 +643,6 @@ function ExpensesWorkspace({ initialExpense }: { initialExpense?: Expense }) {
                       </Button>
                     )}
                   </Stack>
-                  {!e.canEdit && (
-                    <Typography variant="caption" color="text.secondary">
-                      Do nghiệp vụ nguồn quản lý; chỉ có thể xem chi tiết tại đây.
-                    </Typography>
-                  )}
                 </Stack>
               </Paper>
             ))}
@@ -592,13 +672,15 @@ function ExpensesWorkspace({ initialExpense }: { initialExpense?: Expense }) {
                       <Typography variant="caption" color="text.secondary">
                         {types.find((t) => t.id === e.expenseType)?.name ?? e.expenseType}
                       </Typography>
-                      <Typography
-                        variant="caption"
-                        color="text.secondary"
-                        sx={{ display: 'block' }}
-                      >
-                        {e.canEdit ? 'Có thể chỉnh sửa tại đây' : 'Do nghiệp vụ nguồn quản lý'}
-                      </Typography>
+                      {!e.canEdit && (
+                        <Typography
+                          variant="caption"
+                          color="text.secondary"
+                          sx={{ display: 'block' }}
+                        >
+                          Do nghiệp vụ nguồn quản lý
+                        </Typography>
+                      )}
                       <Typography
                         variant="body2"
                         color="text.secondary"
@@ -658,11 +740,6 @@ function ExpensesWorkspace({ initialExpense }: { initialExpense?: Expense }) {
                           >
                             Xem Work Order
                           </Button>
-                        )}
-                        {!e.canEdit && (
-                          <Typography variant="caption" color="text.secondary">
-                            Do nghiệp vụ nguồn quản lý
-                          </Typography>
                         )}
                       </Stack>
                     </TableCell>

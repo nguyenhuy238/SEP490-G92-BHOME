@@ -4,8 +4,8 @@ import { ActivityIndicator, Button, Checkbox, Text } from 'react-native-paper';
 import { formatInstant } from '../../../../packages/client-core/src/localization';
 import type { DrawnSignature } from '../../../../packages/client-core/src/signing';
 import { Box, Pill, ui } from '../components/WorkspaceKit';
-import { SignaturePad } from '../features/contracts/SignaturePad';
-import { previewPngUri } from '../features/contracts/pdfPreview';
+import { SignaturePad } from '../features/contracts/signing/SignaturePad';
+import { previewPngUri } from '../features/contracts/signing/pdfPreview';
 import { useWorkspaceQuery } from '../features/workspace/useWorkspaceQuery';
 import { errorMessage, MobileApiError, type MobileApi } from '../lib/api';
 import { queryPolicies } from '../lib/queryPolicies';
@@ -417,6 +417,7 @@ export function LocationAssetHandoverSigning({
                     disabled={busy}
                   />
                   <Checkbox.Item
+                    mode="android"
                     label="Tôi đã đọc PDF và đồng ý ký nhận bàn giao."
                     status={confirmed ? 'checked' : 'unchecked'}
                     onPress={() => setConfirmedKey(confirmed ? null : signingKey)}

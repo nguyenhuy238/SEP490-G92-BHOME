@@ -5,19 +5,20 @@ import { router, useFocusEffect, useLocalSearchParams, usePreventRemove } from '
 import { ActivityIndicator, Button, Icon, Text } from 'react-native-paper';
 import { Action, Box, Heading, ui } from '../components/WorkspaceKit';
 import { ChoiceField } from '../components/WorkflowControls';
-import { MainContractProgress } from '../features/contracts/MainContractProgress';
-import { MainDraftScreen } from '../features/contracts/MainDraftScreen';
+import { MainContractProgress } from '../features/contracts/main/MainContractProgress';
+import { MainDraftScreen } from '../features/contracts/main/MainDraftScreen';
 import { useWorkspace } from '../features/workspace/WorkspaceProvider';
 import { useSession } from '../lib/SessionProvider';
 import { captureService } from '../services/captureService';
 import { errorMessage, MobileApiError } from '../lib/api';
 import { useCaptureScope } from '../features/onboarding/useCaptureScope';
-import { IdentityPersonCard } from '../features/onboarding/IdentityPersonCard';
 import { WorkspaceFooter } from '../components/WorkspaceFooter';
 import { IdentityWizard } from '../features/onboarding/IdentityWizard';
 import { ResidentProfile } from '../features/onboarding/ResidentProfile';
 import { OnboardingPeopleStep } from '../features/onboarding/OnboardingPeopleStep';
-import { HoldingMainStart } from '../features/contracts/HoldingMainStart';
+import { HoldingMainStart } from '../features/contracts/holding/HoldingMainStart';
+import { roomInventoryBlocker } from '../features/contracts/roomInventoryEligibility';
+import { HoldingRoomPicker } from '../features/contracts/holding/HoldingRoomPicker';
 import { contractClient } from '../../../../packages/client-core/src/contracts';
 import {
   allIdentitiesConfirmed,
@@ -37,12 +38,18 @@ const blankPerson = (key: string, number = 1): OnboardingPerson => ({
   status: 'unscanned',
 });
 export function OnboardingScreen() {
-  const { residentId, locationId } = useLocalSearchParams<{
+  const { residentId, locationId, representativeResidentId } = useLocalSearchParams<{
     residentId?: string;
     locationId?: string;
+    representativeResidentId?: string;
   }>();
   return residentId ? (
-    <ResidentProfile key={residentId} residentId={residentId} locationId={locationId} />
+    <ResidentProfile
+      key={residentId}
+      residentId={residentId}
+      locationId={locationId}
+      representativeResidentId={representativeResidentId}
+    />
   ) : (
     <NewResidentOnboarding />
   );
@@ -62,22 +69,29 @@ function NewResidentOnboarding() {
   });
   const appliedInitialRoom = useRef(false);
   const { location, rooms, setRoom } = scope;
-  const selectableRooms = rooms.filter(
+  const candidateRooms = rooms.filter(
     (room) =>
       !room.waitingForOwnerSignature &&
       ['Available', 'Occupied', 'OnHold'].includes(room.status ?? ''),
   );
+  const selectableRooms = candidateRooms.filter((room) => !roomInventoryBlocker(room));
   useEffect(() => {
     if (
       !appliedInitialRoom.current &&
       roomId &&
       location === locationId &&
-      rooms.some(
-        (room) =>
-          room.id === roomId && ['Available', 'Occupied', 'OnHold'].includes(room.status ?? ''),
-      )
+      rooms.some((room) => room.id === roomId)
     ) {
-      setRoom(roomId);
+      if (
+        rooms.some(
+          (room) =>
+            room.id === roomId &&
+            !room.waitingForOwnerSignature &&
+            ['Available', 'Occupied', 'OnHold'].includes(room.status ?? '') &&
+            !roomInventoryBlocker(room),
+        )
+      )
+        setRoom(roomId);
       appliedInitialRoom.current = true;
     }
   }, [roomId, locationId, location, rooms, setRoom]);
@@ -135,7 +149,7 @@ function NewResidentOnboarding() {
         );
     }, [dirty, registerExitGuard, disablePrevention]),
   );
-  useFocusEffect(useCallback(() => () => setIdentityOpen(false), []));
+  useFocusEffect(useCallback(() => () => setIdentityOpen(false), [setIdentityOpen]));
   const openSigning = (contractId = '') => {
     setFinished(true);
     disablePrevention();
@@ -170,6 +184,10 @@ function NewResidentOnboarding() {
     resetScroll();
   };
   const selectedRoom = scope.rooms.find((room) => room.id === scope.room);
+  const requestedRoom =
+    !scope.room && location === locationId ? rooms.find((room) => room.id === roomId) : undefined;
+  const warningRoom = selectedRoom ?? requestedRoom;
+  const inventoryWarning = warningRoom ? roomInventoryBlocker(warningRoom) : undefined;
   const maxPeople =
     selectedRoom?.capacity == null
       ? 0
@@ -341,19 +359,40 @@ function NewResidentOnboarding() {
                 onChange={scope.selectLocation}
               />
             )}
-            <ChoiceField
-              label="Phòng *"
+            <HoldingRoomPicker
+              key={scope.location}
               value={scope.room}
-              options={selectableRooms.map((room) => ({
+              rooms={candidateRooms.map((room) => ({
                 ...room,
-                label:
-                  room.remainingCapacity == null
-                    ? room.label
-                    : `${room.label} · ${room.remainingCapacity === 0 ? 'Đã đủ người' : `Còn ${room.remainingCapacity} chỗ`}`,
+                disabledReason: roomInventoryBlocker(room),
+                capacity: room.capacity ?? undefined,
               }))}
+              loading={scope.loading}
+              error={scope.error}
+              onRetry={scope.reload}
               disabled={created || !scope.location || scope.loading}
-              onChange={scope.setRoom}
+              fieldLabel="Phòng *"
+              title="Chọn phòng"
+              onChange={(id) => {
+                if (selectableRooms.some((room) => room.id === id)) scope.setRoom(id);
+              }}
             />
+            {!!inventoryWarning && (
+              <Text accessibilityRole="alert" style={ui.red}>
+                {inventoryWarning}
+              </Text>
+            )}
+            {!scope.loading &&
+              candidateRooms.length > 0 &&
+              candidateRooms.every((room) => room.ownerInventoryConfirmed == null) && (
+                <>
+                  <Text style={ui.red}>
+                    Backend chưa trả về trạng thái kiểm kê của các phòng. Vui lòng tải lại danh sách
+                    sau khi Backend được cập nhật.
+                  </Text>
+                  <Button onPress={scope.reload}>Tải lại phòng</Button>
+                </>
+              )}
             {scope.rooms.find((room) => room.id === scope.room)?.remainingCapacity === 0 && (
               <Text accessibilityRole="alert" style={{ color: '#B42318' }}>
                 Phòng đã đủ người theo hợp đồng đang hiệu lực hôm nay. Hãy chọn phòng còn chỗ.
@@ -410,7 +449,11 @@ function NewResidentOnboarding() {
                 Phòng được giữ nguyên cho các hồ sơ đã tạo trong phiên này.
               </Text>
             )}
-            {scope.rooms.find((r) => r.id === scope.room)?.status === 'OnHold' && contracts ? (
+            {selectedRoom?.status === 'OnHold' &&
+            !inventoryWarning &&
+            !scope.loading &&
+            !scope.error &&
+            contracts ? (
               <HoldingMainStart
                 api={contracts}
                 locationId={scope.location}
@@ -418,7 +461,12 @@ function NewResidentOnboarding() {
                 onConverted={openSigning}
               />
             ) : (
-              <Action disabled={!roomValid} onPress={() => move(2)}>
+              <Action
+                disabled={!roomValid}
+                onPress={() => {
+                  if (roomValid) move(2);
+                }}
+              >
                 Tiếp tục
               </Action>
             )}
@@ -463,59 +511,44 @@ function NewResidentOnboarding() {
             }}
             onLabelChange={(key, label) => patch(key, { label })}
             onEmailChange={(key, email) => patch(key, { email })}
+            onScan={(person, side) => {
+              if (side)
+                setCaptureRequest((before) => ({
+                  side,
+                  personKey: person.key,
+                  id: (before?.id ?? 0) + 1,
+                }));
+              const progress = person.captureProgress;
+              const both = progress?.front === 'recognized' && progress?.back === 'recognized';
+              const started =
+                progress && (progress.front !== 'unscanned' || progress.back !== 'unscanned');
+              if (person.status === 'confirmed') return;
+              void openIdentity(
+                person,
+                side
+                  ? 'capture'
+                  : both || (!started && person.status === 'pending')
+                    ? 'verify'
+                    : 'capture',
+              );
+            }}
+            onManual={(person) => void openIdentity(person, 'verify')}
+            personLabel={personLabel}
+            disabledFor={(person) => busy || recognizing || !!person.creationUncertain}
             onBack={() => move(0)}
             onContinue={() => move(2)}
           />
         )}
+        {step === 2 && created && !allConfirmed && !preview && (
+          <Button disabled={busy || recognizing} onPress={() => void checkSavedIdentities()}>
+            Kiểm tra trạng thái đã lưu
+          </Button>
+        )}
         <View
-          style={step === 2 ? [styles.identity, styles.identityWithFooter] : styles.hidden}
+          style={step === 2 ? undefined : styles.hidden}
           accessibilityElementsHidden={step !== 2}
           importantForAccessibility={step === 2 ? 'auto' : 'no-hide-descendants'}
         >
-          <Heading
-            title="CCCD của người ở"
-            detail={`Đã xác nhận ${confirmedCount}/${people.length} người ở`}
-          />
-          {people.map((person) => (
-            <IdentityPersonCard
-              key={person.key}
-              person={person}
-              label={personLabel(person)}
-              role={
-                person.key === representative
-                  ? mode === 'family'
-                    ? 'Người đại diện'
-                    : 'Người thuê'
-                  : 'Thành viên'
-              }
-              disabled={busy || recognizing || !!person.creationUncertain}
-              onScan={(side) => {
-                if (side)
-                  setCaptureRequest((before) => ({
-                    side,
-                    personKey: person.key,
-                    id: (before?.id ?? 0) + 1,
-                  }));
-                const progress = person.captureProgress;
-                const both = progress?.front === 'recognized' && progress?.back === 'recognized';
-                const started =
-                  progress && (progress.front !== 'unscanned' || progress.back !== 'unscanned');
-                if (person.status === 'confirmed') return;
-                void openIdentity(
-                  person,
-                  side
-                    ? 'capture'
-                    : both || (!started && person.status === 'pending')
-                      ? 'verify'
-                      : 'capture',
-                );
-              }}
-              onManual={() => {
-                void openIdentity(person, 'verify');
-              }}
-            />
-          ))}
-          {busy && <ActivityIndicator accessibilityLabel="Đang tạo hồ sơ người ở" />}
           {people
             .filter((p) => !!p.residentId)
             .map((person) => (
@@ -555,25 +588,6 @@ function NewResidentOnboarding() {
                 onCancel={() => move(0)}
               />
             ))}
-          {!allConfirmed && (
-            <Text variant="bodySmall" style={ui.muted}>
-              Xác nhận thông tin của từng người ở trước khi hoàn tất tiếp nhận.
-            </Text>
-          )}
-          {created && !allConfirmed && !preview && (
-            <Button disabled={busy || recognizing} onPress={() => void checkSavedIdentities()}>
-              Kiểm tra trạng thái đã lưu
-            </Button>
-          )}
-          {mode === 'individual' && people.length > 1 && (
-            <ChoiceField
-              label="Người thuê tạo hợp đồng"
-              value={representative}
-              options={people.map((p) => ({ id: p.key, label: p.label }))}
-              onChange={setRepresentative}
-              disabled={!allConfirmed || busy}
-            />
-          )}
         </View>
         {!!error && (
           <Text accessibilityRole="alert" style={ui.red}>
@@ -698,7 +712,6 @@ const styles = StyleSheet.create({
   summary: { padding: 12, borderRadius: 12, backgroundColor: s.blueSoft, gap: 4 },
   empty: { alignItems: 'center', gap: 12, paddingVertical: 24 },
   identity: { gap: 16 },
-  identityWithFooter: { paddingBottom: 118 },
   footerContent: { gap: 8, paddingHorizontal: 16, paddingTop: 8 },
   footerHint: { color: '#475569', fontSize: 12, lineHeight: 17 },
   footerButton: { borderRadius: 12 },

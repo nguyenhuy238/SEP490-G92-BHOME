@@ -144,6 +144,30 @@ it('highlights Owner verification without duplicating progress or note counters'
   expect(onOpenTab).toHaveBeenCalledWith('inventory');
 });
 
+it('shows quantity discrepancy without counting inaccessible units as handed over', async () => {
+  mocks.report = null;
+  mocks.inventory = {
+    ...inventory,
+    items: [
+      { checked: true, quantity: 4, verifiedQuantity: 2, unit: 'cái', condition: 'Missing' },
+      { checked: true, quantity: 2, verifiedQuantity: 2, unit: 'cái', condition: 'Damaged' },
+      {
+        checked: true,
+        quantity: 1,
+        verifiedQuantity: null,
+        unit: 'bộ',
+        condition: 'NotAccessible',
+      },
+    ],
+  };
+  renderOverview({ ...baseTask, status: 'PendingVerification' });
+  expect(
+    await screen.findByText(
+      /Chênh lệch bàn giao: 1 mục thiếu \(2 cái xác định thiếu\).*1 mục hư hỏng.*1 mục chưa xác định số lượng/,
+    ),
+  ).toBeVisible();
+});
+
 it('routes missing Owner confirmations to the correct location inventory page', async () => {
   mocks.inventory = {
     ...inventory,
@@ -272,4 +296,29 @@ it('keeps signed handover compact when historical checklist contains incidents a
   expect(screen.queryByText('1 mục liên quan sự cố')).not.toBeInTheDocument();
   expect(screen.queryByText('Thông tin cần chú ý')).not.toBeInTheDocument();
   expect(screen.getByTestId('handover-next-action')).toHaveAttribute('data-state', 'completed');
+});
+
+it('returns the next action to Staff recheck even when the persisted task is pending verification', async () => {
+  mocks.report = null;
+  mocks.inventory = {
+    ...inventory,
+    items: [
+      {
+        checked: true,
+        quantity: 3,
+        verifiedQuantity: 1,
+        condition: 'Missing',
+        incidentId: 'incident-1',
+        incidentStatus: 'Resolved',
+        incidentRecheckRequired: true,
+      },
+    ],
+  };
+  const onOpenTab = renderOverview({ ...baseTask, status: 'PendingVerification' });
+  expect(await screen.findByText('Staff cần kiểm kê lại sau khi giải quyết sự cố')).toBeVisible();
+  expect(screen.getByTestId('handover-step-2')).toHaveAttribute('data-state', 'current');
+  expect(screen.getByTestId('handover-step-3')).toHaveAttribute('data-state', 'pending');
+  expect(screen.queryByText(/Chênh lệch bàn giao:/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Xem mục chờ kiểm kê lại' }));
+  expect(onOpenTab).toHaveBeenCalledWith('inventory');
 });

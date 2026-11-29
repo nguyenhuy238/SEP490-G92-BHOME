@@ -118,15 +118,25 @@ export function adjustmentClient(request: ContractRequest) {
         `/api/v1/invoices/${encodeURIComponent(invoiceId)}/adjustment-evidence`,
         { method: 'PUT', headers: { 'Content-Type': contentType }, body: content },
       ),
-    evidence: (id: string, fileId: string, signal?: AbortSignal) =>
+    evidence: (
+      id: string,
+      fileId: string,
+      signal?: AbortSignal,
+      variant?: 'thumbnail' | 'preview',
+    ) =>
       request<Blob>(
-        `${root}/${encodeURIComponent(id)}/evidence/${encodeURIComponent(fileId)}`,
+        `${root}/${encodeURIComponent(id)}/evidence/${encodeURIComponent(fileId)}${variant ? '?variant=' + variant : ''}`,
         { signal },
         'blob',
       ),
-    evidenceBytes: (id: string, fileId: string, signal?: AbortSignal) =>
+    evidenceBytes: (
+      id: string,
+      fileId: string,
+      signal?: AbortSignal,
+      variant?: 'thumbnail' | 'preview',
+    ) =>
       request<Uint8Array>(
-        `${root}/${encodeURIComponent(id)}/evidence/${encodeURIComponent(fileId)}`,
+        `${root}/${encodeURIComponent(id)}/evidence/${encodeURIComponent(fileId)}${variant ? '?variant=' + variant : ''}`,
         { signal },
         'bytes',
       ),

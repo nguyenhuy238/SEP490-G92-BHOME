@@ -71,6 +71,29 @@ vi.mock('react-native-paper', () => {
       accessibilityRole?: string;
     }) => <span role={accessibilityRole}>{children}</span>,
     Button,
+    Checkbox: {
+      Item: ({
+        label,
+        status,
+        onPress,
+        disabled,
+      }: {
+        label: string;
+        status: string;
+        onPress: () => void;
+        disabled?: boolean;
+      }) => (
+        <label>
+          <input
+            type="checkbox"
+            checked={status === 'checked'}
+            onChange={onPress}
+            disabled={disabled}
+          />
+          {label}
+        </label>
+      ),
+    },
     TouchableRipple: Button,
     Surface: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
     ActivityIndicator: () => <span>Đang tải</span>,
@@ -126,6 +149,7 @@ vi.mock('../components/WorkspaceKit', () => ({
   ui: { muted: {}, red: {}, grow: {}, green: {} },
 }));
 vi.mock('../components/CameraCapture', () => ({ CameraCapture: () => null }));
+vi.mock('../components/IncidentEvidencePicker', () => ({ IncidentEvidencePicker: () => null }));
 vi.mock('../components/WorkflowControls', () => ({
   ChoiceField: ({
     label,
@@ -231,6 +255,59 @@ it('shows the authoritative checked/total progress and provenance on the task ov
   expect(screen.queryByText('Đang kiểm kê')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Mở danh sách kiểm kê' }));
   expect(openInventory).toHaveBeenCalledTimes(1);
+});
+it('quick confirms a room in one versioned request without including already checked or rework rows', async () => {
+  const source = {
+    ...completeResponse,
+    totalCount: 3,
+    checkedCount: 1,
+    items: [
+      items[0]!,
+      {
+        ...items[1]!,
+        checked: true,
+        condition: 'Missing',
+        verifiedQuantity: 0,
+        note: 'Thiếu tài sản',
+      },
+      { ...items[2]!, requiresDirectRecheck: true },
+    ],
+  };
+  state.request.mockImplementation(async (path: string, init?: { body?: string }) => {
+    if (path.endsWith('/quick-confirm')) {
+      expect(JSON.parse(init!.body!)).toEqual({ version: 1, confirmed: true, roomId: roomIds[0] });
+      return {
+        ...source,
+        version: 2,
+        checkedCount: 2,
+        items: [
+          { ...source.items[0], checked: true, condition: 'Intact', verifiedQuantity: 1 },
+          ...source.items.slice(1),
+        ],
+      };
+    }
+    return source;
+  });
+  render(
+    <LocationAssetInventoryChecklist
+      taskId={taskId}
+      taskStatus="InProgress"
+      editable
+      onTaskRefresh={onRefresh}
+    />,
+  );
+  fireEvent.click(await screen.findByRole('button', { name: 'Kiểm kê nhanh phòng' }));
+  expect(screen.getByText('Xác nhận kiểm kê nhanh 1 mục')).toBeTruthy();
+  const confirm = screen.getByRole('button', {
+    name: 'Xác nhận kiểm kê nhanh',
+  }) as HTMLButtonElement;
+  expect(confirm.disabled).toBe(true);
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(confirm);
+  await waitFor(() => expect(onRefresh).toHaveBeenCalledTimes(1));
+  expect(state.request.mock.calls.filter(([path]) => path.endsWith('/quick-confirm'))).toHaveLength(
+    1,
+  );
 });
 
 it('keeps Owner-pending scope visible on the overview progress without mixing it into the Staff total', async () => {
@@ -614,6 +691,159 @@ it('confirms an intact asset with one versioned write and uses the returned serv
   expect(onRefresh).toHaveBeenCalledOnce();
 });
 
+it('reopens only a resolved incident item from PendingVerification and saves a fresh physical count', async () => {
+  const incidentId = '66666666-6666-4666-8666-666666666666';
+  const item: LocationAssetInventoryItem = {
+    ...items[0]!,
+    checked: true,
+    condition: 'Missing',
+    verifiedQuantity: 0,
+    note: 'Lần trước thiếu',
+    incidentId,
+    incidentStatus: 'Resolved',
+    incidentRecheckRequired: true,
+  };
+  const other: LocationAssetInventoryItem = {
+    ...items[1]!,
+    checked: true,
+    condition: 'Intact',
+    verifiedQuantity: 1,
+  };
+  const path = `/api/v1/operational-tasks/${taskId}/location-asset-inventory`;
+  let current: LocationAssetInventory = {
+    ...completeResponse,
+    status: 'PendingVerification',
+    version: 8,
+    totalCount: 2,
+    checkedCount: 1,
+    items: [item, other],
+  };
+  state.request.mockImplementation(
+    async (url: string, init?: { method?: string; body?: string }) => {
+      if (url === path && !init?.method) return current;
+      if (url === `${path}/items/${item.id}/recheck` && init?.method === 'POST') {
+        expect(JSON.parse(init.body!)).toEqual({ version: 8 });
+        current = { ...current, status: 'InProgress', version: 9 };
+        return current;
+      }
+      if (url === `${path}/items/${item.id}` && init?.method === 'PUT') {
+        expect(JSON.parse(init.body!)).toMatchObject({
+          version: 9,
+          condition: 'Intact',
+          checked: true,
+          verifiedQuantity: 1,
+          incidentId,
+        });
+        current = {
+          ...current,
+          status: 'PendingVerification',
+          version: 10,
+          checkedCount: 2,
+          items: [
+            {
+              ...item,
+              condition: 'Intact',
+              verifiedQuantity: 1,
+              incidentRecheckRequired: false,
+              recheckedIncidentId: incidentId,
+            },
+            other,
+          ],
+        };
+        return current;
+      }
+      throw new Error('Unexpected API request ' + url);
+    },
+  );
+  render(
+    <LocationAssetInventoryChecklist
+      taskId={taskId}
+      taskStatus="PendingVerification"
+      editable={true}
+      onTaskRefresh={onRefresh}
+    />,
+  );
+  await screen.findByText('Chờ kiểm kê lại');
+  expect(screen.getByText('Thực tế lần trước: 0')).toBeTruthy();
+  expect(screen.getByText(/Đã kiểm tra 1\/2/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Chi tiết kiểm kê: Bóng đèn' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Kiểm kê lại tài sản' }));
+  const condition = await screen.findByLabelText('Tình trạng sau kiểm kê lại');
+  fireEvent.change(condition, { target: { value: 'Intact' } });
+  const saveButton = screen.getByRole('button', {
+    name: 'Lưu kết quả kiểm kê lại',
+  }) as HTMLButtonElement;
+  expect(saveButton.disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText('Số lượng thực tế sau kiểm kê lại'), {
+    target: { value: '1' },
+  });
+  fireEvent.click(saveButton);
+  await screen.findByText(/Đã kiểm tra 2\/2/);
+  expect(screen.queryByText('Chờ kiểm kê lại')).toBeNull();
+  expect(
+    within(screen.getByRole('button', { name: 'Chi tiết kiểm kê: Bóng đèn' })).getByText(
+      'Thực tế: 1',
+    ),
+  ).toBeTruthy();
+  expect(state.request.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+  expect(state.request.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1);
+});
+
+it.each([true, false])(
+  'allows a fresh report on an already checked item only before Owner approval (editable=%s)',
+  async (canUpdateObservations) => {
+    const incidentId = '66666666-6666-4666-8666-666666666666';
+    const item: LocationAssetInventoryItem = {
+      ...items[0]!,
+      checked: true,
+      condition: 'Intact',
+      verifiedQuantity: 1,
+      note: 'Oke',
+      incidentId,
+      incidentStatus: 'Resolved',
+      recheckedIncidentId: incidentId,
+    };
+    state.request.mockResolvedValue({
+      ...completeResponse,
+      status: 'PendingVerification',
+      canUpdateObservations,
+      version: 10,
+      totalCount: 1,
+      checkedCount: 1,
+      items: [item],
+    });
+    render(
+      <LocationAssetInventoryChecklist
+        taskId={taskId}
+        taskStatus="PendingVerification"
+        editable
+        onTaskRefresh={onRefresh}
+      />,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Chi tiết kiểm kê: Bóng đèn' }));
+    if (!canUpdateObservations) {
+      expect(screen.queryByRole('button', { name: 'Báo vấn đề' })).toBeNull();
+      return;
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Báo vấn đề' }));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Missing' } });
+    fireEvent.change(screen.getByLabelText('Mô tả hiện trạng *'), {
+      target: { value: 'Tài sản lại bị thiếu.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo báo cáo sự cố' }));
+    expect(state.go).toHaveBeenCalledWith(
+      'report-incident',
+      expect.objectContaining({
+        inventoryTaskId: taskId,
+        locationAssetInventoryItemId: item.id,
+        inventoryCondition: 'Missing',
+        inventoryVerifiedQuantity: '0',
+        inventoryRecheckIncidentId: incidentId,
+      }),
+    );
+  },
+);
+
 it.each(['Missing', 'Damaged'] as const)(
   'opens the Incident form for a %s inventory issue',
   async (condition) => {
@@ -629,7 +859,7 @@ it.each(['Missing', 'Damaged'] as const)(
     fireEvent.click(screen.getAllByRole('button', { name: /Chi ti.t ki.m k./ })[0]!);
     fireEvent.click(screen.getByRole('button', { name: /B.o v.n ?./ }));
     fireEvent.change(screen.getByRole('combobox'), { target: { value: condition } });
-    fireEvent.change(screen.getAllByRole('textbox')[1]!, {
+    fireEvent.change(screen.getByLabelText('Mô tả hiện trạng *'), {
       target: { value: 'Khong tim thay ban hoc trong phong.' },
     });
     fireEvent.click(screen.getByRole('button', { name: /T.o b.o c.o s. c./ }));
@@ -642,6 +872,7 @@ it.each(['Missing', 'Damaged'] as const)(
         locationId,
         roomId: roomIds[0],
         inventoryCondition: condition,
+        inventoryVerifiedQuantity: condition === 'Missing' ? '0' : '1',
         description: expect.stringContaining('Khong tim thay ban hoc'),
       }),
     );

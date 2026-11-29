@@ -47,6 +47,17 @@ it('keeps an unavailable restoration on the protected path without rendering pri
   expect(state.retryRestore).toHaveBeenCalledOnce();
   expect(state.logout).not.toHaveBeenCalled();
 });
+it('allows explicit manual login after a restoration failure without exposing private content or revoking the session', async () => {
+  state.restoreError = 'Temporary server outage';
+  const view = render(<App />);
+  fireEvent.click(screen.getByRole('link', { name: 'Đăng nhập lại' }));
+  expect(await screen.findByText('Login required')).toBeInTheDocument();
+  expect(screen.queryByText('/invoices?invoiceId=synthetic#detail')).not.toBeInTheDocument();
+  expect(state.logout).not.toHaveBeenCalled();
+  state.owner = true;
+  view.rerender(<App />);
+  expect(await screen.findByText('/invoices?invoiceId=synthetic#detail')).toBeInTheDocument();
+});
 function Target() {
   const location = useLocation();
   return <span>{location.pathname + location.search + location.hash}</span>;

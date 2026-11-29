@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { IncidentDetailWorkspace } from './IncidentDetailWorkspace';
 import { WorkOrderDetailWorkspace } from './WorkOrderDetailWorkspace';
+import { IncidentCommandDialog } from './IncidentCommandDialog';
 
 const mocks = vi.hoisted(() => ({
   request: vi.fn(),
@@ -49,6 +50,8 @@ beforeEach(() => {
   mocks.request.mockReset();
   mocks.request.mockImplementation(async (url: string) => {
     if (url === '/api/v1/incidents/incident') return mocks.incident;
+    if (url === '/api/v1/work-orders/assignment?locationId=location')
+      return { staffId: 'staff-1', available: true };
     if (url.startsWith('/api/v1/work-orders?')) {
       return { items: mocks.orders, totalCount: mocks.orders.length, page: 1, pageSize: 20 };
     }
@@ -106,28 +109,77 @@ function mount(initialWorkOrderId?: string, onOpenWorkOrder?: (id: string) => vo
   return onBack;
 }
 
-it('shows one primary action to classify a new unclassified incident', async () => {
+it('shows one primary action to assign an unclassified incident directly', async () => {
   const onBack = mount();
   expect((await screen.findAllByText('Không thấy bóng đèn')).length).toBeGreaterThan(0);
   expect(screen.getByText('Việc cần làm tiếp theo')).toBeVisible();
-  expect(screen.getByRole('button', { name: /Phân loại sự cố/ })).toBeVisible();
-  expect(screen.queryByRole('button', { name: 'Giao nhân viên xử lý' })).not.toBeInTheDocument();
-  expect(screen.getByRole('tab', { name: 'Ảnh & bằng chứng' })).toBeVisible();
-  expect(screen.getByRole('tab', { name: 'Lịch sử' })).toBeVisible();
+  expect(await screen.findByRole('button', { name: 'Giao nhân viên xử lý' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Phân loại sự cố/ })).not.toBeInTheDocument();
+  expect(screen.getByRole('tab', { name: 'Tiến độ' })).toBeVisible();
+  expect(screen.queryByRole('tab', { name: 'Ảnh & bằng chứng' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('tab', { name: 'Lịch sử' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Quay lại hàng đợi' }));
   expect(onBack).toHaveBeenCalledTimes(1);
 });
 
-it('lets the Owner assign a classified incident only after eligible Staff are known', async () => {
-  mocks.incident = { ...baseIncident, type: 'MissingAsset', category: 'Room' };
+it('lets the Owner assign an unclassified incident only after eligible Staff are known', async () => {
   mount();
   const assign = await screen.findByRole('button', { name: 'Giao nhân viên xử lý' });
   await vi.waitFor(() => expect(assign).toBeEnabled());
   fireEvent.click(assign);
   const dialog = await screen.findByRole('dialog');
   expect(within(dialog).getByText('Giao lệnh sửa chữa')).toBeVisible();
-  expect(within(dialog).getByRole('combobox', { name: /Nhân viên phụ trách/ })).toBeVisible();
+  expect(
+    within(dialog).queryByRole('combobox', { name: /Nhân viên phụ trách/ }),
+  ).not.toBeInTheDocument();
   expect(within(dialog).getByLabelText(/Hạn hoàn thành/)).toBeVisible();
+  fireEvent.mouseDown(within(dialog).getByRole('combobox', { name: /Cách giao việc/ }));
+  fireEvent.click(await screen.findByRole('option', { name: 'Thực hiện trực tiếp' }));
+  expect(within(dialog).getByLabelText(/Hạn mức chi phí được duyệt/)).toBeVisible();
+});
+
+it('requires direct completion evidence before sending the command', async () => {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <IncidentCommandDialog
+        command={{
+          title: 'Xác nhận xử lý',
+          path: '/api/v1/incidents/incident/direct-completion',
+          version: 7,
+          fields: [],
+          directEvidence: { incidentId: 'incident', existingIds: [] },
+        }}
+        close={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
+  expect(await screen.findByText('Cần ít nhất một ảnh kết quả xử lý.')).toBeVisible();
+  expect(mocks.request).not.toHaveBeenCalled();
+});
+
+it('uses existing direct evidence and retains the reviewed incident version', async () => {
+  mocks.incident = { ...baseIncident, version: 8 };
+  const close = vi.fn();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <IncidentCommandDialog
+        command={{
+          title: 'Xác nhận xử lý',
+          path: '/api/v1/incidents/incident/direct-completion',
+          version: 7,
+          fields: [],
+          directEvidence: { incidentId: 'incident', existingIds: ['evidence-1'] },
+        }}
+        close={close}
+      />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
+  await vi.waitFor(() => expect(close).toHaveBeenCalled());
+  const request = mocks.request.mock.calls.find(([path]) => path.endsWith('/direct-completion'));
+  expect(request).toBeDefined();
+  expect(JSON.parse(request![1].body)).toEqual({ version: 7, evidenceIds: ['evidence-1'] });
 });
 
 it('opens the linked work order in the incident repair tab without a nested tab bar', async () => {
@@ -165,7 +217,7 @@ it('opens the linked work order in the incident repair tab without a nested tab 
   expect(screen.getByRole('button', { name: 'Mở lệnh' })).toBeVisible();
 });
 
-it('deep-links an approved child and uses shared tabs for its evidence and history', async () => {
+it('deep-links an approved child and uses one shared progress tab for evidence and history', async () => {
   mocks.incident = {
     ...baseIncident,
     status: 'InProgress',
@@ -201,15 +253,13 @@ it('deep-links an approved child and uses shared tabs for its evidence and histo
   expect(
     mocks.request.mock.calls.some(([path]) => path === '/api/v1/work-orders/work-2/evidence'),
   ).toBe(false);
-  fireEvent.click(screen.getByRole('tab', { name: 'Ảnh & bằng chứng' }));
-  expect(await screen.findByText('Ảnh kiểm tra và kết quả')).toBeVisible();
+  fireEvent.click(screen.getByRole('tab', { name: 'Tiến độ' }));
+  expect(await screen.findByText('Tiến độ thực hiện')).toBeVisible();
   await vi.waitFor(() =>
     expect(
       mocks.request.mock.calls.some(([path]) => path === '/api/v1/work-orders/work-2/evidence'),
     ).toBe(true),
   );
-  fireEvent.click(screen.getByRole('tab', { name: 'Lịch sử' }));
-  expect(await screen.findByText('Lịch sử xử lý của lệnh')).toBeVisible();
   await vi.waitFor(() =>
     expect(
       mocks.request.mock.calls.some(([path]) =>
@@ -217,17 +267,154 @@ it('deep-links an approved child and uses shared tabs for its evidence and histo
       ),
     ).toBe(true),
   );
-  expect(screen.getByText('Lịch sử toàn sự cố')).toBeVisible();
+  expect(screen.getByText('Tiến độ báo cáo')).toBeVisible();
 });
 
 it('separates emergency evidence and decisions from ordinary report actions', async () => {
   mocks.incident = { ...baseIncident, severity: 'Emergency', staffAvailable: false };
   mount();
   expect(await screen.findByText(/Chưa có xác nhận tiếp nhận từ Staff/)).toBeVisible();
-  fireEvent.click(screen.getByRole('tab', { name: 'Ảnh & bằng chứng' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Tiến độ' }));
   expect(screen.getByText('Ảnh ứng phó khẩn cấp')).toBeVisible();
   fireEvent.click(screen.getByRole('tab', { name: 'Chi phí' }));
   expect(await screen.findByText('Quyết định chi phí ứng phó khẩn cấp')).toBeVisible();
+});
+
+it('lets Owner confirm a safe emergency response and close the incident', async () => {
+  mocks.incident = {
+    ...baseIncident,
+    severity: 'Emergency',
+    status: 'Submitted',
+    acknowledgedAt: '2026-11-29T08:00:00Z',
+    emergencyResponseStatus: 'PendingOwnerConfirmation',
+    emergencyResponseResult: 'Đã cô lập nguồn nguy hiểm, khu vực hiện an toàn.',
+    emergencySafetyStatus: 'Safe',
+    emergencyRepairRequired: false,
+    emergencyResponseSubmittedAt: '2026-11-29T08:15:00Z',
+  };
+  mount();
+  expect(await screen.findByText('Kết quả Staff báo cáo')).toBeVisible();
+  expect(screen.getByText('Đã cô lập nguồn nguy hiểm, khu vực hiện an toàn.')).toBeVisible();
+  expect(screen.getByText('Chờ Owner xác nhận')).toBeVisible();
+  fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận an toàn và đóng sự cố' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Xác nhận ứng phó và đóng sự cố' });
+  fireEvent.change(within(dialog).getByRole('textbox', { name: 'Lý do quyết định' }), {
+    target: { value: 'Đã kiểm tra lại hiện trường, không còn nguy cơ và không cần sửa chữa.' },
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận' }));
+  await vi.waitFor(() =>
+    expect(
+      mocks.request.mock.calls.some(
+        ([path, init]) =>
+          path === '/api/v1/incidents/incident/emergency-response/decision' &&
+          init?.method === 'POST',
+      ),
+    ).toBe(true),
+  );
+  const call = mocks.request.mock.calls.find(
+    ([path, init]) => path.endsWith('/emergency-response/decision') && init?.method === 'POST',
+  );
+  expect(JSON.parse(call![1].body)).toEqual({
+    version: 7,
+    decision: 'ConfirmAndClose',
+    reason: 'Đã kiểm tra lại hiện trường, không còn nguy cơ và không cần sửa chữa.',
+  });
+  expect(screen.queryByRole('button', { name: 'Đóng không cần sửa chữa' })).not.toBeInTheDocument();
+});
+
+it('requires repair or rework when the emergency response is not fully safe', async () => {
+  mocks.incident = {
+    ...baseIncident,
+    severity: 'Emergency',
+    status: 'InProgress',
+    acknowledgedAt: '2026-11-29T08:00:00Z',
+    emergencyResponseStatus: 'PendingOwnerConfirmation',
+    emergencyResponseResult: 'Đã cô lập tạm thời, cần thay đường ống.',
+    emergencySafetyStatus: 'TemporarilyContained',
+    emergencyRemainingRisk: 'Đường ống vẫn hỏng, khu vực đang được cô lập.',
+    emergencyRepairRequired: true,
+    emergencyResponseSubmittedAt: '2026-11-29T08:15:00Z',
+  };
+  const original = mocks.request.getMockImplementation()!;
+  mocks.request.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (
+      path === '/api/v1/incidents/incident/emergency-response/decision' &&
+      init?.method === 'POST'
+    ) {
+      mocks.incident = {
+        ...mocks.incident,
+        emergencyResponseStatus: 'Contained',
+        emergencyResponseDecision: 'ConfirmAndRepair',
+        emergencyResponseDecisionNote: 'Đã kiểm soát nguy cơ, cần thay đường ống.',
+        status: 'InProgress',
+        version: 8,
+      };
+      return { incidentId: 'incident' };
+    }
+    return original(path, init);
+  });
+  mount();
+  expect(await screen.findByText('Nguy cơ còn tồn tại')).toBeVisible();
+  expect(screen.getByText('Đường ống vẫn hỏng, khu vực đang được cô lập.')).toBeVisible();
+  expect(
+    screen.queryByRole('button', { name: 'Xác nhận an toàn và đóng sự cố' }),
+  ).not.toBeInTheDocument();
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Xác nhận kiểm soát và tạo lệnh sửa chữa' }),
+  );
+  const dialog = await screen.findByRole('dialog', { name: 'Xác nhận ứng phó và chuyển sửa chữa' });
+  fireEvent.change(within(dialog).getByRole('textbox', { name: 'Lý do quyết định' }), {
+    target: { value: 'Đã kiểm soát nguy cơ tức thời, cần thay đường ống bị hỏng.' },
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận' }));
+  await screen.findByRole('button', { name: 'Giao nhân viên xử lý' });
+  const call = mocks.request.mock.calls.find(
+    ([path, init]) => path.endsWith('/emergency-response/decision') && init?.method === 'POST',
+  );
+  expect(JSON.parse(call![1].body)).toMatchObject({
+    decision: 'ConfirmAndRepair',
+    reason: 'Đã kiểm soát nguy cơ tức thời, cần thay đường ống bị hỏng.',
+  });
+  expect(screen.getByText(/Hãy tạo lệnh sửa chữa riêng/)).toBeVisible();
+});
+
+it('allows Owner to explicitly close a contained emergency after its repair order is stopped', async () => {
+  mocks.incident = {
+    ...baseIncident,
+    severity: 'Emergency',
+    status: 'InProgress',
+    emergencyResponseStatus: 'Contained',
+    emergencyResponseDecision: 'ConfirmAndRepair',
+    emergencySafetyStatus: 'Safe',
+    emergencyRepairRequired: false,
+  };
+  mocks.orders = [
+    {
+      id: 'work-revoked',
+      incidentId: 'incident',
+      locationId: 'location',
+      status: 'Cancelled',
+      closureKind: 'Revoked',
+      isOpen: false,
+      version: 2,
+    },
+  ];
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: 'Đóng sự cố sau khi dừng sửa chữa' }));
+  const dialog = await screen.findByRole('dialog', {
+    name: 'Đóng sự cố sau khi dừng lệnh sửa chữa',
+  });
+  fireEvent.change(within(dialog).getByRole('textbox', { name: 'Lý do quyết định' }), {
+    target: { value: 'Owner xác nhận nguy cơ đã được kiểm soát và không cần sửa chữa tiếp.' },
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận' }));
+  await vi.waitFor(() =>
+    expect(
+      mocks.request.mock.calls.some(
+        ([path, init]) => path === '/api/v1/incidents/incident/resolve' && init?.method === 'POST',
+      ),
+    ).toBe(true),
+  );
 });
 
 it('shows a completed incident read-only without forcing the standard repair workflow', async () => {
@@ -238,7 +425,7 @@ it('shows a completed incident read-only without forcing the standard repair wor
   expect(screen.queryByRole('button', { name: 'Phân loại sự cố' })).not.toBeInTheDocument();
 });
 
-it('creates work from a report using the existing review and assign requests and links to the resulting work', async () => {
+it('creates work directly from an unclassified report and links to the resulting work', async () => {
   const staffId = '11111111-1111-4111-8111-111111111111';
   const original = mocks.request.getMockImplementation()!;
   mocks.request.mockImplementation(async (path: string, init?: RequestInit) => {
@@ -269,10 +456,6 @@ it('creates work from a report using the existing review and assign requests and
         },
       ];
     }
-    if (path === '/api/v1/incidents/incident/review' && init?.method === 'POST') {
-      mocks.incident = { ...baseIncident, type: 'MissingAsset', category: 'Room', version: 8 };
-      return { incidentId: 'incident' };
-    }
     if (path === '/api/v1/incidents/incident/work-orders' && init?.method === 'POST') {
       mocks.incident = {
         ...mocks.incident,
@@ -302,27 +485,26 @@ it('creates work from a report using the existing review and assign requests and
   expect((await screen.findAllByRole('tab')).map((tab) => tab.textContent)).toEqual([
     'Nội dung báo cáo',
     'Công việc liên quan',
-    'Lịch sử',
+    'Tiến độ',
   ]);
-  expect(await screen.findByText('Ảnh báo cáo và bằng chứng')).toBeVisible();
-  expect(await screen.findByText('Ảnh báo cáo ban đầu')).toBeVisible();
+  expect(screen.queryByText('Ảnh báo cáo ban đầu')).not.toBeInTheDocument();
+  expect(mocks.request.mock.calls.some(([path]) => path.includes('/evidence/proof'))).toBe(false);
   fireEvent.click(await screen.findByRole('button', { name: 'Tạo công việc xử lý' }));
-  let dialog = await screen.findByRole('dialog', { name: /Phân loại sự cố/ });
+  const dialog = await screen.findByRole('dialog', { name: 'Giao lệnh sửa chữa' });
   expect(within(dialog).getByText('Thông tin tự điền từ báo cáo')).toBeVisible();
   expect(within(dialog).getByText('Không thấy bóng đèn')).toBeVisible();
   expect(within(dialog).getByText('Cơ sở Đầu Tiên')).toBeVisible();
   expect(within(dialog).getByText('Phòng P.101')).toBeVisible();
   expect(within(dialog).getByText('Bóng đèn')).toBeVisible();
   expect(await within(dialog).findByText('Ảnh báo cáo ban đầu (1)')).toBeVisible();
-  fireEvent.change(within(dialog).getByLabelText(/Loại sự cố/), {
-    target: { value: 'MissingAsset' },
+  expect(within(dialog).queryByLabelText(/Loại sự cố/)).not.toBeInTheDocument();
+  expect(within(dialog).queryByLabelText(/Nhóm xử lý/)).not.toBeInTheDocument();
+  expect(
+    within(dialog).queryByRole('combobox', { name: /Nhân viên phụ trách/ }),
+  ).not.toBeInTheDocument();
+  fireEvent.change(within(dialog).getByLabelText(/Nội dung công việc/), {
+    target: { value: 'Kiểm tra và thay bóng đèn' },
   });
-  fireEvent.change(within(dialog).getByLabelText(/Nhóm xử lý/), { target: { value: 'Room' } });
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận' }));
-  dialog = await screen.findByRole('dialog', { name: 'Giao lệnh sửa chữa' });
-  expect(within(dialog).getByText('Thông tin tự điền từ báo cáo')).toBeVisible();
-  fireEvent.mouseDown(within(dialog).getByRole('combobox', { name: /Nhân viên phụ trách/ }));
-  fireEvent.click(await screen.findByRole('option', { name: 'Nhân viên A' }));
   fireEvent.change(within(dialog).getByLabelText(/Kết quả cần đạt/), {
     target: { value: 'Thay bóng đèn' },
   });
@@ -336,15 +518,21 @@ it('creates work from a report using the existing review and assign requests and
     'true',
   );
   expect(screen.getAllByRole('button', { name: 'Xem công việc xử lý' })).toHaveLength(1);
-  expect(screen.queryByText('Ảnh báo cáo và bằng chứng')).not.toBeInTheDocument();
+  expect(screen.queryByText('Tiến độ báo cáo')).not.toBeInTheDocument();
+  expect(
+    mocks.request.mock.calls.some(
+      ([path, init]) => path.endsWith('/review') && init?.method === 'POST',
+    ),
+  ).toBe(false);
   const write = mocks.request.mock.calls.find(
     ([path, init]) => path === '/api/v1/incidents/incident/work-orders' && init?.method === 'POST',
   );
   expect(JSON.parse(write![1].body)).toEqual({
-    version: 8,
-    staffId,
+    version: 7,
+    description: 'Kiểm tra và thay bóng đèn',
     expectedOutcome: 'Thay bóng đèn',
     targetCompletionAt: '2027-01-01T03:00:00.000Z',
+    assignmentMode: 'ProposalRequired',
   });
   fireEvent.click(
     within(screen.getByRole('table', { name: 'Lệnh sửa chữa của sự cố' })).getByRole('button', {
@@ -379,20 +567,72 @@ it('navigates from a standalone work order to its source report', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Xem báo cáo sự cố gốc' }));
   expect(onOpenIncident).toHaveBeenCalledWith('incident');
   expect(screen.getByText('Quy trình xử lý')).toBeVisible();
-  fireEvent.click(screen.getByRole('tab', { name: 'Ảnh' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Tiến độ' }));
   expect(screen.queryByText('Quy trình xử lý')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('tab', { name: 'Chi phí' }));
   expect(screen.queryByText('Quy trình xử lý')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('tab', { name: 'Lịch sử' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Tiến độ' }));
   expect(screen.queryByText('Quy trình xử lý')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('tab', { name: 'Tổng quan' }));
   expect(screen.getByText('Quy trình xử lý')).toBeVisible();
 });
 
+it('shows exactly three direct-work steps and cancels linked work by revoking it', async () => {
+  mocks.orders = [
+    {
+      id: 'work-direct',
+      incidentId: 'incident',
+      locationId: 'location',
+      roomId: 'room',
+      assetId: 'asset',
+      status: 'Assigned',
+      version: 1,
+      assignmentMode: 'DirectExecution',
+      directCostLimit: 110000,
+      targetCompletionAt: '2027-01-01T03:00:00Z',
+      expectedOutcome: 'Sửa bóng đèn',
+    },
+  ];
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <MemoryRouter>
+        <WorkOrderDetailWorkspace id="work-direct" />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  const strip = await screen.findByLabelText('Tiến trình công việc');
+  expect(within(strip).getByText('Giao công việc')).toBeVisible();
+  expect(within(strip).getByText('Staff thực hiện')).toBeVisible();
+  expect(within(strip).getByText('Owner nghiệm thu')).toBeVisible();
+  expect(strip.querySelectorAll('[data-step-state]')).toHaveLength(3);
+  expect(screen.queryByText('Mở phòng')).not.toBeInTheDocument();
+  expect(screen.queryByText('Chi phí tại cơ sở')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Thu hồi công việc' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Hủy công việc' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Hủy công việc' });
+  expect(within(dialog).getByText(/Báo cáo sự cố vẫn mở/)).toBeVisible();
+  fireEvent.change(within(dialog).getByLabelText(/Lý do quyết định/), {
+    target: { value: 'Owner tiếp tục xử lý' },
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận' }));
+  await vi.waitFor(() =>
+    expect(
+      mocks.request.mock.calls.some(
+        ([path, init]) =>
+          path === '/api/v1/work-orders/work-direct/revoke' && init?.method === 'POST',
+      ),
+    ).toBe(true),
+  );
+  const call = mocks.request.mock.calls.find(([path]) => path.endsWith('/revoke'))!;
+  expect(JSON.parse(call[1].body)).toEqual({ version: 1, reason: 'Owner tiếp tục xử lý' });
+});
+
 it('preserves emergency decision access in the three-tab report view', async () => {
   mocks.incident = { ...baseIncident, severity: 'Emergency', staffAvailable: false };
   mount(undefined, vi.fn());
-  expect(await screen.findByText('Ảnh ứng phó khẩn cấp')).toBeVisible();
+  expect(await screen.findByRole('tab', { name: 'Tiến độ' })).toBeVisible();
   expect(screen.getAllByRole('tab')).toHaveLength(3);
   fireEvent.click(screen.getByRole('button', { name: 'Xem chi phí ứng phó và vận hành' }));
   expect(await screen.findByText('Quyết định chi phí ứng phó khẩn cấp')).toBeVisible();

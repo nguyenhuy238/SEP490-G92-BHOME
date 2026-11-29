@@ -24,7 +24,7 @@ public sealed class Compact24ResidenceQueryTests(Compact24Fixture fixture) : ICl
         var tenantId = (await tenant.GetFromJsonAsync<SessionIdentity>("/api/v1/auth/me"))!.UserId;
         var ownerId = (await owner.GetFromJsonAsync<SessionIdentity>("/api/v1/auth/me"))!.UserId;
         await using var scope = fixture.Factory!.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<BHomePersistenceContext>();
+        var db = scope.ServiceProvider.GetFixturePersistence();
         var chain = new Chain { Name = "Synthetic family residence" };
         var location = new Location("Synthetic family residence") { ChainId = chain.Id };
         var room = new Room { LocationId = location.Id, RoomNumber = "FAMILY-SYN", Capacity = 3, Status = RoomStatus.Occupied };
@@ -41,20 +41,26 @@ public sealed class Compact24ResidenceQueryTests(Compact24Fixture fixture) : ICl
             EndDate = from.AddMonths(12),
             Status = ContractStatus.Active,
             Terms = "Synthetic family",
-            SnapshotHash = new string('0', 64),
+            SnapshotHashOrEmpty = new string('0', 64),
             ActivatedByUserId = ownerId,
             ActivatedAt = DateTimeOffset.UtcNow,
             Residents = [new() { ResidentId = adult.Id, Role = ResidentType.Representative, ResidenceFrom = from }, new() { ResidentId = child.Id, Role = ResidentType.CoOccupant, ResidenceFrom = from }]
         };
         foreach (var member in contract.Residents) member.ContractId = contract.Id;
         db.AddRange(chain, location, room, adult, child, contract); await db.SaveChangesAsync();
+        var staffId = (await staff.GetFromJsonAsync<SessionIdentity>("/api/v1/auth/me"))!.UserId;
+        db.Add(new StaffLocationAssignment(location.Id, staffId, ownerId, from, from.AddMonths(12))); await db.SaveChangesAsync();
         var childRoute = $"/api/v1/residence-tasks/{contract.Id}/{child.Id}";
         var adultRoute = $"/api/v1/residence-tasks/{contract.Id}/{adult.Id}";
+        foreach (var route in new[] { adultRoute, childRoute })
+            (await tenant.PutAsJsonAsync(route, new ResidenceUpdate(from, "Pending", null, "Synthetic pending registration"))).EnsureSuccessStatusCode();
+        Assert.Equal(2, (await staff.GetFromJsonAsync<ResidenceTrackingPage>("/api/v1/residence-tasks/tracking?filter=Pending"))!.TotalCount);
         var expires = from.AddMonths(6);
         var update = await tenant.PutAsJsonAsync(childRoute, new ResidenceUpdate(from, "InProgress", null, "Synthetic representative update", RegistrationExpiresOn: expires));
         Assert.True(update.IsSuccessStatusCode, await update.Content.ReadAsStringAsync());
         Assert.Equal(expires, (await update.Content.ReadFromJsonAsync<ResidenceTaskView>())!.RegistrationExpiresOn);
         (await tenant.PutAsJsonAsync(adultRoute, new ResidenceUpdate(from, "InProgress", null, "Synthetic update"))).EnsureSuccessStatusCode();
+        Assert.Equal(0, (await staff.GetFromJsonAsync<ResidenceTrackingPage>("/api/v1/residence-tasks/tracking?filter=Pending"))!.TotalCount);
         var list = (await tenant.GetFromJsonAsync<OperationsPage<ResidenceTaskView>>("/api/v1/residence-tasks"))!;
         Assert.Contains(list.Items, r => r.ResidentId == child.Id);
         Assert.False(list.Items.Single(r => r.ResidentId == adult.Id).HouseholdCompleted);
@@ -74,6 +80,7 @@ public sealed class Compact24ResidenceQueryTests(Compact24Fixture fixture) : ICl
         foreach (var route in new[] { adultRoute, childRoute })
         {
             (await tenant.PutAsJsonAsync(route, new ResidenceUpdate(from, "Completed", DateTimeOffset.UtcNow.AddMinutes(-1), "Synthetic result"))).EnsureSuccessStatusCode();
+            Assert.Equal(1, (await staff.GetFromJsonAsync<ResidenceTrackingPage>("/api/v1/residence-tasks/tracking?filter=AwaitingReview"))!.TotalCount);
             (await owner.PostAsJsonAsync(route + "/owner-confirmation", new ResidenceOwnerConfirmation("Synthetic reviewed result"))).EnsureSuccessStatusCode();
         }
         var completed = (await tenant.GetFromJsonAsync<ResidenceTaskView>(childRoute))!;
@@ -96,15 +103,23 @@ public sealed class Compact24ResidenceQueryTests(Compact24Fixture fixture) : ICl
         Assert.Contains(contracts.Items, c => c.Id == contract.Id);
         Assert.All(contracts.Items, c => Assert.Equal("Main", c.Kind));
         Assert.Equal(HttpStatusCode.BadRequest, (await owner.GetAsync("/api/v1/contracts?kind=UnknownKind")).StatusCode);
-        var staffId = (await staff.GetFromJsonAsync<SessionIdentity>("/api/v1/auth/me"))!.UserId;
-        db.Add(new StaffLocationAssignment(location.Id, staffId, ownerId, from, from.AddMonths(12))); await db.SaveChangesAsync();
         var tracking = await staff.GetAsync("/api/v1/residence-tasks/tracking");
         Assert.True(tracking.IsSuccessStatusCode, await tracking.Content.ReadAsStringAsync());
-        Assert.Contains((await tracking.Content.ReadFromJsonAsync<OperationsPage<ResidenceTrackingSummary>>())!.Items, r => r.ResidentId == child.Id);
+        var trackingPage = (await tracking.Content.ReadFromJsonAsync<ResidenceTrackingPage>())!;
+        Assert.Contains(trackingPage.Items, r => r.ResidentId == child.Id);
+        Assert.Equal(2, trackingPage.Stats.TotalResidents);
+        Assert.Equal(2, trackingPage.LoadedCount);
+        Assert.All(trackingPage.Items, row => Assert.True(row.ActualResidenceFrom.HasValue));
         Assert.DoesNotContain("hasEvidence", await tracking.Content.ReadAsStringAsync());
         Assert.DoesNotContain("history", await tracking.Content.ReadAsStringAsync());
+        Assert.DoesNotContain("ownerConfirmedBy", await tracking.Content.ReadAsStringAsync());
+        Assert.DoesNotContain("phone", await tracking.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("registrationEvidence", await tracking.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(2, (await staff.GetFromJsonAsync<ResidenceTrackingPage>($"/api/v1/residence-tasks/tracking?search={Uri.EscapeDataString("FAMILY-SYN")}&filter=Completed"))!.Items.Count);
+        Assert.Equal(0, (await staff.GetFromJsonAsync<ResidenceTrackingPage>("/api/v1/residence-tasks/tracking?filter=Pending"))!.TotalCount);
+        Assert.Equal(0, (await staff.GetFromJsonAsync<ResidenceTrackingPage>("/api/v1/residence-tasks/tracking?filter=AwaitingReview"))!.TotalCount);
         using var unassigned = await User(Roles.Staff);
-        Assert.Empty((await unassigned.GetFromJsonAsync<OperationsPage<ResidenceTrackingSummary>>("/api/v1/residence-tasks/tracking"))!.Items);
+        Assert.Empty((await unassigned.GetFromJsonAsync<ResidenceTrackingPage>("/api/v1/residence-tasks/tracking"))!.Items);
         // An arrival in a later month reuses the already active Room obligation;
         // it must not collect another rent/deposit or person fee.
         var arrivalUser = (await outsider.GetFromJsonAsync<SessionIdentity>("/api/v1/auth/me"))!.UserId;
@@ -117,7 +132,7 @@ public sealed class Compact24ResidenceQueryTests(Compact24Fixture fixture) : ICl
             RepresentativeResidentId = arrival.Id,
             StartDate = today,
             EndDate = today.AddMonths(6),
-            MonthlyRent = 3000000,
+            RentAmount = 3000000,
             RequiredDeposit = 3000000,
             InitialPaymentRequired = true,
             Status = ContractStatus.PendingActivation,
@@ -125,8 +140,8 @@ public sealed class Compact24ResidenceQueryTests(Compact24Fixture fixture) : ICl
             Residents = [new() { ResidentId = arrival.Id, Role = ResidentType.Representative, ResidenceFrom = today }]
         };
         joining.Residents[0].ContractId = joining.Id;
-        joining.SnapshotHash = BHome.Application.Contracts.ContractDocumentSnapshot.Hash(new(joining.Id, room.Id, ownerId, arrivalUser,
-            arrival.Id, [arrival.Id], joining.StartDate, joining.EndDate, joining.MonthlyRent, joining.RequiredDeposit, null, 0, joining.Terms, ""));
+        joining.SnapshotHashOrEmpty = BHome.Application.Contracts.ContractDocumentSnapshot.Hash(new(joining.Id, room.Id, ownerId, arrivalUser,
+            arrival.Id, [arrival.Id], joining.StartDate, joining.EndDate, joining.RentAmount, joining.RequiredDeposit, null, 0, joining.Terms, ""));
         foreach (var signer in new[] { ownerId, arrivalUser }) joining.Signatures.Add(new()
         {
             ContractId = joining.Id,
@@ -134,7 +149,7 @@ public sealed class Compact24ResidenceQueryTests(Compact24Fixture fixture) : ICl
             Status = SignatureStatus.Signed,
             SignedAt = DateTimeOffset.UtcNow,
             ExpiresAt = DateTimeOffset.UtcNow.AddHours(1),
-            SnapshotHash = joining.SnapshotHash,
+            SnapshotHash = joining.SnapshotHashOrEmpty,
             SignedObjectKey = "synthetic-only",
             ProviderReference = "synthetic-reference-" + signer
         });
@@ -152,11 +167,11 @@ public sealed class Compact24ResidenceQueryTests(Compact24Fixture fixture) : ICl
         var email = $"{Guid.NewGuid():N}@example.invalid";
         await using (var scope = fixture.Factory!.Services.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<BHomePersistenceContext>();
+            var db = scope.ServiceProvider.GetFixturePersistence();
             var existingOwner = role == Roles.Owner ? await db.Users.FirstOrDefaultAsync(u => EF.Property<string[]>(u, "roles").Contains(Roles.Owner)) : null;
             if (existingOwner is not null) email = existingOwner.Email!;
             else await WorkflowTestUsers.CreateAsync(scope.ServiceProvider,
-                new ApplicationUser { Id = Guid.NewGuid(), UserName = email, Email = email }, role, password);
+                new User { Id = Guid.NewGuid(), UserName = email, Email = email }, role, password);
         }
         var client = fixture.Factory!.CreateClient();
         var response = await client.PostAsJsonAsync("/api/v1/auth/login", new { email, password });
@@ -172,7 +187,7 @@ public sealed class Compact24ResidenceQueryTests(Compact24Fixture fixture) : ICl
         using var client = await User(Roles.Tenant);
         var identity = (await client.GetFromJsonAsync<SessionIdentity>("/api/v1/auth/me"))!;
         await using var scope = fixture.Factory!.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<BHomePersistenceContext>();
+        var db = scope.ServiceProvider.GetFixturePersistence();
         var owner = await db.Users.FirstOrDefaultAsync(u => EF.Property<string[]>(u, "roles").Contains(Roles.Owner));
         if (owner is null)
         {
@@ -197,7 +212,7 @@ public sealed class Compact24ResidenceQueryTests(Compact24Fixture fixture) : ICl
             Status = ContractStatus.Active,
             IsDevelopmentDemo = true,
             Terms = "Synthetic SQL regression fixture",
-            SnapshotHash = new string('0', 64),
+            SnapshotHashOrEmpty = new string('0', 64),
             ActivatedByUserId = owner.Id,
             ActivatedAt = DateTimeOffset.UtcNow,
             Residents = [new ContractResident { ResidentId = resident.Id, Role = ResidentType.Representative, ResidenceFrom = from }]
@@ -245,7 +260,7 @@ public sealed class Compact24ResidenceQueryTests(Compact24Fixture fixture) : ICl
             ownerId = (await owner.GetFromJsonAsync<SessionIdentity>("/api/v1/auth/me"))!.UserId;
 
         await using var scope = fixture.Factory!.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<BHomePersistenceContext>();
+        var db = scope.ServiceProvider.GetFixturePersistence();
         var chain = new Chain { Name = "Synthetic residence onboarding" };
         var location = new Location("Synthetic residence onboarding") { ChainId = chain.Id };
         var room = new Room { LocationId = location.Id, RoomNumber = "RES-START", Capacity = 1, Status = RoomStatus.Occupied };
@@ -261,7 +276,7 @@ public sealed class Compact24ResidenceQueryTests(Compact24Fixture fixture) : ICl
             EndDate = start.AddMonths(12),
             Status = ContractStatus.Active,
             Terms = "Synthetic active residence contract",
-            SnapshotHash = new string('0', 64),
+            SnapshotHashOrEmpty = new string('0', 64),
             ActivatedByUserId = ownerId,
             ActivatedAt = DateTimeOffset.UtcNow,
             Residents = [new ContractResident { ResidentId = resident.Id, Role = ResidentType.Representative, ResidenceFrom = start }]

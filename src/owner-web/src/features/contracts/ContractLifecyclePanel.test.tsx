@@ -10,7 +10,7 @@ import {
   type SettlementSummary,
 } from '../../../../../packages/client-core/src/contracts';
 import { useContractLifecycle } from '../../../../../packages/client-core/src/useContractLifecycle';
-import { ContractLifecyclePanel } from './ContractLifecyclePanel';
+import { ContractLifecyclePanel } from './components/settlement/ContractLifecyclePanel';
 vi.mock('../payments/RefundPanel', () => ({
   RefundPanel: ({ sourceId, sourceKind }: { sourceId: string; sourceKind: string }) => (
     <div data-testid="deposit-refund-source">
@@ -322,7 +322,7 @@ it('opens baseline evidence through its original handover and final-meter eviden
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   fireEvent.click(screen.getByRole('button', { name: 'Xem ảnh chỉ số điện chốt phiên bản 2' }));
   await waitFor(() =>
-    expect(final).toHaveBeenCalledWith('final-electric', expect.any(AbortSignal)),
+    expect(final).toHaveBeenCalledWith('final-electric', expect.any(AbortSignal), 'preview'),
   );
 });
 

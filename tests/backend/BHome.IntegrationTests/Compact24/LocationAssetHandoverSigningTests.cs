@@ -70,7 +70,7 @@ public sealed class LocationAssetHandoverSigningTests(Compact24Fixture fixture) 
         var locationId = Guid.NewGuid();
         await using (var scope = host.Services.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"INSERT INTO locations(id,name,address) VALUES ({locationId},'Synthetic handover', 'Synthetic address')");
             // Create the same durable Owner attestation used in production.
@@ -129,9 +129,9 @@ public sealed class LocationAssetHandoverSigningTests(Compact24Fixture fixture) 
         Guid taskId;
         await using (var scope = host.Services.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
             taskId = await db.Set<OperationalTask>().AsNoTracking()
-                .Where(t => t.LocationId == locationId && t.Kind == OperationalTaskKind.LocationAssetHandover)
+                .Where(t => t.RequiredLocationId == locationId && t.Kind == OperationalTaskKind.LocationAssetHandover)
                 .Select(t => t.Id).SingleAsync();
         }
         using var ownerClient = await Login(host.CreateClient(), owner);
@@ -178,6 +178,16 @@ public sealed class LocationAssetHandoverSigningTests(Compact24Fixture fixture) 
         var reopened = (await rework.Content.ReadFromJsonAsync<LocationAssetInventoryView>())!;
         Assert.Equal("InProgress", reopened.Status);
         Assert.Equal(0, reopened.CheckedCount);
+        Assert.True(Assert.Single(reopened.Items).RequiresDirectRecheck);
+        Assert.Null(Assert.Single(reopened.Items).VerifiedQuantity);
+        using (var quick = await Post(staffClient, route + "/location-asset-inventory/quick-confirm",
+            new { version = reopened.Version, confirmed = true }))
+        {
+            Assert.Equal(HttpStatusCode.OK, quick.StatusCode);
+            var unchanged = (await quick.Content.ReadFromJsonAsync<LocationAssetInventoryView>())!;
+            Assert.Equal(reopened.Version, unchanged.Version);
+            Assert.Equal(0, unchanged.CheckedCount);
+        }
         Assert.Equal(HttpStatusCode.Conflict,
             (await Post(staffClient, route + "/submit",
                 new { version = reopened.Version, note = "Chưa kiểm tra lại" })).StatusCode);
@@ -287,7 +297,7 @@ public sealed class LocationAssetHandoverSigningTests(Compact24Fixture fixture) 
         var locationId = Guid.NewGuid();
         await using (var scope = host.Services.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"INSERT INTO locations(id,name,address) VALUES ({locationId},'Synthetic archive Location', 'Synthetic archive address')");
             var room = new Room { LocationId = locationId, RoomNumber = "S-301" };
@@ -343,9 +353,9 @@ public sealed class LocationAssetHandoverSigningTests(Compact24Fixture fixture) 
         Guid formerTaskId;
         await using (var scope = host.Services.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
             formerTaskId = await db.Set<OperationalTask>().AsNoTracking()
-                .Where(task => task.LocationId == locationId && task.Kind == OperationalTaskKind.LocationAssetHandover)
+                .Where(task => task.RequiredLocationId == locationId && task.Kind == OperationalTaskKind.LocationAssetHandover)
                 .Select(task => task.Id).SingleAsync();
         }
         using var ownerClient = await Login(host.CreateClient(), owner);
@@ -426,7 +436,7 @@ public sealed class LocationAssetHandoverSigningTests(Compact24Fixture fixture) 
         Guid successorTaskId;
         await using (var scope = host.Services.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
             var locationVersion = await db.Locations.Where(location => location.Id == locationId)
                 .Select(location => location.Version).SingleAsync();
             var replaced = await scope.ServiceProvider.GetRequiredService<ILocationAssignments>()
@@ -438,7 +448,7 @@ public sealed class LocationAssetHandoverSigningTests(Compact24Fixture fixture) 
                 WHERE staff_user_id={formerStaff.Id}
                 """);
             successorTaskId = await db.Set<OperationalTask>().AsNoTracking()
-                .Where(task => task.LocationId == locationId && task.Kind == OperationalTaskKind.LocationAssetHandover &&
+                .Where(task => task.RequiredLocationId == locationId && task.Kind == OperationalTaskKind.LocationAssetHandover &&
                     task.AssignedStaffUserId == successor.Id)
                 .Select(task => task.Id).SingleAsync();
         }
@@ -575,7 +585,7 @@ public sealed class LocationAssetHandoverSigningTests(Compact24Fixture fixture) 
         Guid assetId;
         await using (var scope = host.Services.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"INSERT INTO locations(id,name,address) VALUES ({locationId},'Synthetic employment handover', 'Synthetic address')");
             var room = new Room { LocationId = locationId, RoomNumber = "E-101" };
@@ -631,9 +641,9 @@ public sealed class LocationAssetHandoverSigningTests(Compact24Fixture fixture) 
         Guid taskId;
         await using (var scope = host.Services.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
             taskId = await db.Set<OperationalTask>().AsNoTracking()
-                .Where(t => t.LocationId == locationId && t.Kind == OperationalTaskKind.LocationAssetHandover)
+                .Where(t => t.RequiredLocationId == locationId && t.Kind == OperationalTaskKind.LocationAssetHandover)
                 .Select(t => t.Id).SingleAsync();
         }
         using var ownerClient = await Login(host.CreateClient(), owner);
@@ -707,7 +717,7 @@ public sealed class LocationAssetHandoverSigningTests(Compact24Fixture fixture) 
         // historical Location assignment row still covers today's date.
         await using (var scope = host.Services.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 UPDATE staff_employments SET start_date={Today.AddDays(-2)},end_date={Today.AddDays(-1)},status='Ended'
                 WHERE staff_user_id={staff.Id}
@@ -724,16 +734,49 @@ public sealed class LocationAssetHandoverSigningTests(Compact24Fixture fixture) 
         // it must not generate a duplicate LocationAssetHandover task.
         await using (var scope = host.Services.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 UPDATE staff_employments SET start_date={Today},end_date=NULL,status='Active'
                 WHERE staff_user_id={staff.Id}
                 """);
         }
         Assert.Equal(HttpStatusCode.OK, (await staffClient.GetAsync(route)).StatusCode);
+        var afterReactivation = (await staffClient.GetFromJsonAsync<LocationAssetInventoryView>(
+            route + "/location-asset-inventory"))!;
+        var pendingRecheck = Assert.Single(afterReactivation.Items, item => item.IncidentRecheckRequired);
+        Assert.Equal("Resolved", pendingRecheck.IncidentStatus);
+        using (var beginRecheck = await Post(staffClient,
+            route + $"/location-asset-inventory/items/{pendingRecheck.Id}/recheck",
+            new { version = afterReactivation.Version }))
+        {
+            Assert.Equal(HttpStatusCode.OK, beginRecheck.StatusCode);
+            var begun = (await beginRecheck.Content.ReadFromJsonAsync<LocationAssetInventoryView>())!;
+            using var recheck = new HttpRequestMessage(HttpMethod.Put,
+                route + $"/location-asset-inventory/items/{pendingRecheck.Id}")
+            {
+                Content = JsonContent.Create(new
+                {
+                    version = begun.Version,
+                    @checked = true,
+                    condition = "Intact",
+                    verifiedQuantity = 1,
+                    note = "Đã kiểm tra lại tài sản sau khi xử lý sự cố.",
+                    incidentId = pendingRecheck.IncidentId
+                })
+            };
+            recheck.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+            using var rechecked = await staffClient.SendAsync(recheck);
+            Assert.Equal(HttpStatusCode.OK, rechecked.StatusCode);
+            var completedRecheck = (await rechecked.Content.ReadFromJsonAsync<LocationAssetInventoryView>())!;
+            var item = Assert.Single(completedRecheck.Items, candidate => candidate.Id == pendingRecheck.Id);
+            Assert.False(item.IncidentRecheckRequired);
+            Assert.Equal(pendingRecheck.IncidentId, item.RecheckedIncidentId);
+            Assert.Equal("Intact", item.Condition);
+        }
         task = (await ownerClient.GetFromJsonAsync<TaskView>(route))!;
         var approved = await ownerClient.PostAsJsonAsync(handover + "/approve", new { taskVersion = task.Version });
-        Assert.Equal(HttpStatusCode.OK, approved.StatusCode);
+        Assert.True(approved.StatusCode == HttpStatusCode.OK,
+            $"{approved.StatusCode}: {await approved.Content.ReadAsStringAsync()}");
         var report = (await approved.Content.ReadFromJsonAsync<LocationAssetHandoverReportView>())!;
         var ownerSigned = await ownerClient.PostAsJsonAsync(handover + "/sign", new
         {
@@ -748,7 +791,7 @@ public sealed class LocationAssetHandoverSigningTests(Compact24Fixture fixture) 
         // download its document or add a signature; Owner's historical access remains.
         await using (var scope = host.Services.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 UPDATE staff_employments SET start_date={Today.AddDays(-2)},end_date={Today.AddDays(-1)},status='Ended'
                 WHERE staff_user_id={staff.Id}
@@ -768,7 +811,7 @@ public sealed class LocationAssetHandoverSigningTests(Compact24Fixture fixture) 
 
         await using (var scope = host.Services.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 UPDATE staff_employments SET start_date={Today},end_date=NULL,status='Active'
                 WHERE staff_user_id={staff.Id}
@@ -785,16 +828,16 @@ public sealed class LocationAssetHandoverSigningTests(Compact24Fixture fixture) 
         Assert.Equal("Completed", (await staffSigned.Content.ReadFromJsonAsync<LocationAssetHandoverReportView>())!.Status);
         await using (var scope = host.Services.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
             Assert.Equal(1, await db.Set<OperationalTask>().CountAsync(t =>
-                t.LocationId == locationId && t.Kind == OperationalTaskKind.LocationAssetHandover));
+                t.RequiredLocationId == locationId && t.Kind == OperationalTaskKind.LocationAssetHandover));
         }
 
         // A former Staff signer keeps read-only access to their own completed report.
         // The idempotent signing endpoint is still an action and must reject them.
         await using (var scope = host.Services.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 UPDATE staff_employments SET start_date={Today.AddDays(-2)},end_date={Today.AddDays(-1)},status='Ended'
                 WHERE staff_user_id={staff.Id}
@@ -831,7 +874,7 @@ public sealed class LocationAssetHandoverSigningTests(Compact24Fixture fixture) 
         var locationId = Guid.NewGuid();
         await using (var scope = host.Services.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"INSERT INTO locations(id,name,address) VALUES ({locationId},'Synthetic successor handover', 'Synthetic address')");
             var room = new Room { LocationId = locationId, RoomNumber = "S-201" };
@@ -895,9 +938,9 @@ public sealed class LocationAssetHandoverSigningTests(Compact24Fixture fixture) 
         Guid taskId;
         await using (var scope = host.Services.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
             taskId = await db.Set<OperationalTask>().AsNoTracking()
-                .Where(task => task.LocationId == locationId && task.Kind == OperationalTaskKind.LocationAssetHandover)
+                .Where(task => task.RequiredLocationId == locationId && task.Kind == OperationalTaskKind.LocationAssetHandover)
                 .Select(task => task.Id).SingleAsync();
         }
         using var ownerClient = await Login(host.CreateClient(), owner);
@@ -947,7 +990,7 @@ public sealed class LocationAssetHandoverSigningTests(Compact24Fixture fixture) 
         }
         await using (var scope = host.Services.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
             var changes = await db.Set<OperationalTaskHistory>().AsNoTracking()
                 .Where(history => history.TaskId == taskId && history.Action == "location_asset_inventory_item_checked" &&
                     history.ActorId == formerStaff.Id).ToArrayAsync();
@@ -997,7 +1040,7 @@ public sealed class LocationAssetHandoverSigningTests(Compact24Fixture fixture) 
         // from the former Staff while Owner can still read the Location-owned work.
         await using (var scope = host.Services.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 UPDATE staff_employments SET start_date={Today.AddDays(-2)},end_date={Today.AddDays(-1)},status='Ended'
                 WHERE staff_user_id={formerStaff.Id}
@@ -1023,7 +1066,7 @@ public sealed class LocationAssetHandoverSigningTests(Compact24Fixture fixture) 
         // Restoring the same current assignment makes the same open task available again.
         await using (var scope = host.Services.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 UPDATE staff_employments SET start_date={Today},end_date=NULL,status='Active'
                 WHERE staff_user_id={formerStaff.Id}
@@ -1037,7 +1080,7 @@ public sealed class LocationAssetHandoverSigningTests(Compact24Fixture fixture) 
         Guid successorAssignmentId;
         await using (var scope = host.Services.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
             var locationVersion = await db.Locations.Where(location => location.Id == locationId)
                 .Select(location => location.Version).SingleAsync();
             var replaced = await scope.ServiceProvider.GetRequiredService<ILocationAssignments>()
@@ -1049,7 +1092,7 @@ public sealed class LocationAssetHandoverSigningTests(Compact24Fixture fixture) 
             Assert.Equal(successor.Id, transferred.AssignedStaffUserId);
             Assert.Equal(successorAssignmentId, transferred.AssignmentId);
             Assert.Equal(1, await db.Set<OperationalTask>().CountAsync(item =>
-                item.LocationId == locationId && item.Kind == OperationalTaskKind.LocationAssetHandover));
+                item.RequiredLocationId == locationId && item.Kind == OperationalTaskKind.LocationAssetHandover));
         }
 
         // The Location keeps one task ID. The successor inherits checked-item provenance
@@ -1156,24 +1199,24 @@ public sealed class LocationAssetHandoverSigningTests(Compact24Fixture fixture) 
         Assert.Equal(HttpStatusCode.NotFound, (await formerClient.GetAsync(route)).StatusCode);
         await using (var scope = host.Services.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
             Assert.Equal(1, await db.Set<OperationalTask>().CountAsync(item =>
-                item.LocationId == locationId && item.Kind == OperationalTaskKind.LocationAssetHandover));
+                item.RequiredLocationId == locationId && item.Kind == OperationalTaskKind.LocationAssetHandover));
             Assert.Equal(taskId, await db.Set<OperationalTask>().AsNoTracking()
-                .Where(item => item.LocationId == locationId && item.Kind == OperationalTaskKind.LocationAssetHandover)
+                .Where(item => item.RequiredLocationId == locationId && item.Kind == OperationalTaskKind.LocationAssetHandover)
                 .Select(item => item.Id).SingleAsync());
         }
     }
 
-    private static async Task<ApplicationUser> Seed(IServiceProvider provider, string role)
+    private static async Task<User> Seed(IServiceProvider provider, string role)
     {
         await using var scope = provider.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
+        var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
         if (role == "Owner" && await db.Users.FirstOrDefaultAsync(user =>
             EF.Property<string[]>(user, "roles").Contains(role)) is { } existingOwner)
             return existingOwner;
         var id = Guid.NewGuid();
-        var user = new ApplicationUser
+        var user = new User
         {
             Id = id,
             UserName = id.ToString(),
@@ -1185,7 +1228,7 @@ public sealed class LocationAssetHandoverSigningTests(Compact24Fixture fixture) 
             LockoutEnabled = true,
             IsActive = true
         };
-        user.PasswordHash = scope.ServiceProvider.GetRequiredService<IPasswordHasher<ApplicationUser>>()
+        user.PasswordHash = scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>()
             .HashPassword(user, Password);
         db.Users.Add(user);
         db.Entry(user).Property("roles").CurrentValue = new[] { role };
@@ -1193,7 +1236,7 @@ public sealed class LocationAssetHandoverSigningTests(Compact24Fixture fixture) 
         return user;
     }
 
-    private static async Task<HttpClient> Login(HttpClient client, ApplicationUser account)
+    private static async Task<HttpClient> Login(HttpClient client, User account)
     {
         var login = await client.PostAsJsonAsync("/api/v1/auth/login",
             new { email = account.Email, password = Password });

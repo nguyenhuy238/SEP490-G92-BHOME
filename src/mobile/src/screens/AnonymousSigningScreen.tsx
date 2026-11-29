@@ -9,7 +9,7 @@ import {
   type SigningAccess,
 } from '../../../../packages/client-core/src/internalSigning';
 import { useSession } from '../lib/SessionProvider';
-import { previewPngUri } from '../features/contracts/pdfPreview';
+import { previewPngUri } from '../features/contracts/signing/pdfPreview';
 
 export default function AnonymousSigningScreen() {
   const { baseUrl } = useSession();
@@ -216,6 +216,7 @@ export default function AnonymousSigningScreen() {
             Vẽ lại
           </Button>
           <Checkbox.Item
+            mode="android"
             label="Tôi đã đọc đúng PDF, đồng ý nội dung và dùng nét ký trên để chấp thuận"
             status={consent ? 'checked' : 'unchecked'}
             onPress={() => setConsent((v) => !v)}

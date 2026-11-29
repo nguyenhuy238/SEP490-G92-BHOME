@@ -38,10 +38,10 @@ import {
 } from '../../../components/common/PortalUI';
 import { OwnerTable } from '../../../components/common/OwnerWorkspace';
 import { isMockMode } from '../../../services/config';
-import { useContractsApi } from '../useContractsApi';
-import { ContractDraftDialog } from '../ContractDraftDialog';
-import { ContractDetailPanel } from '../ContractDetailPanel';
-import { MainDraftDetailPanel } from '../MainDraftDetailPanel';
+import { useContractsApi } from '../hooks/useContractsApi';
+import { ContractDraftDialog } from '../components/drafts/ContractDraftDialog';
+import { ContractDetailPanel } from '../components/detail/ContractDetailPanel';
+import { MainDraftDetailPanel } from '../components/drafts/MainDraftDetailPanel';
 
 export default function ContractsPage() {
   return isMockMode ? (
@@ -61,6 +61,7 @@ function LiveContractsPage() {
   const { session } = useAuth();
   const actorId = session?.userId ?? '';
   const [kind, setKind] = useState('');
+  const [search, setSearch] = useState('');
   const [page, setPage] = useState(1),
     [status, setStatus] = useState(''),
     [location, setLocation] = useState(deepParams.get('locationId') ?? '');
@@ -87,8 +88,8 @@ function LiveContractsPage() {
     queryFn: ({ signal }) => api.locations(signal),
   });
   const list = useQuery({
-    queryKey: ['contracts', actorId, page, status, location, kind],
-    queryFn: ({ signal }) => api.list(page, status, location, signal, kind, 10),
+    queryKey: ['contracts', actorId, page, status, location, kind, search.trim()],
+    queryFn: ({ signal }) => api.list(page, status, location, signal, kind, 10, search.trim()),
   });
   const reminders = useQuery({
     queryKey: ['contract-expiry-reminders', actorId],
@@ -208,6 +209,15 @@ function LiveContractsPage() {
         </Tabs>
         <FilterToolbar>
           <TextField
+            label="Tìm theo tên, số điện thoại hoặc CCCD"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+            sx={{ maxWidth: { sm: 320 } }}
+          />
+          <TextField
             select
             label="Cơ sở của hợp đồng"
             value={location}
@@ -283,7 +293,7 @@ function LiveContractsPage() {
                             'Chưa có tên đại diện'}
                         </Typography>
                         <Typography variant="caption" color="text.secondary">
-                          {text(c.kind)} · {c.id.slice(0, 8).toUpperCase()}
+                          {c.representativeCitizenNumber || 'Chưa có CCCD'}
                         </Typography>
                       </>
                     ),

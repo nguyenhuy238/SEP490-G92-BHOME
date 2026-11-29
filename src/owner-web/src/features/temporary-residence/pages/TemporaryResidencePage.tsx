@@ -1,3 +1,4 @@
+import { usePrivateImage } from '../../../components/common/usePrivateImage';
 import { TextField } from '../../../components/common/ValidatedForm';
 import { ResourcePage } from '../../../components/common/ResourcePage';
 import { useEffect, useMemo, useState } from 'react';
@@ -19,7 +20,6 @@ import {
   residenceAlert,
   residenceClient,
   residenceError,
-  residenceImageUri,
   residenceKey,
   residenceStatus,
   type ResidenceClient,
@@ -31,7 +31,7 @@ import { formatInstant } from '../../../../../../packages/client-core/src/locali
 import { displayContractDate } from '../../../../../../packages/client-core/src/contracts';
 import { isMockMode } from '../../../services/config';
 import { PageHeader, FilterToolbar } from '../../../components/common/PortalUI';
-import { useContractsApi } from '../../contracts/useContractsApi';
+import { useContractsApi } from '../../contracts/hooks/useContractsApi';
 import { OwnerLocationPicker } from '../../../components/common/OwnerSelectors';
 export default function TemporaryResidencePage() {
   return isMockMode ? (
@@ -161,32 +161,16 @@ export function OwnerResidenceRecord({
   const { task } = record;
   const [note, setNote] = useState(''),
     [validation, setValidation] = useState('');
-  const [image, setImage] = useState<{ task: ResidenceTask; uri: string } | null>(null);
-  const uri = image?.task === task ? image.uri : '';
-  const [imageError, setImageError] = useState(''),
-    [retry, setRetry] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    if (task?.hasEvidence)
-      void api.image(task, controller.signal).then(
-        (bytes) => {
-          try {
-            if (!controller.signal.aborted) {
-              setImage({ task, uri: residenceImageUri(bytes) });
-              setImageError('');
-            }
-          } catch {
-            if (!controller.signal.aborted) setImageError('Không đọc được ảnh minh chứng.');
-          } finally {
-            bytes.fill(0);
-          }
-        },
-        (error) => {
-          if (!controller.signal.aborted) setImageError(residenceError(error));
-        },
-      );
-    return () => controller.abort();
-  }, [api, task, record.revision, retry]);
+  const [retry, setRetry] = useState(0);
+  const image = usePrivateImage(
+    api,
+    task?.hasEvidence
+      ? [contractId, residentId, record.revision, retry, 'preview'].join(':')
+      : null,
+    (signal) => api.image(task!, signal, 'preview'),
+  );
+  const uri = image.uri;
+  const imageError = image.error ? residenceError(image.error) : '';
   async function confirm() {
     if (
       !task ||
@@ -294,7 +278,6 @@ export function OwnerResidenceRecord({
                 action={
                   <Button
                     onClick={() => {
-                      setImageError('');
                       setRetry((value) => value + 1);
                     }}
                   >

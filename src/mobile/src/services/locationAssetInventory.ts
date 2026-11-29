@@ -8,6 +8,9 @@ export interface LocationAssetInventoryItem {
   assetId: string | null;
   name: string;
   quantity: number;
+  verifiedQuantity?: number | null;
+  recheckOfHandoverContractId?: string | null;
+  requiresDirectRecheck?: boolean;
   commonArea: string | null;
   checked: boolean;
   /** Staff's factual observation; Unassessed is retained for legacy snapshots. */
@@ -16,6 +19,10 @@ export interface LocationAssetInventoryItem {
   sourceHandoverContractId: string | null;
   note: string | null;
   incidentId: string | null;
+  incidentRecheckRequired?: boolean;
+  recheckedIncidentId?: string | null;
+  incidentStatus?: string | null;
+  recheckEvidenceIds?: string[] | null;
   /** Read-only provenance of a matching check carried from the prior Staff's task. */
   priorStaffTaskId?: string | null;
   priorStaffUserId?: string | null;
@@ -33,6 +40,15 @@ export interface LocationAssetInventory {
   /** Not checklist items: rooms still awaiting Owner's original inventory confirmation. */
   pendingOwnerRooms?: string[] | null;
   pendingOwnerCommonAssets?: boolean;
+  canUpdateObservations?: boolean;
+}
+
+export function inventoryCanUpdateObservations(view: LocationAssetInventory | null | undefined) {
+  return (
+    !!view &&
+    (view.status === 'InProgress' || view.status === 'PendingVerification') &&
+    (view.canUpdateObservations ?? view.status === 'InProgress')
+  );
 }
 
 export function inventoryReady(view: LocationAssetInventory | null): boolean {
@@ -46,7 +62,7 @@ export function inventoryReady(view: LocationAssetInventory | null): boolean {
     view.items.length === view.totalCount &&
     view.checkedCount === view.totalCount &&
     view.items.every((item) => {
-      if (!item.checked) return false;
+      if (!item.checked || item.incidentRecheckRequired) return false;
       const condition = item.condition ?? 'Unassessed';
       if (condition === 'Missing' || condition === 'Damaged')
         return !!item.note?.trim() && !!item.incidentId;
@@ -84,6 +100,18 @@ export function locationAssetInventoryClient(api: MobileApi) {
   return {
     get: (taskId: string, signal?: AbortSignal) =>
       api.request<LocationAssetInventory>(path(taskId), { signal }),
+    quickConfirm: (taskId: string, version: number, roomId: string | null, key: string) =>
+      api.request<LocationAssetInventory>(`${path(taskId)}/quick-confirm`, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': guid(key) },
+        body: JSON.stringify({ version, confirmed: true, roomId }),
+      }),
+    beginRecheck: (taskId: string, itemId: string, version: number, key: string) =>
+      api.request<LocationAssetInventory>(`${path(taskId)}/items/${guid(itemId)}/recheck`, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': guid(key) },
+        body: JSON.stringify({ version }),
+      }),
     updateItem: (
       taskId: string,
       itemId: string,
@@ -93,6 +121,8 @@ export function locationAssetInventoryClient(api: MobileApi) {
         condition: NonNullable<LocationAssetInventoryItem['condition']>;
         note: string | null;
         incidentId: string | null;
+        verifiedQuantity?: number | null;
+        recheckEvidenceIds?: string[];
       },
       key: string,
     ) =>

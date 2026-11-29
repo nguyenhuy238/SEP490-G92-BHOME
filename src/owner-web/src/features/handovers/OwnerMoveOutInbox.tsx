@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -29,8 +29,10 @@ import {
   displayContractDate,
 } from '../../../../../packages/client-core/src/contracts';
 import { FilterToolbar, StatusChip } from '../../components/common/PortalUI';
-import { useContractsApi } from '../contracts/useContractsApi';
+import { useContractsApi } from '../contracts/hooks/useContractsApi';
 import { OwnerMoveOutReviewPanel } from './OwnerMoveOutReviewPanel';
+import { InboxRoomError, InboxRoomFilter } from './InboxFilters';
+import { inboxStages, useInboxRooms } from './useInboxFilters';
 
 interface MoveOutInboxItem {
   contractId: string;
@@ -39,7 +41,8 @@ interface MoveOutInboxItem {
   locationName: string;
   status: string;
   proposedDate: string;
-  proposalStatus?: 'PendingTenant' | 'Accepted' | 'Disputed' | 'Outdated' | null;
+  pendingReason?: string | null;
+  proposalStatus?: 'PendingTenant' | 'Accepted' | 'Disputed' | 'Outdated' | 'Issued' | null;
   proposalSettlementStatus?: 'Payable' | 'RefundEligible' | 'Settled' | 'PendingOwnerReview' | null;
 }
 
@@ -51,8 +54,9 @@ interface MoveOutInboxPage {
 }
 
 interface MoveOutProposalProgress {
-  status: 'None' | 'PendingTenant' | 'Accepted' | 'Disputed' | 'Outdated';
+  status: 'None' | 'PendingTenant' | 'Accepted' | 'Disputed' | 'Outdated' | 'Issued';
   latestProposal?: {
+    issuedSettlement?: { status: MoveOutInboxItem['proposalSettlementStatus'] } | null;
     tenantFeedback?: {
       confirmed: boolean;
       settlement?: { status: MoveOutInboxItem['proposalSettlementStatus'] } | null;
@@ -75,21 +79,29 @@ function labelFor(status: string) {
 }
 
 function progressFor(item: MoveOutInboxItem) {
+  if (item.pendingReason === 'personal_termination_scheduled')
+    return 'Đã duyệt · Chờ ngày chấm dứt';
+  if (item.pendingReason === 'personal_termination_completed')
+    return 'Đã chấm dứt hợp đồng cá nhân';
   // Contract move-out and Tenant's fee decision advance independently. Show
   // the latest verified financial step instead of the earlier Staff handoff.
   if (item.status === 'Completed' || item.status === 'Settled') return labelFor(item.status);
-  if (item.status === 'Requested' || item.status === 'Approved' || item.status === 'Rejected')
+  if (
+    item.status === 'Requested' ||
+    item.status === 'Approved' ||
+    item.status === 'Rejected' ||
+    item.status === 'AwaitingConsent'
+  )
     return labelFor(item.status);
-  if (item.proposalStatus === 'Accepted') {
-    if (item.proposalSettlementStatus === 'Payable')
-      return 'Khách thuê đã đồng ý · Đã tạo khoản phải thu';
+  if (item.proposalStatus === 'Accepted' || item.proposalStatus === 'Issued') {
+    if (item.proposalSettlementStatus === 'Payable') return 'Đã gửi phí · Đã tạo khoản phải thu';
     if (item.proposalSettlementStatus === 'RefundEligible')
-      return 'Khách thuê đã đồng ý · Có tiền cọc cần hoàn';
+      return 'Đã gửi phí · Có tiền cọc cần hoàn';
     if (item.proposalSettlementStatus === 'Settled') return 'Đã quyết toán phí trả phòng';
-    return 'Khách thuê đã đồng ý · Đang đối chiếu';
+    return 'Đã gửi phí · Đang đối chiếu';
   }
   if (item.proposalStatus === 'Disputed') return 'Khách thuê yêu cầu điều chỉnh phí';
-  if (item.proposalStatus === 'PendingTenant') return 'Chờ khách thuê xác nhận phí';
+  if (item.proposalStatus === 'PendingTenant') return 'Chưa phát hành phí';
   if (item.proposalStatus === 'Outdated') return 'Cần đối chiếu dữ liệu phí';
   return item.status === 'Inspected' ? 'Chờ chủ trọ gửi phí' : labelFor(item.status);
 }
@@ -101,23 +113,19 @@ export function OwnerMoveOutInbox() {
   const selected = params.get('contractId') ?? '';
   const [location, setLocation] = useState('');
   const [status, setStatus] = useState('');
-  const [roomSearch, setRoomSearch] = useState('');
   const [room, setRoom] = useState('');
   const [page, setPage] = useState(1);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setRoom(roomSearch.trim());
-      setPage(1);
-    }, 300);
-    return () => window.clearTimeout(timer);
-  }, [roomSearch]);
 
   const locations = useQuery({
     queryKey: ['move-out-inbox-locations', session?.userId],
     enabled: !!session?.roles?.includes('Owner'),
     queryFn: ({ signal }) => api.locations(signal),
   });
+  const rooms = useInboxRooms(api, session?.userId, location, 'move-out-inbox');
+  if (room && rooms.data && !rooms.data.some((option) => option.id === room)) {
+    setRoom('');
+    setPage(1);
+  }
   const inbox = useQuery({
     queryKey: ['move-out-inbox', session?.userId, page, location, status, room],
     enabled: !!session?.roles?.includes('Owner'),
@@ -125,15 +133,20 @@ export function OwnerMoveOutInbox() {
       api.transport<MoveOutInboxPage>(
         `/api/v1/contracts/move-out-inbox?${new URLSearchParams({
           page: String(page),
-          pageSize: '20',
+          pageSize: '10',
           ...(location ? { locationId: location } : {}),
-          ...(status ? { status } : {}),
-          ...(room ? { room } : {}),
+          ...(status ? { stage: status } : {}),
+          ...(room ? { roomId: room } : {}),
         })}`,
         { signal },
       ),
   });
   const visible = inbox.data?.items ?? [];
+  const pageCount = Math.max(
+    1,
+    Math.ceil((inbox.data?.totalCount ?? 0) / (inbox.data?.pageSize || 10)),
+  );
+  if (inbox.data && page > pageCount) setPage(pageCount);
   // A running older API may not yet include the new summary fields. Fetch the
   // existing authenticated proposal endpoint only for those legacy rows, with
   // bounded concurrency. Once the new API is deployed this makes zero calls.
@@ -164,7 +177,7 @@ export function OwnerMoveOutInbox() {
                 { signal },
               );
               if (
-                !['None', 'PendingTenant', 'Accepted', 'Disputed', 'Outdated'].includes(
+                !['None', 'PendingTenant', 'Accepted', 'Disputed', 'Outdated', 'Issued'].includes(
                   proposal.status,
                 )
               )
@@ -172,7 +185,10 @@ export function OwnerMoveOutInbox() {
               results[contractId] = {
                 proposalStatus: proposal.status === 'None' ? null : proposal.status,
                 proposalSettlementStatus:
-                  proposal.latestProposal?.tenantFeedback?.settlement?.status ?? null,
+                  (
+                    proposal.latestProposal?.issuedSettlement ??
+                    proposal.latestProposal?.tenantFeedback?.settlement
+                  )?.status ?? null,
               };
             } catch (cause) {
               if (signal.aborted) throw cause;
@@ -203,18 +219,6 @@ export function OwnerMoveOutInbox() {
 
   return (
     <Stack spacing={2}>
-      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'flex-end' }}>
-        <Button
-          startIcon={<RefreshCw size={16} />}
-          disabled={inbox.isFetching}
-          onClick={() => {
-            void inbox.refetch();
-            if (legacyIds.length) void legacyProgress.refetch();
-          }}
-        >
-          Tải lại
-        </Button>
-      </Stack>
       <Paper variant="outlined" sx={{ p: { xs: 1.5, md: 2 }, borderRadius: 2 }}>
         <Stack spacing={1.5}>
           <FilterToolbar>
@@ -225,6 +229,7 @@ export function OwnerMoveOutInbox() {
               value={location}
               onChange={(event) => {
                 setLocation(event.target.value);
+                setRoom('');
                 setPage(1);
               }}
               sx={{ maxWidth: { sm: 260 } }}
@@ -236,6 +241,15 @@ export function OwnerMoveOutInbox() {
                 </MenuItem>
               ))}
             </TextField>
+            <InboxRoomFilter
+              location={location}
+              room={room}
+              rooms={rooms}
+              onChange={(value) => {
+                setRoom(value);
+                setPage(1);
+              }}
+            />
             <TextField
               size="small"
               select
@@ -248,33 +262,39 @@ export function OwnerMoveOutInbox() {
               sx={{ maxWidth: { sm: 230 } }}
             >
               <MenuItem value="">Tất cả trạng thái</MenuItem>
-              {moveOutStates.map((option) => (
+              {inboxStages.map((option) => (
                 <MenuItem key={option.value} value={option.value}>
                   {option.label}
                 </MenuItem>
               ))}
             </TextField>
-            <TextField
-              size="small"
-              label="Tìm phòng"
-              placeholder="Ví dụ: P.102"
-              value={roomSearch}
-              onChange={(event) => setRoomSearch(event.target.value)}
-              sx={{ flex: { sm: '1 1 220px' }, maxWidth: { sm: 340 } }}
-            />
-            {(location || status || roomSearch) && (
+            {(location || status || room) && (
               <Button
                 onClick={() => {
                   setLocation('');
                   setStatus('');
-                  setRoomSearch('');
+                  setRoom('');
                   setPage(1);
                 }}
               >
                 Xóa bộ lọc
               </Button>
             )}
+            <Button
+              size="small"
+              sx={{ ml: { sm: 'auto' } }}
+              startIcon={<RefreshCw size={16} />}
+              disabled={inbox.isFetching}
+              onClick={() => {
+                void inbox.refetch();
+                if (location) void rooms.refetch();
+                if (legacyIds.length) void legacyProgress.refetch();
+              }}
+            >
+              Tải lại
+            </Button>
           </FilterToolbar>
+          <InboxRoomError rooms={rooms} />
           {locations.error && (
             <Alert severity="warning">
               Không tải được danh sách cơ sở.{' '}
@@ -379,16 +399,23 @@ export function OwnerMoveOutInbox() {
               </Stack>
             </>
           )}
-          {!!inbox.data && inbox.data.totalCount > inbox.data.pageSize && (
-            <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-              <Typography variant="caption">
-                Trang {page} / {Math.ceil(inbox.data.totalCount / inbox.data.pageSize)}
+          {!!inbox.data && !inbox.error && inbox.data.totalCount > 0 && (
+            <Stack
+              direction={{ xs: 'column', sm: 'row' }}
+              spacing={1}
+              sx={{ alignItems: 'center', justifyContent: 'space-between' }}
+            >
+              <Typography variant="caption" color="text.secondary">
+                Trang {page} / {pageCount}
               </Typography>
               <Pagination
                 page={page}
-                count={Math.ceil(inbox.data.totalCount / inbox.data.pageSize)}
+                count={pageCount}
                 disabled={inbox.isFetching}
                 onChange={(_, p) => setPage(p)}
+                size="small"
+                shape="rounded"
+                color="primary"
               />
             </Stack>
           )}
@@ -453,6 +480,7 @@ export function OwnerMoveOutInbox() {
                   ownerId={session?.userId}
                   onChanged={() => {
                     void inbox.refetch();
+                    if (location) void rooms.refetch();
                     if (legacyIds.length) void legacyProgress.refetch();
                   }}
                 />

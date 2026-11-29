@@ -19,7 +19,7 @@ const state = vi.hoisted(() => ({ roles: ['Owner'], transport: vi.fn() }));
 vi.mock('../../../../../packages/client-core/src/auth', () => ({
   useAuth: () => ({ session: { userId: 'owner', roles: state.roles } }),
 }));
-vi.mock('../contracts/useContractsApi', () => ({
+vi.mock('../contracts/hooks/useContractsApi', () => ({
   useContractsApi: () => ({ transport: state.transport }),
 }));
 vi.mock('../../components/common/ResourcePage', () => ({
@@ -49,7 +49,7 @@ beforeEach(() => {
     history: [],
   };
   state.transport.mockImplementation(async (path: string) => {
-    if (path.endsWith('/evidence')) return new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+    if (path.endsWith('/evidence?variant=preview')) return new Uint8Array([255, 216, 255, 217]);
     if (path.endsWith('/owner-confirmation')) {
       task = { ...task, ownerConfirmed: true, ownerConfirmedAt: '2026-01-04T03:00:00Z' };
       return task;
@@ -109,6 +109,11 @@ it('loads authenticated evidence and confirms only after entering a note, then r
     <OwnerResidenceRecord api={api} contractId={task.contractId} residentId={task.residentId} />,
   );
   await screen.findByAltText('Ảnh minh chứng tạm trú');
+  expect(state.transport).toHaveBeenCalledWith(
+    expect.stringMatching(/\/evidence\?variant=preview$/),
+    { signal: expect.any(AbortSignal), headers: { Accept: 'image/png, image/jpeg' } },
+    'bytes',
+  );
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận kết quả trong BHOME' }));
   await screen.findByText('Nhập ghi chú xác nhận từ 1 đến 1.000 ký tự.');
   fireEvent.change(screen.getByLabelText('Ghi chú xác nhận'), {
@@ -146,7 +151,7 @@ it('does not give Tenant access to the Owner page', () => {
 });
 it('preserves the confirmation note and blocks a repeated write after conflict', async () => {
   state.transport.mockImplementation(async (path: string) => {
-    if (path.endsWith('/evidence')) return new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+    if (path.endsWith('/evidence?variant=preview')) return new Uint8Array([255, 216, 255, 217]);
     if (path.endsWith('/owner-confirmation')) throw { status: 409 };
     return task;
   });

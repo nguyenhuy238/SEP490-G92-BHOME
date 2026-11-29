@@ -150,6 +150,16 @@ catalogs/references; their disposition needs an explicit project-owner decision 
 Do not use `-RecreateDatabase` or legacy EF migrations to bypass that guard. Running without
 a switch initializes missing/empty Compact24 only; it does not perform this property upgrade.
 
+### Existing Compact24 Work Order schema
+
+If a pull introduces `DirectWorkOrderExecution` and `-Check` reports `RUNTIME_MIGRATION_REQUIRED`,
+back up your local Development database and stop the API/debugger. Run
+`scripts/Update-LocalDatabase.ps1 -UpgradeWorkOrderSchema`, then repeat `-Check` and restart only
+after `READY`. This explicit loopback-only command accepts the verified previous Work Order guard,
+preserves data and genuine EF migration history (or leaves SQL bootstrap history absent), and is
+safe to repeat. Unknown schemas or histories are refused for manual review. It does not recreate
+the database or run migrations on startup, Staging, Production, or Neon.
+
 `Prepare-OcrMobile.ps1` uses this Compact24 tool when database preparation is requested. It
 does not run the retired EF schema migrations. The normal `npm.cmd run mobile` launcher
 does not upgrade an existing database automatically.

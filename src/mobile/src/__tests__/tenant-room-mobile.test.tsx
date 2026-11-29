@@ -2,7 +2,7 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { TenantRoomScreen } from '../screens/TenantRoomScreen';
+import { TenantRoomScreen } from '../features/tenant/room/TenantRoomScreen';
 
 const mocks = vi.hoisted(() => ({
   go: vi.fn(),
@@ -111,7 +111,9 @@ vi.mock('../components/WorkflowControls', () => ({
   ),
 }));
 vi.mock('../components/WorkspaceHeaderContext', () => ({ useWorkspaceHeaderRefresh: vi.fn() }));
-vi.mock('../features/tenant/useTenantTenancy', () => ({ useTenantTenancy: () => mocks.tenancy }));
+vi.mock('../features/tenant/room/useTenantTenancy', () => ({
+  useTenantTenancy: () => mocks.tenancy,
+}));
 vi.mock('../features/workspace/WorkspaceProvider', () => ({
   useWorkspace: () => ({ go: mocks.go }),
 }));
@@ -132,18 +134,10 @@ const contract = {
   monthlyRent: '2500000',
   requiredDeposit: '2500000',
   occupants: [{ id: 'resident-1', label: 'Người thuê thử nghiệm', representative: true }],
-};
-const handover = {
-  status: 'Confirmed',
-  snapshot: {
-    date: '2026-10-01',
-    roomCondition: 'Sạch sẽ',
-    keysAndAccess: '2 chìa khóa',
-    electricity: { value: '100' },
-    water: { value: '20' },
-    assets: [{ id: 'asset-1', name: 'Máy lạnh', observedCondition: 'Hoạt động tốt' }],
-  },
-  tenantConfirmedAt: '2026-10-01T03:00:00Z',
+  roomOccupants: [
+    { id: 'resident-1', label: 'Người thuê thử nghiệm' },
+    { id: 'resident-2', label: 'Thành viên thứ hai' },
+  ],
 };
 
 function tenantScope() {
@@ -157,7 +151,6 @@ function tenantScope() {
     items: [summary],
     current: summary,
     detail: { data: contract, loading: false, error: '', reload: vi.fn() },
-    handover: { data: handover, loading: false, error: '', reload: vi.fn() },
     selected: id,
     selectionUnavailable: false,
     page: 1,
@@ -186,24 +179,21 @@ it('shows current room, verified rent and contract dates before secondary inform
   expect(mocks.go).toHaveBeenCalledWith('contract', { contractId: id, section: 'overview' });
 });
 
-it('discloses occupants and handover only on request without losing evidence workflow', () => {
+it('discloses all room members equally and no longer exposes the handover accordion', () => {
   render(<TenantRoomScreen />);
-  const occupants = screen.getByRole('button', { name: 'Người ở trong hợp đồng' });
-  const handoverButton = screen.getByRole('button', { name: 'Thông tin bàn giao' });
+  const occupants = screen.getByRole('button', { name: 'Thành viên trong phòng' });
   expect(occupants.getAttribute('aria-expanded')).toBe('false');
-  expect(handoverButton.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByText('Thông tin thêm')).toBeNull();
+  expect(screen.queryByText('Thông tin bàn giao')).toBeNull();
+  expect(screen.getByText('2 người')).toBeTruthy();
   fireEvent.click(occupants);
   expect(occupants.getAttribute('aria-expanded')).toBe('true');
   expect(screen.getByText('Người thuê thử nghiệm')).toBeTruthy();
+  expect(screen.getByText('Thành viên thứ hai')).toBeTruthy();
+  expect(screen.queryByText('Người đại diện')).toBeNull();
+  expect(screen.queryByText(/Xem thông tin/)).toBeNull();
   fireEvent.click(occupants);
   expect(screen.queryByText('Người thuê thử nghiệm')).toBeNull();
-
-  fireEvent.click(handoverButton);
-  expect(handoverButton.getAttribute('aria-expanded')).toBe('true');
-  expect(screen.getByText('Sạch sẽ')).toBeTruthy();
-  expect(screen.getByText('Máy lạnh: Hoạt động tốt')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Xem biên bản bàn giao và bằng chứng' }));
-  expect(mocks.go).toHaveBeenCalledWith('checklist', { contractId: id, section: 'handover' });
 });
 
 it('preserves the explicit multi-contract chooser and does not select a different contract automatically', () => {
@@ -234,15 +224,14 @@ it('keeps a removed selection unselected and never exposes stale contract detail
   expect(mocks.go).not.toHaveBeenCalled();
 });
 
-it('shows failed handover loading and retry only when the handover section is expanded', () => {
+it('shows contract loading errors and allows retry without stale room content', () => {
   const scope = tenantScope();
-  scope.handover.data = null as never;
-  scope.handover.error = 'Không tải được biên bản';
+  scope.detail.data = null as never;
+  scope.detail.error = 'Không tải được hợp đồng';
   mocks.tenancy = scope;
   render(<TenantRoomScreen />);
-  expect(screen.queryByRole('alert')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Thông tin bàn giao' }));
-  expect(screen.getByRole('alert').textContent).toContain('Không tải được biên bản');
+  expect(screen.queryByText('Phòng A101')).toBeNull();
+  expect(screen.getByRole('alert').textContent).toContain('Không tải được hợp đồng');
   fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
-  expect(scope.handover.reload).toHaveBeenCalledOnce();
+  expect(scope.detail.reload).toHaveBeenCalledOnce();
 });

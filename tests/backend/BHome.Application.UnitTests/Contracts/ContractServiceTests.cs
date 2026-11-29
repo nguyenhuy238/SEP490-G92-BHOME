@@ -16,6 +16,112 @@ namespace BHome.Application.UnitTests.Contracts;
 
 public sealed class ContractServiceTests
 {
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    public async Task LegacyDemoDocumentRequiresTestScopeAndIntactSnapshot(bool demo, bool scopeAllowed, bool intact)
+    {
+        var scope = Substitute.For<IHoldingTestScope>();
+        var renderer = Substitute.For<IContractDocumentRenderer>();
+        var r = new Rig(renderer: renderer, testScope: scope);
+        var c = await r.Create();
+        c.Status = ContractStatus.Active;
+        c.IsDevelopmentDemo = demo;
+        scope.AllowsLegacyDemoDocument(c.Room.LocationId).Returns(scopeAllowed);
+        if (!intact) c.Terms += " changed";
+        var bytes = "%PDF-synthetic"u8.ToArray();
+        renderer.RenderAsync(Arg.Any<ContractDocument>(), default).Returns(bytes);
+        using var output = new MemoryStream();
+        if (demo && scopeAllowed && intact)
+        {
+            var name = await r.Service.CopyDocumentAsync(c.Id, output, default);
+            Assert.StartsWith("TEST-ONLY-", name);
+            Assert.Equal(bytes, output.ToArray());
+            await renderer.Received(1).RenderAsync(Arg.Is<ContractDocument>(x =>
+                x.IsTestOnlyDownload && x.SnapshotHash == c.SnapshotHashOrEmpty && x.Terms == c.Terms), default);
+        }
+        else
+        {
+            var error = await Assert.ThrowsAsync<ContractException>(() => r.Service.CopyDocumentAsync(c.Id, output, default));
+            Assert.Equal(!demo ? "signed_document_not_available" : !scopeAllowed ? "sandbox_signing_not_available" : "legacy_demo_snapshot_integrity_failed", error.Code);
+            await renderer.DidNotReceive().RenderAsync(Arg.Any<ContractDocument>(), default);
+            Assert.Empty(output.ToArray());
+        }
+        Assert.Empty(c.Signatures);
+        Assert.Equal("{}", c.InternalAcceptance);
+    }
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    public async Task SandboxDocumentDownloadReadsOnlyCompleteScopedHashVerifiedArtifact(bool scopeAllowed, bool hashMatches, bool complete)
+    {
+        var scope = Substitute.For<IHoldingTestScope>();
+        var r = new Rig(testScope: scope);
+        var result = await r.Service.CreateAsync(r.Draft with { TenantUserId = null }, Guid.NewGuid(), default);
+        var c = r.Contracts.Single(x => x.Id == result.Id);
+        c.Status = ContractStatus.Active;
+        c.IsDevelopmentDemo = true;
+        c.TenantUserId = r.Tenant;
+        scope.Allows(c.Room.LocationId).Returns(scopeAllowed);
+        var bytes = "%PDF-synthetic"u8.ToArray();
+        var hash = Convert.ToHexString(SHA256.HashData(bytes));
+        var sandbox = new MainSandboxAcceptance(MainSandboxAcceptance.Kind, c.OwnerSignerId,
+            c.SnapshotHashOrEmpty, DateTimeOffset.UtcNow, "synthetic/sandbox.pdf",
+            hashMatches ? hash : "incorrect-hash", complete ? Guid.NewGuid() : null,
+            complete ? DateTimeOffset.UtcNow : null);
+        c.InternalAcceptance = JsonSerializer.Serialize(sandbox);
+        r.Storage.CopyToAsync(sandbox.DocumentKey, Arg.Any<Stream>(), default).Returns(async call =>
+            await call.Arg<Stream>().WriteAsync(bytes));
+        using var output = new MemoryStream();
+        if (scopeAllowed && hashMatches && complete)
+        {
+            Assert.StartsWith("TEST-ONLY-", await r.Service.CopyDocumentAsync(c.Id, output, default));
+            Assert.Equal(bytes, output.ToArray());
+        }
+        else
+        {
+            var error = await Assert.ThrowsAsync<ContractException>(() => r.Service.CopyDocumentAsync(c.Id, output, default));
+            Assert.Equal(!scopeAllowed ? "sandbox_signing_not_available" : !complete ? "signed_document_not_available" : "signing_evidence_integrity_failed", error.Code);
+            Assert.Empty(output.ToArray());
+        }
+        await r.Storage.Received(scopeAllowed && complete ? 1 : 0).CopyToAsync(sandbox.DocumentKey, Arg.Any<Stream>(), default);
+        Assert.Empty(c.Signatures);
+    }
+
+    [Fact]
+    public async Task NewMainContractRequiresConfirmedOwnerRoomInventory()
+    {
+        var r = new Rig();
+        r.InventoryGate.IsConfirmedAsync(r.Room.Id, Arg.Any<CancellationToken>()).Returns(false);
+        var key = Guid.NewGuid();
+        Task<ContractId> Create() => r.Service.CreateAsync(r.Draft, key, default);
+        var error = await Assert.ThrowsAsync<ContractException>(Create);
+        Assert.Equal("room_inventory_confirmation_required", error.Code);
+        Assert.Empty(r.Contracts);
+        Assert.Empty(r.Operations);
+        r.InventoryGate.IsConfirmedAsync(r.Room.Id, Arg.Any<CancellationToken>()).Returns(true);
+        var created = await Create();
+        r.InventoryGate.IsConfirmedAsync(r.Room.Id, Arg.Any<CancellationToken>()).Returns(false);
+        Assert.Equal(created.Id, (await Create()).Id);
+        Assert.Single(r.Contracts);
+    }
+
+    [Fact]
+    public async Task HoldingContractDoesNotRequireOwnerRoomInventory()
+    {
+        var r = new Rig();
+        r.InventoryGate.IsConfirmedAsync(r.Room.Id, Arg.Any<CancellationToken>()).Returns(false);
+        var created = await r.Service.CreateHoldingAsync(r.HoldingDraft, Guid.NewGuid(), default);
+        Assert.NotEqual(Guid.Empty, created.Id);
+        Assert.Single(r.Contracts);
+        await r.InventoryGate.DidNotReceive().IsConfirmedAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task MainDraftRejectsThreePeopleWhenDatabaseRoomCapacityIsTwo()
     {
@@ -47,7 +153,7 @@ public sealed class ContractServiceTests
         var id = kind == ContractKind.Holding
             ? await r.Service.CreateHoldingAsync(r.HoldingDraft with { TenantUserId = null }, Guid.NewGuid(), default)
             : await r.Service.CreateAsync(r.Draft with { TenantUserId = null }, Guid.NewGuid(), default);
-        var c = r.Contracts.Single(); var snapshot = c.SnapshotHash;
+        var c = r.Contracts.Single(); var snapshot = c.SnapshotHashOrEmpty;
         var security = Substitute.For<IAnonymousSigningSecurity>();
         var renderer = Substitute.For<IContractDocumentRenderer>();
         var source = Substitute.For<IContractSigningDocumentSource>();
@@ -89,7 +195,7 @@ public sealed class ContractServiceTests
             renderer, source, r.Files, r.Storage, invitationClock, Substitute.For<IContractSigningPages>(), r.Service);
         var staff = Guid.NewGuid();
         r.Staff.IsAssignedAsync(default, default, default).ReturnsForAnyArgs(true);
-        r.Signing.PrepareAsync(default!, default, default, default).ReturnsForAnyArgs(_ =>
+        r.Signing.PrepareAsync(default!, default, default, default(SigningAppearance)!, default).ReturnsForAnyArgs(_ =>
         {
             var bytes = AnonymousContractSigningService.AcceptedEvidence(c) is null ? raw : tenantPdf;
             return new SigningPreparation(bytes, bytes, "field", "digest", "data", "chain", "owner", "credential");
@@ -99,7 +205,7 @@ public sealed class ContractServiceTests
         async Task StartOwner()
         {
             r.User.Role = Roles.Owner; r.User.UserId = c.OwnerSignerId;
-            await r.Service.RequestSigningAsync(id.Id, new(Guid.NewGuid()), Guid.NewGuid(), default);
+            await r.Service.RequestSigningAsync(id.Id, new(Guid.NewGuid(), Method: SigningMethods.Otp), Guid.NewGuid(), default);
         }
         async Task FinishOwner()
         {
@@ -213,7 +319,7 @@ public sealed class ContractServiceTests
         Assert.Equal(tokenHash, invite.TokenHash);
         Assert.Equal(ContractStatus.PendingActivation, c.Status);
         Assert.True(AnonymousContractSigningService.Complete(c));
-        Assert.Equal(snapshot, c.SnapshotHash); Assert.Null(c.ApprovedAt); Assert.Null(c.ApprovedByUserId);
+        Assert.Equal(snapshot, c.SnapshotHashOrEmpty); Assert.Null(c.ApprovedAt); Assert.Null(c.ApprovedByUserId);
         Assert.Equal(ContractSigningModes.Internal, c.SigningMode);
         var accepted = AnonymousContractSigningService.AcceptedEvidence(c)!;
         Assert.Equal(c.OwnerSignerId, accepted.OwnerId);
@@ -243,16 +349,16 @@ public sealed class ContractServiceTests
         var r = new Rig();
         var id = await r.Service.CreateHoldingAsync(r.HoldingDraft, Guid.NewGuid(), default);
         var c = r.Contracts.Single();
-        var snapshot = c.SnapshotHash;
+        var snapshot = c.SnapshotHashOrEmpty;
         var mode = c.SigningMode;
         r.User.Role = role; r.User.UserId = role == Roles.Owner ? c.OwnerSignerId : r.Tenant;
         var pdf = "%PDF-1.7 SYNTHETIC HOLDING"u8.ToArray();
-        r.Signing.PrepareAsync(default!, default, default, default).ReturnsForAnyArgs(new SigningPreparation(
+        r.Signing.PrepareAsync(default!, default, default, default(SigningAppearance)!, default).ReturnsForAnyArgs(new SigningPreparation(
             pdf, pdf, "field", "digest", "data", "chain", "owner", "credential"));
         r.Signing.RequestAsync(default!, default).ReturnsForAnyArgs("synthetic-provider");
         r.Signing.PollAsync(default!, default!, default).ReturnsForAnyArgs(new SigningOutcome("Signed", pdf));
         r.Storage.CopyToAsync(default!, default!, default).ReturnsForAnyArgs(async x => await x.Arg<Stream>().WriteAsync(pdf));
-        var input = new SigningInput(Guid.NewGuid()); var key = Guid.NewGuid();
+        var input = new SigningInput(Guid.NewGuid(), Method: SigningMethods.Otp); var key = Guid.NewGuid();
         var requested = await r.Service.RequestSigningAsync(id.Id, input, key, default);
         await r.Service.SyncSigningAsync(id.Id, default);
         var replay = await r.Service.RequestSigningAsync(id.Id, input, key, default);
@@ -260,18 +366,18 @@ public sealed class ContractServiceTests
         Assert.Single(c.Signatures);
         Assert.Equal(SignatureStatus.Signed, c.Signatures.Single().Status);
         Assert.Null(c.ApprovedAt); Assert.Null(c.ApprovedByUserId);
-        Assert.Equal(snapshot, c.SnapshotHash); Assert.Equal(mode, c.SigningMode);
+        Assert.Equal(snapshot, c.SnapshotHashOrEmpty); Assert.Equal(mode, c.SigningMode);
         Assert.Equal(ContractStatus.PendingSigning, c.Status);
         Assert.Equal(RoomStatus.Available, r.Room.Status);
-        await r.Signing.Received(1).RequestAsync(Arg.Any<ContractSignature>(), default);
+        await r.Signing.Received(1).RequestAsync(Arg.Any<ContractSigning>(), default);
         r.User.Role = role == Roles.Owner ? Roles.Tenant : Roles.Owner;
         r.User.UserId = role == Roles.Owner ? r.Tenant : c.OwnerSignerId;
-        await r.Service.RequestSigningAsync(id.Id, new(Guid.NewGuid()), Guid.NewGuid(), default);
+        await r.Service.RequestSigningAsync(id.Id, new(Guid.NewGuid(), Method: SigningMethods.Otp), Guid.NewGuid(), default);
         await r.Service.SyncSigningAsync(id.Id, default);
         Assert.Equal(2, c.Signatures.Count);
         Assert.All(c.Signatures, s => Assert.Equal(SignatureStatus.Signed, s.Status));
         Assert.Equal(ContractStatus.PendingActivation, c.Status);
-        Assert.Equal(snapshot, c.SnapshotHash); Assert.Equal(mode, c.SigningMode);
+        Assert.Equal(snapshot, c.SnapshotHashOrEmpty); Assert.Equal(mode, c.SigningMode);
         Assert.Null(c.ApprovedAt); Assert.Equal(RoomStatus.Available, r.Room.Status);
     }
 
@@ -283,12 +389,12 @@ public sealed class ContractServiceTests
         var c = r.Contracts.Single(); c.Status = ContractStatus.PendingActivation;
         var pdf = "%PDF-1.7 SYNTHETIC SIGNED"u8.ToArray();
         var hash = Convert.ToHexString(SHA256.HashData(pdf));
-        foreach (var signer in new[] { c.OwnerSignerId, c.TenantUserId!.Value }) c.Signatures.Add(new ContractSignature
+        foreach (var signer in new[] { c.OwnerSignerId, c.TenantUserId!.Value }) c.Signatures.Add(new ContractSigning
         {
             ContractId = id.Id,
             SignerUserId = signer,
             Status = SignatureStatus.Signed,
-            SnapshotHash = c.SnapshotHash,
+            SnapshotHash = c.SnapshotHashOrEmpty,
             SignedObjectKey = "synthetic-signed",
             SignedHash = hash,
             ProviderReference = "synthetic",
@@ -375,6 +481,7 @@ public sealed class ContractServiceTests
         public readonly IContractRepository Repo = Substitute.For<IContractRepository>();
         public readonly IStaffLocationAccess Staff = Substitute.For<IStaffLocationAccess>();
         public readonly IContractSigningProvider Signing = Substitute.For<IContractSigningProvider>();
+        public readonly IContractSigningMethods SigningMethodsConfig = Substitute.For<IContractSigningMethods>();
         public readonly IObjectStorage Storage = Substitute.For<IObjectStorage>();
         public readonly IContractFileStore Files = Substitute.For<IContractFileStore>();
         public readonly IContractImageValidator Images = Substitute.For<IContractImageValidator>();
@@ -383,6 +490,7 @@ public sealed class ContractServiceTests
         public readonly IContractHandoverRepository Handovers = Substitute.For<IContractHandoverRepository>();
         public readonly IContractDepositPosition Positions = Substitute.For<IContractDepositPosition>();
         public readonly IHoldingSettingsData Settings = Substitute.For<IHoldingSettingsData>();
+        public readonly IContractRoomInventoryGate InventoryGate = Substitute.For<IContractRoomInventoryGate>();
         public readonly List<Contract> Contracts = [];
         public readonly List<ContractMoveOut> Moves = [];
         public readonly List<ContractMoveOutHistory> MoveHistory = [];
@@ -393,7 +501,7 @@ public sealed class ContractServiceTests
         public Guid Owner => Contracts[0].OwnerSignerId;
         public Guid Tenant { get; } = Guid.NewGuid();
         public ContractService Service { get; }
-        public Rig(bool withInitialPayments = true, IAnonymousSigningRepository? signingInvitations = null, IInternalAcceptanceRenderer? acceptanceRenderer = null, IContractWorkflowRepository? workflowRepository = null, IHandoverInventory? inventory = null, TimeProvider? clock = null)
+        public Rig(bool withInitialPayments = true, IAnonymousSigningRepository? signingInvitations = null, IInternalAcceptanceRenderer? acceptanceRenderer = null, IContractWorkflowRepository? workflowRepository = null, IHandoverInventory? inventory = null, TimeProvider? clock = null, IContractDocumentRenderer? renderer = null, IHoldingTestScope? testScope = null)
         {
             Room.LocationId = Room.Location.Id; Resident.RoomId = Room.Id;
             Repo.RoomAsync(Room.Id, default).ReturnsForAnyArgs(Room);
@@ -433,12 +541,14 @@ public sealed class ContractServiceTests
                     case ContractMoveOutHistory x: MoveHistory.Add(x); break;
                     case ContractOperation x: Operations.Add(x); break;
                     case DepositVerification x: Deposits.Add(x); break;
-                    case ContractSignature x: Contracts.Single(a => a.Id == x.ContractId).Signatures.Add(x); break;
+                    case ContractSigning x: Contracts.Single(a => a.Id == x.ContractId).Signatures.Add(x); break;
                 }
             });
             Holdings.ApplyAsync(default, default, default, default, default, default).ReturnsForAnyArgs(Task.FromException<HoldingDepositApplication>(new IntegrationUnavailableException("holding ledger")));
             Positions.ReadAsync(default!, default, default!).ReturnsForAnyArgs(call => (DepositLedgerPosition?)new(Deposits.Where(d => call.Arg<Guid[]>().Contains(d.ContractId)).Sum(d => d.Amount), 0, 0, 0));
-            Service = new(Repo, User, new ResourceAccess(User, Staff), Signing, Storage, Files, Images, Ledger, Holdings, clock ?? new Clock(), workflowRepository: workflowRepository, handoverRepository: Handovers, handoverInventory: inventory, depositPositions: Positions, holdingSettings: Settings, initialPayments: withInitialPayments ? InitialPayments : null, signingInvitations: signingInvitations, acceptanceRenderer: acceptanceRenderer);
+            SigningMethodsConfig.IsEnabled(SigningMethods.Otp).Returns(true);
+            InventoryGate.IsConfirmedAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(true);
+            Service = new(Repo, User, new ResourceAccess(User, Staff), Signing, Storage, Files, Images, Ledger, Holdings, clock ?? new Clock(), InventoryGate, renderer: renderer, workflowRepository: workflowRepository, handoverRepository: Handovers, handoverInventory: inventory, depositPositions: Positions, holdingSettings: Settings, holdingTestScope: testScope, initialPayments: withInitialPayments ? InitialPayments : null, signingInvitations: signingInvitations, acceptanceRenderer: acceptanceRenderer, signingMethods: SigningMethodsConfig);
         }
         public ContractDraftInput Draft => new(Room.Id, User.UserId!.Value, Tenant, Resident.Id, [Resident.Id], Today.AddDays(-10), Today.AddDays(30), 3000000, 3000000, "Synthetic approved terms");
         public HoldingDraftInput HoldingDraft => new(Room.Id, User.UserId!.Value, Tenant, Resident.Id, [Resident.Id],
@@ -450,12 +560,12 @@ public sealed class ContractServiceTests
         {
             var c = await Create(); c.Status = ContractStatus.PendingActivation;
             var bytes = Encoding.UTF8.GetBytes("TEST ONLY verified PDF boundary"); var hash = Convert.ToHexString(SHA256.HashData(bytes));
-            foreach (var signer in new[] { c.OwnerSignerId, c.TenantUserId ?? throw new InvalidOperationException("Signing fixture requires an existing Tenant account.") }) c.Signatures.Add(new ContractSignature
+            foreach (var signer in new[] { c.OwnerSignerId, c.TenantUserId ?? throw new InvalidOperationException("Signing fixture requires an existing Tenant account.") }) c.Signatures.Add(new ContractSigning
             {
                 ContractId = c.Id,
                 SignerUserId = signer,
                 Status = SignatureStatus.Signed,
-                SnapshotHash = c.SnapshotHash,
+                SnapshotHash = c.SnapshotHashOrEmpty,
                 SignedObjectKey = "test-private-key",
                 SignedHash = hash,
                 ProviderReference = Guid.NewGuid().ToString(),
@@ -486,7 +596,7 @@ public sealed class ContractServiceTests
         {
             ContractId = c.Id,
             Kind = ContractFileKind.Preview,
-            SnapshotHash = c.SnapshotHash,
+            SnapshotHash = c.SnapshotHashOrEmpty,
             ObjectKey = "synthetic-preview",
             Length = bytes.Length,
             FileHash = Convert.ToHexString(SHA256.HashData(bytes))
@@ -573,16 +683,16 @@ public sealed class ContractServiceTests
         var id = await r.Service.CreateHoldingAsync(r.HoldingDraft, Guid.NewGuid(), default);
         var holding = Assert.Single(r.Contracts, c => c.Id == id.Id);
         Assert.Equal(ContractKind.Holding, holding.Kind);
-        Assert.Equal(3000000, holding.MonthlyRent);
+        Assert.Equal(3000000, holding.RentAmount);
         Assert.Equal(ContractStatus.Draft, holding.Status);
         Assert.Equal(RoomStatus.Available, r.Room.Status);
         Assert.Null(holding.ApprovedAt);
         var persistedDocument = new ContractDocument(holding.Id, holding.RoomId, holding.OwnerSignerId, holding.TenantUserId!.Value,
             holding.RepresentativeResidentId, holding.Residents.Select(x => x.ResidentId).Order().ToArray(), holding.StartDate, holding.EndDate,
-            decimal.Truncate(holding.MonthlyRent), decimal.Truncate(holding.RequiredDeposit), holding.HoldingContractId,
-            holding.AppliedHoldingDeposit, holding.Terms, holding.SnapshotHash)
+            decimal.Truncate(holding.RentAmount), decimal.Truncate(holding.RequiredDeposit), holding.HoldingContractId,
+            holding.AppliedHoldingDeposit, holding.Terms, holding.SnapshotHashOrEmpty)
         { AgreedCharges = ContractChargeSnapshot.Read(holding).Charges };
-        Assert.Equal(holding.SnapshotHash, ContractDocumentSnapshot.Hash(persistedDocument));
+        Assert.Equal(holding.SnapshotHashOrEmpty, ContractDocumentSnapshot.Hash(persistedDocument));
     }
 
     [Theory]
@@ -608,12 +718,12 @@ public sealed class ContractServiceTests
         await r.Service.ApproveHoldingAsync(id.Id, new("Owner approved reviewed terms"), Guid.NewGuid(), default);
         await r.Service.VerifyDepositAsync(id.Id, new("HOLD-ONE", 1000000, "Verified bank statement"), Guid.NewGuid(), default);
         var holding = r.Contracts.Single(); Assert.Null(holding.PriceLockedAt);
-        foreach (var signer in new[] { holding.OwnerSignerId, holding.TenantUserId!.Value }) holding.Signatures.Add(new ContractSignature
+        foreach (var signer in new[] { holding.OwnerSignerId, holding.TenantUserId!.Value }) holding.Signatures.Add(new ContractSigning
         {
             ContractId = holding.Id,
             SignerUserId = signer,
             Status = SignatureStatus.Signed,
-            SnapshotHash = holding.SnapshotHash,
+            SnapshotHash = holding.SnapshotHashOrEmpty,
             SignedObjectKey = "synthetic-signed",
             SignedHash = "synthetic-hash",
             ProviderReference = "synthetic-provider",
@@ -636,12 +746,12 @@ public sealed class ContractServiceTests
         await r.Service.ApproveHoldingAsync(id.Id, new("Owner approved reviewed terms"), Guid.NewGuid(), default);
         var holding = r.Contracts.Single(); holding.Status = ContractStatus.PendingActivation;
         var bytes = Encoding.UTF8.GetBytes("TEST ONLY signed Holding PDF"); var hash = Convert.ToHexString(SHA256.HashData(bytes));
-        foreach (var signer in new[] { holding.OwnerSignerId, holding.TenantUserId!.Value }) holding.Signatures.Add(new ContractSignature
+        foreach (var signer in new[] { holding.OwnerSignerId, holding.TenantUserId!.Value }) holding.Signatures.Add(new ContractSigning
         {
             ContractId = holding.Id,
             SignerUserId = signer,
             Status = SignatureStatus.Signed,
-            SnapshotHash = holding.SnapshotHash,
+            SnapshotHash = holding.SnapshotHashOrEmpty,
             SignedObjectKey = "holding-signed",
             SignedHash = hash,
             ProviderReference = Guid.NewGuid().ToString(),
@@ -670,6 +780,11 @@ public sealed class ContractServiceTests
         r.Repo.ClearReceivedCalls();
         r.Holdings.ApplyAsync(default, default, default, default, default, default).ReturnsForAnyArgs(call =>
             new HoldingDepositApplication(holding.Id, holding.RoomId, holding.TenantUserId!.Value, 2000000, "allocation-once"));
+        r.InventoryGate.IsConfirmedAsync(r.Room.Id, Arg.Any<CancellationToken>()).Returns(false);
+        var denied = await Assert.ThrowsAsync<ContractException>(() => r.Service.ConvertHoldingAsync(holding.Id, new(clientDeposit), Guid.NewGuid(), default));
+        Assert.Equal("room_inventory_confirmation_required", denied.Code);
+        Assert.Single(r.Contracts);
+        r.InventoryGate.IsConfirmedAsync(r.Room.Id, Arg.Any<CancellationToken>()).Returns(true);
         var mainId = await r.Service.ConvertHoldingAsync(holding.Id, new(clientDeposit), Guid.NewGuid(), default);
         var main = r.Contracts.Single(c => c.Id == mainId.Id);
         Assert.Equal(holding.Id, main.HoldingContractId); Assert.Equal(2000000, main.AppliedHoldingDeposit);
@@ -793,7 +908,7 @@ public sealed class ContractServiceTests
         var r = new Rig(); var holdingId = (await r.Service.CreateHoldingAsync(r.HoldingDraft, Guid.NewGuid(), default)).Id;
         var holding = r.Contracts.Single(); holding.Status = ContractStatus.Active; holding.PriceLockedAt = new Clock().GetUtcNow(); r.Room.Status = RoomStatus.OnHold;
         r.Holdings.ApplyAsync(default, default, default, default, default, default).ReturnsForAnyArgs(new HoldingDepositApplication(holdingId, r.Room.Id, r.Tenant, 1000000, "synthetic-allocation"));
-        var key = Guid.NewGuid(); var input = r.Draft with { HoldingContractId = holdingId, StartDate = holding.StartDate, EndDate = holding.EndDate, Terms = holding.Terms, MonthlyRent = holding.MonthlyRent };
+        var key = Guid.NewGuid(); var input = r.Draft with { HoldingContractId = holdingId, StartDate = holding.StartDate, EndDate = holding.EndDate, Terms = holding.Terms, MonthlyRent = holding.RentAmount };
         var one = await r.Service.CreateAsync(input, key, default); var two = await r.Service.CreateAsync(input, key, default);
         Assert.Equal(one, two);
         var ready = await r.Service.ReadinessAsync(one.Id, default);
@@ -864,13 +979,15 @@ public sealed class ContractServiceTests
         await Assert.ThrowsAsync<ContractException>(() => r.Service.RenewAsync(c.Id, new(c.EndDate, 1, "terms"), Guid.NewGuid(), default));
         var next = await r.Service.RenewAsync(c.Id, new(c.EndDate.AddYears(1), 4000000, "new terms"), Guid.NewGuid(), default);
         await Assert.ThrowsAsync<ContractException>(() => r.Service.ActivateAsync(next.Id, Guid.NewGuid(), default));
-        Assert.Equal(ContractStatus.Active, c.Status); Assert.Equal(3000000, c.MonthlyRent);
+        Assert.Equal(ContractStatus.Active, c.Status); Assert.Equal(3000000, c.RentAmount);
     }
     [Fact]
     public async Task T10_T11_RequestPreservesActiveContractOwnerApprovesAndStaffCannotApprove()
     {
         var r = new Rig(); var c = await r.Ready(); c.Status = ContractStatus.Active; r.User.Role = Roles.Tenant; r.User.UserId = c.TenantUserId;
-        await r.Service.RequestTerminationAsync(c.Id, new(Today, "Synthetic move out"), Guid.NewGuid(), false, default);
+        c.EndDate = Today.AddDays(60);
+        await Assert.ThrowsAsync<ContractException>(() => r.Service.RequestTerminationAsync(c.Id, new(Today.AddDays(29), "Synthetic move out"), Guid.NewGuid(), false, default));
+        await r.Service.RequestTerminationAsync(c.Id, new(Today.AddDays(30), "Synthetic move out"), Guid.NewGuid(), false, default);
         Assert.Equal(ContractStatus.Active, c.Status); Assert.Equal(MoveOutStatus.Requested, r.Moves.Single().Status);
         r.User.Role = Roles.Staff; await Assert.ThrowsAsync<ContractException>(() => r.Service.ApproveTerminationAsync(c.Id, Guid.NewGuid(), default));
         r.User.Role = Roles.Owner; r.User.UserId = c.OwnerSignerId;
@@ -927,6 +1044,44 @@ public sealed class ContractServiceTests
         }
     }
     [Theory]
+    [InlineData("", true, null)]
+    [InlineData("   ", true, null)]
+    [InlineData(null, true, null)]
+    [InlineData("", false, "room_summary_evidence_required")]
+    [InlineData(null, false, "room_summary_evidence_required")]
+    public async Task MoveOutDraftRoomSummaryRequiresPhotoButNotNotes(string? notes, bool withPhoto, string? expectedError)
+    {
+        var r = new Rig();
+        var c = await r.Ready();
+        c.Status = ContractStatus.Active;
+        r.User.Role = Roles.Staff;
+        r.User.UserId = Guid.NewGuid();
+        r.Staff.IsAssignedAsync(default, default, default).ReturnsForAnyArgs(true);
+        r.Moves.Add(new() { ContractId = c.Id, Status = MoveOutStatus.Approved, ProposedDate = Today });
+        r.Repo.FinalReadingsAsync(c.Id, c.RoomId, Today, default).Returns(Array.Empty<HandoverReading>());
+        var photo = new ContractInspectionEvidence { ContractId = c.Id, UploadedByUserId = r.User.UserId.Value };
+        r.Repo.InspectionEvidenceAsync(c.Id, default).Returns(new[] { photo });
+        r.Repo.InTransactionAsync(default, default(Func<Task<MoveOutInspectionDraftView>>)!, default)
+            .ReturnsForAnyArgs(call => call.Arg<Func<Task<MoveOutInspectionDraftView>>>()());
+        r.Handovers.ReplaceMoveOutInspectionDraftAsync(default, default, default!, default)
+            .ReturnsForAnyArgs(true);
+        var input = new MoveOutInspectionDraftWrite(0, RoomCondition: notes, EvidenceIds: withPhoto ? [photo.Id] : []);
+        if (expectedError is not null)
+        {
+            var error = await Assert.ThrowsAsync<ContractException>(() =>
+                r.Service.SaveMoveOutInspectionDraftAsync(c.Id, input, Guid.NewGuid(), default));
+            Assert.Equal(expectedError, error.Code);
+            await r.Handovers.DidNotReceiveWithAnyArgs().ReplaceMoveOutInspectionDraftAsync(default, default, default!, default);
+        }
+        else
+        {
+            var saved = await r.Service.SaveMoveOutInspectionDraftAsync(c.Id, input, Guid.NewGuid(), default);
+            Assert.Equal("", saved.RoomCondition);
+            Assert.Equal(photo.Id, Assert.Single(saved.EvidenceIds));
+        }
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(30)]
     [InlineData(45)]
@@ -950,7 +1105,7 @@ public sealed class ContractServiceTests
         r.User.Role = Roles.Tenant; r.User.UserId = c.TenantUserId;
         r.Repo.ResidentsAsync(default, default!, default).ReturnsForAnyArgs(call => new[] { r.Resident }
             .Where(x => call.Arg<Guid[]>().Contains(x.Id)).ToArray());
-        var input = new TerminationInput(start.AddDays(4), "Room move-out");
+        var input = new TerminationInput(start.AddDays(31), "Personal termination");
         var error = await Assert.ThrowsAsync<ContractException>(() => r.Service.RequestTerminationAsync(c.Id, input, Guid.NewGuid(), false, default));
         Assert.Equal("move_out_residence_not_started", error.Code);
         Assert.Empty(r.Moves);
@@ -959,15 +1114,16 @@ public sealed class ContractServiceTests
         Assert.Equal("invalid_move_out_date", past.Code);
         var move = await r.Service.RequestTerminationAsync(c.Id, input, Guid.NewGuid(), false, default);
         Assert.Equal("Requested", move.Status);
-        Assert.Equal(1, move.RequiredConsents); Assert.Equal(1, move.ReceivedConsents);
+        Assert.Null(move.RequiredConsents); Assert.Null(move.ReceivedConsents);
         Assert.Equal(real.Now, demo.GetUtcNow());
         r.User.Role = Roles.Owner; r.User.UserId = c.OwnerSignerId;
         Assert.Equal("Approved", (await r.Service.ApproveTerminationAsync(c.Id, Guid.NewGuid(), default)).Status);
     }
     [Fact]
-    public async Task RoomMoveOutRequiresEveryTenantBeforeOwnerApproval()
+    public async Task PersonalTerminationDoesNotRequestConsentOrAffectOtherTenant()
     {
         var r = new Rig(); var c = await r.Ready(); c.Status = ContractStatus.Active;
+        c.EndDate = Today.AddDays(60);
         var member = new Resident { RoomId = c.RoomId, TenantUserId = Guid.NewGuid(), VerificationStatus = IdentityVerificationStatus.Verified };
         var second = new Contract
         {
@@ -986,28 +1142,26 @@ public sealed class ContractServiceTests
         r.Repo.ResidentsAsync(default, default!, default).ReturnsForAnyArgs(call => new[] { r.Resident, member }
             .Where(x => call.Arg<Guid[]>().Contains(x.Id)).ToArray());
         r.User.Role = Roles.Tenant; r.User.UserId = c.TenantUserId;
-        var first = await r.Service.RequestTerminationAsync(c.Id, new(Today, "Room move-out"), Guid.NewGuid(), false, default);
-        Assert.Equal("AwaitingConsent", first.Status);
-        Assert.Equal(2, first.RequiredConsents); Assert.Equal(1, first.ReceivedConsents);
-        r.User.Role = Roles.Owner; r.User.UserId = c.OwnerSignerId;
-        await Assert.ThrowsAsync<ContractException>(() => r.Service.ApproveTerminationAsync(c.Id, Guid.NewGuid(), default));
-        await r.Handovers.DidNotReceiveWithAnyArgs().EnsureMoveOutTaskAsync(default!, default!, default, default, default);
+        var first = await r.Service.RequestTerminationAsync(c.Id, new(Today.AddDays(30), "Personal termination"), Guid.NewGuid(), false, default);
+        Assert.Equal("Requested", first.Status);
+        Assert.Null(first.RequiredConsents); Assert.Null(first.ReceivedConsents);
+        Assert.Single(r.Moves);
         r.User.Role = Roles.Tenant; r.User.UserId = second.TenantUserId;
-        var pending = await r.Service.GetMoveOutAsync(second.Id, default);
-        Assert.True(pending.CanConfirm);
-        var agreed = await r.Service.ConfirmRoomTerminationAsync(second.Id, new(true, pending.Version), Guid.NewGuid(), default);
-        Assert.Equal("Requested", agreed.Status); Assert.Equal(2, agreed.ReceivedConsents);
+        await Assert.ThrowsAsync<ContractException>(() => r.Service.GetMoveOutAsync(c.Id, default));
         r.User.Role = Roles.Owner; r.User.UserId = c.OwnerSignerId;
         var approved = await r.Service.ApproveTerminationAsync(c.Id, Guid.NewGuid(), default);
         Assert.Equal("Approved", approved.Status);
-        Assert.All(r.Moves, x => Assert.Equal(MoveOutStatus.Approved, x.Status));
+        Assert.Equal("personal_termination_scheduled", Assert.Single(r.Moves).PendingReason);
+        Assert.Equal(ContractStatus.Active, second.Status);
+        await r.Handovers.DidNotReceiveWithAnyArgs().EnsureMoveOutTaskAsync(default!, default!, default, default, default);
     }
     [Fact]
     public async Task TenantCanReopenRejectedRequestAndOwnerCanApprove()
     {
         var r = new Rig(); var c = await r.Ready(); c.Status = ContractStatus.Active;
+        c.EndDate = Today.AddDays(60);
         r.User.Role = Roles.Tenant; r.User.UserId = c.TenantUserId;
-        await r.Service.RequestTerminationAsync(c.Id, new(Today.AddDays(1), "Synthetic tenant request"), Guid.NewGuid(), false, default);
+        await r.Service.RequestTerminationAsync(c.Id, new(Today.AddDays(30), "Synthetic tenant request"), Guid.NewGuid(), false, default);
         r.User.Role = Roles.Owner; r.User.UserId = c.OwnerSignerId;
         await r.Service.RejectTerminationAsync(c.Id, new("Synthetic rejection"), Guid.NewGuid(), default);
         var rejected = Assert.Single(r.Moves);
@@ -1018,7 +1172,7 @@ public sealed class ContractServiceTests
             new(Today.AddDays(2), "Synthetic owner reopening"), Guid.NewGuid(), true, default));
         r.User.Role = Roles.Tenant; r.User.UserId = c.TenantUserId;
         var opened = await r.Service.RequestTerminationAsync(c.Id,
-            new(Today.AddDays(2), "Synthetic tenant reopening"), Guid.NewGuid(), false, default);
+            new(Today.AddDays(31), "Synthetic tenant reopening"), Guid.NewGuid(), false, default);
         Assert.Equal("Requested", opened.Status);
         Assert.Equal(rejectedVersion + 1, rejected.Version);
         r.User.Role = Roles.Owner; r.User.UserId = c.OwnerSignerId;
@@ -1026,7 +1180,7 @@ public sealed class ContractServiceTests
         Assert.Same(rejected, Assert.Single(r.Moves));
         Assert.Equal(c.OwnerSignerId, rejected.ApprovedByUserId);
         Assert.Null(rejected.InspectionStaffId);
-        Assert.Null(rejected.InspectionScheduledAt);
+        Assert.NotNull(rejected.InspectionScheduledAt);
         await r.Handovers.Received(1).EnsureMoveOutTaskAsync(c, rejected, c.OwnerSignerId,
             Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
     }
@@ -1048,8 +1202,8 @@ public sealed class ContractServiceTests
         r.Moves.Add(move);
         r.User.Role = expiry ? Roles.Owner : Roles.Tenant;
         r.User.UserId = expiry ? c.OwnerSignerId : c.TenantUserId;
-        if (expiry) c.EndDate = Today;
-        var date = Today;
+        c.EndDate = expiry ? Today : Today.AddDays(60);
+        var date = expiry ? Today : Today.AddDays(30);
         var updated = await r.Service.RequestTerminationAsync(c.Id, new(date, "Revised request"), Guid.NewGuid(), expiry, default);
 
         Assert.Single(r.Moves);
@@ -1057,7 +1211,7 @@ public sealed class ContractServiceTests
         Assert.Equal(expiry ? "Approved" : "Requested", updated.Status);
         Assert.Equal(3, updated.Version);
         Assert.Equal("Revised request", move.Reason);
-        Assert.Equal("inspection_and_financial_dependencies", move.PendingReason);
+        Assert.Equal(expiry ? "inspection_and_financial_dependencies" : "personal_termination_requested", move.PendingReason);
         Assert.Equal(expiry, move.IsExpiry);
         Assert.Equal(expiry ? c.OwnerSignerId : null, move.ApprovedByUserId);
         Assert.Equal(ContractStatus.Active, c.Status);
@@ -1116,8 +1270,8 @@ public sealed class ContractServiceTests
     public async Task T15_UnconfiguredProviderKeepsPendingSigning()
     {
         var r = new Rig(); var c = await r.Create();
-        r.Signing.PrepareAsync(default!, default, default, default).ReturnsForAnyArgs<SigningPreparation>(_ => throw new IntegrationUnavailableException("test-only"));
-        await Assert.ThrowsAsync<IntegrationUnavailableException>(() => r.Service.RequestSigningAsync(c.Id, new(Guid.NewGuid()), Guid.NewGuid(), default));
+        r.Signing.PrepareAsync(default!, default, default, default(SigningAppearance)!, default).ReturnsForAnyArgs<SigningPreparation>(_ => throw new IntegrationUnavailableException("test-only"));
+        await Assert.ThrowsAsync<IntegrationUnavailableException>(() => r.Service.RequestSigningAsync(c.Id, new(Guid.NewGuid(), Method: SigningMethods.Otp), Guid.NewGuid(), default));
         Assert.Equal(ContractStatus.PendingSigning, c.Status); Assert.Empty(c.Signatures); Assert.Equal(RoomStatus.Available, r.Room.Status);
     }
     [Theory]
@@ -1125,9 +1279,9 @@ public sealed class ContractServiceTests
     [InlineData(false)]
     public async Task SIGN03_AmbiguousProviderTimeoutOrNetworkFailureRemainsInManualReviewWithoutResending(bool timeout)
     {
-        var r = new Rig(); var c = await r.Create(); var key = Guid.NewGuid(); var input = new SigningInput(Guid.NewGuid());
+        var r = new Rig(); var c = await r.Create(); var key = Guid.NewGuid(); var input = new SigningInput(Guid.NewGuid(), Method: SigningMethods.Otp);
         var source = "%PDF-1.7 SYNTHETIC PROVIDER BOUNDARY"u8.ToArray();
-        r.Signing.PrepareAsync(default!, default, default, default).ReturnsForAnyArgs(new SigningPreparation(
+        r.Signing.PrepareAsync(default!, default, default, default(SigningAppearance)!, default).ReturnsForAnyArgs(new SigningPreparation(
             source, source, "synthetic-field", "synthetic-digest", "synthetic-data-to-sign", "synthetic-chain", "synthetic-user", "synthetic-credential"));
         Exception failure = timeout ? new OperationCanceledException("Synthetic provider timeout") : new HttpRequestException("Synthetic provider outage");
         r.Signing.RequestAsync(default!, default).ReturnsForAnyArgs(Task.FromException<string>(failure));
@@ -1138,18 +1292,18 @@ public sealed class ContractServiceTests
         Assert.Null(signature.SignedAt); Assert.Null(signature.SignedObjectKey); Assert.Null(signature.ProviderReference);
         var replay = await r.Service.RequestSigningAsync(c.Id, input, key, default);
         Assert.Equal(signature.Id, replay.Id); Assert.Equal("ManualReview", replay.Status);
-        await r.Signing.Received(1).PrepareAsync(Arg.Any<ContractDocument>(), input.CertificateId, null, Arg.Any<CancellationToken>());
-        await r.Signing.Received(1).RequestAsync(Arg.Any<ContractSignature>(), Arg.Any<CancellationToken>());
+        await r.Signing.Received(1).PrepareAsync(Arg.Any<ContractDocument>(), input.CertificateId, null, Arg.Is<SigningAppearance>(a => a.Method == SigningMethods.Otp), Arg.Any<CancellationToken>());
+        await r.Signing.Received(1).RequestAsync(Arg.Any<ContractSigning>(), Arg.Any<CancellationToken>());
         Assert.Equal(ContractStatus.PendingSigning, c.Status); Assert.Equal(RoomStatus.Available, r.Room.Status);
     }
     [Fact]
     public async Task SIGN02_AnotherOwnerCannotSignOnBehalfOfEitherContractSigner()
     {
         var r = new Rig(); var c = await r.Create(); r.User.UserId = Guid.NewGuid();
-        var error = await Assert.ThrowsAsync<ContractException>(() => r.Service.RequestSigningAsync(c.Id, new(Guid.NewGuid()), Guid.NewGuid(), default));
+        var error = await Assert.ThrowsAsync<ContractException>(() => r.Service.RequestSigningAsync(c.Id, new(Guid.NewGuid(), Method: SigningMethods.Otp), Guid.NewGuid(), default));
         Assert.Equal(403, error.Status); Assert.Equal("contract_signer_required", error.Code);
         Assert.Empty(c.Signatures); Assert.Equal(ContractStatus.Draft, c.Status);
-        await r.Signing.DidNotReceiveWithAnyArgs().PrepareAsync(default!, default, default, default);
+        await r.Signing.DidNotReceiveWithAnyArgs().PrepareAsync(default!, default, default, default(SigningAppearance)!, default);
     }
     [Theory]
     [InlineData(Roles.Tenant)]
@@ -1158,5 +1312,42 @@ public sealed class ContractServiceTests
     {
         var r = new Rig(); var c = await r.Create(); r.User.Role = role; r.User.UserId = Guid.NewGuid();
         Assert.Equal(404, (await Assert.ThrowsAsync<ContractException>(() => r.Service.GetAsync(c.Id, default))).Status);
+    }
+
+    [Fact]
+    public async Task ActiveTenantSeesRoomMemberNamesWithoutAccessToOtherContracts()
+    {
+        var r = new Rig();
+        var own = await r.Ready();
+        own.Status = ContractStatus.Active;
+        var otherTenant = Guid.NewGuid();
+        var otherResident = Guid.NewGuid();
+        var other = new Contract
+        {
+            RoomId = own.RoomId,
+            Room = own.Room,
+            Kind = ContractKind.Main,
+            Status = ContractStatus.Active,
+            OwnerSignerId = own.OwnerSignerId,
+            TenantUserId = otherTenant,
+            RepresentativeResidentId = otherResident,
+            StartDate = own.StartDate,
+            EndDate = own.EndDate
+        };
+        var ended = new Contract { RoomId = own.RoomId, Room = own.Room, Kind = ContractKind.Main, Status = ContractStatus.Terminated };
+        var differentRoom = new Contract { RoomId = Guid.NewGuid(), Kind = ContractKind.Main, Status = ContractStatus.Active };
+        r.Contracts.AddRange([other, ended, differentRoom]);
+        r.Repo.OccupantsAsync(own.Id, default).Returns(new ContractOccupantView[] { new(r.Resident.Id, "Own tenant", true) });
+        r.Repo.OccupantsAsync(other.Id, default).Returns(new ContractOccupantView[] { new(otherResident, "Room member", true), new(r.Resident.Id, "Own tenant", false) });
+        r.User.Role = Roles.Tenant;
+        r.User.UserId = own.TenantUserId;
+        var view = await r.Service.GetAsync(own.Id, default);
+        Assert.Single(view.Occupants!);
+        Assert.Equal(new[] { "Own tenant", "Room member" }, view.RoomOccupants!.Select(member => member.Label));
+        await r.Repo.DidNotReceive().OccupantsAsync(ended.Id, Arg.Any<CancellationToken>());
+        await r.Repo.DidNotReceive().OccupantsAsync(differentRoom.Id, Arg.Any<CancellationToken>());
+        Assert.Equal(404, (await Assert.ThrowsAsync<ContractException>(() => r.Service.GetAsync(other.Id, default))).Status);
+        own.Status = ContractStatus.Terminated;
+        Assert.Null((await r.Service.GetAsync(own.Id, default)).RoomOccupants);
     }
 }

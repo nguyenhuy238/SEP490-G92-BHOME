@@ -133,10 +133,13 @@ it('has only a camera action, appends immediate image previews, caps at 5 and re
     await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(i));
   }
   expect(screen.getByRole('button', { name: 'Chụp ảnh' })).toHaveProperty('disabled', true);
-  expect(screen.getAllByRole('img')[0]?.getAttribute('src')).toMatch(/^data:image\/png;base64,/);
+  expect(screen.getAllByRole('img')[0]?.getAttribute('src')).toMatch(/^blob:/);
+  const removed = screen.getAllByRole('img')[1]?.getAttribute('src');
+  const revoke = vi.spyOn(URL, 'revokeObjectURL');
   fireEvent.click(screen.getByRole('button', { name: 'Xóa ảnh minh chứng 2' }));
   expect(screen.getAllByRole('img')).toHaveLength(4);
   expect(screen.getByRole('button', { name: 'Chụp ảnh' })).toHaveProperty('disabled', false);
+  expect(revoke).toHaveBeenCalledWith(removed);
 });
 
 it('floats outside the inventory form and adds only local draft photos up to the limit', () => {
@@ -171,12 +174,18 @@ it('loads stored photos through authenticated task evidence and unlinks by X', a
   const savedId = '33333333-3333-4333-8333-333333333333';
   state.imageBytes.mockResolvedValue(Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]));
   render(<Fixture saved={[savedId]} />);
-  expect(await screen.findByRole('img', { name: 'Ảnh minh chứng đã lưu' })).toBeTruthy();
+  const uri = (await screen.findByRole('img', { name: 'Ảnh minh chứng đã lưu' })).getAttribute(
+    'src',
+  );
+  expect(uri).toMatch(/^blob:/);
   expect(state.imageBytes).toHaveBeenCalledWith(
     '11111111-1111-4111-8111-111111111111',
     savedId,
     expect.any(AbortSignal),
+    'thumbnail',
   );
+  const revoke = vi.spyOn(URL, 'revokeObjectURL');
   fireEvent.click(screen.getByRole('button', { name: 'Xóa ảnh minh chứng 1' }));
   expect(screen.queryByRole('img', { name: 'Ảnh minh chứng đã lưu' })).toBeNull();
+  expect(revoke).toHaveBeenCalledWith(uri);
 });

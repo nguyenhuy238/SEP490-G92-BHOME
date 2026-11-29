@@ -44,9 +44,14 @@ it('offers four authorized Staff tabs and maps nested screens to the correct tab
   expect(activeWorkspaceTab('Staff', 'send-notification')).toBe('staff-home');
   expect(activeWorkspaceTab('Staff', 'security')).toBe('profile');
   expect(activeWorkspaceTab('Owner', 'task-detail')).toBe('operations');
-  expect(activeWorkspaceTab('Tenant', 'contract')).toBe('tenant-home');
+  expect(activeWorkspaceTab('Tenant', 'contract')).toBe('tenant-room');
   expect(tabs.Owner).toHaveLength(4);
-  expect(tabs.Tenant).toHaveLength(4);
+  expect(tabs.Tenant.map((tab) => tab.screen)).toEqual([
+    'tenant-home',
+    'tenant-room',
+    'invoice',
+    'profile',
+  ]);
 });
 it('keeps Tenant feature routes isolated and selects the matching bottom tab', () => {
   for (const route of ['tenant-room', 'tenant-meters', 'tenant-requests'] as const) {
@@ -54,8 +59,11 @@ it('keeps Tenant feature routes isolated and selects the matching bottom tab', (
     expect(canOpenScreen('Staff', route)).toBe(false);
     expect(canOpenScreen('Owner', route)).toBe(false);
   }
-  expect(activeWorkspaceTab('Tenant', 'incidents')).toBe('tenant-requests');
+  expect(activeWorkspaceTab('Tenant', 'incidents')).toBe('tenant-home');
+  expect(canOpenScreen('Tenant', 'personal-data-requests')).toBe(false);
+  expect(canOpenScreen('Staff', 'personal-data-requests')).toBe(true);
+  expect(canOpenScreen('Owner', 'personal-data-requests')).toBe(true);
   expect(activeWorkspaceTab('Tenant', 'tenant-meters')).toBe('invoice');
-  expect(activeWorkspaceTab('Tenant', 'checklist')).toBe('tenant-home');
+  expect(activeWorkspaceTab('Tenant', 'checklist')).toBe('tenant-room');
   expect(activeWorkspaceTab('Tenant', 'security')).toBe('profile');
 });

@@ -2,6 +2,7 @@ import { ApiError, type ApiProblem } from './api';
 import type { Session } from './auth';
 import { sessionFromTokenResponse } from './jwtSession';
 import { loginPayload } from './loginValidation';
+import { browserPrivateImages } from './privateImagePool';
 
 type SessionResponse = Session & { refreshToken?: string | null };
 export type AuthTransport = 'web' | 'mobile';
@@ -34,15 +35,23 @@ export class SessionClient {
 
   accept = (session: Session) => {
     this.revision++;
+    browserPrivateImages.clearAll();
     this.publish(session);
   };
 
   clear = () => {
     this.revision++;
+    browserPrivateImages.clearAll();
     this.publish(null);
   };
 
   private publish(session: SessionResponse | null) {
+    if (
+      this.current?.userId !== session?.userId ||
+      [...(this.current?.roles ?? [])].sort().join(',') !==
+        [...(session?.roles ?? [])].sort().join(',')
+    )
+      browserPrivateImages.clearAll();
     this.current = session;
     for (const listener of this.listeners) listener(session);
   }
@@ -52,7 +61,10 @@ export class SessionClient {
     const version = ++this.revision;
     const raw = await this.send<unknown>('login', loginPayload(email, password));
     const response = sessionFromTokenResponse(raw, this.transport === 'mobile');
-    if (version === this.revision) this.publish(response);
+    if (version === this.revision) {
+      browserPrivateImages.clearAll();
+      this.publish(response);
+    }
   }
 
   refresh = (): Promise<string | undefined> => {

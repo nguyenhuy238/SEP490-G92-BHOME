@@ -14,7 +14,7 @@ import {
   draftPayload,
   holdingDraftPayload,
 } from '../../../../packages/client-core/src/contracts';
-import { ContractDraftForm } from '../features/contracts/ContractDraftForm';
+import { ContractDraftForm } from '../features/contracts/holding/ContractDraftForm';
 import { type MainDraftPreparation } from '../../../../packages/client-core/src/mainDrafts';
 
 const ids = Array.from({ length: 5 }, (_, i) => `00000000-0000-4000-8000-00000000000${i + 1}`);
@@ -34,7 +34,7 @@ vi.mock('../features/workspace/WorkspaceProvider', () => ({
   }),
 }));
 
-vi.mock('../features/contracts/HoldingNewTenant', () => ({
+vi.mock('../features/contracts/holding/HoldingNewTenant', () => ({
   HoldingNewTenant: ({
     initialResidentId,
     onCreated,
@@ -52,7 +52,7 @@ vi.mock('../features/contracts/HoldingNewTenant', () => ({
     onContinue: () => void;
     disabled?: boolean;
   }) => (
-    <div data-testid="applicant-form" data-resident={initialResidentId ?? ''}>
+    <div data-testid="applicant-form" data-resident={initialResidentId ?? ''} data-stage={stage}>
       {stage === 'identity' && !initialResidentId && (
         <button onClick={() => onCreated(ids[2], 'Synthetic applicant', '')}>Open identity</button>
       )}
@@ -361,13 +361,13 @@ async function roomPickerButton() {
 async function chooseRoom() {
   fireEvent.click(await roomPickerButton());
   fireEvent.click(screen.getByRole('button', { name: 'Chưa phân tầng · 1 phòng' }));
-  fireEvent.click(screen.getByRole('button', { name: 'P101' }));
+  fireEvent.click(screen.getByRole('button', { name: /^P101(?: · 2 người)?$/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận chọn phòng' }));
   await waitFor(() => expect((continueButton() as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(continueButton());
   expect(screen.getByText(/2\/7/)).toBeTruthy();
-  expect(screen.queryByText('Thông tin người giữ chỗ')).toBeNull();
-  expect(screen.getByText('CCCD của người giữ chỗ')).toBeTruthy();
+  expect(screen.getByText('Thông tin người giữ chỗ')).toBeTruthy();
+  expect(screen.getByTestId('applicant-form').getAttribute('data-stage')).toBe('identity');
 }
 async function confirmApplicant() {
   await chooseRoom();
@@ -382,13 +382,13 @@ const submit = () => screen.getByRole('button', { name: 'Tạo bản nháp và t
 it('skips applicant details in both directions between room selection and CCCD', async () => {
   const { api } = mount();
   await chooseRoom();
-  expect(screen.queryByText('Thông tin người giữ chỗ')).toBeNull();
+  expect(screen.getByText('Thông tin người giữ chỗ')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Quay lại' }));
   expect(screen.getByText(/1\/7/)).toBeTruthy();
   fireEvent.click(continueButton());
   expect(screen.getByText(/2\/7/)).toBeTruthy();
-  expect(screen.getByText('CCCD của người giữ chỗ')).toBeTruthy();
-  expect(screen.queryByText('Thông tin người giữ chỗ')).toBeNull();
+  expect(screen.getByTestId('applicant-form').getAttribute('data-stage')).toBe('identity');
+  expect(screen.getByText('Thông tin người giữ chỗ')).toBeTruthy();
   expect(api.mutate).not.toHaveBeenCalled();
 });
 it('discards an unconfirmed room when the sheet closes', async () => {
@@ -498,13 +498,40 @@ it('switches between assigned locations and filters rooms by minimum capacity', 
     expect(api.preparation).toHaveBeenCalledWith(ids[3], expect.any(AbortSignal)),
   );
 });
+it.each([false, undefined])(
+  'allows holding selection without Owner inventory confirmation (%s)',
+  async (ownerInventoryConfirmed) => {
+    const api = makeApi();
+    const room = {
+      id: ids[1],
+      locationId: ids[0],
+      roomNumber: 'P101',
+      status: 0,
+      capacity: 2,
+      floor: null,
+      version: 1,
+      ownerInventoryConfirmed,
+    };
+    vi.mocked(api.holdingRooms).mockResolvedValue({
+      items: [room],
+      totalCount: 1,
+      page: 1,
+      pageSize: 100,
+    });
+    mount(api);
+    await chooseRoom();
+    expect(api.holdingRoomReady).toHaveBeenCalledOnce();
+    expect(screen.getByTestId('applicant-form').getAttribute('data-stage')).toBe('identity');
+    expect(screen.queryByText(/Owner chưa xác nhận kiểm kê/)).toBeNull();
+  },
+);
 it('loads preparation and readiness for the selected room/location, without any Tenant selection', async () => {
   const { api } = mount();
   await chooseRoom();
   expect(api.preparation).toHaveBeenCalledWith(ids[0], expect.any(AbortSignal));
   expect(api.holdingRoomReady).toHaveBeenCalledOnce();
-  expect(screen.getByText('CCCD của người giữ chỗ')).toBeTruthy();
-  expect(screen.queryByText('Thông tin người giữ chỗ')).toBeNull();
+  expect(screen.getByTestId('applicant-form').getAttribute('data-stage')).toBe('identity');
+  expect(screen.getByText('Thông tin người giữ chỗ')).toBeTruthy();
   expect(screen.queryByRole('combobox')).toBeNull();
   expect(api.tenantAccounts).not.toHaveBeenCalled();
   expect(api.linkTenant).not.toHaveBeenCalled();
@@ -512,7 +539,7 @@ it('loads preparation and readiness for the selected room/location, without any 
 it('requires the new applicant to be verified before continuing, but does not require a Tenant account', async () => {
   const { api } = mount();
   await chooseRoom();
-  expect(screen.getByText('CCCD của người giữ chỗ')).toBeTruthy();
+  expect(screen.getByTestId('applicant-form').getAttribute('data-stage')).toBe('identity');
   await waitFor(() => expect((continueButton() as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(continueButton());
   expect(
@@ -564,7 +591,7 @@ it('opens the identity step after readiness even while location preparation is p
   vi.mocked(api.preparation).mockImplementationOnce(() => new Promise(() => {}));
   mount(api);
   await chooseRoom();
-  expect(screen.getByText('CCCD của người giữ chỗ')).toBeTruthy();
+  expect(screen.getByTestId('applicant-form').getAttribute('data-stage')).toBe('identity');
   expect(screen.getByText('Open identity')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Đang cập nhật…' })).toHaveProperty('disabled', true);
   expect(api.preparation).toHaveBeenCalledOnce();

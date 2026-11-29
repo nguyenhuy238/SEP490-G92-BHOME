@@ -182,6 +182,7 @@ export function OwnerAdjustmentDecision({
         }}
       />
       <Checkbox.Item
+        mode="android"
         label="Tôi đã kiểm tra hóa đơn, số dư và bằng chứng"
         status={checked ? 'checked' : 'unchecked'}
         disabled={blocked}
@@ -325,6 +326,7 @@ function PaymentDecisionForm({ item, onChanged }: { item: BankTransfer; onChange
         }}
       />
       <Checkbox.Item
+        mode="android"
         label="Tôi đã đối chiếu giao dịch và hóa đơn theo sao kê"
         status={checked ? 'checked' : 'unchecked'}
         disabled={blocked}

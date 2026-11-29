@@ -23,6 +23,7 @@ export interface OperationalTask {
   result: string | null;
   version: number;
   verifiedAt: string | null;
+  reinspectionRequestedAt?: string | null;
   target?: {
     roomId: string | null;
     assetId: string | null;
@@ -123,6 +124,8 @@ export const taskActionLabels: Record<string, string> = {
   evidence_uploaded: 'Tải ảnh kết quả',
   location_asset_inventory_created: 'Tạo kiểm kê tài sản toàn cơ sở',
   location_asset_inventory_item_checked: 'Cập nhật xác nhận tài sản',
+  location_asset_inventory_incident_recheck_started: 'Bắt đầu kiểm kê lại sau xử lý sự cố',
+  location_asset_inventory_incident_rechecked: 'Xác nhận kết quả kiểm kê lại',
   location_asset_handover_approved: 'Owner đã duyệt biên bản',
   location_asset_handover_owner_signed: 'Owner đã ký xác nhận',
   location_asset_handover_rework_requested: 'Owner yêu cầu kiểm tra lại',
@@ -179,9 +182,14 @@ export function operationalTasks(api: MobileApi) {
       api.request<TaskEvidence[]>(`${path(id)}/evidence`, { signal }),
     image: (id: string, evidenceId: string, signal?: AbortSignal) =>
       api.request<Blob>(`${path(id)}/evidence/${guid(evidenceId)}`, { signal }, 'blob'),
-    imageBytes: (id: string, evidenceId: string, signal?: AbortSignal) =>
+    imageBytes: (
+      id: string,
+      evidenceId: string,
+      signal?: AbortSignal,
+      variant?: 'thumbnail' | 'preview',
+    ) =>
       api.request<Uint8Array<ArrayBuffer>>(
-        `${path(id)}/evidence/${guid(evidenceId)}`,
+        `${path(id)}/evidence/${guid(evidenceId)}${variant ? '?variant=' + variant : ''}`,
         { signal },
         'bytes',
       ),

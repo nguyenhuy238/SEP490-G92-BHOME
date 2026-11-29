@@ -21,7 +21,7 @@ public sealed partial class Compact24OwnerSetupTests
         Guid residentId;
         await using (var scope = fixture.Factory!.Services.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
             var person = new Resident
             {
                 RoomId = w.Room,
@@ -64,6 +64,7 @@ public sealed partial class Compact24OwnerSetupTests
             });
             await db.SaveChangesAsync();
         }
+        await BHome.IntegrationTests.Fixtures.OwnerInventoryTestSetup.ConfirmAsync(owner, w.Location, w.Room);
         var quote = await ConfigureHoldingPolicyAsync(owner, w.Room, "Synthetic holding pricing lock");
         var input = new HoldingDraftInput(w.Room, w.Owner.Id, w.Tenant.Id, residentId, [residentId], quote.StartDate,
             quote.EndDate, quote.ExpiresAt, quote.HoldingDeposit, quote.Terms, 1, quote.SettingsVersion);
@@ -125,7 +126,7 @@ public sealed partial class Compact24OwnerSetupTests
         Guid residentId;
         await using (var scope = fixture.Factory!.Services.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
             var resident = new Resident
             {
                 RoomId = w.Room,
@@ -146,6 +147,7 @@ public sealed partial class Compact24OwnerSetupTests
         foreach (var input in inputs)
             originals.Add(await Read<PolicyDto>(await owner.PostAsJsonAsync("/api/v1/billing-policies", input)));
         var shadowed = await Read<PolicyDto>(await owner.PostAsJsonAsync("/api/v1/billing-policies", inputs[2] with { RoomId = null, Rate = 15000 }));
+        await BHome.IntegrationTests.Fixtures.OwnerInventoryTestSetup.ConfirmAsync(owner, w.Location, w.Room);
         var quote = await ConfigureHoldingPolicyAsync(owner, w.Room, "Synthetic successor holding");
         var holdingInput = new HoldingDraftInput(w.Room, w.Owner.Id, w.Tenant.Id, residentId, [residentId], quote.StartDate,
             quote.EndDate, quote.ExpiresAt, quote.HoldingDeposit, quote.Terms, 1, quote.SettingsVersion);
@@ -155,7 +157,7 @@ public sealed partial class Compact24OwnerSetupTests
         async Task<Contract> LoadContract(Guid id)
         {
             await using var scope = fixture.Factory!.Services.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
             return await db.Set<Contract>().AsNoTracking().Include(c => c.Residents).SingleAsync(c => c.Id == id);
         }
         async Task<PolicyDto> LoadPolicy(Guid id) => await Read<PolicyDto>(await owner.GetAsync($"/api/v1/billing-policies/{id}"));
@@ -193,7 +195,7 @@ public sealed partial class Compact24OwnerSetupTests
         }
         var sealedAfter = await LoadContract(holding.Id);
         Assert.Equal(sealedBefore.AgreedPriceSnapshot, sealedAfter.AgreedPriceSnapshot);
-        Assert.Equal(sealedBefore.SnapshotHash, sealedAfter.SnapshotHash);
+        Assert.Equal(sealedBefore.SnapshotHashOrEmpty, sealedAfter.SnapshotHashOrEmpty);
         var missing = new List<string>();
         var billed = ContractBillingPrices.Read(sealedAfter, w.Location, missing);
         Assert.Empty(missing);

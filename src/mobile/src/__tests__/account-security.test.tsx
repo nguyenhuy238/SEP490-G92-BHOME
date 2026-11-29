@@ -32,7 +32,7 @@ vi.mock('../components/WorkspaceKit', () => ({
       {children}
     </button>
   ),
-  ui: { red: {} },
+  ui: { red: {}, green: {} },
 }));
 vi.mock('react-native-paper', () => ({
   Text: ({
@@ -82,9 +82,28 @@ function fill(current: string, next: string, confirmation = next) {
   });
   fireEvent.click(screen.getByRole('button'));
 }
+it('shows live password requirements only while a new password is entered', () => {
+  render(<AccountSecurityScreen />);
+  expect(screen.queryByText(/^Cần:/)).toBeNull();
+  expect(screen.getByRole('button', { name: 'Đổi mật khẩu' })).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Mật khẩu mới'), { target: { value: 'short' } });
+  expect(screen.getByText('Cần: ít nhất 12 ký tự, chữ hoa, ký tự đặc biệt, chữ số.')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Mật khẩu mới'), {
+    target: { value: 'SyntheticNext725' },
+  });
+  expect(screen.getByText('Cần: ký tự đặc biệt.')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Mật khẩu mới'), {
+    target: { value: 'Synthetic!Next-725' },
+  });
+  expect(screen.queryByText(/^Cần:/)).toBeNull();
+  fireEvent.change(screen.getByLabelText('Mật khẩu mới'), { target: { value: '' } });
+  expect(screen.queryByText(/^Cần:/)).toBeNull();
+  expect(s.json).not.toHaveBeenCalled();
+});
 it.each([
   ['Synthetic!Current-725', 'Synthetic!Current-725', 'Mật khẩu mới phải khác mật khẩu hiện tại.'],
-  ['Synthetic!Current-725', 'short', 'Mật khẩu mới phải từ 12 đến 1024 ký tự.'],
+  ['Synthetic!Current-725', 'short', 'Mật khẩu mới phải có ít nhất 12 ký tự.'],
+  ['Synthetic!Current-725', 'Aa1!'.repeat(257), 'Mật khẩu mới vượt quá độ dài cho phép.'],
   ['', 'Synthetic!Next-725', 'Vui lòng nhập mật khẩu hiện tại.'],
   ['Synthetic!Current-725', '', 'Vui lòng nhập mật khẩu mới.'],
   ['Synthetic!Current-725', 'synthetic!next-725', 'Mật khẩu mới phải gồm chữ hoa'],

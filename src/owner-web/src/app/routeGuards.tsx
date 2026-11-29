@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Alert, Box, Button, Typography } from '@mui/material';
-import { Navigate, Outlet, useLocation } from 'react-router';
+import { Link, Navigate, Outlet, useLocation } from 'react-router';
 import { useAuth } from '../../../../packages/client-core/src/auth';
 import { LoginPage } from '../features/auth/pages/LoginPage';
 import { DEMO_PASSWORD, DEMO_USER, useDemoSession } from '../services/demoAuth';
@@ -27,7 +27,14 @@ export function ProtectedRoute() {
     }
   }, [client, restoring, session]);
   if (restoring) return <LoadingState />;
-  if (unavailable) return <RestorationFailure message={restoreError} retry={retryRestore} />;
+  if (unavailable)
+    return (
+      <RestorationFailure
+        message={restoreError}
+        retry={retryRestore}
+        from={location.pathname + location.search + location.hash}
+      />
+    );
   return owner ? (
     <Outlet />
   ) : (
@@ -43,7 +50,8 @@ export function LoginRoute() {
   const { session, client } = useAuth();
   const wasRestoring = useRef(restoring);
   const location = useLocation();
-  const from = (location.state as { from?: string } | null)?.from;
+  const navigation = location.state as { from?: string; manualLogin?: boolean } | null;
+  const from = navigation?.from;
   useEffect(() => {
     const restorationFinished = wasRestoring.current && !restoring;
     wasRestoring.current = restoring;
@@ -52,7 +60,8 @@ export function LoginRoute() {
     }
   }, [client, restoring, session]);
   if (restoring) return <LoadingState />;
-  if (unavailable) return <RestorationFailure message={restoreError} retry={retryRestore} />;
+  if (unavailable && !navigation?.manualLogin)
+    return <RestorationFailure message={restoreError} retry={retryRestore} from={from} />;
   return owner ? (
     <Navigate
       to={
@@ -62,6 +71,12 @@ export function LoginRoute() {
     />
   ) : (
     <>
+      {unavailable && (
+        <Box sx={{ p: 2 }}>
+          <Alert severity="warning">{restoreError}</Alert>
+          <Button onClick={() => void retryRestore()}>Thử khôi phục phiên</Button>
+        </Box>
+      )}
       {isMockMode && (
         <Box sx={{ bgcolor: '#eaedff', py: 1, px: 2 }}>
           <Alert severity="info" sx={{ maxWidth: 620, mx: 'auto', fontSize: 12 }}>
@@ -77,11 +92,22 @@ export function LoginRoute() {
   );
 }
 
-function RestorationFailure({ message, retry }: { message: string; retry: () => Promise<void> }) {
+function RestorationFailure({
+  message,
+  retry,
+  from,
+}: {
+  message: string;
+  retry: () => Promise<void>;
+  from?: string;
+}) {
   return (
     <Box sx={{ p: 3 }}>
       <Alert severity="warning">{message}</Alert>
       <Button onClick={() => void retry()}>Thử khôi phục phiên</Button>
+      <Button component={Link} to="/login" replace state={{ from, manualLogin: true }}>
+        Đăng nhập lại
+      </Button>
     </Box>
   );
 }

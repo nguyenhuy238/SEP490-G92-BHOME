@@ -13,6 +13,10 @@ import {
 } from '@mui/material';
 import { requestDiagnostic } from '../../../../../packages/client-core/src/api';
 import { Download } from 'lucide-react';
+import {
+  browserPrivateImages,
+  type ImageVariant,
+} from '../../../../../packages/client-core/src/privateImagePool';
 
 type PreviewType = 'image/png' | 'image/jpeg' | 'application/pdf';
 type SafeFile = { blob: Blob; type: PreviewType | null };
@@ -84,6 +88,9 @@ export interface PrivateEvidenceViewerProps {
   filename: string;
   /** Fetch through the caller's authenticated, authorized API; never pass a public URL. */
   fetchBlob: (signal: AbortSignal) => Promise<Blob>;
+  /** Derived raster variants are never reused for original-file download. */
+  fetchImageVariant?: (signal: AbortSignal, variant: ImageVariant) => Promise<Blob>;
+  imageScope?: object;
   /** Immutable, scoped evidence identity. Enables in-memory reuse while this viewer remains mounted. */
   cacheKey?: string;
   /** Optional server-side metadata. A conflicting MIME must never enable inline rendering. */
@@ -100,6 +107,8 @@ export interface PrivateEvidenceViewerProps {
   showDownload?: boolean;
   /** Render an authenticated, verified image directly instead of a text-only preview action. */
   inlineThumbnail?: boolean;
+  /** Opt in to a separate download action alongside an inline image. */
+  inlineDownload?: boolean;
 }
 
 // Avoid starting dozens of private MinIO downloads when an inspection contains
@@ -206,6 +215,8 @@ export function PrivateEvidenceViewer({
   label,
   filename,
   fetchBlob,
+  fetchImageVariant,
+  imageScope,
   cacheKey,
   contentType,
   expectedSize,
@@ -215,6 +226,7 @@ export function PrivateEvidenceViewer({
   previewButtonLabel,
   showDownload = true,
   inlineThumbnail = false,
+  inlineDownload = false,
 }: PrivateEvidenceViewerProps) {
   const dialogTitleId = useId();
   const [open, setOpen] = useState(false);
@@ -228,6 +240,10 @@ export function PrivateEvidenceViewer({
   const requestId = useRef(0);
   const mounted = useRef(true);
   const previewUrl = useRef<string | null>(null);
+  const previewLease = useRef<ReturnType<typeof browserPrivateImages.acquire> | null>(null);
+  const [ownImageScope] = useState(() => ({}));
+  const scope = imageScope ?? ownImageScope;
+  const hasImageVariant = !!fetchImageVariant;
   const temporaryUrls = useRef(new Set<string>());
   const timeouts = useRef(new Set<number>());
   // Files are private and never enter browser disk cache or public URLs.
@@ -272,6 +288,8 @@ export function PrivateEvidenceViewer({
   }, [inlineThumbnail, cacheKey]);
 
   const revokePreview = () => {
+    previewLease.current?.release();
+    previewLease.current = null;
     if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
     previewUrl.current = null;
     setPreview(null);
@@ -305,6 +323,31 @@ export function PrivateEvidenceViewer({
 
   useEffect(() => {
     if (!inlineThumbnail || !thumbnailVisible || !cacheKey) return;
+    if (fetchImageVariant) {
+      let active = true;
+      const lease = browserPrivateImages.acquire(
+        scope,
+        cacheKey + ':thumbnail:' + thumbnailRetry,
+        (signal) => fetchImageVariant(signal, 'thumbnail'),
+      );
+      void lease.uri.then(
+        (url) => {
+          if (active) setThumbnailResult({ identity: thumbnailIdentity, url, error: '' });
+        },
+        (cause: unknown) => {
+          if (active)
+            setThumbnailResult({
+              identity: thumbnailIdentity,
+              url: '',
+              error: evidenceError(cause, errorMessage),
+            });
+        },
+      );
+      return () => {
+        active = false;
+        lease.release();
+      };
+    }
     const controller = new AbortController();
     let imageUrl: string | null = null;
     void withInlineImageSlot(controller.signal, async () => {
@@ -342,7 +385,16 @@ export function PrivateEvidenceViewer({
     // fetchBlob is a new closure on every render. cacheKey is the immutable
     // private evidence identity and intentionally controls refetching.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inlineThumbnail, thumbnailVisible, cacheKey, contentType, expectedSize, thumbnailIdentity]);
+  }, [
+    inlineThumbnail,
+    thumbnailVisible,
+    cacheKey,
+    contentType,
+    expectedSize,
+    thumbnailIdentity,
+    scope,
+    hasImageVariant,
+  ]);
 
   useEffect(() => {
     const pendingTimeouts = timeouts.current;
@@ -359,6 +411,8 @@ export function PrivateEvidenceViewer({
       busyRef.current = false;
       if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
       previewUrl.current = null;
+      previewLease.current?.release();
+      previewLease.current = null;
       for (const timer of pendingTimeouts) window.clearTimeout(timer);
       pendingTimeouts.clear();
       for (const url of pendingTemporaryUrls) URL.revokeObjectURL(url);
@@ -393,6 +447,22 @@ export function PrivateEvidenceViewer({
       revokePreview();
     }
     try {
+      if (action === 'preview' && fetchImageVariant) {
+        const lease = browserPrivateImages.acquire(
+          scope,
+          (cacheKey ?? filename) + ':preview',
+          (signal) => fetchImageVariant(signal, 'preview'),
+        );
+        previewLease.current = lease;
+        const url = await lease.uri;
+        if (controller.signal.aborted || id !== requestId.current || !mounted.current) {
+          lease.release();
+          return;
+        }
+        // The pool validates PNG/JPEG and creates a canonical, passive image URL.
+        setPreview({ url, type: 'image/jpeg' });
+        return;
+      }
       const verifiedCacheKey = cacheKey
         ? `${cacheKey}:${contentType ?? ''}:${expectedSize ?? ''}`
         : null;
@@ -513,6 +583,15 @@ export function PrivateEvidenceViewer({
           {thumbnailError && (
             <Button size="small" onClick={() => setThumbnailRetry((value) => value + 1)}>
               Tải lại ảnh
+            </Button>
+          )}
+          {inlineDownload && showDownload && (
+            <Button
+              size="small"
+              disabled={disabled || !!busy}
+              onClick={() => void fetchFile('download')}
+            >
+              Tải xuống {label}
             </Button>
           )}
         </Box>

@@ -62,7 +62,7 @@ vi.mock('../components/WorkflowControls', () => ({
   }: {
     label: string;
     value: string;
-    options: { id: string; label: string }[];
+    options: { id: string; label: string; disabledReason?: string }[];
     onChange: (v: string) => void;
     disabled: boolean;
   }) => (
@@ -74,14 +74,48 @@ vi.mock('../components/WorkflowControls', () => ({
     >
       <option value="" />
       {options.map((o) => (
-        <option key={o.id} value={o.id}>
+        <option key={o.id} value={o.id} disabled={!!o.disabledReason}>
           {o.label}
+          {o.disabledReason ? ` — ${o.disabledReason}` : ''}
         </option>
       ))}
     </select>
   ),
 }));
-vi.mock('../features/contracts/MainDraftScreen', () => ({
+// Native room-picker interactions have their own tests; keep this suite focused
+// on preparation, eligibility and opening the correct draft.
+vi.mock('../features/contracts/holding/HoldingRoomPicker', () => ({
+  HoldingRoomPicker: ({
+    rooms,
+    value,
+    disabled,
+    onChange,
+    fieldLabel,
+  }: {
+    rooms: { id: string; label: string; capacity?: number; disabledReason?: string }[];
+    value: string;
+    disabled: boolean;
+    onChange: (id: string) => void;
+    fieldLabel: string;
+  }) => (
+    <select
+      aria-label={fieldLabel}
+      value={value}
+      disabled={disabled}
+      onChange={(event) => onChange(event.target.value)}
+    >
+      <option value="" />
+      {rooms.map((room) => (
+        <option key={room.id} value={room.id} disabled={!!room.disabledReason}>
+          {room.label}
+          {room.capacity == null ? '' : ` · ${room.capacity} người`}
+          {room.disabledReason ? ` — ${room.disabledReason}` : ''}
+        </option>
+      ))}
+    </select>
+  ),
+}));
+vi.mock('../features/contracts/main/MainDraftScreen', () => ({
   MainDraftScreen: (props: { onSaved?: (id: string) => void; onCancel: () => void }) => {
     state.opened(props);
     return (
@@ -93,7 +127,7 @@ vi.mock('../features/contracts/MainDraftScreen', () => ({
     );
   },
 }));
-import { MainDraftStart } from '../features/contracts/MainDraftStart';
+import { MainDraftStart } from '../features/contracts/main/MainDraftStart';
 import { router } from 'expo-router';
 beforeEach(() => {
   vi.clearAllMocks();
@@ -104,8 +138,10 @@ beforeEach(() => {
   state.prepare.mockResolvedValue({
     locations: [{ id: 'location', label: 'Cơ sở' }],
     rooms: [
-      { id: 'room', label: '101' },
-      { id: 'room-2', label: '102' },
+      { id: 'room', label: '101', ownerInventoryConfirmed: true },
+      { id: 'room-2', label: '102', ownerInventoryConfirmed: true },
+      { id: 'unconfirmed', label: '103', ownerInventoryConfirmed: false },
+      { id: 'unknown', label: '104' },
     ],
     residents: [
       { id: 'verified', roomId: 'room', label: 'Đã xác minh', verified: true, tenantUserId: null },
@@ -134,6 +170,19 @@ async function setup() {
   );
   fireEvent.change(screen.getByLabelText('Phòng'), { target: { value: 'room' } });
 }
+it('keeps unconfirmed and unknown rooms visible but disabled, including programmatic selection', async () => {
+  await setup();
+  expect(screen.getByRole('option', { name: /103.*Owner chưa xác nhận kiểm kê/ })).toHaveProperty(
+    'disabled',
+    true,
+  );
+  expect(
+    screen.getByRole('option', { name: /104.*Chưa xác minh được kết quả kiểm kê/ }),
+  ).toHaveProperty('disabled', true);
+  fireEvent.change(screen.getByLabelText('Phòng'), { target: { value: 'unconfirmed' } });
+  expect(screen.getByLabelText('Phòng')).toHaveProperty('value', 'room');
+  expect(state.opened).not.toHaveBeenCalled();
+});
 it('starts a draft from a verified resident without requiring a Tenant account', async () => {
   await setup();
   expect(screen.queryByRole('checkbox', { name: 'Chưa xác minh' })).toBeNull();
@@ -179,7 +228,15 @@ it('fetches each assigned location independently when staff changes location', a
       { id: 'location-a', label: 'Cơ sở A' },
       { id: 'location-b', label: 'Cơ sở B' },
     ],
-    rooms: location ? [{ id: location, label: location === 'location-a' ? 'P101' : 'P201' }] : [],
+    rooms: location
+      ? [
+          {
+            id: location,
+            label: location === 'location-a' ? 'P101' : 'P201',
+            ownerInventoryConfirmed: true,
+          },
+        ]
+      : [],
     residents: [],
     ownerSigners: [],
   }));
@@ -222,7 +279,7 @@ it('reopens the saved draft instead of creating another one after closing the st
 it('keeps independent representatives separate, includes only explicitly selected co-occupants and persists the Owner draft route', async () => {
   state.prepare.mockResolvedValue({
     locations: [{ id: 'location', label: 'Location' }],
-    rooms: [{ id: 'room', label: 'Room' }],
+    rooms: [{ id: 'room', label: 'Room', ownerInventoryConfirmed: true }],
     residents: [
       {
         id: 'a',

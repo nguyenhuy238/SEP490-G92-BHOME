@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { earlyTerminationDate } from '../../../../packages/client-core/src/contracts';
+import { setDemoBusinessDate } from '../../../../packages/client-core/src/demoClock';
 import React, { useEffect, useState } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -29,7 +30,7 @@ const state = vi.hoisted(() => ({
   params: null as Record<string, string | undefined> | null,
 }));
 const id = 'bc050000-0000-4000-8000-000000004003';
-vi.mock('../features/contracts/HoldingProgress', () => ({ HoldingProgress: () => null }));
+vi.mock('../features/contracts/holding/HoldingProgress', () => ({ HoldingProgress: () => null }));
 const transport = { request: state.request };
 vi.mock('../theme/theme', () => ({ colors: {}, staffColors: {} }));
 vi.mock('expo-router', () => ({
@@ -166,12 +167,12 @@ vi.mock('../features/contracts/ContractActionForm', () => ({
     ),
   SigningCertificates: () => null,
 }));
-vi.mock('../features/contracts/ContractDraftForm', () => ({
+vi.mock('../features/contracts/holding/ContractDraftForm', () => ({
   ContractDraftForm: ({ onCancel }: { onCancel: () => void }) => (
     <button onClick={onCancel}>Cấu hình giữ chỗ</button>
   ),
 }));
-vi.mock('../features/contracts/MainDraftScreen', () => ({
+vi.mock('../features/contracts/main/MainDraftScreen', () => ({
   MainDraftScreen: ({
     initialId,
     persistRoute = true,
@@ -186,19 +187,20 @@ vi.mock('../features/contracts/MainDraftScreen', () => ({
     </span>
   ),
 }));
-vi.mock('../features/contracts/MainDraftStart', () => ({
+vi.mock('../features/contracts/main/MainDraftStart', () => ({
   MainDraftStart: () => <span>Main preparation</span>,
 }));
 vi.mock('../features/contracts/ContractEvidence', () => ({
-  ContractEvidence: () => <span>Signed PDF</span>,
+  ContractEvidence: ({ label, downloadOnly }: { label?: string; downloadOnly?: boolean }) =>
+    downloadOnly ? <button>{label}</button> : <span>Signed PDF</span>,
 }));
 vi.mock('../features/contracts/ContractWorkflowPanel', () => ({
   ContractWorkflowPanel: ({ section }: { section: string }) => <span>Workflow {section}</span>,
 }));
-vi.mock('../features/contracts/ContractHandoverPanel', () => ({
+vi.mock('../features/contracts/handover/ContractHandoverPanel', () => ({
   ContractHandoverPanel: () => <span>Handover panel</span>,
 }));
-vi.mock('../features/contracts/MoveInDraftHandoverPanel', () => ({
+vi.mock('../features/contracts/handover/MoveInDraftHandoverPanel', () => ({
   MoveInDraftHandoverPanel: () => <span>Handover draft panel</span>,
 }));
 vi.mock('../features/contracts/ContractLifecyclePanel', () => ({
@@ -285,9 +287,7 @@ it('shows the early termination form directly in the Tenant lifecycle section', 
   expect(screen.queryByRole('button', { name: 'Yêu cầu chấm dứt trước hạn' })).toBeNull();
 
   fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu' }));
-  expect(
-    screen.getByText('Yêu cầu cần đủ đồng thuận của các thành viên trước khi chủ trọ duyệt.'),
-  ).toBeTruthy();
+  expect(screen.getByText('Yêu cầu của bạn đang chờ chủ trọ duyệt.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Gửi yêu cầu' })).toBeNull();
 });
 
@@ -503,12 +503,81 @@ it('renders only the inspection workspace when Staff opens a handover task and r
   state.headerBack?.();
   expect(state.go).toHaveBeenCalledWith('staff-handovers', { tab: 'MoveIn' });
 });
-it('ignores an invalid initial contract section', () => {
+it('ignores an invalid initial contract section', async () => {
   state.role = 'Tenant';
   state.section = '../unknown';
   render(<ContractScreen />);
-  expect(screen.getByText('Hợp đồng đã được kích hoạt')).toBeTruthy();
+  expect(screen.getByText('Hợp đồng đã kích hoạt')).toBeTruthy();
+  await screen.findByText('Phòng chưa hoàn tất bàn giao');
   expect(screen.queryByText('Handover panel')).toBeNull();
+});
+
+it.each(['Main', 'Renewal'])(
+  'shows the active Tenant %s agreement with only agreed rates, signed PDF and actual handover completion',
+  async (kind) => {
+    state.role = 'Tenant';
+    state.contract = {
+      ...state.contract,
+      kind,
+      agreedCharges: [
+        { chargeCode: 'RENT', category: 0, method: 0, rate: '3000000' },
+        { chargeCode: 'ELECTRICITY', category: 1, method: 1, rate: '3800' },
+        { chargeCode: 'INTERNET', name: 'Internet', category: 3, method: 0, rate: '100000' },
+        { chargeCode: 'WATER', category: 2, method: 1, rate: '15000' },
+        { chargeCode: 'SERVICE', name: 'Vệ sinh', category: 3, method: 2, rate: '50000' },
+      ],
+    };
+    state.request.mockImplementation(async (path: string) =>
+      path === `/api/v1/contracts/${id}/handover`
+        ? { status: 'Confirmed' }
+        : { items: [], totalCount: 0, page: 1, pageSize: 20 },
+    );
+    render(<ContractScreen />);
+    expect(screen.getByText('Hợp đồng đã kích hoạt')).toBeTruthy();
+    expect(await screen.findByText('Phòng đã bàn giao')).toBeTruthy();
+    expect(screen.getByText('Giá thuê')).toBeTruthy();
+    expect(screen.getByText('3.800 đ/kWh')).toBeTruthy();
+    expect(screen.getByText('15.000 đ/m³')).toBeTruthy();
+    expect(screen.getByText('100.000 đ/tháng')).toBeTruthy();
+    expect(screen.getByText('50.000 đ/người/tháng')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Tải PDF hợp đồng thử nghiệm' })).toBeTruthy();
+    expect(
+      screen.getByText('Giá chỉ số công tơ điện').parentElement?.nextElementSibling?.textContent,
+    ).toContain('Giá chỉ số công tơ nước');
+    for (const name of [
+      'Tổng quan',
+      'Ký & kích hoạt',
+      'Bàn giao',
+      'Gia hạn & trả phòng',
+      'Lịch sử',
+      'Xem chi tiết hợp đồng',
+      'Quay về danh sách hợp đồng',
+    ])
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    expect(screen.getByText('Người thuê')).toBeTruthy();
+    expect(screen.getByText('Người ở tổng hợp')).toBeTruthy();
+    expect(screen.getByText('Phòng CT204')).toBeTruthy();
+    expect(screen.getByText('Giá chỉ số công tơ điện')).toBeTruthy();
+    expect(screen.getByText('Giá chỉ số công tơ nước')).toBeTruthy();
+    expect(screen.queryByText(/Máy chủ đã xác nhận/)).toBeNull();
+    expect(screen.queryByText(/Môi trường thử nghiệm/)).toBeNull();
+    expect(screen.queryByText('Contract progress')).toBeNull();
+  },
+);
+
+it.each([
+  [404, 'Phòng chưa hoàn tất bàn giao'],
+  [503, 'Chưa tải được trạng thái bàn giao'],
+])('does not claim handover completion when the server responds %s', async (status, message) => {
+  state.role = 'Tenant';
+  state.request.mockImplementation(async (path: string) => {
+    if (path.endsWith('/handover')) throw { status };
+    return { items: [], page: 1, pageSize: 20, totalCount: 0 };
+  });
+  render(<ContractScreen />);
+  expect(await screen.findByText(message as string)).toBeTruthy();
+  expect(screen.queryByText('Phòng đã bàn giao')).toBeNull();
+  expect(screen.getByText('Chưa có thông tin đơn giá đã chốt trong hợp đồng.')).toBeTruthy();
 });
 
 it('groups each contract exactly once and keeps closed renewals in history', () => {
@@ -655,8 +724,19 @@ it('validates the typed early termination date before it can be sent', () => {
   const contract = { startDate: '2099-01-01', endDate: '2099-12-31' };
   expect(() => earlyTerminationDate('05-11-', contract)).toThrow(/dd\/MM\/yyyy/);
   expect(() => earlyTerminationDate('31-02-2099', contract)).toThrow(/dd\/MM\/yyyy/);
-  expect(() => earlyTerminationDate('09-10-2024', contract)).toThrow(/quá khứ/);
+  expect(() => earlyTerminationDate('09-10-2024', contract)).toThrow(/30 ngày/);
   expect(() => earlyTerminationDate('31-12-2098', contract)).toThrow(/bắt đầu/);
   expect(() => earlyTerminationDate('31-12-2099', contract)).toThrow(/hết hạn/);
   expect(earlyTerminationDate('05-11-2099', contract)).toBe('2099-11-05');
+});
+
+it('requires 30 calendar days of notice using the business date', () => {
+  setDemoBusinessDate({ enabled: true, simulated: true, businessDate: '2027-02-01', version: 1 });
+  try {
+    const contract = { startDate: '2027-01-01', endDate: '2027-12-31' };
+    expect(() => earlyTerminationDate('02-03-2027', contract)).toThrow(/30 ngày/);
+    expect(earlyTerminationDate('03-03-2027', contract)).toBe('2027-03-03');
+  } finally {
+    setDemoBusinessDate(null);
+  }
 });

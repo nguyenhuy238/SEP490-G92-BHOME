@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { ContractClient } from '../../../../../packages/client-core/src/contracts';
-import { ContractHandoverPanel } from './ContractHandoverPanel';
+import { ContractHandoverPanel } from './components/handover/ContractHandoverPanel';
 
 vi.mock('../../../../../packages/client-core/src/useContractHandover', () => ({
   useContractHandover: () => ({
@@ -45,7 +45,12 @@ it('allows Owner to view or download each handover and meter photo through its p
 
   fireEvent.click(screen.getByRole('button', { name: 'Xem Ảnh bàn giao 1' }));
   await waitFor(() =>
-    expect(handoverEvidence).toHaveBeenCalledWith('contract', 'photo', expect.any(AbortSignal)),
+    expect(handoverEvidence).toHaveBeenCalledWith(
+      'contract',
+      'photo',
+      expect.any(AbortSignal),
+      'preview',
+    ),
   );
   expect(screen.getByRole('dialog')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));

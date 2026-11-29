@@ -1,5 +1,7 @@
+import { usePrivatePhoto } from '../lib/usePrivatePhoto';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { EquipmentInspectionPanel } from '../features/workspace/EquipmentInspectionPanel';
+import { StaffAbandonMoveOutButton } from '../features/contracts/moveOut/StaffAbandonMoveOutButton';
 import {
   AppState,
   Image,
@@ -265,6 +267,12 @@ export function StaffTaskDetailScreen({ id }: { id: string }) {
               {isMainMoveOutWork(task) ? 'Mở kiểm tra trả phòng' : 'Mở bàn giao nhận phòng'}
             </Button>
           )}
+          {role === 'Staff' &&
+            inSelectedLocation &&
+            task.target?.contractId &&
+            isMainMoveOutWork(task) && (
+              <StaffAbandonMoveOutButton contractId={task.target.contractId} onChanged={refresh} />
+            )}
           <View style={styles.row}>
             <View style={[styles.badge, pending && { backgroundColor: c.amberSoft }]}>
               <Text variant="labelMedium" style={{ color: pending ? c.amber : c.primary }}>
@@ -353,7 +361,11 @@ export function StaffTaskDetailScreen({ id }: { id: string }) {
           key={task.id}
           taskId={task.id}
           taskStatus={task.status}
-          editable={currentStaff && task.status === 'InProgress' && allowed.includes('progress')}
+          editable={
+            currentStaff &&
+            ((task.status === 'InProgress' && allowed.includes('progress')) ||
+              task.status === 'PendingVerification')
+          }
           onTaskRefresh={refresh}
           hideReload={inShell}
         />
@@ -773,6 +785,7 @@ function TaskActionSheet({ model }: { model: DetailModel }) {
                       khi gửi lại.
                     </Text>
                     <Checkbox.Item
+                      mode="android"
                       label="Tôi đã kiểm tra dữ liệu mới"
                       status={model.reviewed ? 'checked' : 'unchecked'}
                       disabled={!!busy}
@@ -838,6 +851,7 @@ function TaskEvidenceGrid({
           />
           {selectable && (
             <Checkbox.Item
+              mode="android"
               label={`Dùng ảnh ${index + 1}`}
               status={model.selected.includes(file.id) ? 'checked' : 'unchecked'}
               disabled={!!model.busy || !!model.pendingAction}
@@ -860,31 +874,17 @@ function TaskEvidenceImage({
   file: TaskEvidence;
   number: number;
 }) {
-  const [uri, setUri] = useState('');
-  const [failure, setFailure] = useState(false);
   const [revision, setRevision] = useState(0);
   const [preview, setPreview] = useState(false);
-  useEffect(() => {
-    if (!client) return;
-    const controller = new AbortController();
-    void client
-      .imageBytes(taskId, file.id, controller.signal)
-      .then((bytes) => {
-        try {
-          if (controller.signal.aborted) return;
-          let binary = '';
-          for (let i = 0; i < bytes.length; i += 8192)
-            binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-          setUri(`data:${file.contentType};base64,${btoa(binary)}`);
-        } finally {
-          bytes.fill(0);
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setFailure(true);
-      });
-    return () => controller.abort();
-  }, [client, taskId, file.id, file.contentType, revision]);
+  const key = 'task:' + taskId + ':' + file.id;
+  const thumb = usePrivatePhoto(client, key + ':thumbnail:' + revision, (signal) =>
+    client!.imageBytes(taskId, file.id, signal, 'thumbnail'),
+  );
+  const full = usePrivatePhoto(client, preview ? key + ':preview' : null, (signal) =>
+    client!.imageBytes(taskId, file.id, signal, 'preview'),
+  );
+  const uri = thumb.uri;
+  const failure = !!thumb.error;
   return (
     <>
       <TouchableRipple
@@ -893,7 +893,6 @@ function TaskEvidenceImage({
         disabled={!failure && !uri}
         onPress={() => {
           if (failure) {
-            setFailure(false);
             setRevision(revision + 1);
           } else setPreview(true);
         }}
@@ -925,7 +924,7 @@ function TaskEvidenceImage({
             onPress={() => setPreview(false)}
           />
           <Image
-            source={{ uri }}
+            source={{ uri: full.uri || uri }}
             style={{ flex: 1, width: '100%' }}
             resizeMode="contain"
             accessibilityLabel={`Xem lớn ảnh ${number}`}

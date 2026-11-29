@@ -1,6 +1,7 @@
 import { ContractNotice } from './ContractNotice';
-import { RentalContractFlow } from './RentalContractFlow';
-import { HoldingContractFlow } from './HoldingContractFlow';
+import { RentalContractFlow } from './main/RentalContractFlow';
+import { isTenantActiveContract, TenantActiveContract } from './main/TenantActiveContract';
+import { HoldingContractFlow } from './holding/HoldingContractFlow';
 import { conciseMessage, showError } from '../../lib/toast';
 import { useFeedbackState } from '../../lib/useFeedbackState';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -26,15 +27,19 @@ import { useWorkspace } from '../workspace/WorkspaceProvider';
 import { Action, Box, Heading, Pill, Row, ui } from '../../components/WorkspaceKit';
 import { ChoiceField } from '../../components/WorkflowControls';
 import { ContractActionForm } from './ContractActionForm';
-import { ContractSigningPanel, signatureLine, useSigningMethods } from './ContractSigningPanel';
-import { ContractDraftForm } from './ContractDraftForm';
-import { MainDraftScreen } from './MainDraftScreen';
-import { MainDraftStart } from './MainDraftStart';
+import {
+  ContractSigningPanel,
+  signatureLine,
+  useSigningMethods,
+} from './signing/ContractSigningPanel';
+import { ContractDraftForm } from './holding/ContractDraftForm';
+import { MainDraftScreen } from './main/MainDraftScreen';
+import { MainDraftStart } from './main/MainDraftStart';
 import { CameraCapture } from '../../components/CameraCapture';
 import { ContractEvidence } from './ContractEvidence';
 import { ContractWorkflowPanel } from './ContractWorkflowPanel';
-import { ContractHandoverPanel } from './ContractHandoverPanel';
-import { MoveInDraftHandoverPanel } from './MoveInDraftHandoverPanel';
+import { ContractHandoverPanel } from './handover/ContractHandoverPanel';
+import { MoveInDraftHandoverPanel } from './handover/MoveInDraftHandoverPanel';
 import { ContractLifecyclePanel } from './ContractLifecyclePanel';
 import { ContractExpiryPanel } from './ContractExpiryPanel';
 import { ContractProgress } from './ContractProgress';
@@ -51,7 +56,7 @@ import { mobileContractActions } from './contractSections';
 import { OwnerMainContractFlow } from '../owner/OwnerMainContractFlow';
 import { OwnerWebNotice } from '../../components/OwnerWebNotice';
 import { ContractLoading } from './ContractLoading';
-import { useTenantCurrentRental } from '../tenant/TenantCurrentRentalContext';
+import { useTenantCurrentRental } from '../tenant/room/TenantCurrentRentalContext';
 
 export function ContractScreen({
   prepare = false,
@@ -461,31 +466,43 @@ function LiveContractDetail({
   const [section, setSection] = useState<ContractSection>(initialSection);
   // Move-in inspection does not depend on a move-out request. A contract
   // without one correctly returns 404, so do not fetch it for this section.
-  const detail = useContractDetail(api, id, role, 5000, section !== 'handover');
+  const tenantOverview =
+    role === 'Tenant' && !tenantHandoverOnly && ['overview', 'signing'].includes(section);
+  const detail = useContractDetail(api, id, role, 5000, section !== 'handover', tenantOverview);
   const currentContract = detail.data?.contract;
+  const simpleTenantDetail = tenantOverview && isTenantActiveContract(currentContract, role);
+  const [handoverRevision, setHandoverRevision] = useState(0);
+  const reload = detail.reload;
+  const refreshDetail = useCallback(() => {
+    reload();
+    setHandoverRevision((value) => value + 1);
+  }, [reload]);
   const staffDraft =
     role === 'Staff' && !!currentContract && isMainOnboardingDraft(currentContract);
   const completedFlow =
     currentContract?.status === 'Active' &&
     ['Main', 'Holding'].includes(currentContract.kind) &&
     ['overview', 'signing'].includes(section);
-  useWorkspaceHeaderRefresh(detail.reload, detail.loading, {
+  useWorkspaceHeaderRefresh(refreshDetail, detail.loading, {
     onBack: (staffDraft || completedFlow) && onComplete ? onComplete : onBack,
     title: tenantHandoverOnly
-      ? 'Bàn giao / Trả phòng'
+      ? 'Bàn giao / Chấm dứt hợp đồng'
       : handoverOnly
         ? 'Bàn giao phòng'
-        : detail.data?.contract.kind === 'Holding'
-          ? 'Hợp đồng giữ chỗ'
-          : 'Hợp đồng',
+        : simpleTenantDetail
+          ? 'Hợp đồng của tôi'
+          : detail.data?.contract.kind === 'Holding'
+            ? 'Hợp đồng giữ chỗ'
+            : 'Hợp đồng',
   });
   // Staff can prepare contracts but the signing-methods endpoint is scoped to
   // Owner/Tenant. Do not call it from Staff's handover or contract screens.
-  const signingMethods = useSigningMethods(api, role === 'Owner' || role === 'Tenant');
+  const signingMethods = useSigningMethods(
+    api,
+    role === 'Owner' || (role === 'Tenant' && !!currentContract && !simpleTenantDetail),
+  );
   const [selectedAction, setSelectedAction] = useState('');
   const [terminationRequested, setTerminationRequested] = useState(false);
-  const [consenting, setConsenting] = useState(false);
-  const consentLock = useRef(false);
   const [keys] = useState(() => mutationKeys(randomUUID));
   const [evidence, setEvidence] = useState<string[]>([]);
   const [evidenceText, setEvidenceText] = useState(''),
@@ -510,6 +527,13 @@ function LiveContractDetail({
     );
   if (!detail.data) return null;
   const { contract: c, moveOut: m, readiness: r, history } = detail.data;
+  if (simpleTenantDetail)
+    return (
+      <>
+        {!!detail.refreshError && <ContractNotice message={conciseMessage(detail.refreshError)} />}
+        <TenantActiveContract api={api} contract={c} refreshRevision={handoverRevision} />
+      </>
+    );
   // Task entry points render only the inspection workspace, never the
   // contract navigation or unrelated contract actions.
   if (handoverOnly) {
@@ -536,6 +560,7 @@ function LiveContractDetail({
           api={api}
           contract={c}
           role={role}
+          onBack={onBack}
           onUpdated={detail.reload}
           legacyFallback={
             ['Active', 'Terminated', 'Superseded'].includes(c.status) ? (
@@ -546,34 +571,15 @@ function LiveContractDetail({
       </>
     );
   }
+  const personalOnly =
+    !!m &&
+    ['personal_termination_scheduled', 'personal_termination_completed'].includes(m.pendingReason);
   const tenantAwaitingMoveOutApproval =
     role === 'Tenant' &&
     !!m &&
-    (['Requested', 'AwaitingConsent', 'Rejected'].includes(m.status) || !!m.isForced);
-  async function submitConsent(confirmed: boolean) {
-    if (
-      !m ||
-      !(confirmed ? m.canConfirm : m.canReject) ||
-      m.version === undefined ||
-      consentLock.current
-    )
-      return;
-    consentLock.current = true;
-    setConsenting(true);
-    const body = { confirmed, expectedVersion: m.version };
-    const scope = id + '/move-out/consent';
-    try {
-      await api.mutate(id, 'move-out/consent', body, keys.get(scope, body));
-      keys.confirmed(scope, body);
-      detail.reload();
-    } catch (error) {
-      showError(contractError(error));
-      detail.reload();
-    } finally {
-      consentLock.current = false;
-      setConsenting(false);
-    }
-  }
+    (['Requested', 'AwaitingConsent', 'Rejected'].includes(m.status) ||
+      personalOnly ||
+      !!m.isForced);
   if (isMainOnboardingDraft(c) && ['Owner', 'Staff'].includes(role))
     return (
       <MainDraftScreen
@@ -653,9 +659,12 @@ function LiveContractDetail({
       {!rental && c.isDevelopmentDemo && (
         <Text style={ui.red}>HỢP ĐỒNG DEMO · Dữ liệu minh họa, không dùng làm hợp đồng thật.</Text>
       )}
-      {!tenantHandoverOnly && !holding && !(role === 'Staff' && rental) && (
-        <Pill tone={c.status === 'Active' ? 'green' : 'amber'}>{text(c.status)}</Pill>
-      )}
+      {!tenantHandoverOnly &&
+        !holding &&
+        !(role === 'Staff' && rental) &&
+        !(role === 'Staff' && c.status === 'Converted') && (
+          <Pill tone={c.status === 'Active' ? 'green' : 'amber'}>{text(c.status)}</Pill>
+        )}
       {!!detail.refreshError && (
         <ContractNotice
           message={`Chưa cập nhật được trạng thái mới. Nội dung trước đó vẫn được giữ lại. ${conciseMessage(detail.refreshError)}`}
@@ -666,7 +675,7 @@ function LiveContractDetail({
           {(
             [
               ['handover', 'Bàn giao'],
-              ['lifecycle', 'Trả phòng'],
+              ['lifecycle', 'Chấm dứt hợp đồng'],
             ] as const
           ).map(([key, label]) => (
             <Button
@@ -979,40 +988,34 @@ function LiveContractDetail({
       {section === 'lifecycle' && !m && terminationRequested && (
         <Box>
           <Heading title="Đã gửi yêu cầu chấm dứt trước hạn" />
-          <Text>Yêu cầu cần đủ đồng thuận của các thành viên trước khi chủ trọ duyệt.</Text>
+          <Text>Yêu cầu của bạn đang chờ chủ trọ duyệt.</Text>
         </Box>
       )}
       {section === 'lifecycle' && !m && !terminationAction && !terminationRequested && (
         <Box>
-          <Heading title={tenantHandoverOnly ? 'Trả phòng' : 'Gia hạn & trả phòng'} />
+          <Heading title={tenantHandoverOnly ? 'Chấm dứt hợp đồng' : 'Gia hạn & trả phòng'} />
           <Text>
-            Chưa có yêu cầu trả phòng. Các thao tác khả dụng hiển thị theo trạng thái và quyền tài
-            khoản.
+            Chưa có yêu cầu chấm dứt hợp đồng. Các thao tác khả dụng hiển thị theo trạng thái và
+            quyền tài khoản.
           </Text>
         </Box>
       )}
       {section === 'lifecycle' && m && (
         <Box>
           <Heading
-            title={m.isForced ? 'Trả phòng bắt buộc' : 'Trả phòng'}
-            detail={text(m.status)}
+            title={m.isForced ? 'Trả phòng bắt buộc' : 'Chấm dứt hợp đồng'}
+            detail={
+              m.pendingReason === 'personal_termination_scheduled'
+                ? 'Đã duyệt · Chờ ngày chấm dứt'
+                : text(m.status)
+            }
           />
-          <Text>Ngày đề nghị: {displayContractDate(m.proposedDate)}</Text>
+          <Text>Ngày chấm dứt dự kiến: {displayContractDate(m.proposedDate)}</Text>
           {!!m.reason?.trim() && <Text>Lý do: {m.reason}</Text>}
-          {m.requiredConsents !== undefined && m.requiredConsents !== null && (
+          {m.pendingReason === 'personal_termination_scheduled' && (
             <Text>
-              Đã đồng thuận: {m.receivedConsents ?? 0}/{m.requiredConsents} thành viên
+              Hợp đồng sẽ tự chấm dứt vào ngày đã duyệt. Các hợp đồng khác trong phòng vẫn tiếp tục.
             </Text>
-          )}
-          {role === 'Tenant' && m.canConfirm && (
-            <Action disabled={consenting} onPress={() => void submitConsent(true)}>
-              Đồng ý trả phòng
-            </Action>
-          )}
-          {role === 'Tenant' && m.canReject && (
-            <Button disabled={consenting} onPress={() => void submitConsent(false)}>
-              Hủy đồng thuận trả phòng
-            </Button>
           )}
           {m.isForced && (
             <Text>Hồ sơ kiểm tra hiện trạng, không xác nhận quyết toán hoặc thanh toán.</Text>
@@ -1041,7 +1044,7 @@ function LiveContractDetail({
             ))}
         </Box>
       )}
-      {section === 'lifecycle' && role === 'Staff' && m?.status === 'Approved' && (
+      {section === 'lifecycle' && role === 'Staff' && m?.status === 'Approved' && !personalOnly && (
         <Box>
           <Heading
             title="Ảnh hiện trạng trả phòng"
@@ -1051,6 +1054,7 @@ function LiveContractDetail({
             Ảnh chỉ ghi nhận hiện trạng phòng và tài sản. Không chụp CCCD hoặc giấy tờ cá nhân.
           </Text>
           <Checkbox.Item
+            mode="android"
             label="Tôi đã kiểm tra ảnh không có giấy tờ cá nhân"
             status={uploadChecked ? 'checked' : 'unchecked'}
             onPress={() => setUploadChecked((v) => !v)}
@@ -1100,20 +1104,23 @@ function LiveContractDetail({
           </Text>
         </Box>
       )}
-      {section === 'lifecycle' && !tenantAwaitingMoveOutApproval && !!history.length && (
-        <Box>
-          <Heading title="Lịch sử xem xét quyết toán" />
-          {history.map((h) => (
-            <View key={h.id} style={ui.soft}>
-              <Text>
-                {formatInstant(h.reviewedAt)} · {h.settled ? 'Đã xác minh' : 'Còn chờ đối chiếu'}
-              </Text>
-              <Text>{h.decision}</Text>
-            </View>
-          ))}
-        </Box>
-      )}
-      {section === 'lifecycle' && m && !tenantAwaitingMoveOutApproval && (
+      {section === 'lifecycle' &&
+        !personalOnly &&
+        !tenantAwaitingMoveOutApproval &&
+        !!history.length && (
+          <Box>
+            <Heading title="Lịch sử xem xét quyết toán" />
+            {history.map((h) => (
+              <View key={h.id} style={ui.soft}>
+                <Text>
+                  {formatInstant(h.reviewedAt)} · {h.settled ? 'Đã xác minh' : 'Còn chờ đối chiếu'}
+                </Text>
+                <Text>{h.decision}</Text>
+              </View>
+            ))}
+          </Box>
+        )}
+      {section === 'lifecycle' && m && !personalOnly && !tenantAwaitingMoveOutApproval && (
         <ContractLifecyclePanel
           api={api}
           id={id}

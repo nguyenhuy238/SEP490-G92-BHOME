@@ -5,7 +5,12 @@ import {
   type TenantRefundPetitionInput,
   type TenantRefundPetitionSources,
 } from '../../../../packages/client-core/src/refunds';
-import { MobileApiError, type MobileApi } from '../lib/api';
+import {
+  isResponseRecord as object,
+  isResponseInstant as instant,
+  invalidResponse as invalid,
+  type MobileApi,
+} from '../lib/api';
 
 export const tenantRefundRequestRoot = '/api/v1/tenant/refund-requests';
 
@@ -14,17 +19,10 @@ export type TenantRefundRequestInput = TenantRefundPetitionInput;
 export type TenantRefundRequestSources = TenantRefundPetitionSources;
 
 const guidPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
-const object = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value);
-const instant = (value: unknown) => typeof value === 'string' && Number.isFinite(Date.parse(value));
 const optionalInstant = (value: unknown) => value === null || instant(value);
 const optionalText = (value: unknown) => value === null || typeof value === 'string';
 const optionalId = (value: unknown) =>
   value === null || (typeof value === 'string' && guidPattern.test(value));
-
-function invalid(): never {
-  throw new MobileApiError(502, 'invalid_response');
-}
 
 export function refundRequestFormError(value: TenantRefundRequestInput): string {
   if (!/^[1-9]\d*$/.test(value.amount)) return 'Nhập số tiền hoàn lớn hơn 0, theo đơn vị VND.';
@@ -37,6 +35,12 @@ export function refundRequestFormError(value: TenantRefundRequestInput): string 
     (value.moveOutProposalId && (!value.sourceContractId || value.sourcePaymentId))
   )
     return 'Yêu cầu hoàn cọc trả phòng phải gắn với đề xuất và đúng hợp đồng.';
+  if (!value.recipientBankName?.trim() || value.recipientBankName.trim().length > 150)
+    return 'Nhập tên ngân hàng nhận tiền.';
+  if (!value.recipientAccountHolder?.trim() || value.recipientAccountHolder.trim().length > 150)
+    return 'Nhập tên chủ tài khoản nhận tiền.';
+  if (!/^\d{1,34}$/.test(value.recipientAccountNumber?.trim() ?? ''))
+    return 'Nhập số tài khoản nhận tiền hợp lệ.';
   return '';
 }
 
@@ -83,6 +87,9 @@ export function parseTenantRefundRequest(value: unknown): TenantRefundRequest {
     !optionalId(value.sourcePaymentId) ||
     !optionalId(value.sourceContractId) ||
     (value.moveOutProposalId !== undefined && !optionalId(value.moveOutProposalId)) ||
+    (value.recipientBankName !== undefined && !optionalText(value.recipientBankName)) ||
+    (value.recipientAccountNumber !== undefined && !optionalText(value.recipientAccountNumber)) ||
+    (value.recipientAccountHolder !== undefined && !optionalText(value.recipientAccountHolder)) ||
     !instant(value.createdAt) ||
     !optionalInstant(value.decidedAt) ||
     !optionalInstant(value.executedAt) ||
@@ -103,6 +110,15 @@ export function parseTenantRefundRequest(value: unknown): TenantRefundRequest {
     sourcePaymentId: value.sourcePaymentId as string | null,
     sourceContractId: value.sourceContractId as string | null,
     moveOutProposalId: (value.moveOutProposalId ?? null) as string | null,
+    ...(value.recipientBankName !== undefined
+      ? { recipientBankName: value.recipientBankName as string | null }
+      : {}),
+    ...(value.recipientAccountNumber !== undefined
+      ? { recipientAccountNumber: value.recipientAccountNumber as string | null }
+      : {}),
+    ...(value.recipientAccountHolder !== undefined
+      ? { recipientAccountHolder: value.recipientAccountHolder as string | null }
+      : {}),
     createdAt: value.createdAt as string,
     decidedAt: value.decidedAt as string | null,
     decisionReason: value.decisionReason as string | null,
@@ -155,7 +171,13 @@ export async function createTenantRefundRequest(
   const error = refundRequestFormError(input);
   if (error) throw new Error(error);
   const response: unknown = await refundPetitionClient(api.request.bind(api)).create(
-    { ...input, reason: input.reason.trim() },
+    {
+      ...input,
+      reason: input.reason.trim(),
+      recipientBankName: input.recipientBankName.trim(),
+      recipientAccountNumber: input.recipientAccountNumber.trim(),
+      recipientAccountHolder: input.recipientAccountHolder.trim(),
+    },
     idempotencyKey,
   );
   return parseTenantRefundRequest(response);

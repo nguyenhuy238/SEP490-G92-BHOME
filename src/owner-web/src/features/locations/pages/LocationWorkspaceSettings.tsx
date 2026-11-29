@@ -1,6 +1,6 @@
 import { TextField, ValidatedForm } from '../../../components/common/ValidatedForm';
 import { useState } from 'react';
-import { LocationBillingSchedule } from '../../invoices/LocationBillingSchedule';
+import { LocationBillingSchedule } from '../../invoices/components/LocationBillingSchedule';
 import { LocationLegalRecords } from '../components/LocationLegalRecords';
 import {
   contactPhoneError,
@@ -446,7 +446,7 @@ export function LocationWorkspaceSettings({ location }: { location: LocationConf
         </Box>
       )}
       {canManage && (
-        <Box sx={{ gridColumn: '1 / -1', width: '100%', maxWidth: 960 }}>
+        <Box sx={{ gridColumn: '1 / -1', width: '100%', maxWidth: 640 }}>
           <LocationBillingSchedule
             key={location.id}
             location={location.id}

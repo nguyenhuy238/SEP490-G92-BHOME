@@ -49,6 +49,10 @@ it('previews and downloads a completed refund receipt with the private authorize
     value: () => ({ arrayBuffer: async () => signature.buffer }),
   });
   request.mockImplementation(async (path, _init, type) => {
+    if (path === '/api/v1/refund-requests/refund/evidence?variant=preview') {
+      expect(type).toBe('blob');
+      return new Blob([new Uint8Array([255, 216, 255, 217])], { type: 'image/jpeg' });
+    }
     if (path === '/api/v1/refund-requests/refund/evidence') {
       expect(type).toBe('blob');
       return png;
@@ -63,24 +67,34 @@ it('previews and downloads a completed refund receipt with the private authorize
   try {
     mount();
     const preview = await screen.findByRole('button', { name: 'Xem Chứng từ hoàn tiền' });
-    expect(request.mock.calls.some(([path]) => String(path).endsWith('/evidence'))).toBe(false);
+    expect(
+      request.mock.calls.some(([path]) =>
+        String(path).startsWith('/api/v1/refund-requests/refund/evidence'),
+      ),
+    ).toBe(false);
     fireEvent.click(preview);
     await screen.findByRole('dialog', { name: 'Xem Chứng từ hoàn tiền' });
     await screen.findByRole('img', { name: 'Chứng từ hoàn tiền' });
+    expect(request).toHaveBeenCalledWith(
+      '/api/v1/refund-requests/refund/evidence?variant=preview',
+      { signal: expect.any(AbortSignal) },
+      'blob',
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));
     await vi.waitFor(() => expect(revokeUrl).toHaveBeenCalledWith('blob:private-refund'));
     fireEvent.click(await screen.findByRole('button', { name: 'Tải xuống Chứng từ hoàn tiền' }));
     await vi.waitFor(() => expect(click).toHaveBeenCalledTimes(1));
     expect(
       request.mock.calls.filter(([path]) => path === '/api/v1/refund-requests/refund/evidence'),
-    ).toHaveLength(2);
+    ).toHaveLength(1);
+    expect(createUrl).toHaveBeenLastCalledWith(png);
   } finally {
     click.mockRestore();
   }
 });
 it('does not expose a refund preview when the evidence endpoint denies access', async () => {
   request.mockImplementation(async (path) => {
-    if (path === '/api/v1/refund-requests/refund/evidence') throw { status: 403 };
+    if (path === '/api/v1/refund-requests/refund/evidence?variant=preview') throw { status: 403 };
     return { ...source, requests: [{ ...row, status: 'COMPLETED' }] };
   });
   const createUrl = vi.fn();
@@ -90,6 +104,14 @@ it('does not expose a refund preview when the evidence endpoint denies access', 
   expect(await screen.findByText('Chỉ Owner được xử lý hoàn tiền.')).toBeInTheDocument();
   expect(createUrl).not.toHaveBeenCalled();
   expect(screen.queryByRole('img')).not.toBeInTheDocument();
+  expect(request).toHaveBeenCalledWith(
+    '/api/v1/refund-requests/refund/evidence?variant=preview',
+    { signal: expect.any(AbortSignal) },
+    'blob',
+  );
+  expect(
+    request.mock.calls.some(([path]) => path === '/api/v1/refund-requests/refund/evidence'),
+  ).toBe(false);
 });
 it('uses the agreed Security Deposit recipient, requires Owner consent, and resets consent/key when obligations change', async () => {
   let current = {

@@ -1,3 +1,4 @@
+vi.mock('expo-file-system', () => ({ Directory: class {}, File: class {}, Paths: {} }));
 // @vitest-environment jsdom
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -55,12 +56,15 @@ vi.mock('../features/workspace/WorkspaceProvider', () => ({
   useWorkspace: () => ({ go: state.go }),
 }));
 vi.mock('../features/incidents/TenantIncidentStyle', () => ({ reportUi: {} }));
-vi.mock('../lib/SessionProvider', () => ({
-  useSession: () => ({
-    session: { userId: 'tenant-user', roles: [state.role] },
-    api: { request: state.send },
-  }),
-}));
+vi.mock('../lib/SessionProvider', () => {
+  const api = { request: state.send };
+  return {
+    useSession: () => ({
+      session: { userId: 'tenant-user', roles: [state.role] },
+      api,
+    }),
+  };
+});
 vi.mock('../lib/randomUUID', () => ({ randomUUID: () => 'dddd0000-0000-4000-8000-000000000004' }));
 vi.mock('expo-router', () => ({
   useFocusEffect: () => undefined,
@@ -111,6 +115,7 @@ vi.mock('../features/workspace/useWorkspaceQuery', () => ({
   },
 }));
 vi.mock('react-native', () => ({
+  Platform: { OS: 'web' },
   View: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   Image: ({ accessibilityLabel }: { accessibilityLabel: string }) => (
     <div role="img" aria-label={accessibilityLabel} />
@@ -230,10 +235,12 @@ vi.mock('../components/WorkspaceQueryState', () => ({
 import {
   TenantRefundRequestsScreen,
   TenantRefundHistoryScreen,
-} from '../screens/TenantRefundRequestsScreen';
+} from '../features/tenant/billing/TenantRefundRequestsScreen';
 
 beforeEach(() => {
   vi.clearAllMocks();
+  URL.createObjectURL = vi.fn(() => 'blob:private-refund');
+  URL.revokeObjectURL = vi.fn();
   state.route = {};
   Object.assign(state, {
     role: 'Tenant',
@@ -249,6 +256,24 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+const recipient = {
+  recipientBankName: 'Test Bank',
+  recipientAccountNumber: '000123456',
+  recipientAccountHolder: 'Test Recipient',
+};
+
+function fillRecipient() {
+  fireEvent.change(screen.getByRole('textbox', { name: 'Ngân hàng nhận tiền *' }), {
+    target: { value: recipient.recipientBankName },
+  });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Số tài khoản người nhận *' }), {
+    target: { value: recipient.recipientAccountNumber },
+  });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Tên chủ tài khoản *' }), {
+    target: { value: recipient.recipientAccountHolder },
+  });
+}
+
 function api(value: unknown) {
   return { request: vi.fn().mockResolvedValue(value) } as unknown as MobileApi;
 }
@@ -256,6 +281,7 @@ function api(value: unknown) {
 it('validates money, reason, IDs and allows two optional source associations', () => {
   expect(
     refundRequestFormError({
+      ...recipient,
       amount: '0',
       reason: 'Thừa tiền',
       sourcePaymentId: null,
@@ -264,6 +290,7 @@ it('validates money, reason, IDs and allows two optional source associations', (
   ).toMatch(/lớn hơn 0/);
   expect(
     refundRequestFormError({
+      ...recipient,
       amount: '50',
       reason: ' ',
       sourcePaymentId: null,
@@ -272,6 +299,7 @@ it('validates money, reason, IDs and allows two optional source associations', (
   ).toMatch(/lý do/);
   expect(
     refundRequestFormError({
+      ...recipient,
       amount: '50',
       reason: 'Thừa tiền',
       sourcePaymentId: paymentId,
@@ -280,6 +308,7 @@ it('validates money, reason, IDs and allows two optional source associations', (
   ).toBe('');
   expect(
     refundRequestFormError({
+      ...recipient,
       amount: '120000',
       reason: 'Hoàn cọc trả phòng',
       moveOutProposalId: 'not-a-guid',
@@ -294,6 +323,7 @@ it('MoneyTextInput normalizes displayed VND grouping into accepted integer digit
   expect(formatMoneyInput(raw!)).toBe('1.234.567');
   expect(
     refundRequestFormError({
+      ...recipient,
       amount: raw!,
       reason: 'Hoàn tiền thừa',
       sourcePaymentId: null,
@@ -338,7 +368,13 @@ it('sends a Tenant-owned independent request with a stable idempotency key', asy
   const client = api(row);
   const result = await createTenantRefundRequest(
     client,
-    { amount: '50000', reason: ' Hoàn khoản thừa ', sourcePaymentId: null, sourceContractId: null },
+    {
+      ...recipient,
+      amount: '50000',
+      reason: ' Hoàn khoản thừa ',
+      sourcePaymentId: null,
+      sourceContractId: null,
+    },
     'dddd0000-0000-4000-8000-000000000004',
   );
   expect(result.id).toBe(refundId);
@@ -346,6 +382,7 @@ it('sends a Tenant-owned independent request with a stable idempotency key', asy
     method: 'POST',
     headers: { 'Idempotency-Key': 'dddd0000-0000-4000-8000-000000000004' },
     body: JSON.stringify({
+      ...recipient,
       amount: '50000',
       reason: 'Hoàn khoản thừa',
       sourcePaymentId: null,
@@ -406,8 +443,8 @@ it('opens the form directly without history and sends an independent request', a
   fireEvent.change(screen.getByRole('textbox', { name: 'Lý do yêu cầu *' }), {
     target: { value: 'Tôi chuyển dư tiền tháng này' },
   });
-  fireEvent.click(screen.getByRole('button', { name: /Tôi xác nhận số tiền/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu đến Owner' }));
+  fillRecipient();
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu hoàn tiền' }));
   await waitFor(() =>
     expect(state.send).toHaveBeenCalledWith(
       '/api/v1/tenant/refund-requests',
@@ -415,7 +452,12 @@ it('opens the form directly without history and sends an independent request', a
     ),
   );
   const body = JSON.parse(state.send.mock.calls[0][1].body);
-  expect(body).toMatchObject({ amount: '70000', sourcePaymentId: null, sourceContractId: null });
+  expect(body).toMatchObject({
+    ...recipient,
+    amount: '70000',
+    sourcePaymentId: null,
+    sourceContractId: null,
+  });
   expect(screen.getByText(/Đã gửi yêu cầu/)).toBeTruthy();
 });
 
@@ -433,8 +475,8 @@ it('opens a prefilled move-out refund request and links it to the Tenant contrac
     (screen.getByRole('combobox', { name: 'Hợp đồng liên quan (tùy chọn)' }) as HTMLSelectElement)
       .value,
   ).toBe(contractId);
-  fireEvent.click(screen.getByRole('button', { name: /Tôi xác nhận số tiền/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu đến Owner' }));
+  fillRecipient();
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu hoàn tiền' }));
   await waitFor(() => expect(state.send).toHaveBeenCalledOnce());
   const body = JSON.parse(state.send.mock.calls[0][1].body);
   expect(body).toMatchObject({
@@ -454,14 +496,14 @@ it('links payment and contract from Tenant-authorized choices', async () => {
   fireEvent.change(screen.getByRole('textbox', { name: 'Lý do yêu cầu *' }), {
     target: { value: 'Tôi chuyển thừa tiền phòng' },
   });
-  fireEvent.click(screen.getByRole('button', { name: /Tôi xác nhận số tiền/ }));
+  fillRecipient();
   fireEvent.change(screen.getByRole('combobox', { name: 'Giao dịch liên quan (tùy chọn)' }), {
     target: { value: paymentId },
   });
   fireEvent.change(screen.getByRole('combobox', { name: 'Hợp đồng liên quan (tùy chọn)' }), {
     target: { value: contractId },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu đến Owner' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu hoàn tiền' }));
   await waitFor(() => expect(state.send).toHaveBeenCalledOnce());
   expect(JSON.parse(state.send.mock.calls[0][1].body)).toMatchObject({
     sourcePaymentId: paymentId,
@@ -469,13 +511,31 @@ it('links payment and contract from Tenant-authorized choices', async () => {
   });
 });
 
-it('requires confirmation and rejects empty form before hitting the server', () => {
+it('rejects empty form without requiring a confirmation checkbox', () => {
   render(<TenantRefundRequestsScreen />);
-  fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu đến Owner' }));
-  expect(screen.getByText(/Xác nhận số tiền và lý do/)).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: /Tôi xác nhận số tiền/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu đến Owner' }));
+  expect(screen.queryByRole('button', { name: /Tôi xác nhận số tiền/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu hoàn tiền' }));
   expect(screen.getByText(/Nhập số tiền hoàn lớn hơn 0/)).toBeTruthy();
+  expect(state.send).not.toHaveBeenCalled();
+});
+
+it('requires bank recipient details without submitting invalid account numbers', () => {
+  render(<TenantRefundRequestsScreen />);
+  fireEvent.change(screen.getByRole('textbox', { name: 'Số tiền yêu cầu hoàn (VND)' }), {
+    target: { value: '50000' },
+  });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Lý do yêu cầu *' }), {
+    target: { value: 'Chuyển khoản thừa' },
+  });
+  const submit = screen.getByRole('button', { name: 'Gửi yêu cầu hoàn tiền' });
+  fireEvent.click(submit);
+  expect(screen.getByText('Nhập tên ngân hàng nhận tiền.')).toBeTruthy();
+  fillRecipient();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Số tài khoản người nhận *' }), {
+    target: { value: '123ABC' },
+  });
+  fireEvent.click(submit);
+  expect(screen.getByText('Nhập số tài khoản nhận tiền hợp lệ.')).toBeTruthy();
   expect(state.send).not.toHaveBeenCalled();
 });
 
@@ -494,8 +554,8 @@ it('locks the submit button against double creation until the response arrives',
   fireEvent.change(screen.getByRole('textbox', { name: 'Lý do yêu cầu *' }), {
     target: { value: 'Chuyển khoản thừa' },
   });
-  fireEvent.click(screen.getByRole('button', { name: /Tôi xác nhận số tiền/ }));
-  const submit = screen.getByRole('button', { name: 'Gửi yêu cầu đến Owner' });
+  fillRecipient();
+  const submit = screen.getByRole('button', { name: 'Gửi yêu cầu hoàn tiền' });
   fireEvent.click(submit);
   fireEvent.click(submit);
   expect(state.send).toHaveBeenCalledOnce();
@@ -513,17 +573,17 @@ it('does not fetch requests or show the form for Staff and Owner', () => {
 
 it('only loads a Completed proof through an authenticated request', async () => {
   state.proof = true;
-  state.send.mockResolvedValue(Uint8Array.from([137, 80, 78, 71, 4, 2, 1, 0]));
+  state.send.mockResolvedValue(Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]));
   render(<TenantRefundHistoryScreen />);
   fireEvent.click(screen.getByRole('button', { name: 'Xem chứng từ chuyển khoản' }));
   await waitFor(() =>
     expect(state.send).toHaveBeenCalledWith(
-      `/api/v1/tenant/refund-requests/${refundId}/evidence`,
+      `/api/v1/tenant/refund-requests/${refundId}/evidence?variant=preview`,
       expect.any(Object),
       'bytes',
     ),
   );
-  expect(screen.getByRole('img', { name: 'Chứng từ hoàn tiền Owner gửi' })).toBeTruthy();
+  expect(await screen.findByRole('img', { name: 'Chứng từ hoàn tiền Owner gửi' })).toBeTruthy();
 });
 
 it('does not show proof before Owner execution is completed', () => {

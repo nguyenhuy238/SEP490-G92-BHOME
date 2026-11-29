@@ -1,3 +1,4 @@
+import { imageVariantPath, type ImageVariant } from './privateImagePool';
 // D011/D012 REST contract. Amounts remain decimal strings throughout the clients.
 import {
   ApiError,
@@ -29,6 +30,7 @@ export interface HoldingCustomerView {
 }
 export interface ContractSummary {
   representativeName?: string | null;
+  representativeCitizenNumber?: string | null;
   holdingCustomer?: HoldingCustomerView | null;
   onboardingDraft?: boolean;
   id: string;
@@ -91,6 +93,7 @@ export interface ContractView {
   roomNumber?: string;
   locationName?: string;
   occupants?: { id: string; label: string; representative: boolean }[] | null;
+  roomOccupants?: { id: string; label: string }[] | null;
   holdingExpiresAt?: string | null;
   approvedAt?: string | null;
   priceLockedAt?: string | null;
@@ -131,7 +134,11 @@ export interface ContractConfiguration {
 }
 export interface Preparation {
   locations: NamedOption[];
-  rooms: (NamedOption & { locationId: string; status: string })[];
+  rooms: (NamedOption & {
+    locationId: string;
+    status: string;
+    ownerInventoryConfirmed?: boolean | null;
+  })[];
   residents: (NamedOption & {
     roomId: string;
     tenantUserId: string | null;
@@ -673,7 +680,7 @@ export interface MoveOutProposalPreview {
   existingOutstanding: string;
   automaticCharges?: MoveOutAutomaticCharge[] | null;
   forced?: boolean;
-  status: 'None' | 'PendingTenant' | 'Accepted' | 'Disputed' | 'Outdated';
+  status: 'None' | 'PendingTenant' | 'Accepted' | 'Disputed' | 'Outdated' | 'Issued';
   latestProposal: {
     id: string;
     items: MoveOutProposalCharge[];
@@ -685,6 +692,7 @@ export interface MoveOutProposalPreview {
     signedBalance: string;
     note: string | null;
     tenantFeedback?: MoveOutProposalFeedback | null;
+    issuedSettlement?: MoveOutProposalSettlement | null;
   } | null;
   items: {
     kind: string;
@@ -789,7 +797,6 @@ export type ContractRequest = <T>(
   responseType?: 'json' | 'blob' | 'bytes',
 ) => Promise<T>;
 const root = '/api/v1/contracts';
-const certificates = '/api/v1/digital-signing/certificates';
 export function contractClient(request: ContractRequest) {
   const holdingRoomReadiness = (id: string, signal?: AbortSignal, effectiveOn?: string) =>
     request<{
@@ -1019,9 +1026,10 @@ export function contractClient(request: ContractRequest) {
       signal?: AbortSignal,
       kind = '',
       pageSize = 20,
+      search = '',
     ) => {
       const result = await request<ContractPage>(
-        `${root}?${new URLSearchParams({ page: String(page), pageSize: String(pageSize), ...(status ? { status } : {}), ...(locationId ? { locationId } : {}), ...(kind ? { kind } : {}) })}`,
+        `${root}?${new URLSearchParams({ page: String(page), pageSize: String(pageSize), ...(status ? { status } : {}), ...(locationId ? { locationId } : {}), ...(kind ? { kind } : {}), ...(search.trim() ? { search: search.trim() } : {}) })}`,
         { signal },
       );
       if (
@@ -1070,9 +1078,15 @@ export function contractClient(request: ContractRequest) {
       request<AssetChange[]>(`${root}/${id}/asset-changes`, { signal }),
     assetChangePreparation: (id: string, signal?: AbortSignal) =>
       request<AssetChangePreparation>(`${root}/${id}/asset-changes/preparation`, { signal }),
-    assetChangeEvidence: (id: string, eventId: string, evidenceId: string, signal?: AbortSignal) =>
+    assetChangeEvidence: (
+      id: string,
+      eventId: string,
+      evidenceId: string,
+      signal?: AbortSignal,
+      variant?: ImageVariant,
+    ) =>
       request<Blob>(
-        `${root}/${id}/asset-changes/${eventId}/evidence/${evidenceId}`,
+        imageVariantPath(`${root}/${id}/asset-changes/${eventId}/evidence/${evidenceId}`, variant),
         { signal },
         'blob',
       ),
@@ -1081,40 +1095,87 @@ export function contractClient(request: ContractRequest) {
       eventId: string,
       evidenceId: string,
       signal?: AbortSignal,
+      variant?: ImageVariant,
     ) =>
       request<Uint8Array>(
-        `${root}/${id}/asset-changes/${eventId}/evidence/${evidenceId}`,
+        imageVariantPath(`${root}/${id}/asset-changes/${eventId}/evidence/${evidenceId}`, variant),
         { signal },
         'bytes',
       ),
-    handoverEvidence: (id: string, fileId: string, signal?: AbortSignal) =>
-      request<Blob>(root + '/' + id + '/handover/evidence/' + fileId, { signal }, 'blob'),
-    handoverEvidenceBytes: (id: string, fileId: string, signal?: AbortSignal) =>
-      request<Uint8Array>(root + '/' + id + '/handover/evidence/' + fileId, { signal }, 'bytes'),
-    handoverMeterEvidence: (id: string, readingId: string, signal?: AbortSignal) =>
-      request<Blob>(root + '/' + id + '/handover/meter-evidence/' + readingId, { signal }, 'blob'),
+    handoverEvidence: (id: string, fileId: string, signal?: AbortSignal, variant?: ImageVariant) =>
+      request<Blob>(
+        imageVariantPath(root + '/' + id + '/handover/evidence/' + fileId, variant),
+        { signal },
+        'blob',
+      ),
+    handoverEvidenceBytes: (
+      id: string,
+      fileId: string,
+      signal?: AbortSignal,
+      variant?: ImageVariant,
+    ) =>
+      request<Uint8Array>(
+        imageVariantPath(root + '/' + id + '/handover/evidence/' + fileId, variant),
+        { signal },
+        'bytes',
+      ),
+    handoverMeterEvidence: (
+      id: string,
+      readingId: string,
+      signal?: AbortSignal,
+      variant?: ImageVariant,
+    ) =>
+      request<Blob>(
+        imageVariantPath(root + '/' + id + '/handover/meter-evidence/' + readingId, variant),
+        { signal },
+        'blob',
+      ),
     /** Final reading evidence is authorized against this contract, including Tenant access. */
-    moveOutMeterEvidence: (id: string, readingId: string, signal?: AbortSignal) =>
+    moveOutMeterEvidence: (
+      id: string,
+      readingId: string,
+      signal?: AbortSignal,
+      variant?: ImageVariant,
+    ) =>
       request<Blob>(
-        `${root}/${encodeURIComponent(id)}/move-out/meter-evidence/${encodeURIComponent(readingId)}`,
+        imageVariantPath(
+          `${root}/${encodeURIComponent(id)}/move-out/meter-evidence/${encodeURIComponent(readingId)}`,
+          variant,
+        ),
         { signal },
         'blob',
       ),
-    moveOutMeterEvidenceBytes: (id: string, readingId: string, signal?: AbortSignal) =>
+    moveOutMeterEvidenceBytes: (
+      id: string,
+      readingId: string,
+      signal?: AbortSignal,
+      variant?: ImageVariant,
+    ) =>
       request<Uint8Array>(
-        `${root}/${encodeURIComponent(id)}/move-out/meter-evidence/${encodeURIComponent(readingId)}`,
+        imageVariantPath(
+          `${root}/${encodeURIComponent(id)}/move-out/meter-evidence/${encodeURIComponent(readingId)}`,
+          variant,
+        ),
         { signal },
         'bytes',
       ),
-    readingEvidence: (readingId: string, signal?: AbortSignal) =>
+    readingEvidence: (readingId: string, signal?: AbortSignal, variant?: ImageVariant) =>
       request<Blob>(
-        `/api/v1/capture/readings/${encodeURIComponent(readingId)}/evidence`,
+        imageVariantPath(
+          `/api/v1/capture/readings/${encodeURIComponent(readingId)}/evidence`,
+          variant,
+        ),
         { signal },
         'blob',
       ),
-    handoverMeterEvidenceBytes: (id: string, readingId: string, signal?: AbortSignal) =>
+    handoverMeterEvidenceBytes: (
+      id: string,
+      readingId: string,
+      signal?: AbortSignal,
+      variant?: ImageVariant,
+    ) =>
       request<Uint8Array>(
-        root + '/' + id + '/handover/meter-evidence/' + readingId,
+        imageVariantPath(root + '/' + id + '/handover/meter-evidence/' + readingId, variant),
         { signal },
         'bytes',
       ),
@@ -1163,17 +1224,6 @@ export function contractClient(request: ContractRequest) {
       request<TerminationReview>(`${root}/${guid(id)}/move-out/review`, { signal }),
     history: (id: string, signal?: AbortSignal) =>
       request<SettlementReview[]>(`${root}/${id}/move-out/settlement-history`, { signal }),
-    certificates: (signal?: AbortSignal) => request<Certificate[]>(certificates, { signal }),
-    declareCertificate: (providerUserId: string, serialNumber: string) =>
-      request<Certificate>(certificates, {
-        method: 'POST',
-        body: JSON.stringify({ providerUserId, serialNumber: serialNumber || null }),
-      }),
-    lockCertificate: (id: string, locked: boolean) =>
-      request<void>(`${certificates}/${guid(id)}/lock`, {
-        method: 'POST',
-        body: JSON.stringify({ locked }),
-      }),
     locations: (signal?: AbortSignal) =>
       request<NamedOption[]>('/api/v1/capture/locations', { signal }),
     rooms: (locationId: string, signal?: AbortSignal) =>
@@ -1207,9 +1257,9 @@ export function contractClient(request: ContractRequest) {
         { signal, headers: { Accept: 'application/pdf' } },
         'blob',
       ),
-    evidence: (id: string, evidenceId: string, signal?: AbortSignal) =>
+    evidence: (id: string, evidenceId: string, signal?: AbortSignal, variant?: ImageVariant) =>
       request<Blob>(
-        `${root}/${id}/move-out/evidence/${evidenceId}`,
+        imageVariantPath(`${root}/${id}/move-out/evidence/${evidenceId}`, variant),
         { signal, headers: { Accept: 'application/octet-stream' } },
         'blob',
       ),
@@ -1219,9 +1269,9 @@ export function contractClient(request: ContractRequest) {
         { signal, headers: { Accept: 'application/pdf' } },
         'bytes',
       ),
-    evidenceBytes: (id: string, evidenceId: string, signal?: AbortSignal) =>
+    evidenceBytes: (id: string, evidenceId: string, signal?: AbortSignal, variant?: ImageVariant) =>
       request<Uint8Array>(
-        `${root}/${id}/move-out/evidence/${evidenceId}`,
+        imageVariantPath(`${root}/${id}/move-out/evidence/${evidenceId}`, variant),
         { signal, headers: { Accept: 'application/octet-stream' } },
         'bytes',
       ),
@@ -1384,7 +1434,10 @@ export const labels: Record<string, string> = {
   Failed: 'Ký thất bại',
   ManualReview: 'Cần kiểm tra tại nhà cung cấp',
   Requested: 'Chờ Owner duyệt',
-  AwaitingConsent: 'Chờ các thành viên đồng thuận',
+  AwaitingConsent: 'Yêu cầu cũ chưa duyệt',
+  personal_termination_requested: 'Chờ chủ trọ duyệt chấm dứt hợp đồng',
+  personal_termination_scheduled: 'Đã duyệt · Chờ ngày chấm dứt',
+  personal_termination_completed: 'Đã chấm dứt hợp đồng cá nhân',
   move_out_waiting_members: 'Chờ tất cả thành viên đồng thuận',
   move_out_member_rejected: 'Có thành viên từ chối yêu cầu trả phòng',
   forced_move_out_inspection: 'Chờ kiểm tra trả phòng bắt buộc',
@@ -1394,12 +1447,12 @@ export const labels: Record<string, string> = {
     'Ngày nghiệp vụ hiện tại chưa tới ngày bắt đầu cư trú. Hãy kiểm tra ngày trên Demo Clock hoặc liên hệ chủ trọ.',
   move_out_roster_unavailable:
     'Không tìm thấy đầy đủ thành viên đang cư trú theo ngày nghiệp vụ. Hãy kiểm tra ngày và hồ sơ cư trú.',
-  move_out_already_requested: 'Phòng đã có yêu cầu trả phòng đang xử lý.',
+  move_out_already_requested: 'Hợp đồng đã có yêu cầu chấm dứt đang xử lý.',
   invalid_move_out_date:
-    'Ngày dự kiến trả phòng phải không trước ngày nghiệp vụ và nằm trong thời hạn của các hợp đồng liên quan.',
+    'Ngày chấm dứt phải nằm trong thời hạn hợp đồng và đáp ứng thời gian báo trước.',
   move_out_members_changed: 'Danh sách thành viên đã thay đổi. Cần tạo lại yêu cầu.',
   move_out_consent_required: 'Chưa đủ đồng thuận của các thành viên.',
-  Approved: 'Đã duyệt trả phòng',
+  Approved: 'Đã duyệt',
   Inspected: 'Đã kiểm tra',
   PendingSettlement: 'Chờ quyết toán',
   Settled: 'Đã xác minh quyết toán',
@@ -1408,6 +1461,11 @@ export const labels: Record<string, string> = {
   location_not_active: 'Location chưa hoạt động.',
   room_not_available: 'Phòng chưa sẵn sàng.',
   signed_terms_changed: 'Nội dung hợp đồng không khớp bản đã đưa đi ký.',
+  legacy_demo_snapshot_integrity_failed:
+    'Không thể xuất PDF thử nghiệm vì bản chụp hợp đồng đã lưu không khớp mã kiểm tra. Vui lòng liên hệ chủ trọ.',
+  signed_document_not_available: 'Chưa có PDF hợp đồng đã ký để tải xuống.',
+  signing_evidence_integrity_failed: 'Tài liệu ký không vượt qua kiểm tra tính toàn vẹn.',
+  sandbox_signing_not_available: 'Tài liệu thử nghiệm không khả dụng trong môi trường này.',
   contract_template_not_configured:
     'Chưa có mẫu PDF hợp đồng được phê duyệt. Liên hệ Owner để hoàn tất cấu hình trước khi ký.',
   contract_template_not_approved: 'Mẫu PDF hợp đồng chưa được phê duyệt cho môi trường này.',
@@ -1691,8 +1749,7 @@ const proposedFields: ActionField[] = [
   { name: 'reason', label: 'Lý do', type: 'multiline', max: 2000 },
 ];
 /**
- * signingMethods: what GET /contracts/signing-methods offers. When given, the certificate request ('Yêu cầu ký MySign')
- * appears only if VIETTEL_MYSIGN (or the Development simulation) is offered; OTP and UPLOAD_PROOF have their own panel.
+ * Signing methods offered by the server; only simulation uses the generic signing action.
  */
 export function contractActions(
   c: ContractView,
@@ -1711,8 +1768,7 @@ export function contractActions(
   const mine = c.signatures.filter((s) => s.signerUserId === actorId);
   const open = c.signatures.some((s) => !['Signed', 'Simulated', 'Failed'].includes(s.status));
   const certificateSigning =
-    !signingMethods ||
-    signingMethods.includes(c.isDevelopmentDemo ? 'SIMULATED' : 'VIETTEL_MYSIGN');
+    c.isDevelopmentDemo && (!signingMethods || signingMethods.includes('SIMULATED'));
   // Polling and reference recovery only exist for remote (certificate) signing.
   const remote = mine.filter(
     (s) => !s.method || ['VIETTEL_MYSIGN', 'SIMULATED'].includes(s.method),
@@ -1726,18 +1782,7 @@ export function contractActions(
     !open &&
     certificateSigning
   )
-    result.push(
-      action(
-        'signing',
-        c.isDevelopmentDemo ? 'Mô phỏng ký' : 'Yêu cầu ký MySign',
-        c.isDevelopmentDemo
-          ? []
-          : [{ name: 'certificateId', label: 'Chứng thư của bạn', type: 'certificate' }],
-        c.isDevelopmentDemo
-          ? ''
-          : 'Hãy đọc kỹ điều khoản. Xác nhận ký trên ứng dụng của nhà cung cấp. Gửi yêu cầu chưa đồng nghĩa đã ký hoặc kích hoạt.',
-      ),
-    );
+    result.push(action('signing', 'Mô phỏng ký', [], ''));
   if (signer && remote.some((s) => s.status === 'Pending'))
     result.push(action('signing/sync', 'Kiểm tra kết quả ký'));
   if (signer && remote.some((s) => ['Dispatching', 'ManualReview'].includes(s.status)))
@@ -1840,13 +1885,13 @@ export function contractActions(
         'Hủy bản gia hạn đang chờ; giữ nguyên hợp đồng gốc và lịch sử.',
       ),
     );
-  if (active && (!m || m.status === 'Rejected') && tenant)
+  if (active && (!m || ['Rejected', 'AwaitingConsent'].includes(m.status)) && tenant)
     result.push(
       action(
         'termination-requests',
         'Yêu cầu chấm dứt trước hạn',
         proposedFields,
-        'Tất cả thành viên phải đồng thuận trước khi gửi chủ trọ duyệt. Chưa kết thúc hợp đồng hoặc giải phóng phòng.',
+        'Gửi yêu cầu cho chủ trọ trước ít nhất 30 ngày. Yêu cầu chỉ áp dụng cho hợp đồng của bạn.',
       ),
     );
   if (active && (!m || m.status === 'Rejected') && staff && c.kind !== 'Holding')
@@ -1858,8 +1903,8 @@ export function contractActions(
         'Chỉ sử dụng khi xác minh tất cả khách thuê đã bỏ phòng. Chọn ngày hiện tại và ghi rõ lý do. Chỉ lưu kết quả kiểm tra, không tự quyết toán hoặc hoàn cọc.',
       ),
     );
-  if (owner && m?.status === 'Requested' && m.isGroupPrimary !== false) {
-    result.push(action('move-out/approve', 'Duyệt yêu cầu trả phòng'));
+  if (owner && m?.status === 'Requested') {
+    result.push(action('move-out/approve', 'Duyệt yêu cầu chấm dứt hợp đồng'));
     result.push(
       action(
         'move-out/reject',
@@ -1869,7 +1914,11 @@ export function contractActions(
       ),
     );
   }
-  if ((owner || staff) && m?.status === 'Approved')
+  if (
+    (owner || staff) &&
+    m?.status === 'Approved' &&
+    m.pendingReason !== 'personal_termination_scheduled'
+  )
     result.push(
       action('move-out/schedule', 'Đặt lịch kiểm tra', [
         { name: 'scheduledAt', label: 'Lịch kiểm tra (giờ Việt Nam)', type: 'schedule' },
@@ -1923,8 +1972,12 @@ export function earlyTerminationDate(
   contract: Pick<ContractView, 'startDate' | 'endDate'>,
 ): string {
   const date = dateOnly(/^\d{2}-\d{2}-\d{4}$/.test(value) ? value.replaceAll('-', '/') : value);
-  if (date < businessToday())
-    throw new UserFeedbackError('Ngày trả phòng không được trong quá khứ.');
+  const minimum = new Date(businessToday() + 'T00:00:00Z');
+  minimum.setUTCDate(minimum.getUTCDate() + 30);
+  if (date < minimum.toISOString().slice(0, 10))
+    throw new UserFeedbackError(
+      'Ngày chấm dứt hợp đồng phải cách ngày gửi yêu cầu ít nhất 30 ngày.',
+    );
   if (date < contract.startDate)
     throw new UserFeedbackError('Ngày trả phòng phải từ ngày bắt đầu hợp đồng.');
   if (date >= contract.endDate)
@@ -1966,9 +2019,11 @@ export function actionPayload(
     body.cause = Number(values.cause);
     body.humanConfirmed = true;
   }
-  if (a.operation === 'expiry-move-out') {
+  if (a.operation === 'expiry-move-out' || a.operation === 'owner-move-out') {
     if (String(body.proposedDate) < businessToday())
       throw new UserFeedbackError('Ngày trả phòng không được trong quá khứ.');
+    if (a.operation === 'owner-move-out' && String(body.proposedDate) < c.startDate)
+      throw new UserFeedbackError('Ngày trả phòng phải từ ngày bắt đầu hợp đồng.');
   }
   return body;
 }

@@ -5,6 +5,40 @@ namespace BHome.Domain.UnitTests.IncidentMaintenance;
 public sealed class WorkOrderRulesTests
 {
     [Fact]
+    public void DirectAssignmentCanStartWithoutProposalButStillRequiresCompletionAndVerification()
+    {
+        var work = new MaintenanceWorkOrder { AssignmentMode = "DirectExecution", EstimatedCost = 0 };
+        Assert.True(work.CanStart);
+        Assert.False(work.PlanApproved);
+        Assert.Throws<InvalidOperationException>(() => work.Submit(Guid.NewGuid()));
+        work.Start();
+        Assert.True(work.ExecutionAuthorized);
+        work.Submit(Guid.NewGuid());
+        work.Rework();
+        work.Submit(Guid.NewGuid());
+        work.Verify(Guid.NewGuid(), DateTimeOffset.UtcNow);
+        Assert.Equal(WorkOrderStatus.Verified, work.Status);
+    }
+
+    [Fact]
+    public void DirectAssignmentFallbackRequiresVersionedApprovalAndRevocationClosesOnlyTheOrder()
+    {
+        var work = new MaintenanceWorkOrder { AssignmentMode = "DirectExecution", EstimatedCost = 0 };
+        work.Start();
+        work.RequireNormalApproval();
+        Assert.Equal("ProposalRequired", work.AssignmentMode);
+        Assert.False(work.CanStart);
+        Assert.False(work.ExecutionAuthorized);
+        work.Propose();
+        work.DecidePlan(true, Guid.NewGuid(), DateTimeOffset.UtcNow);
+        work.Start();
+        work.Revoke();
+        Assert.Equal(WorkOrderStatus.Cancelled, work.Status);
+        Assert.Equal("Revoked", work.ClosureKind);
+        Assert.Null(work.VerifiedAt);
+        Assert.Throws<InvalidOperationException>(() => work.Submit(Guid.NewGuid()));
+    }
+    [Fact]
     public void ApprovalIsVersionedAndDoesNotStartWorkUntilStaffStarts()
     {
         var work = new MaintenanceWorkOrder(); var actor = Guid.NewGuid();
@@ -48,6 +82,15 @@ public sealed class WorkOrderRulesTests
         Assert.False(IncidentReport.CanResolve([WorkOrderStatus.Verified, WorkOrderStatus.PendingVerification]));
         Assert.True(IncidentReport.CanResolve([WorkOrderStatus.Verified, WorkOrderStatus.Cancelled]));
         Assert.True(IncidentReport.CanResolve([WorkOrderStatus.Verified, WorkOrderStatus.Verified]));
+    }
+    [Fact]
+    public void RevokedWorkOrderIsNotEquivalentToOwnerCancelledWorkForAutomaticClosure()
+    {
+        var verified = new MaintenanceWorkOrder { Status = WorkOrderStatus.Verified };
+        var revoked = new MaintenanceWorkOrder { Status = WorkOrderStatus.Cancelled, ClosureKind = "Revoked" };
+        var cancelled = new MaintenanceWorkOrder { Status = WorkOrderStatus.Cancelled, ClosureKind = "Cancelled" };
+        Assert.False(IncidentReport.CanResolveWorkOrders([verified, revoked]));
+        Assert.True(IncidentReport.CanResolveWorkOrders([verified, cancelled]));
     }
     [Fact]
     public void FastRepairUsesPolicyEvidenceAndAlwaysRequiresVerification()

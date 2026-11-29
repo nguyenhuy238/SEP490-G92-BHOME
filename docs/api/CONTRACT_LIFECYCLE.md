@@ -1,5 +1,7 @@
 # Contract UI — bổ sung API D011/D012
 
+**Quyết định 29/11/2026:** luồng chấm dứt áp dụng [báo trước 30 ngày, từng hợp đồng cá nhân và người cuối bàn giao](../development/PERSONAL_TERMINATION_DECISION_2026-11-29.md). Các đoạn lịch sử bên dưới nhắc đồng thuận chung cả phòng hoặc yêu cầu chấm dứt trong ngày được thay thế bởi quyết định này.
+
 Cập nhật **06/11/2026**, runtime Compact24. [Trạng thái và giới hạn](API_IMPLEMENTATION_STATUS.md),
 [route/input/policy đầy đủ](API_RUNTIME_ROUTES.md). Main/Renewal có workflow; Holding ledger vẫn
 Unconfigured. Cọc đã xác minh để activation không đồng nghĩa đã có quyết toán/hoàn cọc khi move-out.

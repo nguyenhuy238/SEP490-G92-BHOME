@@ -3,7 +3,7 @@ import React from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ContractClient, ContractView } from '../../../../packages/client-core/src/contracts';
-import { HoldingMainStart } from '../features/contracts/HoldingMainStart';
+import { HoldingMainStart } from '../features/contracts/holding/HoldingMainStart';
 vi.mock('../lib/randomUUID', () => ({ randomUUID: () => '11111111-1111-4111-8111-111111111111' }));
 vi.mock('react-native-paper', () => ({
   Text: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
@@ -70,6 +70,7 @@ function setup(
   overrides: Partial<ContractView> = {},
   securityDeposit: string | null = '3000000',
   preparationFails = false,
+  blockers: string[] = [],
 ) {
   const holding = {
     id: 'holding',
@@ -91,6 +92,7 @@ function setup(
   const mutate = vi.fn().mockResolvedValue({ id: 'main' });
   const transport = vi.fn().mockResolvedValue({
     securityDeposit,
+    blockers,
     residents: [
       {
         id: 'existing-resident',
@@ -128,6 +130,14 @@ it('uses the selected Holding resident and confirmed CCCD without creating anoth
     { requireInitialPayment: true },
     expect.any(String),
   );
+});
+it('keeps holding intact and blocks conversion to rental until Owner confirms inventory', async () => {
+  const r = setup({}, '3000000', false, ['room_inventory_confirmation_required']);
+  await screen.findByText(/Owner chưa xác nhận kiểm kê tài sản/);
+  const button = screen.getByRole('button', { name: 'Tiếp tục tạo hợp đồng chính thức' });
+  expect(button).toHaveProperty('disabled', true);
+  fireEvent.click(button);
+  expect(r.mutate).not.toHaveBeenCalled();
 });
 it('explains a profile loading failure and allows retry before conversion', async () => {
   const r = setup({}, '3000000', true);

@@ -127,8 +127,6 @@ public sealed class SetupEvidenceController(SetupEvidenceService service) : Cont
     [HttpGet("{id:guid}")]
     public async Task<IActionResult> Download(Guid locationId, Guid id, CancellationToken t)
     {
-        var output = new MemoryStream();
-        try { var type = await service.CopyAsync(locationId, id, output, t); output.Position = 0; Response.Headers.XContentTypeOptions = "nosniff"; return File(output, type); }
-        catch { await output.DisposeAsync(); throw; }
+        return await ImageDeliveryResult.AuthorizedAsync(this, await service.EvidenceSourceAsync(locationId, id, t), null, t);
     }
 }

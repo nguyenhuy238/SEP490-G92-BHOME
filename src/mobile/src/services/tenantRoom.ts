@@ -1,8 +1,4 @@
-import type {
-  ContractPage,
-  ContractView,
-  HandoverView,
-} from '../../../../packages/client-core/src/contracts';
+import type { ContractPage, ContractView } from '../../../../packages/client-core/src/contracts';
 import { dateOnly, guid } from '../../../../packages/client-core/src/contracts';
 import { MobileApiError, type MobileApi } from '../lib/api';
 
@@ -75,54 +71,13 @@ export async function loadTenantRoomContract(
             object(person) &&
             strings(person, ['id', 'label']) &&
             typeof person.representative === 'boolean',
-        )))
+        ))) ||
+    (value.roomOccupants != null &&
+      (!Array.isArray(value.roomOccupants) ||
+        !value.roomOccupants.every((person) => object(person) && strings(person, ['id', 'label']))))
   )
     invalid();
   if (value.status !== 'Active' || value.kind === 'Holding')
     throw new MobileApiError(409, 'stale_version');
   return value as unknown as ContractView;
-}
-export async function loadTenantRoomHandover(
-  api: MobileApi,
-  path: string,
-  signal: AbortSignal,
-): Promise<HandoverView | null> {
-  // Only used after a successful, account-scoped contract detail lookup.
-  let value: unknown;
-  try {
-    value = await api.request<unknown>(path, { signal });
-  } catch (error) {
-    if (error instanceof MobileApiError && error.status === 404) return null;
-    throw error;
-  }
-  if (value === null) return null;
-  if (
-    !object(value) ||
-    typeof value.status !== 'string' ||
-    !['Draft', 'Disputed', 'Confirmed'].includes(value.status) ||
-    !object(value.snapshot)
-  )
-    invalid();
-  const snapshot = value.snapshot;
-  if (
-    !date(snapshot.date) ||
-    !strings(snapshot, ['roomCondition', 'keysAndAccess']) ||
-    !Array.isArray(snapshot.assets) ||
-    !snapshot.assets.every(
-      (asset) => object(asset) && strings(asset, ['id', 'name', 'observedCondition']),
-    ) ||
-    ![snapshot.electricity, snapshot.water].every(
-      (reading) =>
-        object(reading) &&
-        typeof reading.value === 'string' &&
-        /^\d+(?:\.\d+)?$/.test(reading.value),
-    ) ||
-    !(
-      value.tenantConfirmedAt === null ||
-      (typeof value.tenantConfirmedAt === 'string' &&
-        Number.isFinite(Date.parse(value.tenantConfirmedAt)))
-    )
-  )
-    invalid();
-  return value as unknown as HandoverView;
 }

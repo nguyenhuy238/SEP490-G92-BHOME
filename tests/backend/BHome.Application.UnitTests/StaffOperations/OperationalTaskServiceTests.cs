@@ -34,6 +34,8 @@ public sealed class OperationalTaskServiceTests
             Repo.FindAsync(default, default).ReturnsForAnyArgs(c => Added.OfType<OperationalTask>().SingleOrDefault(x => x.Id == c.Arg<Guid>()));
             Repo.OwnerConfirmedInventoryAsync(default!, default).ReturnsForAnyArgs(c =>
                 JsonSerializer.Deserialize<LocationAssetInventorySnapshot>(c.Arg<OperationalTask>().LocationAssetInventoryJson)!);
+            Repo.HistoryAsync(default, default, default, default).ReturnsForAnyArgs(c =>
+                new TaskPage<TaskHistoryView>([], c.ArgAt<int>(1), c.ArgAt<int>(2), 0));
             Repo.CommandAsync(default, default, default).ReturnsForAnyArgs(c => Added.OfType<OperationalTaskCommand>().SingleOrDefault(x => x.ActorId == c.ArgAt<Guid>(0) && x.Key == c.ArgAt<Guid>(1)));
             Repo.EvidenceAsync(default, default).ReturnsForAnyArgs(c => (IReadOnlyList<OperationalTaskEvidence>)Added.OfType<OperationalTaskEvidence>().Where(x => x.TaskId == c.Arg<Guid>()).ToArray());
             Repo.OwnersAsync(default).ReturnsForAnyArgs(new[] { User.UserId!.Value });
@@ -283,7 +285,7 @@ public sealed class OperationalTaskServiceTests
         var task = new OperationalTask
         {
             Kind = OperationalTaskKind.MoveInInventory,
-            LocationId = rig.Location,
+            RequiredLocationId = rig.Location,
             ContractId = contractId,
             AssignmentId = rig.Responsibility!.AssignmentId,
             AssignedStaffUserId = rig.Staff
@@ -302,7 +304,7 @@ public sealed class OperationalTaskServiceTests
             var error = await Assert.ThrowsAsync<OperationalTaskException>(() =>
                 rig.Service.ActAsync(task.Id, "start", new(task.Version), Guid.NewGuid(), default));
             Assert.Equal("move_in_handover_task_not_started", error.Code);
-            Assert.Equal(MeterTaskStatus.Assigned, task.Status);
+            Assert.Equal(MeterTaskStatus.Assigned, task.MeterStatus);
             Assert.Empty(rig.Added.OfType<OperationalTaskCommand>());
         }
     }
@@ -319,7 +321,7 @@ public sealed class OperationalTaskServiceTests
         var task = new OperationalTask
         {
             Kind = OperationalTaskKind.LocationAssetHandover,
-            LocationId = rig.Location,
+            RequiredLocationId = rig.Location,
             AssignmentId = rig.Responsibility!.AssignmentId,
             AssignedStaffUserId = rig.Staff,
             LocationAssetInventoryJson = JsonSerializer.Serialize(new LocationAssetInventorySnapshot(
@@ -355,6 +357,289 @@ public sealed class OperationalTaskServiceTests
     }
 
     [Fact]
+    public async Task ResolvedIncidentRecheckReopensSameTaskAndRequiresFreshObservation()
+    {
+        var rig = new Rig();
+        var assignment = rig.Responsibility!.AssignmentId;
+        var room = Guid.NewGuid();
+        var asset = Guid.NewGuid();
+        var incident = Guid.NewGuid();
+        var item = new LocationAssetInventoryItem(Guid.NewGuid(), room, "P.102", asset, "Cabinet", 1, null,
+            true, Note: "Missing", IncidentId: incident)
+        { Condition = "Missing", VerifiedQuantity = 0 };
+        var other = item with
+        {
+            Id = Guid.NewGuid(),
+            AssetId = Guid.NewGuid(),
+            IncidentId = null,
+            Condition = "Intact",
+            VerifiedQuantity = 1
+        };
+        var task = new OperationalTask
+        {
+            Kind = OperationalTaskKind.LocationAssetHandover,
+            MeterStatus = MeterTaskStatus.PendingVerification,
+            RequiredLocationId = rig.Location,
+            AssignmentId = assignment,
+            AssignedStaffUserId = rig.Staff,
+            LocationAssetInventoryJson = JsonSerializer.Serialize(new LocationAssetInventorySnapshot(
+                assignment, new DateOnly(2026, 10, 31), [item, other]))
+        };
+        rig.Added.Add(task);
+        rig.AsStaff();
+        rig.Repo.IncidentTargetsAsync(Arg.Any<Guid[]>(), default).Returns((IReadOnlyList<TaskIncidentTarget>)
+            [new(incident, rig.Location, room, asset, rig.Staff, true, true)]);
+        var view = await rig.Service.LocationAssetInventoryAsync(task.Id, default);
+        Assert.True(view.Items.Single(i => i.Id == item.Id).IncidentRecheckRequired);
+        Assert.Equal(1, view.CheckedCount);
+        Assert.Equal(MeterTaskStatus.PendingVerification, task.MeterStatus);
+        var key = Guid.NewGuid();
+        var start = new LocationAssetInventoryRecheckStart(view.Version);
+        var reopened = await rig.Service.BeginLocationAssetInventoryRecheckAsync(task.Id, item.Id, start, key, default);
+        Assert.Equal(task.Id, reopened.TaskId);
+        Assert.Equal("InProgress", reopened.Status);
+        Assert.Equal(0, reopened.Items.Single(i => i.Id == item.Id).VerifiedQuantity);
+        Assert.Equal(reopened.Version, (await rig.Service.BeginLocationAssetInventoryRecheckAsync(task.Id, item.Id, start, key, default)).Version);
+        Assert.Equal("location_asset_inventory_new_incident_required", (await Assert.ThrowsAsync<OperationalTaskException>(() =>
+            rig.Service.UpdateLocationAssetInventoryItemAsync(task.Id, item.Id,
+                new(reopened.Version, true, "Still missing", incident) { Condition = "Missing", VerifiedQuantity = 0 }, Guid.NewGuid(), default))).Code);
+        var saved = await rig.Service.UpdateLocationAssetInventoryItemAsync(task.Id, item.Id,
+            new(reopened.Version, true, "Confirmed in person", incident) { Condition = "Intact", VerifiedQuantity = 1 }, Guid.NewGuid(), default);
+        Assert.Equal("PendingVerification", saved.Status);
+        Assert.Equal(2, saved.CheckedCount);
+        Assert.Equal(incident, saved.Items.Single(i => i.Id == item.Id).RecheckedIncidentId);
+        Assert.Equal(1, saved.Items.Single(i => i.Id == item.Id).VerifiedQuantity);
+        Assert.Equal(other, saved.Items.Single(i => i.Id == other.Id));
+        Assert.False((await rig.Service.LocationAssetInventoryAsync(task.Id, default)).Items.Single(i => i.Id == item.Id).IncidentRecheckRequired);
+        Assert.Single(rig.Added.OfType<OperationalTaskHistory>(), h => h.Action == "location_asset_inventory_incident_rechecked");
+    }
+
+    [Fact]
+    public async Task StaffCanReportNewDamageOnIntactItemUntilOwnerApprovesHandover()
+    {
+        var rig = new Rig();
+        var assignment = rig.Responsibility!.AssignmentId;
+        var room = Guid.NewGuid();
+        var asset = Guid.NewGuid();
+        var oldIncident = Guid.NewGuid();
+        var newIncident = Guid.NewGuid();
+        var item = new LocationAssetInventoryItem(Guid.NewGuid(), room, "P.102", asset, "Cabinet", 1, null,
+            true, Note: "Oke", IncidentId: oldIncident)
+        { Condition = "Intact", VerifiedQuantity = 1, RecheckedIncidentId = oldIncident };
+        var task = new OperationalTask
+        {
+            Kind = OperationalTaskKind.LocationAssetHandover,
+            MeterStatus = MeterTaskStatus.PendingVerification,
+            RequiredLocationId = rig.Location,
+            AssignmentId = assignment,
+            AssignedStaffUserId = rig.Staff,
+            LocationAssetInventoryJson = JsonSerializer.Serialize(new LocationAssetInventorySnapshot(
+                assignment, new DateOnly(2026, 10, 31), [item]))
+        };
+        rig.Added.Add(task);
+        rig.AsStaff();
+        var targets = new TaskIncidentTarget[]
+        {
+            new(oldIncident, rig.Location, room, asset, rig.Staff, true, true),
+            new(newIncident, rig.Location, room, asset, rig.Staff, true, false)
+        };
+        rig.Repo.IncidentTargetsAsync(Arg.Any<Guid[]>(), default).Returns(c =>
+            (IReadOnlyList<TaskIncidentTarget>)targets.Where(x => c.Arg<Guid[]>().Contains(x.Id)).ToArray());
+        var view = await rig.Service.LocationAssetInventoryAsync(task.Id, default);
+        Assert.True(view.CanUpdateObservations);
+        Assert.Equal("Resolved", Assert.Single(view.Items).IncidentStatus);
+        Assert.Equal("location_asset_inventory_new_incident_required", (await Assert.ThrowsAsync<OperationalTaskException>(() =>
+            rig.Service.UpdateLocationAssetInventoryItemAsync(task.Id, item.Id,
+                new(view.Version, true, "New damage", oldIncident) { Condition = "Damaged", VerifiedQuantity = 1 }, Guid.NewGuid(), default))).Code);
+        var command = new LocationAssetInventoryItemWrite(view.Version, true, "New damage", newIncident)
+        { Condition = "Damaged", VerifiedQuantity = 1 };
+        var saved = await rig.Service.UpdateLocationAssetInventoryItemAsync(task.Id, item.Id, command, Guid.NewGuid(), default);
+        Assert.Equal("PendingVerification", saved.Status);
+        Assert.True(saved.CanUpdateObservations);
+        Assert.Equal("Damaged", Assert.Single(saved.Items).Condition);
+        Assert.Equal(newIncident, Assert.Single(saved.Items).IncidentId);
+        Assert.Equal(oldIncident, Assert.Single(saved.Items).RecheckedIncidentId);
+        Assert.Equal("Open", Assert.Single(saved.Items).IncidentStatus);
+        Assert.True(saved.Version > view.Version);
+        rig.Repo.HasLocationHandoverApprovalAsync(task.Id, saved.Version, default).Returns(true);
+        Assert.False((await rig.Service.LocationAssetInventoryAsync(task.Id, default)).CanUpdateObservations);
+        var before = task.LocationAssetInventoryJson;
+        Assert.Equal("location_handover_already_approved", (await Assert.ThrowsAsync<OperationalTaskException>(() =>
+            rig.Service.UpdateLocationAssetInventoryItemAsync(task.Id, item.Id,
+                command with { Version = saved.Version }, Guid.NewGuid(), default))).Code);
+        Assert.Equal(before, task.LocationAssetInventoryJson);
+    }
+
+    [Fact]
+    public async Task QuickConfirmOnlyAcknowledgesExistingCleanScopeAndPreservesExceptions()
+    {
+        var rig = new Rig();
+        var assignment = rig.Responsibility!.AssignmentId;
+        var room = Guid.NewGuid();
+        var bed = new LocationAssetInventoryItem(Guid.NewGuid(), room, "P.101", Guid.NewGuid(), "Giường", 3, null);
+        var missing = bed with
+        {
+            Id = Guid.NewGuid(),
+            AssetId = Guid.NewGuid(),
+            Name = "Ghế",
+            Checked = true,
+            Condition = "Missing",
+            Note = "Thiếu hai ghế",
+            IncidentId = Guid.NewGuid(),
+            VerifiedQuantity = 1
+        };
+        var recheck = bed with { Id = Guid.NewGuid(), AssetId = Guid.NewGuid(), RecheckOfHandoverContractId = Guid.NewGuid() };
+        var directRecheck = bed with { Id = Guid.NewGuid(), AssetId = Guid.NewGuid(), RequiresDirectRecheck = true };
+        var common = new LocationAssetInventoryItem(Guid.NewGuid(), null, null, Guid.NewGuid(), "Bình cứu hỏa", 2, "Sảnh");
+        var current = new LocationAssetInventorySnapshot(assignment, new DateOnly(2026, 10, 31), [bed, missing, recheck, directRecheck, common]);
+        var task = new OperationalTask
+        {
+            Kind = OperationalTaskKind.LocationAssetHandover,
+            MeterStatus = MeterTaskStatus.InProgress,
+            RequiredLocationId = rig.Location,
+            AssignmentId = assignment,
+            AssignedStaffUserId = rig.Staff,
+            LocationAssetInventoryJson = JsonSerializer.Serialize(current)
+        };
+        rig.Added.Add(task);
+        rig.AsStaff();
+        var newAsset = bed with { Id = Guid.NewGuid(), AssetId = Guid.NewGuid() };
+        rig.Repo.OwnerConfirmedInventoryAsync(task, default).Returns(Task.FromResult(current with { Items = [.. current.Items, newAsset] }));
+        Assert.Equal(6, (await rig.Repo.OwnerConfirmedInventoryAsync(task, default)).Items.Length);
+        Assert.Equal("location_asset_inventory_owner_source_changed", (await Assert.ThrowsAsync<OperationalTaskException>(() =>
+            rig.Service.QuickConfirmLocationAssetInventoryAsync(task.Id, new(task.Version, true), Guid.NewGuid(), default))).Code);
+        Assert.Equal(JsonSerializer.Serialize(current), task.LocationAssetInventoryJson);
+        rig.Repo.OwnerConfirmedInventoryAsync(task, default).Returns(Task.FromResult(current));
+        var key = Guid.NewGuid();
+        var command = new LocationAssetInventoryQuickConfirm(task.Version, true, room);
+        var result = await rig.Service.QuickConfirmLocationAssetInventoryAsync(task.Id, command, key, default);
+        Assert.Equal(2, result.CheckedCount);
+        Assert.Equal(3, result.Items.Single(i => i.Id == bed.Id).VerifiedQuantity);
+        Assert.Equal(missing, result.Items.Single(i => i.Id == missing.Id));
+        Assert.Equal(recheck, result.Items.Single(i => i.Id == recheck.Id));
+        Assert.Equal(directRecheck, result.Items.Single(i => i.Id == directRecheck.Id));
+        Assert.Equal(common, result.Items.Single(i => i.Id == common.Id));
+        Assert.Equal(result.Version, (await rig.Service.QuickConfirmLocationAssetInventoryAsync(task.Id, command, key, default)).Version);
+        Assert.Single(rig.Added.OfType<OperationalTaskHistory>(), h => h.Action == "location_asset_inventory_quick_confirmed");
+        rig.Repo.OwnerConfirmedInventoryAsync(task, default).Returns(Task.FromResult(current with { Items = result.Items.ToArray() }));
+        var all = await rig.Service.QuickConfirmLocationAssetInventoryAsync(task.Id, new(result.Version, true), Guid.NewGuid(), default);
+        Assert.Equal(3, all.CheckedCount);
+        Assert.Equal(2, all.Items.Single(i => i.Id == common.Id).VerifiedQuantity);
+        Assert.Equal("InProgress", all.Status); // Owner requested a direct recheck; bulk cannot satisfy it.
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task QuickConfirmProtectsLegacyReworkFromPersistedHistory(bool malformed)
+    {
+        var rig = new Rig();
+        var assignment = rig.Responsibility!.AssignmentId;
+        var room = Guid.NewGuid();
+        var challenged = new LocationAssetInventoryItem(Guid.NewGuid(), room, "P.101", Guid.NewGuid(), "Giường", 3, null);
+        var clean = challenged with { Id = Guid.NewGuid(), AssetId = Guid.NewGuid(), Name = "Ghế" };
+        var current = new LocationAssetInventorySnapshot(assignment, new DateOnly(2026, 10, 31), [challenged, clean]);
+        var task = new OperationalTask
+        {
+            Kind = OperationalTaskKind.LocationAssetHandover,
+            MeterStatus = MeterTaskStatus.InProgress,
+            RequiredLocationId = rig.Location,
+            AssignmentId = assignment,
+            AssignedStaffUserId = rig.Staff,
+            LocationAssetInventoryJson = JsonSerializer.Serialize(current)
+        };
+        rig.Added.Add(task);
+        rig.AsStaff();
+        var history = new TaskHistoryView(Guid.NewGuid(), Guid.NewGuid(), "location_asset_handover_rework_requested",
+            "Kiểm tra lại", malformed ? "{}" : JsonSerializer.Serialize(new { ItemIds = new[] { challenged.Id } }),
+            rig.Staff, rig.Clock.Now, false, task.Version);
+        rig.Repo.HistoryAsync(task.Id, 1, 100, default).Returns(new TaskPage<TaskHistoryView>([history], 1, 100, 1));
+        var read = await rig.Service.LocationAssetInventoryAsync(task.Id, default);
+        Assert.True(read.Items.Single(i => i.Id == challenged.Id).RequiresDirectRecheck);
+        Assert.Equal(malformed, read.Items.Single(i => i.Id == clean.Id).RequiresDirectRecheck);
+        var bulk = await rig.Service.QuickConfirmLocationAssetInventoryAsync(task.Id, new(task.Version, true), Guid.NewGuid(), default);
+        Assert.False(bulk.Items.Single(i => i.Id == challenged.Id).Checked);
+        Assert.Equal(!malformed, bulk.Items.Single(i => i.Id == clean.Id).Checked);
+        Assert.Equal("InProgress", bulk.Status);
+        var direct = await rig.Service.UpdateLocationAssetInventoryItemAsync(task.Id, challenged.Id,
+            new(bulk.Version, true, "Đã kiểm tra trực tiếp"), Guid.NewGuid(), default);
+        Assert.True(direct.Items.Single(i => i.Id == challenged.Id).Checked);
+    }
+
+    [Fact]
+    public async Task PartialMissingWithLinkedIncidentCanAutoSubmitAfterQuickConfirmWithoutLosingCount()
+    {
+        var rig = new Rig();
+        var assignment = rig.Responsibility!.AssignmentId;
+        var room = Guid.NewGuid();
+        var item = new LocationAssetInventoryItem(Guid.NewGuid(), room, "P.101", Guid.NewGuid(), "Ghế", 3, null);
+        var clean = item with { Id = Guid.NewGuid(), AssetId = Guid.NewGuid(), Name = "Bàn" };
+        var task = new OperationalTask
+        {
+            Kind = OperationalTaskKind.LocationAssetHandover,
+            MeterStatus = MeterTaskStatus.InProgress,
+            RequiredLocationId = rig.Location,
+            AssignmentId = assignment,
+            AssignedStaffUserId = rig.Staff,
+            LocationAssetInventoryJson = JsonSerializer.Serialize(new LocationAssetInventorySnapshot(assignment,
+                new DateOnly(2026, 10, 31), [item, clean]))
+        };
+        rig.Added.Add(task);
+        rig.AsStaff();
+        var observation = await rig.Service.UpdateLocationAssetInventoryItemAsync(task.Id, item.Id,
+            new(task.Version, true, "Thiếu hai ghế") { Condition = "Missing", VerifiedQuantity = 1 }, Guid.NewGuid(), default);
+        var incident = Guid.NewGuid();
+        rig.Repo.IncidentTargetsAsync(Arg.Any<Guid[]>(), default).Returns((IReadOnlyList<TaskIncidentTarget>)
+            [new(incident, rig.Location, room, item.AssetId, rig.Staff, true)]);
+        var linked = await rig.Service.UpdateLocationAssetInventoryItemAsync(task.Id, item.Id,
+            new(observation.Version, true, "Thiếu hai ghế", incident) { Condition = "Missing" }, Guid.NewGuid(), default);
+        Assert.Equal(1, linked.Items.Single(i => i.Id == item.Id).VerifiedQuantity);
+        var bulk = await rig.Service.QuickConfirmLocationAssetInventoryAsync(task.Id, new(linked.Version, true), Guid.NewGuid(), default);
+        Assert.Equal("PendingVerification", bulk.Status);
+        Assert.Equal(1, bulk.Items.Single(i => i.Id == item.Id).VerifiedQuantity);
+        Assert.Equal(incident, bulk.Items.Single(i => i.Id == item.Id).IncidentId);
+    }
+
+    [Theory]
+    [InlineData("Missing", 1, true)]
+    [InlineData("Missing", 3, false)]
+    [InlineData("Damaged", 2, true)]
+    [InlineData("Damaged", 0, false)]
+    [InlineData("Intact", 2, false)]
+    [InlineData("NotAccessible", 1, false)]
+    public async Task InventoryObservationsValidateActualQuantity(string condition, int actual, bool valid)
+    {
+        var rig = new Rig();
+        var assignment = rig.Responsibility!.AssignmentId;
+        var item = new LocationAssetInventoryItem(Guid.NewGuid(), Guid.NewGuid(), "P.101", Guid.NewGuid(), "Ghế", 3, null);
+        var task = new OperationalTask
+        {
+            Kind = OperationalTaskKind.LocationAssetHandover,
+            MeterStatus = MeterTaskStatus.InProgress,
+            RequiredLocationId = rig.Location,
+            AssignmentId = assignment,
+            AssignedStaffUserId = rig.Staff,
+            LocationAssetInventoryJson = JsonSerializer.Serialize(new LocationAssetInventorySnapshot(assignment,
+                new DateOnly(2026, 10, 31), [item]))
+        };
+        rig.Added.Add(task);
+        rig.AsStaff();
+        var input = new LocationAssetInventoryItemWrite(task.Version, true, "Đã quan sát thực tế")
+        { Condition = condition, VerifiedQuantity = actual };
+        if (!valid)
+        {
+            Assert.Equal("invalid_location_asset_inventory_quantity", (await Assert.ThrowsAsync<OperationalTaskException>(() =>
+                rig.Service.UpdateLocationAssetInventoryItemAsync(task.Id, item.Id, input, Guid.NewGuid(), default))).Code);
+            Assert.Empty(rig.Added.OfType<OperationalTaskHistory>());
+            return;
+        }
+        var view = await rig.Service.UpdateLocationAssetInventoryItemAsync(task.Id, item.Id, input, Guid.NewGuid(), default);
+        Assert.Equal(item.Quantity, Assert.Single(view.Items).Quantity);
+        Assert.Equal(actual, Assert.Single(view.Items).VerifiedQuantity);
+        Assert.Equal("InProgress", view.Status); // Missing/damaged still require incident linkage.
+    }
+
+    [Fact]
     public async Task ChallengedTenantBaselineIsNotSilentlyInheritedAgainDuringReconciliation()
     {
         var rig = new Rig();
@@ -373,8 +658,8 @@ public sealed class OperationalTaskServiceTests
         var task = new OperationalTask
         {
             Kind = OperationalTaskKind.LocationAssetHandover,
-            Status = MeterTaskStatus.InProgress,
-            LocationId = rig.Location,
+            MeterStatus = MeterTaskStatus.InProgress,
+            RequiredLocationId = rig.Location,
             AssignmentId = assignment,
             AssignedStaffUserId = rig.Staff,
             LocationAssetInventoryJson = JsonSerializer.Serialize(authoritative with { Items = [challenged] })
@@ -407,8 +692,8 @@ public sealed class OperationalTaskServiceTests
         var task = new OperationalTask
         {
             Kind = OperationalTaskKind.LocationAssetHandover,
-            Status = MeterTaskStatus.InProgress,
-            LocationId = rig.Location,
+            MeterStatus = MeterTaskStatus.InProgress,
+            RequiredLocationId = rig.Location,
             AssignmentId = assignment,
             AssignedStaffUserId = rig.Staff,
             LocationAssetInventoryJson = JsonSerializer.Serialize(new LocationAssetInventorySnapshot(
@@ -453,8 +738,8 @@ public sealed class OperationalTaskServiceTests
         var task = new OperationalTask
         {
             Kind = OperationalTaskKind.LocationAssetHandover,
-            Status = MeterTaskStatus.InProgress,
-            LocationId = rig.Location,
+            MeterStatus = MeterTaskStatus.InProgress,
+            RequiredLocationId = rig.Location,
             AssignmentId = assignment,
             AssignedStaffUserId = rig.Staff,
             LocationAssetInventoryJson = JsonSerializer.Serialize(new LocationAssetInventorySnapshot(
@@ -473,7 +758,7 @@ public sealed class OperationalTaskServiceTests
             rig.Service.ReconcileLocationAssetInventoryAsync(task.Id,
                 new(task.Version, true), Guid.NewGuid(), default))).Code);
         Assert.Equal(before, task.LocationAssetInventoryJson);
-        task.Status = MeterTaskStatus.PendingVerification;
+        task.MeterStatus = MeterTaskStatus.PendingVerification;
         Assert.Equal("location_asset_inventory_reconciliation_locked", (await Assert.ThrowsAsync<OperationalTaskException>(() =>
             rig.Service.ReconcileLocationAssetInventoryAsync(task.Id,
                 new(task.Version, true), Guid.NewGuid(), default))).Code);
@@ -489,7 +774,7 @@ public sealed class OperationalTaskServiceTests
         var task = new OperationalTask
         {
             Kind = OperationalTaskKind.LocationAssetHandover,
-            LocationId = rig.Location,
+            RequiredLocationId = rig.Location,
             AssignmentId = firstAssignmentId,
             AssignedStaffUserId = rig.Staff,
             LocationAssetInventoryJson = JsonSerializer.Serialize(new LocationAssetInventorySnapshot(

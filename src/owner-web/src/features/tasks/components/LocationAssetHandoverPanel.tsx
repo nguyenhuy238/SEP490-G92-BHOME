@@ -24,9 +24,16 @@ import { OwnerFeedback } from '../../../components/common/OwnerWorkspace';
 import { PrivateEvidenceViewer } from '../../../components/common/PrivateEvidenceViewer';
 import { useOwnerAction } from '../../../hooks/useOwnerWorkspace';
 import { useMeterApi } from '../../meters/useMeterApi';
-import { DrawPad } from '../../contracts/OwnerSigningPanel';
+import { DrawPad } from '../../contracts/components/signing/OwnerSigningPanel';
 import type { OwnerTask } from '../taskContracts';
 import { taskRoot } from '../useOperationalTasksApi';
+import {
+  inventoryQuantityFacts,
+  isInventoryChecked,
+  needsIncidentRecheck,
+  requiresHandoverException,
+  type InventoryObservation,
+} from './locationAssetInventoryFacts';
 
 interface Acceptance {
   actorId: string;
@@ -105,13 +112,7 @@ export function LocationAssetHandoverPanel({
         checkedCount: number;
         pendingOwnerRooms?: string[];
         pendingOwnerCommonAssets?: boolean;
-        items: {
-          checked: boolean;
-          inherited: boolean;
-          condition?: string;
-          note: string | null;
-          incidentId: string | null;
-        }[];
+        items: InventoryObservation[];
       }>(`${taskRoot}/${task.id}/location-asset-inventory`, { signal }),
   });
   const draftReady =
@@ -123,12 +124,16 @@ export function LocationAssetHandoverPanel({
     Array.isArray(draft.data.items) &&
     draft.data.items.length === draft.data.totalCount &&
     draft.data.items.every((item) => item.checked) &&
-    draft.data.checkedCount === draft.data.totalCount &&
+    draft.data.checkedCount === draft.data.items.filter(isInventoryChecked).length &&
     !draft.data.pendingOwnerRooms?.length &&
     !draft.data.pendingOwnerCommonAssets;
+  const draftQuantityFacts = inventoryQuantityFacts(draft.data?.items ?? []);
+  const pendingRecheck = draft.data?.items.filter(needsIncidentRecheck).length ?? 0;
+  const exceptionRequired = !!draft.data?.items.some(requiresHandoverException);
+  const decisionReady = !exceptionRequired || decision.trim().length >= 10;
 
   async function approve() {
-    if (!reviewed || !needsApproval || !draftReady || action.busy) return;
+    if (!reviewed || !needsApproval || !draftReady || !decisionReady || action.busy) return;
     const ok = await action.run(
       () =>
         action.command(path + '/approve', 'POST', {
@@ -252,6 +257,19 @@ export function LocationAssetHandoverPanel({
               Chưa xác minh được phạm vi và phiên bản kiểm kê hiện tại. Hãy tải lại trước khi duyệt.
             </Alert>
           )}
+          {draftReady && draftQuantityFacts.summary && (
+            <Alert severity="warning" variant="outlined">
+              Chênh lệch bàn giao: {draftQuantityFacts.summary}. Phần thiếu không tính vào số lượng
+              bàn giao; tài sản hư hỏng còn hiện diện được ghi nhận theo hiện trạng.
+            </Alert>
+          )}
+          {draftReady && pendingRecheck > 0 && (
+            <Alert severity="warning" variant="outlined">
+              Có {pendingRecheck} mục chờ Staff kiểm kê lại sau khi giải quyết sự cố. Không duyệt
+              thông thường khi chưa có kết quả mới. Nếu chấp nhận số lượng và hiện trạng cũ, Owner
+              phải ghi quyết định ngoại lệ rõ ràng (ít nhất 10 ký tự).
+            </Alert>
+          )}
           <TextField
             multiline
             minRows={2}
@@ -260,7 +278,12 @@ export function LocationAssetHandoverPanel({
             onChange={(event) => setDecision(event.target.value)}
             slotProps={{ htmlInput: { maxLength: 2000 } }}
             disabled={action.busy}
-            helperText="Cần ghi quyết định nếu có sự cố chưa xử lý xong hoặc danh sách kiểm kê trống."
+            required={exceptionRequired}
+            helperText={
+              exceptionRequired
+                ? 'Cần ghi quyết định ngoại lệ ít nhất 10 ký tự.'
+                : 'Cần ghi quyết định nếu có sự cố chưa xử lý xong hoặc danh sách kiểm kê trống.'
+            }
           />
           <FormControlLabel
             label="Tôi đã xem kết quả kiểm kê và đồng ý lập biên bản"
@@ -273,7 +296,7 @@ export function LocationAssetHandoverPanel({
           />
           <Button
             variant="contained"
-            disabled={!reviewed || !draftReady || action.busy}
+            disabled={!reviewed || !draftReady || !decisionReady || action.busy}
             onClick={() => void approve()}
           >
             Duyệt và lập biên bản
