@@ -80,7 +80,11 @@ type C = { children?: React.ReactNode };
 vi.mock('react-native', () => ({
   StyleSheet: { create: (value: unknown) => value },
   Platform: { OS: 'ios' },
-  View: ({ children }: C) => <div>{children}</div>,
+  View: ({ children, style, testID }: C & { style?: React.CSSProperties; testID?: string }) => (
+    <div style={style} data-testid={testID}>
+      {children}
+    </div>
+  ),
   ScrollView: ({
     children,
     style,
@@ -277,6 +281,11 @@ it('keeps the single selected room in a bounded, readable lookup viewport', asyn
   expect(viewport.style.minHeight).toBe('56px');
   expect(viewport.style.maxHeight).toBe('280px');
   expect(viewport.contains(selected)).toBe(true);
+  const actions = screen.getByTestId('incident-lookup-actions');
+  expect(actions.style.flexGrow).toBe('0');
+  expect(actions.style.flexShrink).toBe('0');
+  expect(actions.style.justifyContent).toBe('flex-end');
+  expect(actions.contains(screen.getByRole('button', { name: 'Đóng' }))).toBe(true);
   fireEvent.click(selected);
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.getByText('Phòng M101')).toBeTruthy();

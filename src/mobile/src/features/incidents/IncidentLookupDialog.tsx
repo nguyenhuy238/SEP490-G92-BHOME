@@ -58,9 +58,9 @@ export function IncidentLookupDialog<T>({
             ))}
           </ScrollView>
         </View>
-        <Dialog.Actions>
+        <View style={s.lookupActions} testID="incident-lookup-actions">
           <Button onPress={close}>Đóng</Button>
-        </Dialog.Actions>
+        </View>
       </Dialog>
     </ContextPortal>
   );
