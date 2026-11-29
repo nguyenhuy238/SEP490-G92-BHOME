@@ -58,7 +58,8 @@ public sealed class PropertyManagementUnitTests(PostgresContainerFixture postgre
     // no IHostEnvironment for PropertyService's unrelated contract-readiness dependency (not used by this sheet).
     private PropertyService Properties => new(world.Get<IPropertyRepository>(), world.CurrentUser, world.Get<PermissionAccess>(),
         world.Clock, lifecycle: world.Get<IPropertyLifecycleChecks>());
-    private CaptureService Capture => new(world.Get<ICaptureRepository>(), world.CurrentUser, Properties);
+    private CaptureService Capture => new(world.Get<ICaptureRepository>(), world.CurrentUser, Properties,
+        world.Get<BHome.Application.Contracts.IContractRoomInventoryGate>());
     private SharedConfigurationService Shared => world.Get<SharedConfigurationService>();
     private LocationConfigurationCopyService CopyService => new(world.Get<ISharedConfigurationStore>(), SetupStore, Properties,
         AssetInventory, world.Get<OperatingPolicyService>(), world.CurrentUser, world.Clock);

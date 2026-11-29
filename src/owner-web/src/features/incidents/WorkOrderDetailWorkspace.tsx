@@ -13,18 +13,17 @@ import {
   Tabs,
   Typography,
 } from '@mui/material';
-import { PrivateEvidenceViewer } from '../../components/common/PrivateEvidenceViewer';
 import { OwnerFeedback, OwnerPagination } from '../../components/common/OwnerWorkspace';
 import { useOwnerAction, useOwnerQuery, type OwnerPage } from '../../hooks/useOwnerWorkspace';
 import { formatInstant } from '../../../../../packages/client-core/src/localization';
 import { todayVietnam, type Staff, type StaffAssignment } from '../staff/staffContracts';
 import { CompensationPanel } from './CompensationPanel';
 import { IncidentCommandDialog, type IncidentCommand } from './IncidentCommandDialog';
-import { IncidentEvidencePreview } from './IncidentEvidencePreview';
+import { IncidentActivityTimeline, type IncidentActivity } from './IncidentActivityTimeline';
 import { operationalTabs } from '../tasks/components/operationalDetailLayout';
 import {
   formatIncidentMoney,
-  statusText,
+  workStatusText,
   type IncidentEvidence,
   type WorkOrder,
 } from './incidentContracts';
@@ -36,15 +35,8 @@ const assetFields: IncidentCommand['fields'] = [
   { name: 'assetCondition', label: 'Tình trạng tài sản sau xử lý' },
 ];
 
-type DetailTab = 'overview' | 'plan' | 'photos' | 'costs' | 'history';
-type EmbeddedSection = 'repair' | 'photos' | 'costs' | 'history';
-type Activity = {
-  id: string;
-  action: string;
-  note: string;
-  occurredAt: string;
-  actorId: string | null;
-};
+type DetailTab = 'overview' | 'plan' | 'progress' | 'costs';
+type EmbeddedSection = 'repair' | 'progress' | 'costs';
 type MaintenanceEvent = {
   id: string;
   action: string;
@@ -58,7 +50,7 @@ type MaintenanceEvent = {
 
 const activityLabels: Record<string, string> = {
   submitted: 'Đã gửi báo cáo',
-  reviewed: 'Đã phân loại sự cố',
+  reviewed: 'Đã tiếp nhận báo cáo',
   assigned: 'Đã giao nhân viên xử lý',
   acknowledged: 'Nhân viên đã tiếp nhận',
   emergency_action: 'Đã ghi nhận ứng phó khẩn cấp',
@@ -79,6 +71,8 @@ const activityLabels: Record<string, string> = {
   rework: 'Yêu cầu làm lại',
   reassigned: 'Đã đổi nhân viên phụ trách',
   work_order_cancelled: 'Đã hủy lệnh sửa chữa',
+  work_order_revoked: 'Owner đã thu hồi công việc',
+  direct_execution_fallback: 'Chuyển sang lập phương án',
   fast_repair_started: 'Đã bắt đầu sửa nhanh',
   fast_repair_blocked: 'Sửa nhanh không đủ điều kiện',
   asset_proposed: 'Đã đề xuất liên kết tài sản',
@@ -112,6 +106,11 @@ function nextAction(work: WorkOrder) {
     };
   }
   if (work.status === 'Assigned') {
+    if (work.assignmentMode === 'DirectExecution')
+      return {
+        title: 'Chờ nhân viên bắt đầu xử lý',
+        description: 'Owner đã giao thực hiện trực tiếp trong hạn mức chi phí được duyệt.',
+      };
     return {
       title: 'Chờ nhân viên kiểm tra',
       description: 'Nhân viên phụ trách sẽ khảo sát, ghi nhận kết quả và đề xuất phương án.',
@@ -131,12 +130,15 @@ function nextAction(work: WorkOrder) {
   }
   if (work.status === 'Cancelled') {
     return {
-      title: 'Lệnh sửa chữa đã hủy',
-      description: 'Thông tin và các quyết định trước khi hủy vẫn được giữ trong lịch sử.',
+      title: work.closureKind === 'Revoked' ? 'Công việc đã thu hồi' : 'Lệnh sửa chữa đã hủy',
+      description:
+        work.closureKind === 'Revoked'
+          ? 'Owner tiếp nhận lại việc xử lý sự cố. Lịch sử công việc vẫn được lưu.'
+          : 'Thông tin và các quyết định trước khi hủy vẫn được giữ trong lịch sử.',
     };
   }
   return {
-    title: statusText(work.status),
+    title: workStatusText(work),
     description: 'Xem phương án và lịch sử để biết các bước đã được thực hiện.',
   };
 }
@@ -150,15 +152,25 @@ function workStatusColor(status: string): 'success' | 'warning' | 'info' | 'defa
 
 function WorkOrderProgress({ work }: { work: WorkOrder }) {
   const fast = (work.fastRepairPolicyVersion ?? 0) > 0;
-  const steps = [
-    'Giao công việc',
-    'Staff khảo sát',
-    fast ? 'Áp dụng sửa nhanh' : 'Owner duyệt phương án',
-    'Staff thực hiện',
-    'Owner nghiệm thu',
-  ];
-  const reached =
-    work.status === 'Assigned'
+  const direct = work.assignmentMode === 'DirectExecution';
+  const steps = direct
+    ? ['Giao công việc', 'Staff thực hiện', 'Owner nghiệm thu']
+    : [
+        'Giao công việc',
+        'Staff khảo sát',
+        fast ? 'Áp dụng sửa nhanh' : 'Owner duyệt phương án',
+        'Staff thực hiện',
+        'Owner nghiệm thu',
+      ];
+  const reached = direct
+    ? work.status === 'Verified'
+      ? 3
+      : work.status === 'PendingVerification'
+        ? 2
+        : work.status === 'Assigned' || work.status === 'InProgress'
+          ? 1
+          : 0
+    : work.status === 'Assigned'
       ? 1
       : work.status === 'PendingApproval'
         ? work.planApproved
@@ -174,7 +186,9 @@ function WorkOrderProgress({ work }: { work: WorkOrder }) {
   if (work.status === 'Cancelled') {
     return (
       <Alert severity="info" variant="outlined">
-        Công việc đã hủy. Xem lịch sử để biết các bước đã thực hiện.
+        {work.closureKind === 'Revoked'
+          ? 'Công việc đã thu hồi. Owner tiếp nhận lại việc xử lý.'
+          : 'Công việc đã hủy. Xem lịch sử để biết các bước đã thực hiện.'}
       </Alert>
     );
   }
@@ -187,7 +201,10 @@ function WorkOrderProgress({ work }: { work: WorkOrder }) {
         aria-label="Tiến trình công việc"
         sx={{
           display: 'grid',
-          gridTemplateColumns: { xs: 'repeat(2,minmax(0,1fr))', sm: 'repeat(5,minmax(0,1fr))' },
+          gridTemplateColumns: {
+            xs: 'repeat(2,minmax(0,1fr))',
+            sm: `repeat(${steps.length},minmax(0,1fr))`,
+          },
           gap: 0.75,
         }}
       >
@@ -320,6 +337,7 @@ export function WorkOrderDetailWorkspace({
     }
   }
   const [page, setPage] = useState(1);
+  const [activityPage, setActivityPage] = useState(1);
   const [command, setCommand] = useState<IncidentCommand | null>(null);
   const workPath = workRoot + '/' + id;
   const q = useOwnerQuery<WorkOrder>(['work-order', id], workPath, !!id);
@@ -329,10 +347,11 @@ export function WorkOrderDetailWorkspace({
   const canAct = !!w && !q.isFetching && !q.error;
   const compensationEligible =
     !!w && w.status === 'Verified' && !!w.roomId && (w.actualCost ?? 0) > 0;
-  const activityHistory = useOwnerQuery<OwnerPage<Activity>>(
-    ['work-order-activity', id],
-    workPath + '/history?page=1&pageSize=50',
-    !!w && (tab === 'history' || !!w.assetProposalPending),
+  const currentActivityPage = tab === 'progress' ? activityPage : 1;
+  const activityHistory = useOwnerQuery<OwnerPage<IncidentActivity>>(
+    ['work-order-activity', id, currentActivityPage],
+    workPath + '/history?page=' + currentActivityPage + '&pageSize=20',
+    !!w && (tab === 'progress' || !!w.assetProposalPending),
   );
   const maintenanceHistory = useOwnerQuery<OwnerPage<MaintenanceEvent>>(
     ['work-maintenance', id, page],
@@ -342,12 +361,12 @@ export function WorkOrderDetailWorkspace({
       '&page=' +
       page +
       '&pageSize=20',
-    !!w && tab === 'history',
+    !!w && tab === 'progress',
   );
   const evidence = useOwnerQuery<IncidentEvidence[]>(
     ['work-evidence', id],
     workPath + '/evidence',
-    !!w && (tab === 'photos' || (tab === 'costs' && compensationEligible)),
+    !!w && (tab === 'progress' || (tab === 'costs' && compensationEligible)),
   );
   const assignments = useOwnerQuery<StaffAssignment[]>(
     ['incident-responsibility', w?.locationId],
@@ -416,7 +435,15 @@ export function WorkOrderDetailWorkspace({
       source:
         operation === 'plan-decision' || operation === 'verify' ? (
           <Stack spacing={1} sx={{ borderBottom: 1, borderColor: 'divider', pb: 1.5 }}>
-            <Field label="Dự toán">{formatIncidentMoney(w.estimatedCost)}</Field>
+            <Field
+              label={
+                w.assignmentMode === 'DirectExecution' ? 'Hạn mức chi phí được duyệt' : 'Dự toán'
+              }
+            >
+              {formatIncidentMoney(
+                w.assignmentMode === 'DirectExecution' ? w.directCostLimit : w.estimatedCost,
+              )}
+            </Field>
             <Field label="Đơn vị thực hiện đã ghi nhận">{w.vendor || 'Chưa có'}</Field>
             {operation === 'plan-decision' ? (
               <Field label="Phương án đề xuất">{w.proposedSolution || 'Chưa có phương án'}</Field>
@@ -424,6 +451,11 @@ export function WorkOrderDetailWorkspace({
               <Field label="Kết quả thực hiện">{w.result || 'Chưa có kết quả'}</Field>
             )}
           </Stack>
+        ) : operation === 'revoke' ? (
+          <Alert severity="info">
+            Công việc sẽ được thu hồi về Owner. Báo cáo sự cố vẫn mở để tiếp tục xử lý hoặc giao
+            lại.
+          </Alert>
         ) : undefined,
     });
   }
@@ -453,15 +485,54 @@ export function WorkOrderDetailWorkspace({
       reason,
       { approve },
     );
+  const verificationCostCap =
+    w?.assignmentMode === 'DirectExecution' ? (w.directCostLimit ?? 0) : (w?.estimatedCost ?? 0);
   const verify = () =>
     open('verify', 'Xác minh kết quả và chi phí sửa chữa', [
-      { name: 'actualCost', label: 'Chi phí thực tế (VND)', type: 'money' },
+      {
+        name: 'actualCost',
+        label: 'Chi phí thực tế (VND)',
+        type: 'money',
+        maxMoney: verificationCostCap,
+      },
       { name: 'result', label: 'Kết quả xác minh' },
-      { name: 'costVarianceReason', label: 'Lý do chênh lệch dự toán', optional: true },
+      ...(w?.assignmentMode === 'DirectExecution'
+        ? []
+        : [{ name: 'costVarianceReason', label: 'Lý do chênh lệch dự toán', optional: true }]),
       ...(w?.assetId ? assetFields : []),
     ]);
-  const requestRework = () =>
-    open('rework', 'Yêu cầu sửa chữa lại', [{ name: 'note', label: 'Yêu cầu làm lại' }]);
+  const requestRework = () => {
+    if (!w) return;
+    const deadline = Math.max(
+      Date.now() + 24 * 60 * 60 * 1000,
+      Date.parse(w.targetCompletionAt) || 0,
+    );
+    const suggestedCost = w.directCostLimit ?? w.estimatedCost ?? 0;
+    open(
+      'rework',
+      'Yêu cầu sửa chữa lại',
+      [
+        { name: 'reason', label: 'Lý do làm lại', minLength: 10, maxLength: 2000 },
+        { name: 'description', label: 'Nội dung công việc', maxLength: 4000 },
+        { name: 'expectedOutcome', label: 'Kết quả cần đạt', maxLength: 4000 },
+        {
+          name: 'targetCompletionAt',
+          label: 'Hạn hoàn thành mới (giờ Việt Nam)',
+          type: 'instant',
+          future: true,
+        },
+        { name: 'maxCost', label: 'Chi phí tối đa (VND)', type: 'money' },
+      ],
+      undefined,
+      {
+        description: w.description ?? '',
+        expectedOutcome: w.expectedOutcome ?? '',
+        targetCompletionAt: new Date(deadline + 7 * 60 * 60 * 1000).toISOString().slice(0, 16),
+        maxCost:
+          Number.isSafeInteger(suggestedCost) && suggestedCost >= 0 ? String(suggestedCost) : '',
+      },
+    );
+  };
 
   return (
     <Stack
@@ -515,9 +586,11 @@ export function WorkOrderDetailWorkspace({
                   label={
                     w.status === 'PendingApproval' && w.planApproved
                       ? 'Đã duyệt, chờ bắt đầu'
-                      : w.status === 'Assigned' && inDialog
-                        ? 'Chờ khảo sát'
-                        : statusText(w.status)
+                      : w.status === 'Assigned' && w.assignmentMode === 'DirectExecution'
+                        ? 'Chờ thực hiện'
+                        : w.status === 'Assigned' && inDialog
+                          ? 'Chờ khảo sát'
+                          : workStatusText(w)
                   }
                 />
                 <Chip
@@ -663,9 +736,8 @@ export function WorkOrderDetailWorkspace({
               >
                 <Tab value="overview" label="Tổng quan" />
                 <Tab value="plan" label="Phương án & sửa chữa" />
-                <Tab value="photos" label="Ảnh" />
                 <Tab value="costs" label="Chi phí" />
-                <Tab value="history" label="Lịch sử" />
+                <Tab value="progress" label="Tiến độ" />
               </Tabs>
             </Box>
           )}
@@ -754,7 +826,7 @@ export function WorkOrderDetailWorkspace({
                         <Button variant="outlined" onClick={requestRework}>
                           Yêu cầu làm lại
                         </Button>
-                        <Button variant="text" onClick={() => setTab('photos')}>
+                        <Button variant="text" onClick={() => setTab('progress')}>
                           Xem ảnh kết quả
                         </Button>
                       </>
@@ -792,6 +864,16 @@ export function WorkOrderDetailWorkspace({
                     </Field>
                   )}
                   <Field label="Kết quả cần đạt">{w.expectedOutcome || 'Chưa có'}</Field>
+                  <Field label="Cách giao việc">
+                    {w.assignmentMode === 'DirectExecution'
+                      ? 'Thực hiện trực tiếp'
+                      : 'Khảo sát và đề xuất phương án'}
+                  </Field>
+                  {w.assignmentMode === 'DirectExecution' && (
+                    <Field label="Hạn mức chi phí được duyệt">
+                      {formatIncidentMoney(w.directCostLimit)}
+                    </Field>
+                  )}
                   {!inDialog && (
                     <Field label="Thời hạn">{formatInstant(w.targetCompletionAt)}</Field>
                   )}
@@ -808,22 +890,6 @@ export function WorkOrderDetailWorkspace({
                         Các lệnh của sự cố
                       </Button>
                     )}
-                    {w.roomId && (
-                      <Button
-                        size="small"
-                        component={Link}
-                        to={'/rooms/' + encodeURIComponent(w.roomId)}
-                      >
-                        Mở phòng
-                      </Button>
-                    )}
-                    <Button
-                      size="small"
-                      component={Link}
-                      to={'/locations/' + encodeURIComponent(w.locationId) + '/investment'}
-                    >
-                      Chi phí tại cơ sở
-                    </Button>
                   </Stack>
                 )}
                 {showIncident && !w.incidentId && (
@@ -885,13 +951,15 @@ export function WorkOrderDetailWorkspace({
                         variant="text"
                         disabled={!canAct}
                         onClick={() =>
-                          open('cancel', 'Hủy lệnh sửa chữa', [
-                            ...reason,
-                            ...(w.assetId ? assetFields : []),
-                          ])
+                          w.incidentId
+                            ? open('revoke', 'Hủy công việc', reason, undefined)
+                            : open('cancel', 'Hủy công việc', [
+                                ...reason,
+                                ...(w.assetId ? assetFields : []),
+                              ])
                         }
                       >
-                        Hủy lệnh sửa chữa
+                        Hủy công việc
                       </Button>
                     </Stack>
                   </Section>
@@ -922,7 +990,9 @@ export function WorkOrderDetailWorkspace({
                 </Fields>
                 {w.canStart && (
                   <Alert severity="info">
-                    Phương án đã được duyệt. Nhân viên có thể bắt đầu sửa chữa.
+                    {w.assignmentMode === 'DirectExecution'
+                      ? 'Đã giao thực hiện trực tiếp. Nhân viên có thể bắt đầu xử lý.'
+                      : 'Phương án đã được duyệt. Nhân viên có thể bắt đầu sửa chữa.'}
                   </Alert>
                 )}
                 {w.fastRepairPolicyVersion != null && (
@@ -951,88 +1021,12 @@ export function WorkOrderDetailWorkspace({
                 <Button
                   size="small"
                   sx={{ alignSelf: 'flex-start' }}
-                  onClick={() => setTab('photos')}
+                  onClick={() => setTab('progress')}
                 >
                   Xem bằng chứng hình ảnh
                 </Button>
               </Section>
             </Stack>
-          )}
-
-          {tab === 'photos' && (
-            <Section title="Ảnh kiểm tra và kết quả">
-              <OwnerFeedback busy={evidence.isFetching} error={evidence.error || action.error} />
-              {evidence.error && (
-                <Button
-                  size="small"
-                  sx={{ alignSelf: 'flex-start' }}
-                  onClick={() => void evidence.refetch()}
-                >
-                  Tải lại ảnh
-                </Button>
-              )}
-              {!evidence.isFetching && !evidence.error && !evidence.data?.length && (
-                <Typography color="text.secondary">
-                  Chưa có hình ảnh kiểm tra hoặc hoàn tất.
-                </Typography>
-              )}
-              {!!evidence.data?.length && (
-                <Box
-                  sx={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 200px), 1fr))',
-                    gap: 1.5,
-                  }}
-                >
-                  {evidence.data.map((item) => (
-                    <Stack
-                      key={item.id}
-                      spacing={1}
-                      sx={{
-                        minWidth: 0,
-                        border: 1,
-                        borderColor: 'divider',
-                        borderRadius: 1.5,
-                        p: 1.25,
-                      }}
-                    >
-                      <Typography variant="body2" sx={{ fontWeight: 650 }}>
-                        {item.kind === 'Completion' ? 'Ảnh kết quả sửa chữa' : 'Ảnh kiểm tra'}
-                      </Typography>
-                      <Box
-                        sx={{
-                          minHeight: 160,
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}
-                      >
-                        <IncidentEvidencePreview
-                          path={workPath + '/evidence/' + item.id}
-                          alt={
-                            item.kind === 'Completion'
-                              ? 'Bằng chứng kết quả sửa chữa'
-                              : 'Bằng chứng kiểm tra'
-                          }
-                        />
-                      </Box>
-                      <PrivateEvidenceViewer
-                        label={item.kind === 'Completion' ? 'ảnh kết quả sửa chữa' : 'ảnh kiểm tra'}
-                        filename={'sua-chua-' + item.kind + '-' + item.id + '.jpg'}
-                        contentType={item.contentType}
-                        fetchBlob={(signal) =>
-                          action.request<Blob>(
-                            workPath + '/evidence/' + item.id,
-                            { signal },
-                            'blob',
-                          )
-                        }
-                      />
-                    </Stack>
-                  ))}
-                </Box>
-              )}
-            </Section>
           )}
 
           {tab === 'costs' && (
@@ -1070,41 +1064,34 @@ export function WorkOrderDetailWorkspace({
             </Stack>
           )}
 
-          {tab === 'history' && (
+          {tab === 'progress' && (
             <Stack spacing={3}>
-              <Section title="Lịch sử xử lý của lệnh">
-                <OwnerFeedback busy={activityHistory.isFetching} error={activityHistory.error} />
-                {activityHistory.error && (
-                  <Button
-                    size="small"
-                    sx={{ alignSelf: 'flex-start' }}
-                    onClick={() => void activityHistory.refetch()}
-                  >
-                    Tải lại lịch sử xử lý
-                  </Button>
-                )}
-                {!activityHistory.isFetching &&
-                  !activityHistory.error &&
-                  !activityHistory.data?.items.length && (
-                    <Typography color="text.secondary">Chưa có cập nhật xử lý.</Typography>
-                  )}
-                {activityHistory.data?.items.map((event) => (
-                  <Box key={event.id} sx={{ borderBottom: 1, borderColor: 'divider', pb: 1.25 }}>
-                    <Typography sx={{ fontWeight: 650 }}>
-                      {activityLabels[event.action] ?? 'Đã cập nhật công việc'}
-                    </Typography>
-                    <Typography variant="body2" color="text.secondary">
-                      {formatInstant(event.occurredAt)}
-                    </Typography>
-                    {!!event.note && (
-                      <Typography
-                        sx={{ mt: 0.5, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
-                      >
-                        {event.note}
-                      </Typography>
-                    )}
-                  </Box>
-                ))}
+              <Section title="Tiến độ thực hiện">
+                <IncidentActivityTimeline
+                  activities={activityHistory.data?.items ?? []}
+                  evidence={evidence.data ?? []}
+                  labels={activityLabels}
+                  evidencePath={workPath + '/evidence'}
+                  page={activityPage}
+                  total={activityHistory.data?.totalCount ?? 0}
+                  busy={activityHistory.isFetching || evidence.isFetching}
+                  error={
+                    activityHistory.error
+                      ? 'Không tải được hoạt động.'
+                      : evidence.error
+                        ? 'Không tải được ảnh minh chứng.'
+                        : undefined
+                  }
+                  reload={() => {
+                    void Promise.all([activityHistory.refetch(), evidence.refetch()]);
+                  }}
+                  changePage={setActivityPage}
+                  actorName={(actorId) =>
+                    actorId === w.assignedStaffId
+                      ? w.assignedStaffName || staff.data?.fullName
+                      : undefined
+                  }
+                />
               </Section>
               <Divider />
               <Section title="Lịch sử tài sản và xác minh chi phí">

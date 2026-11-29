@@ -53,6 +53,16 @@ export function ContractDraftDialog({
   const query = useContractPreparation(api, location, true);
   const p = query.data?.preparation,
     template = query.data?.configuration.template;
+  const requiresInventory = kind === 'Main';
+  const roomAllowed = (room: NonNullable<typeof p>['rooms'][number]) =>
+    !requiresInventory || room.ownerInventoryConfirmed === true;
+  const roomConfirmed = (p?.rooms ?? []).some(
+    (room) => room.id === values.roomId && roomAllowed(room),
+  );
+  const hasUnconfirmedRooms =
+    requiresInventory && (p?.rooms ?? []).some((room) => !roomAllowed(room));
+  const hasUnknownInventory =
+    requiresInventory && (p?.rooms ?? []).some((room) => room.ownerInventoryConfirmed == null);
   const eligible = (p?.residents ?? []).filter((r) => r.roomId === values.roomId && r.verified);
   const representative = eligible.find((r) => r.id === values.representativeResidentId);
   const set = (key: string, value: string) => setValues((v) => ({ ...v, [key]: value }));
@@ -72,6 +82,14 @@ export function ContractDraftDialog({
   }
   function next() {
     setError('');
+    if (step === 1 && !roomConfirmed) {
+      setError(
+        requiresInventory
+          ? 'Phòng phải được Owner xác nhận kiểm kê tài sản trước khi tạo hợp đồng thuê.'
+          : 'Chọn phòng giữ chỗ hợp lệ.',
+      );
+      return;
+    }
     if (
       step === 1 &&
       (!representative?.tenantUserId ||
@@ -134,6 +152,21 @@ export function ContractDraftDialog({
               <Button onClick={query.reload}>Tải lại</Button>
             </Alert>
           )}
+          {requiresInventory &&
+            step > 0 &&
+            !!location &&
+            !query.loading &&
+            (hasUnknownInventory ? (
+              <Alert severity="warning">
+                Chưa xác minh được kết quả kiểm kê của một số phòng.{' '}
+                <Button onClick={query.reload}>Tải lại</Button>
+              </Alert>
+            ) : hasUnconfirmedRooms || (values.roomId && !roomConfirmed) ? (
+              <Alert severity="warning">
+                Phòng chưa được Owner xác nhận kiểm kê tài sản không thể tạo hợp đồng. Vui lòng hoàn
+                tất kiểm kê tại cơ sở.
+              </Alert>
+            ) : null)}
           {step === 0 && template && (
             <>
               <TextField select label="Mẫu được cấu hình tại máy chủ" value={template.id}>
@@ -181,16 +214,27 @@ export function ContractDraftDialog({
                 select
                 label="Phòng sẵn sàng"
                 value={values.roomId ?? ''}
-                disabled={busy || query.loading || !location}
+                disabled={busy || query.loading || !!query.error || !location}
                 onChange={(e) => {
+                  if (
+                    !(p?.rooms ?? []).some(
+                      (room) => room.id === e.target.value && roomAllowed(room),
+                    )
+                  )
+                    return;
                   set('roomId', e.target.value);
                   chooseRepresentative('');
                   setResidents([]);
                 }}
               >
                 {(p?.rooms ?? []).map((o) => (
-                  <MenuItem key={o.id} value={o.id}>
+                  <MenuItem key={o.id} value={o.id} disabled={!roomAllowed(o)}>
                     {o.label}
+                    {!roomAllowed(o)
+                      ? o.ownerInventoryConfirmed === false
+                        ? ' — Chưa xác nhận kiểm kê'
+                        : ' — Chưa xác minh được kiểm kê'
+                      : ''}
                   </MenuItem>
                 ))}
               </TextField>
@@ -384,7 +428,13 @@ export function ContractDraftDialog({
         {step < 2 ? (
           <Button
             variant="contained"
-            disabled={busy || query.loading || !!query.error || !template?.available}
+            disabled={
+              busy ||
+              query.loading ||
+              !!query.error ||
+              !template?.available ||
+              (step === 1 && !roomConfirmed)
+            }
             onClick={next}
           >
             Tiếp theo
@@ -392,9 +442,10 @@ export function ContractDraftDialog({
         ) : (
           <Button
             variant="contained"
-            disabled={busy || query.loading || !!query.error}
+            disabled={busy || query.loading || !!query.error || !roomConfirmed}
             onClick={() =>
               void run(async () => {
+                if (!roomConfirmed) return;
                 const input = { ...values, tenantUserId: representative?.tenantUserId ?? '' };
                 const body =
                   kind === 'Holding'

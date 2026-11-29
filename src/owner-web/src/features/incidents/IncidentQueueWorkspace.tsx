@@ -28,6 +28,7 @@ import { formatInstant } from '../../../../../packages/client-core/src/localizat
 import { CreateProactiveMaintenance, FastRepairPolicyPanel } from './MaintenanceControls';
 import {
   workStatuses,
+  workStatusText,
   statusText,
   type Incident,
   type IncidentNotification,
@@ -57,7 +58,7 @@ const attentionEvents: Record<string, string> = {
 
 function nextIncidentAction(incident: Incident): string {
   if (incident.status === 'Submitted') {
-    return incident.type && incident.category ? 'Xem để giao xử lý' : 'Phân loại sự cố';
+    return 'Xem để giao xử lý';
   }
   if (incident.status === 'InProgress') {
     switch (incident.openWorkOrderStatus) {
@@ -442,7 +443,7 @@ export function IncidentQueueWorkspace({
                 },
                 {
                   label: 'Trạng thái',
-                  render: (item) => <StatusChip label={statusText(item.status)} />,
+                  render: (item) => <StatusChip label={workStatusText(item)} />,
                 },
                 {
                   label: 'Nhân viên',

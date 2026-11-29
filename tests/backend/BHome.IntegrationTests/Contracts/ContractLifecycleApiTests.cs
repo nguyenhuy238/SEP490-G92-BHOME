@@ -86,7 +86,10 @@ public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFi
         db.AddRange(
             new BillingPolicy { LocationId = location.Id, Category = ChargeCategory.Electricity, ChargeCode = "ELECTRICITY", Name = "Synthetic electricity", Method = ChargingMethod.Metered, Rate = 3500, EffectiveFrom = Today.AddMonths(-1) },
             new BillingPolicy { LocationId = location.Id, Category = ChargeCategory.Water, ChargeCode = "WATER", Name = "Synthetic water", Method = ChargingMethod.Metered, Rate = 15000, EffectiveFrom = Today.AddMonths(-1) });
-        await db.SaveChangesAsync(); return new(owner, staff, tenant, location.Id, room.Id, resident.Id);
+        await db.SaveChangesAsync();
+        if (await UsesCompact24())
+            await BHome.IntegrationTests.Fixtures.OwnerInventoryTestSetup.ConfirmAsync(owner.Client, location.Id, room.Id);
+        return new(owner, staff, tenant, location.Id, room.Id, resident.Id);
     }
     private static async Task<HoldingSettings?> ReadHoldingPolicyAsync(HttpClient owner)
     {
@@ -1153,7 +1156,7 @@ public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFi
             s.AddScoped(sp => new ContractService(sp.GetRequiredService<IContractRepository>(), sp.GetRequiredService<ICurrentUser>(),
                 sp.GetRequiredService<ResourceAccess>(), sp.GetRequiredService<IContractSigningProvider>(), sp.GetRequiredService<BHome.Application.Storage.IObjectStorage>(),
                 sp.GetRequiredService<IContractFileStore>(), sp.GetRequiredService<IContractImageValidator>(), sp.GetRequiredService<IContractSettlementLedger>(),
-                sp.GetRequiredService<IContractHoldingLedger>(), new FixedClock(DateTimeOffset.UtcNow.AddDays(31))))));
+                sp.GetRequiredService<IContractHoldingLedger>(), new FixedClock(DateTimeOffset.UtcNow.AddDays(31)), sp.GetRequiredService<IContractRoomInventoryGate>()))));
         var advancedOwner = new Actor(advanced.CreateClient(), w.Owner.Id);
         advancedOwner.Client.DefaultRequestHeaders.Authorization = w.Owner.Client.DefaultRequestHeaders.Authorization;
         await Success<ContractView>(await Post(advancedOwner, Path(next, "activate")));

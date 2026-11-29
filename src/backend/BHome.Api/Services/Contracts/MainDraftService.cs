@@ -12,7 +12,7 @@ namespace BHome.Application.Contracts;
 
 public sealed class MainDraftService(IContractRepository repository, IMainDraftData data, ICurrentUser user,
     ResourceAccess access, PropertyService prices, IMainDraftRenderer renderer, IContractFileStore files,
-    IObjectStorage storage, TimeProvider clock, IMainDraftPreviewRenderer preview, IContractWorkflowMode? workflowMode = null,
+    IObjectStorage storage, TimeProvider clock, IMainDraftPreviewRenderer preview, IContractRoomInventoryGate inventoryGate, IContractWorkflowMode? workflowMode = null,
     IOperatingPolicyWorkflow? operatingPolicies = null, BHome.Application.PaymentsDebt.SePay.SePayOptions? paymentOptions = null,
     IHoldingTestScope? paymentScope = null, BHome.Application.PaymentsDebt.IPaymentRepository? paymentAccounts = null,
     BHome.Application.PaymentsDebt.SePay.ISePayOwnerConnections? paymentConnections = null)
@@ -75,7 +75,10 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
         return await data.OwnerWideSettingsAsync(Actor, t);
     }
     public Task SetSettingsAsync(Guid locationId, MainContractSettingsInput input, CancellationToken t) => SetSettingsAsync(input, t);
-    public async Task<MainDraftPreparation> PrepareAsync(Guid roomId, Guid representative, Guid[] ids, DateOnly on, CancellationToken t)
+    public Task<MainDraftPreparation> PrepareAsync(Guid roomId, Guid representative, Guid[] ids, DateOnly on, CancellationToken t) =>
+        PrepareCoreAsync(roomId, representative, ids, on, requireInventory: true, t);
+
+    private async Task<MainDraftPreparation> PrepareCoreAsync(Guid roomId, Guid representative, Guid[] ids, DateOnly on, bool requireInventory, CancellationToken t)
     {
         var room = await Room(roomId, t);
         if (on == default || ids is null || ids.Length is < 1 or > 50 || ids.Distinct().Count() != ids.Length || !ids.Contains(representative)) throw ContractException.Invalid("invalid_contract_period_or_residents");
@@ -87,6 +90,7 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
         var blockers = new List<string>();
         if (residents.Single(r => r.Id == representative).ResidentType != ResidentType.Representative || residents.Any(r => r.Id != representative && r.ResidentType == ResidentType.Representative)) blockers.Add("individual_representatives_require_separate_contracts");
         if (room.Status is not (RoomStatus.Available or RoomStatus.Occupied)) blockers.Add("room_not_available");
+        if (requireInventory && !await inventoryGate.IsConfirmedAsync(roomId, t)) blockers.Add("room_inventory_confirmation_required");
         if (string.IsNullOrWhiteSpace(room.Location.Address)) blockers.Add("location_address_required");
         if (settings is null) blockers.Add("owner_contract_settings_required");
         blockers.AddRange(pricing.MissingRequiredCharges.Select(code => "missing_policy_" + code.ToLowerInvariant()));
@@ -138,7 +142,7 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
                 if (operation.Fingerprint != fingerprint) throw ContractException.Conflict("idempotency_key_reused");
                 return await GetAsync(operation.ResultId, t);
             }
-            var preparation = await PrepareAsync(x.RoomId, x.RepresentativeResidentId, x.ResidentIds, x.StartDate, t);
+            var preparation = await PrepareCoreAsync(x.RoomId, x.RepresentativeResidentId, x.ResidentIds, x.StartDate, requireInventory: id is null, t);
             if (preparation.Blockers.Count > 0) throw ContractException.Conflict(preparation.Blockers[0]);
             var settings = (await data.SettingsAsync(representativeRecord.OwnerUserId, x.StartDate, t))!;
             if (!await repository.ActiveUserInRoleAsync(settings.OwnerSignerId, Roles.Owner, t)) throw ContractException.Conflict("owner_contract_settings_required");
@@ -190,7 +194,7 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
     public async Task<MainDraftView> GetAsync(Guid id, CancellationToken t)
     {
         var c = await Load(id, t); var state = data.Unprotect(c);
-        var preparation = await PrepareAsync(c.RoomId, c.RepresentativeResidentId, c.Residents.Select(r => r.ResidentId).ToArray(), c.StartDate, t);
+        var preparation = await PrepareCoreAsync(c.RoomId, c.RepresentativeResidentId, c.Residents.Select(r => r.ResidentId).ToArray(), c.StartDate, requireInventory: false, t);
         return new(c.Id, c.Status.ToString(), c.DraftVersion, state.Input, preparation with { Charges = state.Charges, SecurityDeposit = c.RequiredDeposit });
     }
     private static ContractDocumentView FileView(ContractDocumentFile f) => ContractDocumentView.From(f);
@@ -205,7 +209,7 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
             if (c.SnapshotHashOrEmpty != Snapshot(c, state)) throw ContractException.Conflict("signed_terms_changed");
             if (state.TemplateHash != renderer.TemplateHash) throw ContractException.Conflict("draft_template_changed_save_again");
             if (Hash(settings) != state.SettingsHash) throw ContractException.Conflict("draft_configuration_changed_save_again");
-            var prep = await PrepareAsync(c.RoomId, c.RepresentativeResidentId, c.Residents.Select(r => r.ResidentId).ToArray(), c.StartDate, t);
+            var prep = await PrepareCoreAsync(c.RoomId, c.RepresentativeResidentId, c.Residents.Select(r => r.ResidentId).ToArray(), c.StartDate, requireInventory: false, t);
             if (prep.Blockers.Count > 0) throw ContractException.Conflict(prep.Blockers[0]);
             if (!prep.Charges.Select(p => (p.Id, p.Version, p.Rate)).SequenceEqual(state.Charges.Select(p => (p.Id, p.Version, p.Rate)))) throw ContractException.Conflict("draft_configuration_changed_save_again");
             var existing = await data.FilesAsync(id, c.SnapshotHashOrEmpty, t);
@@ -323,7 +327,7 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
         if (c.SnapshotHashOrEmpty != Snapshot(c, state)) throw ContractException.Conflict("signed_terms_changed");
         var settings = await data.SettingsAsync(c.OwnerSignerId, c.StartDate, t) ?? throw ContractException.Conflict("owner_contract_settings_required");
         if (state.TemplateHash != renderer.TemplateHash || Hash(settings) != state.SettingsHash) throw ContractException.Conflict("draft_configuration_changed_save_again");
-        var prep = await PrepareAsync(c.RoomId, c.RepresentativeResidentId, c.Residents.Select(r => r.ResidentId).ToArray(), c.StartDate, t);
+        var prep = await PrepareCoreAsync(c.RoomId, c.RepresentativeResidentId, c.Residents.Select(r => r.ResidentId).ToArray(), c.StartDate, requireInventory: false, t);
         if (prep.Blockers.Count > 0) throw ContractException.Conflict(prep.Blockers[0]);
         if (!prep.Charges.Select(p => (p.Id, p.Version, p.Rate)).SequenceEqual(state.Charges.Select(p => (p.Id, p.Version, p.Rate))))
             throw ContractException.Conflict("draft_configuration_changed_save_again");

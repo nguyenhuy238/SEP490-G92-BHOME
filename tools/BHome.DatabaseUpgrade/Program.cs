@@ -16,11 +16,13 @@ try
     var checkOnly = args.SequenceEqual(new[] { "--check" });
     var archiveLegacy = args.SequenceEqual(new[] { "--archive-legacy" });
     var upgradeProperty = args.SequenceEqual(new[] { "--upgrade-property-schema" });
-    if (args.Length > 0 && !checkOnly && !archiveLegacy && !upgradeProperty)
-        throw new DevelopmentDatabaseException("use_check_archive_legacy_or_upgrade_property_schema");
+    var upgradeWorkOrder = args.SequenceEqual(new[] { "--upgrade-work-order-schema" });
+    if (args.Length > 0 && !checkOnly && !archiveLegacy && !upgradeProperty && !upgradeWorkOrder)
+        throw new DevelopmentDatabaseException("use_check_archive_legacy_upgrade_property_or_work_order_schema");
     var environment = Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT") ?? Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT");
     var connection = Environment.GetEnvironmentVariable("ConnectionStrings__Database") ?? "";
-    var result = upgradeProperty ? await Compact24PropertyUpgrade.ApplyAsync(environment, connection) : await Compact24DevelopmentDatabase.PrepareAsync(
+    var result = upgradeWorkOrder ? await Compact24WorkOrderUpgrade.ApplyAsync(environment, connection) :
+        upgradeProperty ? await Compact24PropertyUpgrade.ApplyAsync(environment, connection) : await Compact24DevelopmentDatabase.PrepareAsync(
         Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT") ?? Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"),
         Environment.GetEnvironmentVariable("ConnectionStrings__Database") ?? "", archiveLegacy, checkOnly);
     Console.WriteLine($"Compact24: {result.State}; schema {Compact24Schema.Version}.");
@@ -39,7 +41,7 @@ try
     }
     if (result.BackupDatabase is not null)
         Console.WriteLine($"Preserved complete legacy database as {result.BackupDatabase}. No tables dropped or old accounts imported.");
-    return result.State is "MISSING" or "EMPTY" or "LEGACY_REQUIRES_RECREATE" or "PROPERTY_UPGRADE_REQUIRED" ? 2 : 0;
+    return result.State is "MISSING" or "EMPTY" or "LEGACY_REQUIRES_RECREATE" or "PROPERTY_UPGRADE_REQUIRED" or "RUNTIME_MIGRATION_REQUIRED" ? 2 : 0;
 }
 catch (DevelopmentDatabaseException error)
 {

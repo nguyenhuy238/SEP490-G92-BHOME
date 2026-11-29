@@ -17,6 +17,35 @@ namespace BHome.Application.UnitTests.Contracts;
 public sealed class ContractServiceTests
 {
     [Fact]
+    public async Task NewMainContractRequiresConfirmedOwnerRoomInventory()
+    {
+        var r = new Rig();
+        r.InventoryGate.IsConfirmedAsync(r.Room.Id, Arg.Any<CancellationToken>()).Returns(false);
+        var key = Guid.NewGuid();
+        Task<ContractId> Create() => r.Service.CreateAsync(r.Draft, key, default);
+        var error = await Assert.ThrowsAsync<ContractException>(Create);
+        Assert.Equal("room_inventory_confirmation_required", error.Code);
+        Assert.Empty(r.Contracts);
+        Assert.Empty(r.Operations);
+        r.InventoryGate.IsConfirmedAsync(r.Room.Id, Arg.Any<CancellationToken>()).Returns(true);
+        var created = await Create();
+        r.InventoryGate.IsConfirmedAsync(r.Room.Id, Arg.Any<CancellationToken>()).Returns(false);
+        Assert.Equal(created.Id, (await Create()).Id);
+        Assert.Single(r.Contracts);
+    }
+
+    [Fact]
+    public async Task HoldingContractDoesNotRequireOwnerRoomInventory()
+    {
+        var r = new Rig();
+        r.InventoryGate.IsConfirmedAsync(r.Room.Id, Arg.Any<CancellationToken>()).Returns(false);
+        var created = await r.Service.CreateHoldingAsync(r.HoldingDraft, Guid.NewGuid(), default);
+        Assert.NotEqual(Guid.Empty, created.Id);
+        Assert.Single(r.Contracts);
+        await r.InventoryGate.DidNotReceive().IsConfirmedAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task MainDraftRejectsThreePeopleWhenDatabaseRoomCapacityIsTwo()
     {
         var r = new Rig(); r.Room.Capacity = 2;
@@ -384,6 +413,7 @@ public sealed class ContractServiceTests
         public readonly IContractHandoverRepository Handovers = Substitute.For<IContractHandoverRepository>();
         public readonly IContractDepositPosition Positions = Substitute.For<IContractDepositPosition>();
         public readonly IHoldingSettingsData Settings = Substitute.For<IHoldingSettingsData>();
+        public readonly IContractRoomInventoryGate InventoryGate = Substitute.For<IContractRoomInventoryGate>();
         public readonly List<Contract> Contracts = [];
         public readonly List<ContractMoveOut> Moves = [];
         public readonly List<ContractMoveOutHistory> MoveHistory = [];
@@ -440,7 +470,8 @@ public sealed class ContractServiceTests
             Holdings.ApplyAsync(default, default, default, default, default, default).ReturnsForAnyArgs(Task.FromException<HoldingDepositApplication>(new IntegrationUnavailableException("holding ledger")));
             Positions.ReadAsync(default!, default, default!).ReturnsForAnyArgs(call => (DepositLedgerPosition?)new(Deposits.Where(d => call.Arg<Guid[]>().Contains(d.ContractId)).Sum(d => d.Amount), 0, 0, 0));
             SigningMethodsConfig.IsEnabled(SigningMethods.Otp).Returns(true);
-            Service = new(Repo, User, new ResourceAccess(User, Staff), Signing, Storage, Files, Images, Ledger, Holdings, clock ?? new Clock(), workflowRepository: workflowRepository, handoverRepository: Handovers, handoverInventory: inventory, depositPositions: Positions, holdingSettings: Settings, initialPayments: withInitialPayments ? InitialPayments : null, signingInvitations: signingInvitations, acceptanceRenderer: acceptanceRenderer, signingMethods: SigningMethodsConfig);
+            InventoryGate.IsConfirmedAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(true);
+            Service = new(Repo, User, new ResourceAccess(User, Staff), Signing, Storage, Files, Images, Ledger, Holdings, clock ?? new Clock(), InventoryGate, workflowRepository: workflowRepository, handoverRepository: Handovers, handoverInventory: inventory, depositPositions: Positions, holdingSettings: Settings, initialPayments: withInitialPayments ? InitialPayments : null, signingInvitations: signingInvitations, acceptanceRenderer: acceptanceRenderer, signingMethods: SigningMethodsConfig);
         }
         public ContractDraftInput Draft => new(Room.Id, User.UserId!.Value, Tenant, Resident.Id, [Resident.Id], Today.AddDays(-10), Today.AddDays(30), 3000000, 3000000, "Synthetic approved terms");
         public HoldingDraftInput HoldingDraft => new(Room.Id, User.UserId!.Value, Tenant, Resident.Id, [Resident.Id],
@@ -672,6 +703,11 @@ public sealed class ContractServiceTests
         r.Repo.ClearReceivedCalls();
         r.Holdings.ApplyAsync(default, default, default, default, default, default).ReturnsForAnyArgs(call =>
             new HoldingDepositApplication(holding.Id, holding.RoomId, holding.TenantUserId!.Value, 2000000, "allocation-once"));
+        r.InventoryGate.IsConfirmedAsync(r.Room.Id, Arg.Any<CancellationToken>()).Returns(false);
+        var denied = await Assert.ThrowsAsync<ContractException>(() => r.Service.ConvertHoldingAsync(holding.Id, new(clientDeposit), Guid.NewGuid(), default));
+        Assert.Equal("room_inventory_confirmation_required", denied.Code);
+        Assert.Single(r.Contracts);
+        r.InventoryGate.IsConfirmedAsync(r.Room.Id, Arg.Any<CancellationToken>()).Returns(true);
         var mainId = await r.Service.ConvertHoldingAsync(holding.Id, new(clientDeposit), Guid.NewGuid(), default);
         var main = r.Contracts.Single(c => c.Id == mainId.Id);
         Assert.Equal(holding.Id, main.HoldingContractId); Assert.Equal(2000000, main.AppliedHoldingDeposit);

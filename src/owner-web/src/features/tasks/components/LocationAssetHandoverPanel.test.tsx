@@ -156,6 +156,34 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+it('shows submitted actual discrepancies before Owner approval without altering the review guard', async () => {
+  state.draftOverride = {
+    version: task.version,
+    status: 'PendingVerification',
+    totalCount: 3,
+    checkedCount: 3,
+    pendingOwnerRooms: [],
+    pendingOwnerCommonAssets: false,
+    items: [
+      { checked: true, quantity: 3, verifiedQuantity: 0, unit: 'cái', condition: 'Missing' },
+      { checked: true, quantity: 2, verifiedQuantity: 2, unit: 'cái', condition: 'Damaged' },
+      { checked: true, quantity: 1, condition: 'NotAccessible' },
+    ],
+  };
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <LocationAssetHandoverPanel task={task} notify={state.notify} />
+    </QueryClientProvider>,
+  );
+  expect(
+    await screen.findByText(
+      /Chênh lệch bàn giao: 1 mục thiếu \(3 cái xác định thiếu\).*1 mục hư hỏng.*1 mục chưa xác định số lượng/,
+    ),
+  ).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Duyệt và lập biên bản' })).toBeDisabled();
+});
+
 it('requires review, handwritten ink and consent before signing the exact report, with private PDF preview', async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
@@ -383,3 +411,101 @@ it('shows a signed report with exactly one status, one refresh and signer detail
   expect(screen.queryByText('1 kiểm kê trực tiếp')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Owner ký xác nhận' })).toBeNull();
 });
+
+it('requires an explicit exception for a resolved incident awaiting Staff recheck', async () => {
+  state.draftOverride = {
+    version: task.version,
+    status: 'PendingVerification',
+    totalCount: 1,
+    checkedCount: 0,
+    items: [
+      {
+        checked: true,
+        quantity: 3,
+        verifiedQuantity: 1,
+        condition: 'Missing',
+        incidentId: 'incident-1',
+        incidentStatus: 'Resolved',
+        incidentRecheckRequired: true,
+      },
+    ],
+  };
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <LocationAssetHandoverPanel task={task} notify={state.notify} />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText(/Có 1 mục chờ Staff kiểm kê lại/)).toBeVisible();
+  const approve = screen.getByRole('button', { name: 'Duyệt và lập biên bản' });
+  fireEvent.click(screen.getByLabelText(/Tôi đã xem kết quả kiểm kê/));
+  expect(approve).toBeDisabled();
+  const decision = screen.getByLabelText(/Quyết định ngoại lệ/);
+  fireEvent.change(decision, { target: { value: 'Đồng ý' } });
+  expect(approve).toBeDisabled();
+  fireEvent.change(decision, {
+    target: { value: 'Chấp nhận thiếu hai ghế theo ghi nhận trước đó.' },
+  });
+  expect(approve).toBeEnabled();
+  fireEvent.click(approve);
+  await waitFor(() =>
+    expect(state.request).toHaveBeenCalledWith(
+      path + '/approve',
+      expect.objectContaining({
+        body: JSON.stringify({
+          taskVersion: 9,
+          exceptionDecision: 'Chấp nhận thiếu hai ghế theo ghi nhận trước đó.',
+        }),
+      }),
+    ),
+  );
+});
+
+it.each([
+  ['Missing', 1, true],
+  ['Intact', 3, false],
+] as const)(
+  'requires exception for remaining shortage but not a successful fresh recheck (%s)',
+  async (condition, verifiedQuantity, exceptionRequired) => {
+    state.draftOverride = {
+      version: task.version,
+      status: 'PendingVerification',
+      totalCount: 1,
+      checkedCount: 1,
+      items: [
+        {
+          checked: true,
+          quantity: 3,
+          verifiedQuantity,
+          condition,
+          incidentId: 'incident-1',
+          incidentStatus: 'Resolved',
+          recheckedIncidentId: 'incident-1',
+          incidentRecheckRequired: false,
+        },
+      ],
+    };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <LocationAssetHandoverPanel task={task} notify={state.notify} />
+      </QueryClientProvider>,
+    );
+    const approve = await screen.findByRole('button', { name: 'Duyệt và lập biên bản' });
+    await waitFor(() =>
+      expect(state.request).toHaveBeenCalledWith(
+        expect.stringContaining('/location-asset-inventory'),
+        expect.anything(),
+      ),
+    );
+    fireEvent.click(screen.getByLabelText(/Tôi đã xem kết quả kiểm kê/));
+    if (exceptionRequired) {
+      expect(approve).toBeDisabled();
+      fireEvent.change(screen.getByLabelText(/Quyết định ngoại lệ/), {
+        target: { value: 'Chấp nhận thiếu hai tài sản theo kiểm kê mới.' },
+      });
+    }
+    await waitFor(() => expect(approve).toBeEnabled());
+    expect(screen.queryByText(/Có 1 mục chờ Staff kiểm kê lại/)).toBeNull();
+  },
+);

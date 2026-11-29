@@ -1,6 +1,7 @@
 using BHome.IntegrationTests.Compact24;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using BHome.Application.Common;
 using BHome.Application.Finance;
@@ -94,6 +95,12 @@ public sealed partial class IncidentApiTests(IncidentFixture fixture) : IClassFi
         using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(input) };
         request.Headers.Add("Idempotency-Key", (key ?? Guid.NewGuid()).ToString()); return await actor.Client.SendAsync(request);
     }
+    private static async Task<HttpResponseMessage> SendJson(Actor actor, string path, string json, Guid key)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, path)
+        { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+        request.Headers.Add("Idempotency-Key", key.ToString()); return await actor.Client.SendAsync(request);
+    }
     private static async Task<HttpResponseMessage> Submit(Actor actor, Workspace w, bool emergency = false, Guid? key = null,
         byte[]? photo = null, Guid? room = null, Guid? asset = null, string description = "Synthetic incident description", bool omitAsset = false)
     {
@@ -179,7 +186,11 @@ public sealed partial class IncidentApiTests(IncidentFixture fixture) : IClassFi
         var state = (await Work(w.Owner, work))!;
         Assert.Equal(HttpStatusCode.BadRequest, (await Send(w.Owner, $"{Orders}/{work}/rework", new WorkOrderAction(state.Version))).StatusCode);
         await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Orders}/{work}/rework", new WorkOrderAction(state.Version, "Synthetic rework")));
+        state = (await Work(w.Owner, work))!;
+        Assert.Equal("ProposalRequired", state.AssignmentMode);
+        Assert.Equal(100000m, state.EstimatedCost);
         await Complete(w, incident, work);
+        Assert.Equal(HttpStatusCode.Conflict, (await Verify(w, work, cost: 100001m)).StatusCode);
         await AssertFinance("0", "0", "0", "0");
         var key = Guid.NewGuid(); state = (await Work(w.Owner, work))!;
         var verification = new MaintenanceVerification(state.Version, 100000m, "Synthetic verification", null, "Repaired");
@@ -368,6 +379,159 @@ public sealed partial class IncidentApiTests(IncidentFixture fixture) : IClassFi
     }
 
     [CompactPostgresFact]
+    public async Task UnclassifiedIncidentAllowsDirectWorkAssignmentReworkAndOwnerDirectCompletion()
+    {
+        var w = await Setup();
+        var incident = await Create(w);
+        var report = (await Report(w.Owner, incident))!;
+        Assert.Null(report.Type);
+        Assert.Null(report.Category);
+
+        var work = (await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Base}/{incident}/work-orders",
+            new WorkOrderAssign(report.Version, w.Staff.Id, "Initial repair outcome", DateTimeOffset.UtcNow.AddDays(2),
+                "DirectExecution", 100000m, "Initial repair description")))).WorkOrderId!.Value;
+        var state = (await Work(w.Staff, work))!;
+        Assert.Equal("DirectExecution", state.AssignmentMode);
+        Assert.Equal(100000m, (await Work(w.Owner, work))!.DirectCostLimit);
+        await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Orders}/{work}/start", new WorkOrderAction(state.Version)));
+        await Complete(w, incident, work);
+
+        var oldEvidence = (await w.Owner.Client.GetFromJsonAsync<IReadOnlyList<IncidentEvidenceView>>($"{Orders}/{work}/evidence"))!
+            .Single(e => e.Kind == "Completion" && e.ActivityId is not null);
+        var beforeRework = (await Work(w.Owner, work))!;
+        var rework = new WorkOrderRework(beforeRework.Version, "The first repair result needs further work",
+            "Updated repair description", "Repair and verify the fixture again", DateTimeOffset.UtcNow.AddDays(5), 150000m);
+        var reworkPayload = JsonSerializer.Serialize(new
+        {
+            version = rework.Version,
+            reason = rework.Reason,
+            description = rework.Description,
+            expectedOutcome = rework.ExpectedOutcome,
+            targetCompletionAt = rework.TargetCompletionAt,
+            maxCost = "150000"
+        });
+        var key = Guid.NewGuid();
+        await Ok<IncidentCommandResult>(await SendJson(w.Owner, $"{Orders}/{work}/rework", reworkPayload, key));
+        await Ok<IncidentCommandResult>(await SendJson(w.Owner, $"{Orders}/{work}/rework", reworkPayload, key));
+
+        state = (await Work(w.Owner, work))!;
+        Assert.Equal(work, state.Id);
+        Assert.Equal("InProgress", state.Status);
+        Assert.Equal("DirectExecution", state.AssignmentMode);
+        Assert.Equal(150000m, state.DirectCostLimit);
+        Assert.Equal(w.Staff.Id, state.AssignedStaffId);
+        Assert.Equal("Updated repair description", state.Description);
+        Assert.Equal("Repair and verify the fixture again", state.ExpectedOutcome);
+        Assert.Equal(rework.TargetCompletionAt.ToUnixTimeMilliseconds(), state.TargetCompletionAt.ToUnixTimeMilliseconds());
+        var retained = (await w.Owner.Client.GetFromJsonAsync<IReadOnlyList<IncidentEvidenceView>>($"{Orders}/{work}/evidence"))!
+            .Single(e => e.Id == oldEvidence.Id);
+        Assert.Equal(oldEvidence.ActivityId, retained.ActivityId);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(w.Staff, $"{Orders}/{work}/submit",
+            new WorkOrderAction(state.Version, "Attempt to reuse old completion evidence", [oldEvidence.Id]))).StatusCode);
+        var history = (await w.Owner.Client.GetFromJsonAsync<IncidentPage<IncidentActivityView>>($"{Orders}/{work}/history?pageSize=100"))!;
+        var reworkActivity = Assert.Single(history.Items, h => h.Action == "rework");
+        Assert.Equal(rework.Reason, reworkActivity.Note);
+        Assert.Contains(oldEvidence.ActivityId!.Value.ToString(), reworkActivity.DataJson!);
+        Assert.Contains("Initial repair description", reworkActivity.DataJson!);
+
+        await Complete(w, incident, work);
+        var allEvidence = await w.Owner.Client.GetFromJsonAsync<IReadOnlyList<IncidentEvidenceView>>($"{Orders}/{work}/evidence");
+        var completionEvidence = allEvidence!.Where(e => e.Kind == "Completion" && e.ActivityId is not null).ToArray();
+        Assert.Equal(2, completionEvidence.Length);
+        Assert.NotEqual(oldEvidence.ActivityId, completionEvidence.Single(e => e.Id != oldEvidence.Id).ActivityId);
+        Assert.Equal(HttpStatusCode.Conflict, (await Verify(w, work, cost: 150001m)).StatusCode);
+        await Ok<IncidentCommandResult>(await Verify(w, work, cost: 150000m));
+        report = (await Report(w.Owner, incident))!;
+        Assert.Null(report.Type);
+        Assert.Null(report.Category);
+        Assert.Equal("Resolved", report.Status);
+
+        var directIncident = await Create(w);
+        var directImage = await Upload(w.Owner, directIncident, IncidentEvidenceKind.Direct);
+        report = (await Report(w.Owner, directIncident))!;
+        await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Base}/{directIncident}/direct-completion",
+            new DirectCompletion(report.Version, 0, "Owner completed without classification", [directImage], "Fixed")));
+        report = (await Report(w.Owner, directIncident))!;
+        Assert.Null(report.Type);
+        Assert.Null(report.Category);
+        Assert.Equal("Resolved", report.Status);
+    }
+
+    [CompactPostgresFact]
+    public async Task DirectAssignmentPersistsModeAndProgressAndCannotVerifyUnapprovedCost()
+    {
+        var w = await Setup(); var incident = await Create(w); await Review(w, incident);
+        var report = (await Report(w.Owner, incident))!;
+        var work = (await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Base}/{incident}/work-orders",
+            new WorkOrderAssign(report.Version, null, "Synthetic direct execution", DateTimeOffset.UtcNow.AddDays(2), "DirectExecution", 5000, "Synthetic independent work description")))).WorkOrderId!.Value;
+        var state = (await Work(w.Staff, work))!;
+        Assert.Equal("DirectExecution", state.AssignmentMode); Assert.True(state.CanStart); Assert.False(state.PlanApproved);
+        Assert.Equal(5000, state.DirectCostLimit);
+        Assert.Equal(w.Staff.Id, state.AssignedStaffId);
+        Assert.Equal("Synthetic independent work description", state.Description);
+        await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Orders}/{work}/start", new WorkOrderAction(state.Version)));
+        state = (await Work(w.Staff, work))!;
+        await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Orders}/{work}/progress", new WorkOrderAction(state.Version, "First progress")));
+        state = (await Work(w.Staff, work))!;
+        await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Orders}/{work}/progress", new WorkOrderAction(state.Version, "Second progress")));
+        Assert.Null((await Work(w.Staff, work))!.ProposedSolution);
+        await Complete(w, incident, work);
+        Assert.Equal(HttpStatusCode.Conflict, (await Verify(w, work, cost: 10000)).StatusCode);
+        var verificationKey = Guid.NewGuid();
+        await Ok<IncidentCommandResult>(await Verify(w, work, verificationKey, cost: 5000));
+        Assert.Equal("Resolved", (await Report(w.Owner, incident))!.Status);
+        Assert.Equal(5000, Assert.Single((await w.Owner.Client.GetFromJsonAsync<ExpenseView[]>($"{Base}/{incident}/expenses"))!).Amount);
+        var history = (await w.Owner.Client.GetFromJsonAsync<IncidentPage<IncidentActivityView>>($"{Orders}/{work}/history?pageSize=100"))!;
+        Assert.Contains(history.Items, h => h.Action == "progress" && h.Note == "First progress");
+        Assert.Contains(history.Items, h => h.Action == "progress" && h.Note == "Second progress");
+    }
+
+    [CompactPostgresFact]
+    public async Task IncidentAssignmentAutomaticallyResolvesCurrentStaffAndRejectsMismatchedLegacyAssignee()
+    {
+        var w = await Setup(); var other = await Setup(); var incident = await Create(w); await Review(w, incident);
+        var report = (await Report(w.Owner, incident))!;
+        var assignment = (await w.Owner.Client.GetFromJsonAsync<MaintenanceAssignment>($"{Orders}/assignment?locationId={w.Location}"))!;
+        Assert.True(assignment.Available);
+        Assert.Equal(w.Staff.Id, assignment.StaffId);
+        var input = new WorkOrderAssign(report.Version, other.Staff.Id, "Synthetic outcome", DateTimeOffset.UtcNow.AddDays(2));
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(w.Owner, $"{Base}/{incident}/work-orders", input)).StatusCode);
+        var auto = await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Base}/{incident}/work-orders", input with { StaffId = null }));
+        var order = (await Work(w.Owner, auto.WorkOrderId!.Value))!;
+        Assert.Equal(w.Staff.Id, order.AssignedStaffId);
+        Assert.Equal(report.Description, order.Description);
+        var unassigned = await Setup(assigned: false); var unavailable = await Create(unassigned); await Review(unassigned, unavailable);
+        var noStaff = (await unassigned.Owner.Client.GetFromJsonAsync<MaintenanceAssignment>($"{Orders}/assignment?locationId={unassigned.Location}"))!;
+        Assert.False(noStaff.Available);
+        Assert.Null(noStaff.StaffId);
+        var state = (await Report(unassigned.Owner, unavailable))!;
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(unassigned.Owner, $"{Base}/{unavailable}/work-orders", input with { Version = state.Version, StaffId = null })).StatusCode);
+    }
+
+    [CompactPostgresFact]
+    public async Task RevokedAssignmentRemainsOpenAndOwnerDirectCompletionNeedsOwnEvidence()
+    {
+        var w = await Setup(); var incident = await Create(w); await Review(w, incident); var work = await Assign(w, incident);
+        var state = (await Work(w.Owner, work))!;
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(w.Staff, $"{Orders}/{work}/revoke", new WorkOrderRevoke(state.Version, "Not allowed"))).StatusCode);
+        var key = Guid.NewGuid(); var revoke = new WorkOrderRevoke(state.Version, "Owner takes responsibility");
+        await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Orders}/{work}/revoke", revoke, key));
+        await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Orders}/{work}/revoke", revoke, key));
+        state = (await Work(w.Owner, work))!;
+        Assert.Equal("Cancelled", state.Status); Assert.Equal("Revoked", state.ClosureKind);
+        var report = (await Report(w.Owner, incident))!;
+        Assert.Equal("InProgress", report.Status);
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(w.Owner, $"{Base}/{incident}/resolve", new IncidentDecision(report.Version, "No proof"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(w.Owner, $"{Base}/{incident}/direct-completion", new DirectCompletion(report.Version, 0, "Fixed", [], "Fixed"))).StatusCode);
+        var photo = await Upload(w.Owner, incident, IncidentEvidenceKind.Direct);
+        report = (await Report(w.Owner, incident))!;
+        await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Base}/{incident}/direct-completion", new DirectCompletion(report.Version, 0, "Fixed", [photo], "Fixed")));
+        Assert.Equal("Resolved", (await Report(w.Owner, incident))!.Status);
+        var history = (await w.Owner.Client.GetFromJsonAsync<IncidentPage<IncidentActivityView>>($"{Orders}/{work}/history?pageSize=100"))!;
+        Assert.Single(history.Items, h => h.Action == "work_order_revoked");
+    }
+
+    [CompactPostgresFact]
     public async Task CancelledOnlyWorkDoesNotAutoResolveAndAssetTracksOtherIncidents()
     {
         var w = await Setup(); var first = await Create(w); await Review(w, first); var work = await Assign(w, first); await ProposeAndStart(w, work);
@@ -429,10 +593,23 @@ public sealed partial class IncidentApiTests(IncidentFixture fixture) : IClassFi
         Assert.Equal(HttpStatusCode.BadRequest, (await Submit(w.Tenant, w, description: "short")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await Submit(w.Tenant, w, photo: [1, 2, 3])).StatusCode);
         var report = (await Report(w.Owner, created.IncidentId!.Value))!;
-        Assert.Equal(HttpStatusCode.Conflict, (await Send(w.Owner, $"{Base}/{report.Id}/work-orders", new WorkOrderAssign(report.Version, w.Staff.Id, "Do work", DateTimeOffset.UtcNow.AddDays(1)))).StatusCode);
-        await Review(w, report.Id); report = (await Report(w.Tenant, report.Id))!;
-        Assert.Equal(HttpStatusCode.Forbidden, (await Send(w.Tenant, $"{Base}/{report.Id}/cancel", new IncidentDecision(report.Version, "Changed mind"))).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await Send(w.Owner, $"{Base}/{report.Id}/duplicate", new IncidentDecision(report.Version, "Duplicate", report.Id))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(w.Owner, $"{Base}/{report.Id}/duplicate",
+            new IncidentDecision(report.Version, "Duplicate", report.Id))).StatusCode);
+
+        var unclassifiedIncident = await Create(w);
+        var unclassifiedReport = (await Report(w.Owner, unclassifiedIncident))!;
+        var unclassifiedWork = await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Base}/{unclassifiedReport.Id}/work-orders",
+            new WorkOrderAssign(unclassifiedReport.Version, w.Staff.Id, "Do work", DateTimeOffset.UtcNow.AddDays(1))));
+        Assert.NotNull(unclassifiedWork.WorkOrderId);
+        unclassifiedReport = (await Report(w.Owner, unclassifiedReport.Id))!;
+        Assert.Null(unclassifiedReport.Type);
+        Assert.Null(unclassifiedReport.Category);
+        Assert.Equal("InProgress", unclassifiedReport.Status);
+        await Review(w, unclassifiedReport.Id); unclassifiedReport = (await Report(w.Owner, unclassifiedReport.Id))!;
+        Assert.Equal("Technical", unclassifiedReport.Type);
+        Assert.Equal("Water", unclassifiedReport.Category);
+        var tenantReport = (await Report(w.Tenant, unclassifiedReport.Id))!;
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(w.Tenant, $"{Base}/{unclassifiedReport.Id}/cancel", new IncidentDecision(tenantReport.Version, "Changed mind"))).StatusCode);
         var duplicate = await Create(w); var dupState = (await Report(w.Owner, duplicate))!;
         await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Base}/{duplicate}/duplicate", new IncidentDecision(dupState.Version, "Same issue", report.Id)));
         var foreign = await Setup(); Assert.Equal(HttpStatusCode.NotFound, (await Submit(w.Staff, w, asset: foreign.Asset)).StatusCode);
@@ -578,8 +755,13 @@ public sealed partial class IncidentApiTests(IncidentFixture fixture) : IClassFi
         Assert.Equal(HttpStatusCode.BadRequest, (await Send(w.Owner, $"{Orders}/{work}/verify", new { version = state.Version, result = "Missing amount", assetCondition = "Fixed" })).StatusCode);
         foreach (var cost in new[] { -1m, 0.5m })
             Assert.Equal(HttpStatusCode.BadRequest, (await Send(w.Owner, $"{Orders}/{work}/verify", new MaintenanceVerification(state.Version, cost, "Invalid amount", "Variance", "Fixed"))).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await Send(w.Owner, $"{Orders}/{work}/verify", new MaintenanceVerification(state.Version, 200000, "Different amount", null, "Fixed"))).StatusCode);
-        await Ok<IncidentCommandResult>(await Verify(w, work, cost: 200000));
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(w.Owner, $"{Orders}/{work}/verify", new MaintenanceVerification(state.Version, 200000, "Different amount", "Variance supplied", "Fixed"))).StatusCode);
+        var rework = new WorkOrderRework(state.Version, "Owner authorizes a revised repair cap after rework",
+            "Updated proposal repair description", "Complete the revised repair scope", DateTimeOffset.UtcNow.AddDays(4), 200000m);
+        await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Orders}/{work}/rework", rework));
+        await Complete(w, incident, work);
+        Assert.Equal(HttpStatusCode.Conflict, (await Verify(w, work, cost: 200001m)).StatusCode);
+        await Ok<IncidentCommandResult>(await Verify(w, work, cost: 200000m));
     }
 
     [CompactPostgresFact]

@@ -20,14 +20,26 @@ import { ChevronDown } from 'lucide-react';
 import { OwnerFeedback } from '../../../components/common/OwnerWorkspace';
 import { useOwnerQuery } from '../../../hooks/useOwnerWorkspace';
 import { taskRoot } from '../useOperationalTasksApi';
+import {
+  handedOverQuantity,
+  hasInventoryIssue,
+  inventoryQuantityFacts,
+  isConfirmedIntact,
+  isInventoryChecked,
+  needsIncidentRecheck,
+  previousInventoryQuantity,
+  type InventoryObservation,
+} from './locationAssetInventoryFacts';
 
-interface InventoryItem {
+interface InventoryItem extends InventoryObservation {
   id: string;
   roomId: string | null;
   roomNumber: string | null;
   assetId: string | null;
   name: string;
   quantity: number;
+  verifiedQuantity?: number | null;
+  unit?: string | null;
   commonArea: string | null;
   checked: boolean;
   condition?: 'Unassessed' | 'Intact' | 'Missing' | 'Damaged' | 'NotAccessible';
@@ -65,7 +77,10 @@ interface ReconcilePreview {
   blockedReason: string | null;
 }
 
-type ItemFilter = 'all' | 'unchecked' | 'noted';
+type ItemFilter = 'all' | 'unchecked' | 'noted' | 'issues';
+
+const itemGroupKey = (item: InventoryItem) =>
+  item.roomId ? `room:${item.roomId}` : `common:${item.commonArea || ''}`;
 
 export function LocationAssetInventoryReport({
   taskId,
@@ -92,10 +107,20 @@ export function LocationAssetInventoryReport({
   const data = report.data;
   const preview = reconcile.data;
   const items = data?.items ?? [];
-  const uncheckedCount = items.filter((item) => !item.checked).length;
+  const recheckCount = items.filter(needsIncidentRecheck).length;
+  const checkedCount = data?.checkedCount ?? 0;
+  const uncheckedCount = items.filter((item) => !isInventoryChecked(item)).length;
   const notedCount = items.filter((item) => !!item.note?.trim()).length;
+  const issueCount = items.filter(hasInventoryIssue).length;
+  const quantityFacts = inventoryQuantityFacts(items);
   const visibleItems = items.filter((item) =>
-    itemFilter === 'all' ? true : itemFilter === 'unchecked' ? !item.checked : !!item.note?.trim(),
+    itemFilter === 'all'
+      ? true
+      : itemFilter === 'unchecked'
+        ? !isInventoryChecked(item)
+        : itemFilter === 'issues'
+          ? hasInventoryIssue(item)
+          : !!item.note?.trim(),
   );
   const pendingOwnerRooms = data?.pendingOwnerRooms ?? [];
   const pendingOwnerCommonAssets = !!data?.pendingOwnerCommonAssets;
@@ -124,12 +149,19 @@ export function LocationAssetInventoryReport({
   const requiresOwnerConfirmation =
     scopePending ||
     preview?.blockedReason === 'location_asset_inventory_owner_confirmation_required';
-  const staffComplete = !!data && data.totalCount > 0 && data.checkedCount === data.totalCount;
+  const staffComplete = !!data && data.totalCount > 0 && checkedCount === data.totalCount;
   const historicalComplete = data?.status === 'Completed';
   const progressComplete = staffComplete && (scopeReady || historicalComplete);
   const groups = new Map<string, { title: string; items: InventoryItem[] }>();
+  const allGroups = new Map<string, InventoryItem[]>();
+  for (const item of items) {
+    const key = itemGroupKey(item);
+    const group = allGroups.get(key) ?? [];
+    group.push(item);
+    allGroups.set(key, group);
+  }
   for (const item of visibleItems) {
-    const key = item.roomId ? `room:${item.roomId}` : `common:${item.commonArea || ''}`;
+    const key = itemGroupKey(item);
     if (!groups.has(key))
       groups.set(key, {
         title: item.roomId
@@ -161,13 +193,13 @@ export function LocationAssetInventoryReport({
                 fontVariantNumeric: 'tabular-nums',
               }}
             >
-              {data.checkedCount}/{data.totalCount}
+              {checkedCount}/{data.totalCount}
             </Typography>
           </Stack>
           <LinearProgress
             color={progressComplete ? 'success' : 'primary'}
             variant="determinate"
-            value={data.totalCount ? (data.checkedCount / data.totalCount) * 100 : 0}
+            value={data.totalCount ? (checkedCount / data.totalCount) * 100 : 0}
           />
           {historicalComplete ? (
             <Typography variant="caption" color="text.secondary">
@@ -208,6 +240,13 @@ export function LocationAssetInventoryReport({
         )}
       {data && (
         <>
+          {!historicalComplete && recheckCount > 0 && (
+            <Alert severity="warning" variant="outlined">
+              Có {recheckCount} mục đã giải quyết sự cố nhưng đang chờ Staff kiểm kê lại. Số lượng
+              cũ chỉ là ghi nhận lịch sử; cần kiểm tra lại hoặc Owner ghi quyết định ngoại lệ khi
+              duyệt.
+            </Alert>
+          )}
           {notedCount > 0 && (
             <Alert severity="warning" variant="outlined">
               Có {notedCount} mục có ghi chú Staff. Dùng bộ lọc “Có ghi chú” để đọc hiện trạng trước
@@ -257,6 +296,11 @@ export function LocationAssetInventoryReport({
               </Stack>
             </Alert>
           )}
+          {quantityFacts.summary && (
+            <Typography variant="body2" color="warning.dark">
+              Chênh lệch bàn giao: {quantityFacts.summary}
+            </Typography>
+          )}
           <Box sx={{ overflowX: 'auto' }}>
             <ToggleButtonGroup
               size="small"
@@ -271,6 +315,7 @@ export function LocationAssetInventoryReport({
               <ToggleButton value="all">Tất cả ({items.length})</ToggleButton>
               <ToggleButton value="unchecked">Chưa kiểm tra ({uncheckedCount})</ToggleButton>
               <ToggleButton value="noted">Có ghi chú ({notedCount})</ToggleButton>
+              <ToggleButton value="issues">Có vấn đề ({issueCount})</ToggleButton>
             </ToggleButtonGroup>
           </Box>
           {itemFilter !== 'all' && visibleItems.length === 0 && (
@@ -278,127 +323,230 @@ export function LocationAssetInventoryReport({
               Không có mục tài sản phù hợp với bộ lọc.
             </Typography>
           )}
-          {sorted.map(([key, group]) => (
-            <Accordion
-              key={key}
-              expanded={opened === key}
-              onChange={(_, value) => setOpened(value ? key : null)}
-              variant="outlined"
-              disableGutters
-              sx={{ '&:before': { display: 'none' } }}
-            >
-              <AccordionSummary expandIcon={<ChevronDown size={18} />}>
-                <Stack
-                  direction="row"
-                  spacing={1}
-                  useFlexGap
-                  sx={{ flexWrap: 'wrap', alignItems: 'center', width: '100%' }}
-                >
-                  <Typography sx={{ fontSize: 14, fontWeight: 600 }}>{group.title}</Typography>
-                  <Chip
-                    size="small"
-                    variant="outlined"
-                    color={group.items.every((item) => item.checked) ? 'success' : 'default'}
-                    label={`${group.items.filter((item) => item.checked).length}/${group.items.length} đã kiểm tra`}
-                  />
-                  {selectable && group.items.some((item) => selectedIds.includes(item.id)) && (
+          {sorted.map(([key, group]) => {
+            const all = allGroups.get(key) ?? group.items;
+            const pendingRecheck = all.filter(needsIncidentRecheck).length;
+            const missing = all.filter(
+              (item) => !needsIncidentRecheck(item) && item.condition === 'Missing',
+            ).length;
+            const damaged = all.filter(
+              (item) => !needsIncidentRecheck(item) && item.condition === 'Damaged',
+            ).length;
+            const otherIssues = all.filter(
+              (item) =>
+                hasInventoryIssue(item) &&
+                !needsIncidentRecheck(item) &&
+                item.condition !== 'Missing' &&
+                item.condition !== 'Damaged',
+            ).length;
+            const checked = all.filter(isInventoryChecked).length;
+            const tone = missing
+              ? 'error'
+              : damaged || otherIssues || pendingRecheck
+                ? 'warning'
+                : all.every(isConfirmedIntact)
+                  ? 'success'
+                  : 'default';
+            return (
+              <Accordion
+                key={key}
+                expanded={opened === key}
+                onChange={(_, value) => setOpened(value ? key : null)}
+                variant="outlined"
+                disableGutters
+                sx={{ '&:before': { display: 'none' } }}
+              >
+                <AccordionSummary expandIcon={<ChevronDown size={18} />}>
+                  <Stack
+                    direction="row"
+                    spacing={1}
+                    useFlexGap
+                    sx={{ flexWrap: 'wrap', alignItems: 'center', width: '100%' }}
+                  >
+                    <Typography sx={{ fontSize: 14, fontWeight: 600 }}>{group.title}</Typography>
                     <Chip
                       size="small"
-                      color="warning"
                       variant="outlined"
-                      label={`${group.items.filter((item) => selectedIds.includes(item.id)).length} mục chọn kiểm tra lại`}
+                      color={tone}
+                      label={`${checked}/${all.length} đã kiểm tra`}
                     />
-                  )}
-                </Stack>
-              </AccordionSummary>
-              <AccordionDetails>
-                <Stack spacing={1.5}>
-                  {group.items.map((item) => (
-                    <Box key={item.id} sx={{ borderTop: 1, borderColor: 'divider', pt: 1.5 }}>
-                      <Stack
-                        direction="row"
-                        spacing={1}
-                        useFlexGap
-                        sx={{ flexWrap: 'wrap', alignItems: 'center' }}
-                      >
-                        {selectable && (
-                          <FormControlLabel
-                            sx={{ mr: 0 }}
-                            control={
-                              <Checkbox
-                                size="small"
-                                checked={selectedIds.includes(item.id)}
-                                onChange={(_, checked) =>
-                                  onSelectedIdsChange?.(
-                                    checked
-                                      ? [...new Set([...selectedIds, item.id])]
-                                      : selectedIds.filter((id) => id !== item.id),
-                                  )
-                                }
-                              />
+                    {missing > 0 && (
+                      <Chip
+                        size="small"
+                        color="error"
+                        variant="outlined"
+                        label={`${missing} thiếu`}
+                      />
+                    )}
+                    {damaged > 0 && (
+                      <Chip
+                        size="small"
+                        color="warning"
+                        variant="outlined"
+                        label={`${damaged} hư hỏng`}
+                      />
+                    )}
+                    {otherIssues > 0 && (
+                      <Chip
+                        size="small"
+                        color="warning"
+                        variant="outlined"
+                        label={`${otherIssues} cần xem xét`}
+                      />
+                    )}
+                    {pendingRecheck > 0 && (
+                      <Chip
+                        size="small"
+                        color="warning"
+                        variant="outlined"
+                        label={`${pendingRecheck} chờ kiểm kê lại`}
+                      />
+                    )}
+                    {selectable && all.some((item) => selectedIds.includes(item.id)) && (
+                      <Chip
+                        size="small"
+                        color="warning"
+                        variant="outlined"
+                        label={`${all.filter((item) => selectedIds.includes(item.id)).length} mục chọn kiểm tra lại`}
+                      />
+                    )}
+                  </Stack>
+                </AccordionSummary>
+                <AccordionDetails>
+                  <Stack spacing={1.5}>
+                    {group.items.map((item) => (
+                      <Box key={item.id} sx={{ borderTop: 1, borderColor: 'divider', pt: 1.5 }}>
+                        <Stack
+                          direction="row"
+                          spacing={1}
+                          useFlexGap
+                          sx={{ flexWrap: 'wrap', alignItems: 'center' }}
+                        >
+                          {selectable && (
+                            <FormControlLabel
+                              sx={{ mr: 0 }}
+                              control={
+                                <Checkbox
+                                  size="small"
+                                  checked={selectedIds.includes(item.id)}
+                                  onChange={(_, checked) =>
+                                    onSelectedIdsChange?.(
+                                      checked
+                                        ? [...new Set([...selectedIds, item.id])]
+                                        : selectedIds.filter((id) => id !== item.id),
+                                    )
+                                  }
+                                />
+                              }
+                              label="Kiểm tra lại"
+                            />
+                          )}
+                          <Typography sx={{ fontSize: 14, fontWeight: 600 }}>
+                            {item.name}
+                          </Typography>
+                          <Chip
+                            size="small"
+                            color={
+                              needsIncidentRecheck(item)
+                                ? 'warning'
+                                : item.condition === 'Missing'
+                                  ? 'error'
+                                  : hasInventoryIssue(item)
+                                    ? 'warning'
+                                    : isConfirmedIntact(item)
+                                      ? 'success'
+                                      : 'default'
                             }
-                            label="Kiểm tra lại"
+                            variant="outlined"
+                            label={
+                              needsIncidentRecheck(item)
+                                ? 'Chờ kiểm kê lại'
+                                : item.checked
+                                  ? (conditionLabels[item.condition ?? 'Unassessed'] ??
+                                    'Đã kiểm tra')
+                                  : 'Chưa kiểm tra'
+                            }
                           />
-                        )}
-                        <Typography sx={{ fontSize: 14, fontWeight: 600 }}>{item.name}</Typography>
-                        <Chip
-                          size="small"
-                          color={
-                            !item.checked
-                              ? 'default'
-                              : item.condition === 'Intact'
-                                ? 'success'
-                                : item.condition === 'Missing' || item.condition === 'Damaged'
-                                  ? 'warning'
-                                  : 'default'
-                          }
-                          variant="outlined"
-                          label={
-                            item.checked
-                              ? (conditionLabels[item.condition ?? 'Unassessed'] ?? 'Đã kiểm tra')
-                              : 'Chưa kiểm tra'
-                          }
-                        />
-                        {item.inherited && (
-                          <Chip size="small" variant="outlined" label="Kế thừa bàn giao Tenant" />
-                        )}
-                        {!!item.priorStaffTaskId && (
-                          <Chip size="small" variant="outlined" label="Tiếp nhận từ Staff trước" />
-                        )}
-                      </Stack>
-                      <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>
-                        Số lượng theo hồ sơ: {item.quantity}
-                      </Typography>
-                      {item.note && (
-                        <Box
-                          sx={{ px: 1.5, py: 1, borderRadius: 1, bgcolor: 'action.hover', mt: 1 }}
-                        >
-                          <Typography
-                            sx={{ fontSize: 12, fontWeight: 600, color: 'text.secondary' }}
-                          >
-                            Ghi chú Staff
+                          {item.inherited && (
+                            <Chip size="small" variant="outlined" label="Kế thừa bàn giao Tenant" />
+                          )}
+                          {!!item.priorStaffTaskId && (
+                            <Chip
+                              size="small"
+                              variant="outlined"
+                              label="Tiếp nhận từ Staff trước"
+                            />
+                          )}
+                        </Stack>
+                        <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>
+                          Số lượng theo hồ sơ: {item.quantity}
+                          {item.unit ? ` ${item.unit}` : ''}
+                          {isInventoryChecked(item) &&
+                            ` · Thực tế: ${handedOverQuantity(item) ?? 'Chưa xác định'}${handedOverQuantity(item) != null && item.unit ? ` ${item.unit}` : ''}`}
+                          {handedOverQuantity(item) != null &&
+                            handedOverQuantity(item)! < item.quantity &&
+                            ` · Thiếu: ${item.quantity - handedOverQuantity(item)!}${item.unit ? ` ${item.unit}` : ''}`}
+                        </Typography>
+                        {needsIncidentRecheck(item) && (
+                          <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>
+                            Ghi nhận trước khi kiểm kê lại:{' '}
+                            {conditionLabels[item.condition ?? 'Unassessed']}
+                            {' · Số lượng thực tế trước đó: '}
+                            {previousInventoryQuantity(item) ?? 'Chưa xác định'}
+                            {previousInventoryQuantity(item) != null && item.unit
+                              ? ` ${item.unit}`
+                              : ''}
                           </Typography>
-                          <Typography
-                            sx={{ fontSize: 14, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
+                        )}
+                        {item.note && (
+                          <Box
+                            sx={{ px: 1.5, py: 1, borderRadius: 1, bgcolor: 'action.hover', mt: 1 }}
                           >
-                            {item.note}
-                          </Typography>
-                        </Box>
-                      )}
-                      {item.incidentId && (
-                        <Button
-                          component={Link}
-                          to={`/incidents?locationId=${encodeURIComponent(data.locationId)}&incidentId=${encodeURIComponent(item.incidentId)}`}
-                        >
-                          Xem báo cáo sự cố
-                        </Button>
-                      )}
-                    </Box>
-                  ))}
-                </Stack>
-              </AccordionDetails>
-            </Accordion>
-          ))}
+                            <Typography
+                              sx={{ fontSize: 12, fontWeight: 600, color: 'text.secondary' }}
+                            >
+                              Ghi chú Staff
+                            </Typography>
+                            <Typography
+                              sx={{
+                                fontSize: 14,
+                                whiteSpace: 'pre-wrap',
+                                overflowWrap: 'anywhere',
+                              }}
+                            >
+                              {item.note}
+                            </Typography>
+                          </Box>
+                        )}
+                        {item.incidentId && (
+                          <Button
+                            component={Link}
+                            to={`/incidents?locationId=${encodeURIComponent(data.locationId)}&incidentId=${encodeURIComponent(item.incidentId)}`}
+                          >
+                            {item.incidentStatus === 'Resolved'
+                              ? item.recheckedIncidentId === item.incidentId &&
+                                !needsIncidentRecheck(item)
+                                ? 'Xem sự cố đã kiểm kê lại'
+                                : 'Xem sự cố đã giải quyết'
+                              : 'Xem báo cáo sự cố'}
+                          </Button>
+                        )}
+                        {item.recheckedIncidentId &&
+                          item.recheckedIncidentId !== item.incidentId && (
+                            <Button
+                              component={Link}
+                              to={`/incidents?locationId=${encodeURIComponent(data.locationId)}&incidentId=${encodeURIComponent(item.recheckedIncidentId)}`}
+                            >
+                              Xem sự cố trước khi kiểm kê lại
+                            </Button>
+                          )}
+                      </Box>
+                    ))}
+                  </Stack>
+                </AccordionDetails>
+              </Accordion>
+            );
+          })}
         </>
       )}
     </Stack>

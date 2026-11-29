@@ -21,6 +21,9 @@ public sealed class MaintenanceWorkOrder : AuditableEntity
     public string ExpectedOutcome { get; set; } = "";
     public DateTimeOffset TargetCompletionAt { get; set; }
     public WorkOrderStatus Status { get; set; }
+    public string AssignmentMode { get; set; } = "ProposalRequired";
+    public decimal? DirectCostLimit { get; set; }
+    public string? ClosureKind { get; set; }
     public string? InspectionResult { get; set; }
     public string? ProposedSolution { get; set; }
     public string? Vendor { get; set; }
@@ -46,12 +49,18 @@ public sealed class MaintenanceWorkOrder : AuditableEntity
     public DateTimeOffset? VerifiedAt { get; set; }
     public int Version { get; set; } = 1;
     public bool PlanApproved => ApprovedProposalVersion == ProposalVersion && ApprovedAt is not null;
-    public bool ExecutionAuthorized => PlanApproved || FastRepairPolicyVersion > 0 && FastRepairAuthorizedAt is not null && EstimatedCost == 0 && !UsesMaterials;
+    public bool DirectExecution => AssignmentMode == "DirectExecution";
+    public bool ExecutionAuthorized => PlanApproved || DirectExecution && (DirectCostLimit ?? 0) >= 0 ||
+        FastRepairPolicyVersion > 0 && FastRepairAuthorizedAt is not null && EstimatedCost == 0 && !UsesMaterials;
+    public bool CanStart => Status == WorkOrderStatus.Assigned && DirectExecution && ExecutionAuthorized ||
+        Status == WorkOrderStatus.PendingApproval && PlanApproved;
     public bool IsOpen => Status is not (WorkOrderStatus.Verified or WorkOrderStatus.Cancelled);
 
     public void Propose()
     {
         Require(Status == WorkOrderStatus.Assigned || Status == WorkOrderStatus.PendingApproval);
+        AssignmentMode = "ProposalRequired";
+        DirectCostLimit = null;
         ProposalVersion++; ApprovedProposalVersion = null; ApprovedById = null; ApprovedAt = null;
         Status = WorkOrderStatus.PendingApproval;
     }
@@ -63,7 +72,7 @@ public sealed class MaintenanceWorkOrder : AuditableEntity
     }
     public void Start()
     {
-        Require(Status == WorkOrderStatus.PendingApproval && PlanApproved);
+        Require(CanStart);
         Status = WorkOrderStatus.InProgress;
     }
     public void Submit(Guid activity)
@@ -83,17 +92,23 @@ public sealed class MaintenanceWorkOrder : AuditableEntity
     }
     public void Cancel()
     {
-        Require(IsOpen); Status = WorkOrderStatus.Cancelled;
+        Require(IsOpen); Status = WorkOrderStatus.Cancelled; ClosureKind = "Cancelled";
+    }
+    public void Revoke()
+    {
+        Require(IsOpen); Status = WorkOrderStatus.Cancelled; ClosureKind = "Revoked";
     }
     public void StartFastRepair(int policyVersion, string category, DateTimeOffset now)
     {
-        Require(Status == WorkOrderStatus.Assigned && policyVersion > 0 && EstimatedCost == 0 && !UsesMaterials);
+        Require(Status == WorkOrderStatus.Assigned && !DirectExecution && policyVersion > 0 && EstimatedCost == 0 && !UsesMaterials);
         FastRepairPolicyVersion = policyVersion; FastRepairCategory = category; FastRepairAuthorizedAt = now;
         Status = WorkOrderStatus.InProgress;
     }
     public void RequireNormalApproval()
     {
-        Require(Status == WorkOrderStatus.InProgress && FastRepairPolicyVersion is not null);
+        Require(Status == WorkOrderStatus.InProgress && (FastRepairPolicyVersion is not null || DirectExecution));
+        AssignmentMode = "ProposalRequired";
+        DirectCostLimit = null;
         FastRepairPolicyVersion = null; FastRepairCategory = null; FastRepairAuthorizedAt = null;
         ApprovedAt = null; ApprovedById = null; ApprovedProposalVersion = null;
         Status = WorkOrderStatus.Assigned;

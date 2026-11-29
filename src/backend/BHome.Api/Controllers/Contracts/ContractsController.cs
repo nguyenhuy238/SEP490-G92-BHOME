@@ -15,8 +15,9 @@ public sealed class ContractsController(ContractService service, ContractExpiryS
 
     [HttpGet]
     public Task<ContractPage> List(CancellationToken t, [FromQuery] int page = 1, [FromQuery] int pageSize = 20,
-        [FromQuery] Guid? locationId = null, [FromQuery] string? status = null, [FromQuery] string? kind = null)
-        => service.ListAsync(page, pageSize, locationId, status, t, kind);
+        [FromQuery] Guid? locationId = null, [FromQuery] string? status = null, [FromQuery] string? kind = null,
+        [FromQuery] string? search = null)
+        => service.ListAsync(page, pageSize, locationId, status, t, kind, search);
 
     [HttpGet("handovers"), Authorize(Roles = Roles.Owner)]
     public Task<HandoverInboxPage> HandoverInbox(CancellationToken t, [FromQuery] int page = 1,

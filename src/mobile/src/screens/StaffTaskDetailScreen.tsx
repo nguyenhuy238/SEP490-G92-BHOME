@@ -360,7 +360,11 @@ export function StaffTaskDetailScreen({ id }: { id: string }) {
           key={task.id}
           taskId={task.id}
           taskStatus={task.status}
-          editable={currentStaff && task.status === 'InProgress' && allowed.includes('progress')}
+          editable={
+            currentStaff &&
+            ((task.status === 'InProgress' && allowed.includes('progress')) ||
+              task.status === 'PendingVerification')
+          }
           onTaskRefresh={refresh}
           hideReload={inShell}
         />
@@ -780,6 +784,7 @@ function TaskActionSheet({ model }: { model: DetailModel }) {
                       khi gửi lại.
                     </Text>
                     <Checkbox.Item
+                      mode="android"
                       label="Tôi đã kiểm tra dữ liệu mới"
                       status={model.reviewed ? 'checked' : 'unchecked'}
                       disabled={!!busy}
@@ -845,6 +850,7 @@ function TaskEvidenceGrid({
           />
           {selectable && (
             <Checkbox.Item
+              mode="android"
               label={`Dùng ảnh ${index + 1}`}
               status={model.selected.includes(file.id) ? 'checked' : 'unchecked'}
               disabled={!!model.busy || !!model.pendingAction}

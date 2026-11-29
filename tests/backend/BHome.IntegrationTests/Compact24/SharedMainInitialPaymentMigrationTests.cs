@@ -59,9 +59,12 @@ public sealed class SharedMainInitialPaymentMigrationTests
             var before = await Functions();
             Assert.False(await db.IsSchemaReadyAsync());
 
-            await db.Database.MigrateAsync();
+            // Stop at the reviewed payment-era schema. Later migrations own
+            // their own function changes (notably the direct Work Order guard).
+            const string paymentTarget = "20261126000300_SePayOwnerConnections";
+            await db.GetService<IMigrator>().MigrateAsync(paymentTarget);
 
-            Assert.True(await db.IsSchemaReadyAsync());
+            Assert.True(await Compact24Schema.VerifyPreviousWorkOrderGuardAsync(db, default));
             var after = await Functions();
             const string guard = "bhome24_initial_payment_guard:";
             const string sepayGuard = "bhome24_sepay_technical_guard:";
@@ -76,14 +79,14 @@ public sealed class SharedMainInitialPaymentMigrationTests
             Assert.NotEqual(before.Single(f => f.StartsWith(sepayGuard, StringComparison.Ordinal)), after.Single(f => f.StartsWith(sepayGuard, StringComparison.Ordinal)));
             Assert.NotEqual(before.Single(f => f.StartsWith(settlementGuard, StringComparison.Ordinal)), after.Single(f => f.StartsWith(settlementGuard, StringComparison.Ordinal)));
             Assert.Equal("Synthetic schema upgrade", await db.Database.SqlQuery<string>($"SELECT name AS \"Value\" FROM locations WHERE id={location}").SingleAsync());
-            Assert.Empty(await db.Database.GetPendingMigrationsAsync());
+            Assert.Equal(paymentTarget, (await db.Database.GetAppliedMigrationsAsync()).Last());
 
             // VPS databases bootstrapped from SQL have no EF history. The reviewed
             // operator path applies the latest payment guard resource without adopting a baseline.
             await using var stream = typeof(Compact24DbContext).Assembly.GetManifestResourceStream("BHome.Compact24.MainInitialPaymentNoFees.sql")!;
             using var reader = new StreamReader(stream);
             await db.Database.ExecuteSqlRawAsync(await reader.ReadToEndAsync());
-            Assert.True(await db.IsSchemaReadyAsync());
+            Assert.True(await Compact24Schema.VerifyPreviousWorkOrderGuardAsync(db, default));
             await using var modes = typeof(Compact24DbContext).Assembly.GetManifestResourceStream("BHome.Compact24.SePayPaymentModes.sql")!;
             using var modesReader = new StreamReader(modes);
             await db.Database.OpenConnectionAsync();
@@ -92,9 +95,12 @@ public sealed class SharedMainInitialPaymentMigrationTests
                 command.CommandText = await modesReader.ReadToEndAsync();
                 await command.ExecuteNonQueryAsync();
             }
-            await db.Database.MigrateAsync();
+            await db.GetService<IMigrator>().MigrateAsync(paymentTarget);
             Assert.Equal(after, await Functions());
+            Assert.True(await Compact24Schema.VerifyPreviousWorkOrderGuardAsync(db, default));
+            await db.Database.MigrateAsync();
             Assert.True(await db.IsSchemaReadyAsync());
+            Assert.Empty(await db.Database.GetPendingMigrationsAsync());
             Assert.Equal(1, await db.Database.SqlQuery<int>($"SELECT count(*)::integer AS \"Value\" FROM locations WHERE id={location}").SingleAsync());
 
             await using (var transaction = await db.Database.BeginTransactionAsync())

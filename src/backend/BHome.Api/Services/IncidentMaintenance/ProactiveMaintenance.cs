@@ -68,7 +68,9 @@ public sealed partial class IncidentService
                 Description = description,
                 ExpectedOutcome = outcome,
                 TargetCompletionAt = input.TargetCompletionAt.ToUniversalTime(),
-                AssignedStaffId = staff
+                AssignedStaffId = staff,
+                AssignmentMode = ValidateAssignmentMode(input.AssignmentMode),
+                DirectCostLimit = ValidateDirectCostLimit(input.AssignmentMode, input.DirectCostLimit)
             };
             repository.Add(order);
             if (order.AssetId is { } assetId)

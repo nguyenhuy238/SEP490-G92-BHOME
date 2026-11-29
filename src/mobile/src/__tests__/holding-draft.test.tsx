@@ -361,7 +361,7 @@ async function roomPickerButton() {
 async function chooseRoom() {
   fireEvent.click(await roomPickerButton());
   fireEvent.click(screen.getByRole('button', { name: 'Chưa phân tầng · 1 phòng' }));
-  fireEvent.click(screen.getByRole('button', { name: 'P101' }));
+  fireEvent.click(screen.getByRole('button', { name: /^P101(?: · 2 người)?$/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận chọn phòng' }));
   await waitFor(() => expect((continueButton() as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(continueButton());
@@ -498,6 +498,33 @@ it('switches between assigned locations and filters rooms by minimum capacity', 
     expect(api.preparation).toHaveBeenCalledWith(ids[3], expect.any(AbortSignal)),
   );
 });
+it.each([false, undefined])(
+  'allows holding selection without Owner inventory confirmation (%s)',
+  async (ownerInventoryConfirmed) => {
+    const api = makeApi();
+    const room = {
+      id: ids[1],
+      locationId: ids[0],
+      roomNumber: 'P101',
+      status: 0,
+      capacity: 2,
+      floor: null,
+      version: 1,
+      ownerInventoryConfirmed,
+    };
+    vi.mocked(api.holdingRooms).mockResolvedValue({
+      items: [room],
+      totalCount: 1,
+      page: 1,
+      pageSize: 100,
+    });
+    mount(api);
+    await chooseRoom();
+    expect(api.holdingRoomReady).toHaveBeenCalledOnce();
+    expect(screen.getByTestId('applicant-form').getAttribute('data-stage')).toBe('identity');
+    expect(screen.queryByText(/Owner chưa xác nhận kiểm kê/)).toBeNull();
+  },
+);
 it('loads preparation and readiness for the selected room/location, without any Tenant selection', async () => {
   const { api } = mount();
   await chooseRoom();

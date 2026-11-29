@@ -32,7 +32,9 @@ vi.mock('../../../hooks/useOwnerWorkspace', () => ({
             status: 'PendingVerification',
             version: 1,
             totalCount: state.items.length,
-            checkedCount: state.items.filter((item) => item.checked).length,
+            checkedCount: state.items.filter(
+              (item) => item.checked && !item.incidentRecheckRequired,
+            ).length,
             items: state.items,
             pendingOwnerRooms: ['P.205'],
             pendingOwnerCommonAssets: false,
@@ -191,4 +193,130 @@ it('keeps pending recheck selections after changing filters', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Tất cả (4)' }));
   expect(screen.getAllByText('1 mục chọn kiểm tra lại')).toHaveLength(2);
   expect(screen.getByTestId('selected-ids').textContent).toBe('checked-noted,unchecked');
+});
+
+it('retains the whole-room denominator and separates notes from actual inventory issues', () => {
+  state.items = [
+    {
+      ...state.items[0],
+      id: 'missing',
+      name: 'Ghế',
+      quantity: 3,
+      unit: 'cái',
+      verifiedQuantity: 1,
+      condition: 'Missing',
+    },
+    {
+      ...state.items[0],
+      id: 'damaged',
+      name: 'Tủ',
+      quantity: 2,
+      unit: 'cái',
+      verifiedQuantity: 2,
+      condition: 'Damaged',
+    },
+    {
+      ...state.items[0],
+      id: 'clean',
+      name: 'Bàn',
+      quantity: 1,
+      unit: 'cái',
+      verifiedQuantity: 1,
+      condition: 'Intact',
+      note: null,
+    },
+    {
+      ...state.items[0],
+      id: 'noted',
+      name: 'Đèn',
+      condition: 'Intact',
+      note: 'Oke',
+      incidentId: 'resolved-incident',
+      incidentStatus: 'Resolved',
+      recheckedIncidentId: 'resolved-incident',
+    },
+    { ...state.items[3], id: 'unknown', condition: 'Unassessed', note: null },
+  ];
+  render(
+    <MemoryRouter>
+      <LocationAssetInventoryReport taskId="task-1" />
+    </MemoryRouter>,
+  );
+  expect(
+    screen.getByText(
+      /1 mục thiếu \(2 cái xác định thiếu\).*1 mục hư hỏng.*1 mục chưa xác định số lượng/,
+    ),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Có vấn đề (3)' }));
+  const room = screen.getByRole('button', { name: /Phòng 101/ });
+  expect(room).toHaveTextContent('4/4 đã kiểm tra');
+  expect(room).toHaveTextContent('1 thiếu');
+  expect(room).toHaveTextContent('1 hư hỏng');
+  expect(screen.getByText('4/4 đã kiểm tra').closest('.MuiChip-root')).toHaveClass(
+    'MuiChip-colorError',
+  );
+  expect(screen.getByText('1/1 đã kiểm tra').closest('.MuiChip-root')).toHaveClass(
+    'MuiChip-colorWarning',
+  );
+  fireEvent.click(room);
+  expect(screen.queryByText('Bàn')).toBeNull();
+  expect(
+    screen.getByText(/Số lượng theo hồ sơ: 3 cái · Thực tế: 1 cái · Thiếu: 2 cái/),
+  ).toBeVisible();
+  expect(screen.queryByText('Đèn')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Có ghi chú (3)' }));
+  expect(screen.getByText('Đủ và nguyên vẹn').closest('.MuiChip-root')).toHaveClass(
+    'MuiChip-colorSuccess',
+  );
+  expect(screen.getByText('Oke')).toBeVisible();
+});
+
+it('separates resolved incident pending recheck from current missing assets and preserves prior count', () => {
+  state.items = [
+    {
+      ...state.items[0],
+      name: 'Ghế',
+      quantity: 3,
+      verifiedQuantity: 1,
+      unit: 'cái',
+      condition: 'Missing',
+      incidentId: 'resolved-1',
+      incidentStatus: 'Resolved',
+      incidentRecheckRequired: true,
+    },
+    {
+      ...state.items[0],
+      id: 'new-check',
+      name: 'Bàn',
+      quantity: 1,
+      verifiedQuantity: 1,
+      condition: 'Intact',
+      note: null,
+      recheckedIncidentId: 'old-2',
+    },
+  ];
+  render(
+    <MemoryRouter>
+      <LocationAssetInventoryReport taskId="task-1" />
+    </MemoryRouter>,
+  );
+  expect(screen.getByText('1/2')).toBeVisible();
+  expect(
+    screen.getByText(/Có 1 mục đã giải quyết sự cố nhưng đang chờ Staff kiểm kê lại/),
+  ).toBeVisible();
+  expect(screen.queryByText('1 thiếu')).toBeNull();
+  expect(screen.queryByText(/Chênh lệch bàn giao:/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Chưa kiểm tra (1)' }));
+  fireEvent.click(screen.getByRole('button', { name: /Phòng 101/ }));
+  expect(screen.getByText('Chờ kiểm kê lại')).toBeVisible();
+  expect(screen.getByText(/Số lượng thực tế trước đó: 1 cái/)).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Xem sự cố đã giải quyết' })).toHaveAttribute(
+    'href',
+    expect.stringContaining('incidentId=resolved-1'),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Tất cả (2)' }));
+  expect(screen.getByRole('link', { name: 'Xem sự cố trước khi kiểm kê lại' })).toHaveAttribute(
+    'href',
+    expect.stringContaining('incidentId=old-2'),
+  );
 });

@@ -22,7 +22,10 @@ import { useIncidentMutation, useIncidentQuery } from './useIncidentData';
 import { TenantIncidentReportForm } from './TenantIncidentReportForm';
 import { operationalTasks } from '../../services/operationalTasks';
 import { moveInInventoryClient } from '../../services/moveInInventory';
-import { locationAssetInventoryClient } from '../../services/locationAssetInventory';
+import {
+  inventoryCanUpdateObservations,
+  locationAssetInventoryClient,
+} from '../../services/locationAssetInventory';
 import { randomUUID } from '../../lib/randomUUID';
 import { errorMessage } from '../../lib/api';
 
@@ -50,6 +53,8 @@ function ReportForm() {
     locationAssetInventoryItemId?: string;
     inventoryEvidenceIds?: string;
     inventoryCondition?: string;
+    inventoryVerifiedQuantity?: string;
+    inventoryRecheckIncidentId?: string;
     commonArea?: string;
   }>();
   const fromInventory =
@@ -96,7 +101,9 @@ function ReportForm() {
     fromInventory && params.inventoryEvidenceIds ? 'Đang nạp ảnh từ mục kiểm kê…' : '',
   );
   const [pendingIncidentId, setPendingIncidentId] = useState('');
-  const inventoryLinkKey = useRef<{ incidentId: string; key: string } | null>(null);
+  const [existingIncidentId, setExistingIncidentId] = useState('');
+  const inventoryLinkKey = useRef<{ signature: string; key: string } | null>(null);
+  const linkInFlight = useRef(false);
   const [linking, setLinking] = useState(false);
   const [linkError, setLinkError] = useState('');
   const changedScope = useRef(false);
@@ -185,71 +192,115 @@ function ReportForm() {
     (common ? commonName.length > 0 && commonName.length <= 200 : !!roomId) &&
     description.trim().length >= 10 &&
     description.trim().length <= 8000;
+  function linkKey(input: unknown) {
+    const signature = JSON.stringify(input);
+    if (inventoryLinkKey.current?.signature !== signature)
+      inventoryLinkKey.current = { signature, key: randomUUID() };
+    return inventoryLinkKey.current.key;
+  }
+  async function locationInventoryLink() {
+    if (!api) throw new UserFeedbackError('Chưa kết nối máy chủ.');
+    const client = locationAssetInventoryClient(api);
+    const view = await client.get(params.inventoryTaskId!);
+    const item = view.items.find((entry) => entry.id === params.locationAssetInventoryItemId);
+    if (
+      !item ||
+      view.locationId !== locationId ||
+      item.roomId !== (roomId || null) ||
+      item.commonArea !== (common ? commonName : null) ||
+      item.assetId !== (selectedAsset || null)
+    )
+      throw new UserFeedbackError(
+        'Phạm vi sự cố khác mục kiểm kê. Kiểm tra lại trước khi liên kết.',
+      );
+    const canUpdate =
+      inventoryCanUpdateObservations(view) ||
+      (item.incidentRecheckRequired === true && view.status === 'InProgress');
+    const mayReplace =
+      !item.inherited &&
+      !!params.inventoryRecheckIncidentId &&
+      item.incidentId === params.inventoryRecheckIncidentId &&
+      (item.incidentRecheckRequired || item.incidentStatus === 'Resolved');
+    const requestedCondition =
+      params.inventoryCondition === 'Missing' || params.inventoryCondition === 'Damaged'
+        ? params.inventoryCondition
+        : null;
+    const condition = item.inherited
+      ? (item.condition ?? 'Unassessed')
+      : (requestedCondition ?? item.condition ?? (item.checked ? 'Intact' : 'Unassessed'));
+    const checked = item.inherited ? item.checked : requestedCondition ? true : item.checked;
+    const note = item.inherited
+      ? item.note
+      : (requestedCondition ? description.trim() : item.note?.trim() || description.trim()).slice(
+          0,
+          2000,
+        ) || null;
+    let verifiedQuantity: number | undefined;
+    if (!item.inherited && params.inventoryVerifiedQuantity != null) {
+      if (!Object.prototype.hasOwnProperty.call(item, 'verifiedQuantity'))
+        throw new UserFeedbackError(
+          'Máy chủ chưa hỗ trợ số lượng kiểm kê thực tế. Hãy cập nhật Backend rồi tải lại; không cần tạo báo cáo mới.',
+        );
+      verifiedQuantity = /^\d+$/.test(params.inventoryVerifiedQuantity)
+        ? Number(params.inventoryVerifiedQuantity)
+        : NaN;
+      if (
+        !Number.isSafeInteger(verifiedQuantity) ||
+        verifiedQuantity < 0 ||
+        verifiedQuantity > item.quantity ||
+        !checked ||
+        (condition === 'Missing'
+          ? verifiedQuantity >= item.quantity
+          : condition !== 'Damaged' || verifiedQuantity === 0)
+      )
+        throw new UserFeedbackError(
+          'Số lượng thực tế không còn phù hợp với mục kiểm kê. Hãy kiểm tra lại.',
+        );
+    } else if (
+      !item.inherited &&
+      item.checked &&
+      item.condition === condition &&
+      item.verifiedQuantity != null &&
+      (condition === 'Missing' || condition === 'Damaged')
+    ) {
+      verifiedQuantity = item.verifiedQuantity;
+    }
+    return {
+      client,
+      view,
+      item,
+      canUpdate,
+      mayReplace,
+      input: {
+        version: view.version,
+        checked,
+        condition,
+        note,
+        ...(verifiedQuantity === undefined ? {} : { verifiedQuantity }),
+      },
+    };
+  }
   async function linkInventoryIncident(incidentId: string) {
-    if (!api || !fromAnyInventory || linking) return;
-    const idempotencyKey =
-      inventoryLinkKey.current?.incidentId === incidentId
-        ? inventoryLinkKey.current.key
-        : randomUUID();
-    inventoryLinkKey.current = { incidentId, key: idempotencyKey };
+    if (!api || !fromAnyInventory || linkInFlight.current) return;
+    linkInFlight.current = true;
     setLinking(true);
     setLinkError('');
     try {
       if (fromLocationInventory) {
-        const client = locationAssetInventoryClient(api);
-        const view = await client.get(params.inventoryTaskId!);
-        const item = view.items.find((entry) => entry.id === params.locationAssetInventoryItemId);
-        if (
-          !item ||
-          view.locationId !== locationId ||
-          item.roomId !== (roomId || null) ||
-          item.commonArea !== (common ? commonName : null) ||
-          item.assetId !== (selectedAsset || null)
-        )
+        const { client, item, input, canUpdate, mayReplace } = await locationInventoryLink();
+        if (params.inventoryRecheckIncidentId === incidentId)
           throw new UserFeedbackError(
-            'Phạm vi sự cố khác mục kiểm kê. Kiểm tra lại trước khi liên kết.',
+            'Hãy liên kết báo cáo sự cố mới, không dùng lại sự cố đã giải quyết.',
           );
-        if (item.incidentId && item.incidentId !== incidentId)
+        if (item.incidentId && item.incidentId !== incidentId && !mayReplace)
           throw new UserFeedbackError('Mục này đã liên kết với báo cáo sự cố khác.');
-        if (!item.incidentId) {
-          if (item.inherited) {
-            // Keep the Tenant/Owner-confirmed physical baseline immutable. The Incident
-            // describes the later discrepancy; only its reference is attached here.
-            await client.updateItem(
-              params.inventoryTaskId!,
-              item.id,
-              {
-                version: view.version,
-                checked: item.checked,
-                condition: item.condition ?? 'Unassessed',
-                note: item.note,
-                incidentId,
-              },
-              idempotencyKey,
+        if (item.incidentId !== incidentId) {
+          if (!canUpdate)
+            throw new UserFeedbackError(
+              'Owner đã duyệt hoặc công việc đã khóa. Không thể thay đổi mục kiểm kê.',
             );
-          } else {
-            const requestedCondition =
-              params.inventoryCondition === 'Missing' || params.inventoryCondition === 'Damaged'
-                ? params.inventoryCondition
-                : null;
-            const condition =
-              requestedCondition ?? item.condition ?? (item.checked ? 'Intact' : 'Unassessed');
-            const note = (
-              requestedCondition ? description.trim() : item.note?.trim() || description.trim()
-            ).slice(0, 2000);
-            await client.updateItem(
-              params.inventoryTaskId!,
-              item.id,
-              {
-                version: view.version,
-                checked: requestedCondition ? true : item.checked,
-                condition,
-                note: note || null,
-                incidentId,
-              },
-              idempotencyKey,
-            );
-          }
+          const command = { ...input, incidentId };
+          await client.updateItem(params.inventoryTaskId!, item.id, command, linkKey(command));
         }
         inventoryLinkKey.current = null;
         go('task-detail', { taskId: params.inventoryTaskId! });
@@ -272,30 +323,37 @@ function ReportForm() {
       if (item.incidentId && item.incidentId !== incidentId)
         throw new UserFeedbackError('Mục này đã được liên kết với báo cáo sự cố khác.');
       if (!item.incidentId) {
-        await client.saveItem(
-          params.inventoryTaskId!,
-          item.id,
-          {
-            version: view.version,
-            actualQuantity: item.actualQuantity,
-            condition: item.condition,
-            notes: item.notes ?? '',
-            evidenceIds: item.evidenceIds ?? [],
-            incidentId,
-          },
-          idempotencyKey,
-        );
+        const command = {
+          version: view.version,
+          actualQuantity: item.actualQuantity,
+          condition: item.condition,
+          notes: item.notes ?? '',
+          evidenceIds: item.evidenceIds ?? [],
+          incidentId,
+        };
+        await client.saveItem(params.inventoryTaskId!, item.id, command, linkKey(command));
       }
       inventoryLinkKey.current = null;
       go('move-in-inventory', { taskId: params.inventoryTaskId! });
     } catch (failure) {
       setLinkError(errorMessage(failure));
     } finally {
+      linkInFlight.current = false;
       setLinking(false);
     }
   }
   async function submit() {
-    if (!api || !enabled || !valid || mutation.busy || linking || pendingIncidentId) return;
+    if (
+      !api ||
+      !enabled ||
+      !valid ||
+      mutation.busy ||
+      linking ||
+      pendingIncidentId ||
+      existingIncidentId.trim() ||
+      linkInFlight.current
+    )
+      return;
     const input = {
       locationId: locationId!,
       roomId: roomId || null,
@@ -307,6 +365,19 @@ function ReportForm() {
     const result = await mutation.run(
       JSON.stringify([input, photos.map((p) => p.id)]),
       async (key, signal, progress) => {
+        if (fromLocationInventory) {
+          const { item, canUpdate, mayReplace } = await locationInventoryLink();
+          if (!canUpdate)
+            throw new UserFeedbackError(
+              'Owner đã duyệt hoặc công việc đã khóa. Không thể thay đổi mục kiểm kê.',
+            );
+          if (item.incidentId && !mayReplace)
+            throw new UserFeedbackError(
+              'Mục kiểm kê đã có báo cáo liên kết. Hãy quay lại công việc.',
+            );
+          if (params.inventoryRecheckIncidentId && !mayReplace)
+            throw new UserFeedbackError('Mục kiểm kê lại đã thay đổi. Hãy quay lại công việc.');
+        }
         progress('Đang gửi báo cáo và ảnh minh chứng…');
         return incidentClient(api).submit(input, photos, key('submit'), signal);
       },
@@ -473,7 +544,7 @@ function ReportForm() {
             { id: 'Normal', label: 'Thông thường' },
             { id: 'Emergency', label: 'Khẩn cấp' },
           ]}
-          disabled={mutation.busy}
+          disabled={mutation.busy || linking || !!pendingIncidentId}
           onChange={setSeverity}
         />
         {severity === 'Emergency' && (
@@ -489,7 +560,6 @@ function ReportForm() {
           multiline
           disabled={mutation.busy}
         />
-        <Text style={ui.muted}>Loại và nhóm sự cố do Owner phân loại sau khi tiếp nhận.</Text>
         <IncidentEvidencePicker
           value={photos}
           onChange={setPhotos}
@@ -497,11 +567,45 @@ function ReportForm() {
         />
       </Box>
       <Action
-        disabled={!enabled || !valid || mutation.busy || linking || !!pendingIncidentId}
+        disabled={
+          !enabled ||
+          !valid ||
+          mutation.busy ||
+          linking ||
+          !!pendingIncidentId ||
+          !!existingIncidentId.trim()
+        }
         onPress={() => void submit()}
       >
         Gửi báo cáo sự cố
       </Action>
+      {fromLocationInventory && !pendingIncidentId && (
+        <Box>
+          <Text style={ui.muted}>
+            Đã gửi báo cáo trước đó? Dùng mã báo cáo để liên kết, không gửi lại.
+          </Text>
+          <Input
+            label="Mã báo cáo đã gửi"
+            value={existingIncidentId}
+            onChange={setExistingIncidentId}
+            disabled={mutation.busy || linking}
+          />
+          <Action
+            secondary
+            disabled={
+              !enabled || mutation.busy || linking || !idPattern.test(existingIncidentId.trim())
+            }
+            onPress={() => void linkInventoryIncident(existingIncidentId.trim())}
+          >
+            Liên kết báo cáo đã gửi
+          </Action>
+          {!!linkError && (
+            <Text accessibilityRole="alert" style={ui.red}>
+              {linkError}
+            </Text>
+          )}
+        </Box>
+      )}
       {!!pendingIncidentId && fromAnyInventory && (
         <Box>
           <Text style={ui.green}>Báo cáo sự cố đã được tạo. Mã: {pendingIncidentId}</Text>

@@ -157,9 +157,10 @@ export function EvidenceImage({
 
 // Owner-only event snapshots: known fields are rendered as labeled facts, never raw JSON.
 const eventFields: Record<string, string> = {
-  Type: 'Loại sự cố',
-  Category: 'Nhóm sự cố',
   Severity: 'Mức độ',
+  Description: 'Nội dung công việc',
+  DirectCostLimit: 'Hạn mức chi phí',
+  MaxCost: 'Chi phí tối đa',
   ExpectedOutcome: 'Kết quả yêu cầu',
   TargetCompletionAt: 'Hạn hoàn thành',
   InspectionResult: 'Kết quả kiểm tra',
@@ -202,8 +203,13 @@ export function eventFacts(value: string | null): { label: string; value: string
                 ? entry
                   ? 'Có'
                   : 'Không'
-                : ['EstimatedCost', 'ActualCost', 'RequestedCost'].includes(key) &&
-                    typeof entry === 'number'
+                : [
+                      'EstimatedCost',
+                      'ActualCost',
+                      'RequestedCost',
+                      'DirectCostLimit',
+                      'MaxCost',
+                    ].includes(key) && typeof entry === 'number'
                   ? incidentMoney(entry)
                   : key === 'TargetCompletionAt' && typeof entry === 'string'
                     ? incidentDate(entry)
@@ -231,19 +237,59 @@ export function eventFacts(value: string | null): { label: string; value: string
     return [];
   }
 }
-export function IncidentTimeline({ items, owner }: { items: IncidentActivity[]; owner: boolean }) {
+export function IncidentTimeline({
+  items,
+  owner,
+  evidence = [],
+  incidentId = null,
+  actorId,
+  assignedStaffId,
+  assignedStaffName,
+}: {
+  items: IncidentActivity[];
+  owner: boolean;
+  evidence?: IncidentEvidence[];
+  incidentId?: string | null;
+  actorId?: string;
+  assignedStaffId?: string;
+  assignedStaffName?: string | null;
+}) {
   return (
     <>
       {items.map((item) => (
         <Box key={item.id}>
           <Heading title={incidentText(item.action)} detail={incidentDate(item.occurredAt)} />
+          {!!item.actorId && (
+            <Text style={ui.muted}>
+              {item.actorId === actorId
+                ? 'Bạn'
+                : item.actorId === assignedStaffId
+                  ? assignedStaffName || 'Nhân viên phụ trách'
+                  : 'Người thực hiện'}
+            </Text>
+          )}
           {!!item.note && <Text>{item.note}</Text>}
           {owner &&
             eventFacts(item.dataJson).map((fact, i) => (
               <IncidentInfo key={i} label={fact.label} value={fact.value} />
             ))}
+          {evidence
+            .filter((image) => image.activityId === item.id)
+            .map((image) => (
+              <EvidenceImage key={image.id} incidentId={incidentId} evidence={image} />
+            ))}
         </Box>
       ))}
+      {evidence.some((image) => !image.activityId) && (
+        <Box>
+          <Heading title="Ảnh chưa gắn với mốc tiến độ" />
+          {evidence
+            .filter((image) => !image.activityId)
+            .map((image) => (
+              <EvidenceImage key={image.id} incidentId={incidentId} evidence={image} />
+            ))}
+        </Box>
+      )}
     </>
   );
 }

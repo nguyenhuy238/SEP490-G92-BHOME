@@ -97,12 +97,14 @@ export function useCaptureScope({
                     label: '301',
                     parentId: location,
                     status: 'Occupied',
+                    ownerInventoryConfirmed: true,
                   },
                   {
                     id: 'sample-302',
                     label: '302',
                     parentId: location,
                     status: 'Available',
+                    ownerInventoryConfirmed: true,
                   },
                 ],
                 [
