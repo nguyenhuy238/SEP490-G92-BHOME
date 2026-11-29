@@ -114,10 +114,23 @@ vi.mock('react-native', () => ({
   Image: ({
     source,
     accessibilityLabel,
+    resizeMode,
+    style,
   }: {
     source?: { uri?: string };
     accessibilityLabel?: string;
-  }) => <img alt={accessibilityLabel ?? 'Ảnh kết quả'} src={source?.uri} />,
+    resizeMode?: string;
+    style?: { width?: number | string; height?: number | string; maxWidth?: number | string };
+  }) => (
+    <img
+      alt={accessibilityLabel ?? 'Ảnh kết quả'}
+      src={source?.uri}
+      data-resize-mode={resizeMode}
+      data-frame-width={style?.width}
+      data-frame-height={style?.height}
+      data-frame-max-width={style?.maxWidth}
+    />
+  ),
   FlatList: ({
     data,
     renderItem,
@@ -676,6 +689,11 @@ describe('Tenant Invoice, VietQR Payment & Notification Flow', () => {
     expect(screen.getByRole('dialog')).toBeTruthy();
     const qrImg = await screen.findByAltText('QR chuyển khoản hóa đơn');
     expect(qrImg.getAttribute('src')).toBe(qrDataUri);
+    // The native Image must never crop finder patterns when the modal is narrow.
+    expect(qrImg.getAttribute('data-resize-mode')).toBe('contain');
+    expect(qrImg.getAttribute('data-frame-width')).toBe('224');
+    expect(qrImg.getAttribute('data-frame-height')).toBe('224');
+    expect(qrImg.getAttribute('data-frame-max-width')).toBe('100%');
     expect(screen.getByText('Ngân hàng')).toBeTruthy();
     expect(screen.getByText('MBBank')).toBeTruthy();
     expect(screen.queryByText('970422')).toBeNull();
