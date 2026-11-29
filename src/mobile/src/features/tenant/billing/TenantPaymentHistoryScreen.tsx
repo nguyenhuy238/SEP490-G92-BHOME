@@ -305,6 +305,7 @@ function LedgerFilterForm({
       <Text style={invoiceUi.secondary}>Chọn từ những phòng đã xuất hiện trong danh sách.</Text>
       {tab === 'outstanding' && (
         <Checkbox.Item
+          mode="android"
           label="Chỉ hóa đơn quá hạn"
           status={overdue ? 'checked' : 'unchecked'}
           onPress={() => setOverdue(!overdue)}

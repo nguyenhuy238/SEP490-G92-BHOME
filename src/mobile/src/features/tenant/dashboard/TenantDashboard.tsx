@@ -290,6 +290,7 @@ function UtilityCard({
       {!!item.evidenceId && (
         <TenantMeterReadingEvidence
           id={item.evidenceId}
+          version={item.reading?.confirmedAt}
           label={`Ảnh công tơ ${label.toLocaleLowerCase('vi-VN')}`}
           compact
         />

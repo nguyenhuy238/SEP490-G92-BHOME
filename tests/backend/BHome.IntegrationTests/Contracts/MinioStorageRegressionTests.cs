@@ -42,12 +42,14 @@ public sealed class MinioStorageRegressionTests : IAsyncLifetime
         var bytes = "%PDF-synthetic-private-storage"u8.ToArray();
         using var input = new MemoryStream(bytes);
         await storage.PutAsync("synthetic.pdf", input, bytes.Length, "application/pdf", default);
+        await storage.EnsureExistsAsync("synthetic.pdf", default);
         using var output = new MemoryStream();
         await storage.CopyToAsync("synthetic.pdf", output, default);
         Assert.Equal(bytes, output.ToArray());
         var missing = await Assert.ThrowsAsync<PrivateObjectNotFoundException>(() => storage.CopyToAsync("missing.pdf", output, default));
         // Existing draft generation deliberately catches FileNotFoundException to regenerate a missing draft.
         Assert.IsAssignableFrom<FileNotFoundException>(missing);
+        await Assert.ThrowsAsync<PrivateObjectNotFoundException>(() => storage.EnsureExistsAsync("missing.pdf", default));
     }
 
     [Fact]
@@ -75,6 +77,7 @@ public sealed class MinioStorageRegressionTests : IAsyncLifetime
         using var output = new MemoryStream();
         await Assert.ThrowsAsync<IntegrationUnavailableException>(() => storage.PutAsync("offline.pdf", input, input.Length, "application/pdf", default));
         await Assert.ThrowsAsync<IntegrationUnavailableException>(() => storage.CopyToAsync("offline.pdf", output, default));
+        await Assert.ThrowsAsync<IntegrationUnavailableException>(() => storage.EnsureExistsAsync("offline.pdf", default));
         Assert.Equal(0, output.Length);
         Assert.Contains(logger.Messages, message => message.StartsWith("Object storage upload", StringComparison.Ordinal));
         Assert.All(logger.Messages, message =>
@@ -87,13 +90,13 @@ public sealed class MinioStorageRegressionTests : IAsyncLifetime
 
     private sealed class StorageLog : ILogger<MinioObjectStorage>
     {
-        public List<string> Messages { get; } = [];
+        public System.Collections.Concurrent.ConcurrentQueue<string> Messages { get; } = new();
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(LogLevel logLevel) => true;
         public void Log<TState>(LogLevel level, EventId id, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
             Assert.Null(exception);
-            Messages.Add(formatter(state, exception));
+            Messages.Enqueue(formatter(state, exception));
         }
     }
 }

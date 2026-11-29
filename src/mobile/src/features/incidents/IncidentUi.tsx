@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Image, Modal, View } from 'react-native';
 import { Button, Text } from 'react-native-paper';
 import { Action, Box, Heading, ui } from '../../components/WorkspaceKit';
-import { incidentPhotoUri } from '../../components/IncidentEvidencePicker';
+import { usePrivatePhoto } from '../../lib/usePrivatePhoto';
 import { useSession } from '../../lib/SessionProvider';
 import type { Incident } from '../../services/incidents';
 import {
@@ -73,35 +73,25 @@ export function EvidenceImage({
   evidence: IncidentEvidence;
 }) {
   const { api } = useSession();
-  const [state, setState] = useState<{ api: typeof api; uri: string } | null>(null);
-  // attempt starts at 1 so the photo loads as soon as the detail opens (same as Owner web);
-  // the button only retries.
-  const [attempt, setAttempt] = useState(1),
-    [error, setError] = useState(''),
-    [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(1);
+  const [displayError, setError] = useState('');
   const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (!api || attempt === 0) return;
-    const controller = new AbortController();
-    void incidentClient(api)
-      .evidence(incidentId, evidence.id, controller.signal, evidence.workOrderId)
-      .then(
-        (bytes) => {
-          if (!controller.signal.aborted) {
-            setState({ api, uri: incidentPhotoUri(bytes) });
-            setLoading(false);
-          }
-        },
-        (e) => {
-          if (!controller.signal.aborted) {
-            setError(incidentError(e));
-            setLoading(false);
-          }
-        },
-      );
-    return () => controller.abort();
-  }, [api, attempt, incidentId, evidence.id, evidence.workOrderId]);
-  const uri = state?.api === api ? state.uri : '';
+  const key = 'incident:' + (evidence.workOrderId || incidentId) + ':' + evidence.id;
+  const thumbnail = usePrivatePhoto(api, key + ':thumbnail:' + attempt, (signal) =>
+    incidentClient(api!).evidence(
+      incidentId,
+      evidence.id,
+      signal,
+      evidence.workOrderId,
+      'thumbnail',
+    ),
+  );
+  const full = usePrivatePhoto(api, open ? key + ':preview' : null, (signal) =>
+    incidentClient(api!).evidence(incidentId, evidence.id, signal, evidence.workOrderId, 'preview'),
+  );
+  const uri = thumbnail.uri;
+  const loading = thumbnail.loading;
+  const error = displayError || (thumbnail.error ? incidentError(thumbnail.error) : '');
   return (
     <Box>
       <Text>
@@ -126,7 +116,6 @@ export function EvidenceImage({
         loading={loading}
         disabled={loading}
         onPress={() => {
-          setLoading(true);
           setError('');
           setAttempt(attempt + 1);
         }}
@@ -143,7 +132,7 @@ export function EvidenceImage({
           <Button onPress={() => setOpen(false)}>Đóng ảnh</Button>
           {!!uri && (
             <Image
-              source={{ uri }}
+              source={{ uri: full.uri || uri }}
               accessibilityLabel="Ảnh minh chứng toàn màn hình"
               style={{ flex: 1 }}
               resizeMode="contain"

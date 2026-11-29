@@ -482,6 +482,7 @@ function RefundItem({
             label="Chứng từ hoàn tiền"
             filename="chung-tu-hoan"
             fetchBlob={(signal) => api.evidence(row.id, signal)}
+            fetchImageVariant={(signal, variant) => api.evidence(row.id, signal, variant)}
             errorMessage={refundError}
           />
         )}

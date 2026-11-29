@@ -240,6 +240,7 @@ export function MainDraftStart({
       {(owner ? residents.filter((person) => person.residentType === 'CoOccupant') : residents).map(
         (person) => (
           <Checkbox.Item
+            mode="android"
             key={person.id}
             label={person.label}
             status={people.includes(person.id) ? 'checked' : 'unchecked'}

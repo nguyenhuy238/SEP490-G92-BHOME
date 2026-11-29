@@ -203,7 +203,7 @@ import {
   canOpenScreen,
   activeWorkspaceTab,
   isWorkspaceTabDestination,
-  tabs,
+  navigatorTabs,
   screenRoles,
   type WorkspaceScreen,
 } from '../features/workspace/navigation';
@@ -591,6 +591,13 @@ it('provides pull-to-refresh to Tenant My Room and leaves profile controls uncha
   fireEvent.click(screen.getByRole('button', { name: 'Kéo để tải lại' }));
   expect(refresh).toHaveBeenCalledOnce();
   expect(screen.getAllByRole('tab')).toHaveLength(4);
+  expect(screen.getByRole('tab', { name: 'Hợp đồng' }).getAttribute('aria-selected')).toBe('true');
+  const back = screen.getByRole('button', { name: 'Quay lại' });
+  expect(back.parentElement?.contains(screen.getByText('Phòng của tôi'))).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Tải lại phòng của tôi' }));
+  expect(refresh).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole('tab', { name: 'Hợp đồng' }));
+  expect(state.push).not.toHaveBeenCalled();
   expect(screen.queryByRole('button', { name: 'Tải lại hợp đồng' })).toBeNull();
   view.rerender(
     <WorkspaceProvider>
@@ -723,7 +730,7 @@ it('renders four labeled Staff tabs at 60dp and applies Android bottom inset exa
 it.each([
   ['Owner', 'owner-home', ['Tổng quan', 'Cần xử lý', 'Vận hành', 'Tài khoản']],
   ['Staff', 'staff-home', ['Trang chủ', 'Công việc', 'Phòng', 'Cá nhân']],
-  ['Tenant', 'tenant-home', ['Trang chủ', 'Hóa đơn', 'Yêu cầu', 'Cá nhân']],
+  ['Tenant', 'tenant-home', ['Trang chủ', 'Hợp đồng', 'Hóa đơn', 'Cá nhân']],
 ] as const)('keeps %s destinations in the shared Staff shell', (role, home, labels) => {
   state.roles = [role];
   const view = render(
@@ -747,9 +754,16 @@ it.each([
     params: { screen: 'notifications' },
   });
   fireEvent.click(tabs[1]);
-  expect(state.dismissTo).toHaveBeenLastCalledWith(
-    `/(tabs)/${role === 'Owner' ? 'approvals' : role === 'Staff' ? 'work-orders' : 'invoice'}`,
-  );
+  if (role === 'Tenant') {
+    expect(state.push).toHaveBeenLastCalledWith({
+      pathname: '/workspace/[screen]',
+      params: { screen: 'tenant-room' },
+    });
+  } else {
+    expect(state.dismissTo).toHaveBeenLastCalledWith(
+      `/(tabs)/${role === 'Owner' ? 'approvals' : 'work-orders'}`,
+    );
+  }
 });
 it.each(
   (Object.keys(screenRoles) as WorkspaceScreen[]).filter(
@@ -772,20 +786,33 @@ it.each(
     expect(header.style.backgroundColor).toBe('rgb(255, 255, 255)');
     expect(header.style.minHeight).toBe('64px');
     expect(screen.getByText('BHome Khách thuê')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Mở tài khoản cá nhân' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Mở tài khoản cá nhân' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Đổi cơ sở' })).toBeNull();
     const tabBar = screen.getAllByRole('tab')[0].parentElement!;
     expect(tabBar.style.borderTopLeftRadius).toMatch(/^0(?:px)?$/);
     expect(tabBar.style.borderTopRightRadius).toMatch(/^0(?:px)?$/);
     expect(screen.getAllByRole('tab').map((tab) => tab.getAttribute('aria-label'))).toEqual([
       'Trang chủ',
+      'Hợp đồng',
       'Hóa đơn',
-      'Yêu cầu',
       'Cá nhân',
     ]);
     expect(screen.getByText('Nội dung Tenant')).toBeTruthy();
   },
 );
+it('returns to Tenant home when the brand is pressed on a child screen', () => {
+  state.roles = ['Tenant'];
+  render(
+    <WorkspaceProvider>
+      <WorkspaceShell screen="tenant-meters">
+        <span>Nội dung Tenant</span>
+      </WorkspaceShell>
+    </WorkspaceProvider>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Về trang chủ' }));
+  expect(state.dismissTo).toHaveBeenCalledWith('/(tabs)/tenant-home');
+  expect(state.push).not.toHaveBeenCalled();
+});
 it.each(['MoveIn', 'MoveOut'])(
   'returns from the %s handover queue to Staff home instead of reopening an inspection',
   (tab) => {
@@ -860,7 +887,7 @@ it.each(['Owner', 'Staff', 'Tenant'] as const)(
       </WorkspaceProvider>,
     );
     expect(screen.getAllByTestId('tab-route').map((route) => route.textContent)).toEqual(
-      tabs[role].map((tab) => tab.screen),
+      navigatorTabs(role).map((tab) => tab.screen),
     );
     const navigator = screen.getByTestId('navigator');
     expect(navigator.dataset.animation).toBe('none');
@@ -922,13 +949,56 @@ it('does not classify another role section as an authorized tab', () => {
 });
 function navigatorBarProps(index = 0, prevent = false) {
   return {
-    state: { index, routes: tabs.Staff.map((tab) => ({ name: tab.screen, key: tab.screen })) },
+    state: {
+      index,
+      routes: navigatorTabs(state.roles[0] as 'Staff' | 'Tenant' | 'Owner').map((tab) => ({
+        name: tab.screen,
+        key: tab.screen,
+      })),
+    },
     descriptors: {},
     insets: { top: 0, bottom: 24, left: 0, right: 0 },
     emitter: { emit: vi.fn(() => ({ defaultPrevented: prevent })) },
     navigateToTab: vi.fn(),
   } as unknown as React.ComponentProps<typeof NavigatorTabBar>;
 }
+it('opens the room tab through the exact existing stack route and keeps invoice as the third tab', () => {
+  state.roles = ['Tenant'];
+  state.segments = ['(tabs)', 'tenant-home'];
+  const props = navigatorBarProps();
+  render(
+    <WorkspaceProvider>
+      <NavigatorTabBar {...props} />
+    </WorkspaceProvider>,
+  );
+  expect(screen.getAllByRole('tab').map((tab) => tab.getAttribute('aria-label'))).toEqual([
+    'Trang chủ',
+    'Hợp đồng',
+    'Hóa đơn',
+    'Cá nhân',
+  ]);
+  fireEvent.click(screen.getByRole('tab', { name: 'Hợp đồng' }));
+  expect(state.push).toHaveBeenCalledExactlyOnceWith({
+    pathname: '/workspace/[screen]',
+    params: { screen: 'tenant-room' },
+  });
+  expect(props.navigateToTab).not.toHaveBeenCalled();
+  expect(isWorkspaceTabDestination('Tenant', 'tenant-room')).toBe(false);
+  expect(activeWorkspaceTab('Tenant', 'contract')).toBe('tenant-room');
+  fireEvent.click(screen.getByRole('tab', { name: 'Hóa đơn' }));
+  expect(props.navigateToTab).toHaveBeenCalledExactlyOnceWith('invoice');
+});
+it('does not redirect the tenant-room deep link to a different URL', () => {
+  state.roles = ['Tenant'];
+  state.params = { screen: 'tenant-room' };
+  render(
+    <WorkspaceProvider>
+      <WorkspaceRoute />
+    </WorkspaceProvider>,
+  );
+  expect(screen.queryByTestId('redirect')).toBeNull();
+  expect(screen.getByTestId('screen-view').textContent).toBe('tenant-room');
+});
 it('uses navigator selection, retains the bar node, and ignores a reselected tab', () => {
   const props = navigatorBarProps();
   const view = render(

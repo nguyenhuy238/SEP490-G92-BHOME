@@ -97,6 +97,9 @@ export function IncidentActivityTimeline({
                 inlineDownload
                 contentType={item.contentType}
                 fetchBlob={(signal) => action.request<Blob>(path, { signal }, 'blob')}
+                fetchImageVariant={(signal, variant) =>
+                  action.request<Blob>(path + '?variant=' + variant, { signal }, 'blob')
+                }
               />
             </Stack>
           );

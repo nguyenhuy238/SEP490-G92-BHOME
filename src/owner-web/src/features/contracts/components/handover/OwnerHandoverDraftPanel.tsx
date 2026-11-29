@@ -200,11 +200,21 @@ function DraftImages({
       {ids.map((fileId, index) => (
         <InlineHandoverEvidence
           key={fileId}
+          imageScope={api}
           imageKey={`draft:${contractId}:${fileId}`}
           label={`${label} · Ảnh ${index + 1}`}
           fetchBlob={(signal) =>
             api.transport<Blob>(
               `${base}/${encodeURIComponent(contractId)}/handover/draft/evidence/${encodeURIComponent(fileId)}`,
+              { signal },
+              'blob',
+            )
+          }
+          fetchImageVariant={(signal, variant) =>
+            api.transport<Blob>(
+              `${base}/${encodeURIComponent(contractId)}/handover/draft/evidence/${encodeURIComponent(fileId)}` +
+                '?variant=' +
+                variant,
               { signal },
               'blob',
             )
@@ -299,9 +309,13 @@ function StaffWorkModules({
               </Box>
               {reading?.id && (
                 <InlineHandoverEvidence
+                  imageScope={api}
                   imageKey={`meter:${reading.id}`}
                   label={`Ảnh công tơ ${label.toLowerCase()} ban đầu`}
                   fetchBlob={(signal) => api.readingEvidence(reading.id, signal)}
+                  fetchImageVariant={(signal, variant) =>
+                    api.readingEvidence(reading.id, signal, variant)
+                  }
                 />
               )}
             </Stack>
@@ -499,11 +513,21 @@ function StaffWorkModules({
                 {(item.evidenceIds ?? []).map((fileId, index) => (
                   <InlineHandoverEvidence
                     key={fileId}
+                    imageScope={api}
                     imageKey={`inventory:${actual.taskId}:${fileId}`}
                     label={`${item.name} · Ảnh kiểm kê ${index + 1}`}
                     fetchBlob={(signal) =>
                       api.transport<Blob>(
                         `/api/v1/operational-tasks/${encodeURIComponent(actual.taskId)}/evidence/${encodeURIComponent(fileId)}`,
+                        { signal },
+                        'blob',
+                      )
+                    }
+                    fetchImageVariant={(signal, variant) =>
+                      api.transport<Blob>(
+                        `/api/v1/operational-tasks/${encodeURIComponent(actual.taskId)}/evidence/${encodeURIComponent(fileId)}` +
+                          '?variant=' +
+                          variant,
                         { signal },
                         'blob',
                       )
@@ -1541,6 +1565,9 @@ export function OwnerHandoverDraftPanel({
                         label={`Ảnh công tơ ${utility === 'electricity' ? 'điện' : 'nước'} ban đầu`}
                         filename={`cong-to-${utility === 'electricity' ? 'dien' : 'nuoc'}.jpg`}
                         fetchBlob={(signal) => api.readingEvidence(reading.id, signal)}
+                        fetchImageVariant={(signal, variant) =>
+                          api.readingEvidence(reading.id, signal, variant)
+                        }
                         errorMessage={contractError}
                       />
                     ) : null;

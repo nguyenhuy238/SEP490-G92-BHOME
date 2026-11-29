@@ -285,6 +285,7 @@ export function ContractHandoverPanel({
             chọn ở trên. Không chụp giấy tờ cá nhân.
           </Text>
           <Checkbox.Item
+            mode="android"
             label="Tôi đã kiểm tra ảnh không có giấy tờ cá nhân"
             status={safePhoto ? 'checked' : 'unchecked'}
             onPress={() => setSafePhoto((v) => !v)}
@@ -308,6 +309,7 @@ export function ContractHandoverPanel({
           />
           {choices?.evidence.map((f, i) => (
             <Checkbox.Item
+              mode="android"
               key={f.id}
               label={`Ảnh ${i + 1} · ${formatInstant(f.recordedAt)}`}
               disabled={
@@ -377,6 +379,7 @@ export function ContractHandoverPanel({
               disabled={busy}
             />
             <Checkbox.Item
+              mode="android"
               label="Tôi đã kiểm tra nội dung biên bản"
               status={checked ? 'checked' : 'unchecked'}
               onPress={() => setChecked(!checked)}

@@ -5,12 +5,14 @@ import { AppState } from 'react-native';
 import { router } from 'expo-router';
 import { Text, TextInput } from 'react-native-paper';
 import { Action, Box, Heading, ui } from '../components/WorkspaceKit';
+import { WorkspaceHeaderContext } from '../components/WorkspaceHeaderContext';
 import { useSession } from '../lib/SessionProvider';
 import { errorMessage, MobileApiError } from '../lib/api';
 import { getFieldErrors } from '../../../../packages/client-core/src/api';
 
 export function AccountSecurityScreen() {
   const { api, logout } = useSession();
+  const header = React.useContext(WorkspaceHeaderContext);
   const [current, setCurrent] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -19,6 +21,16 @@ export function AccountSecurityScreen() {
   const [error, setError] = useFeedbackState();
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const inputs = useRef<Record<string, unknown>>({});
+  const rules = [
+    { label: 'ít nhất 12 ký tự', valid: password.length >= 12 },
+    { label: 'chữ hoa', valid: /\p{Lu}/u.test(password) },
+    { label: 'chữ thường', valid: /\p{Ll}/u.test(password) },
+    { label: 'ký tự đặc biệt', valid: /[^\p{L}\p{N}]/u.test(password) },
+    { label: 'chữ số', valid: /\p{Nd}/u.test(password) },
+    { label: 'khác mật khẩu hiện tại', valid: password !== current },
+    { label: 'không vượt quá độ dài cho phép', valid: password.length <= 1024 },
+  ];
+  const missingRules = rules.filter((rule) => !rule.valid).map((rule) => rule.label);
   function invalid(field: string, message: string) {
     setFieldErrors({ [field]: message });
     setError('');
@@ -75,7 +87,12 @@ export function AccountSecurityScreen() {
       return;
     }
     if (password.length < 12 || password.length > 1024) {
-      invalid('newPassword', 'Mật khẩu mới phải từ 12 đến 1024 ký tự.');
+      invalid(
+        'newPassword',
+        password.length < 12
+          ? 'Mật khẩu mới phải có ít nhất 12 ký tự.'
+          : 'Mật khẩu mới vượt quá độ dài cho phép.',
+      );
       return;
     }
     if (current === password) {
@@ -129,7 +146,7 @@ export function AccountSecurityScreen() {
   }
   return (
     <>
-      <Heading title="Bảo mật tài khoản" detail="Đổi mật khẩu của tài khoản đang đăng nhập" />
+      {!header && <Heading title="Đổi mật khẩu" />}
       <Box>
         <TextInput
           ref={(target: unknown) => {
@@ -196,6 +213,11 @@ export function AccountSecurityScreen() {
             {fieldErrors.newPassword}
           </Text>
         )}
+        {!!password && missingRules.length > 0 && !fieldErrors.newPassword && (
+          <Text variant="bodySmall" style={ui.red}>
+            Cần: {missingRules.join(', ')}.
+          </Text>
+        )}
         <TextInput
           ref={(target: unknown) => {
             inputs.current.confirmPassword = target;
@@ -229,17 +251,18 @@ export function AccountSecurityScreen() {
             {fieldErrors.confirmPassword}
           </Text>
         )}
-        <Text>
-          Mật khẩu mới từ 12 đến 1024 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt.
-        </Text>
-        <Text>Sau khi đổi mật khẩu thành công, bạn cần đăng nhập lại.</Text>
+        {!!confirm && !fieldErrors.confirmPassword && (
+          <Text variant="bodySmall" style={confirm === password ? ui.green : ui.red}>
+            {confirm === password ? 'Mật khẩu xác nhận khớp' : 'Mật khẩu xác nhận chưa khớp'}
+          </Text>
+        )}
         {!!error && (
           <Text accessibilityRole="alert" style={ui.red}>
             {error}
           </Text>
         )}
         <Action disabled={busy} onPress={() => void changePassword()}>
-          Đổi mật khẩu & Đăng xuất
+          Đổi mật khẩu
         </Action>
       </Box>
     </>

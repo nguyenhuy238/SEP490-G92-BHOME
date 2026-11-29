@@ -92,14 +92,8 @@ public sealed class OperationalTasksController(OperationalTaskService service) :
     [HttpGet("{id:guid}/evidence/{evidenceId:guid}")]
     public async Task<IActionResult> Download(Guid id, Guid evidenceId, CancellationToken t)
     {
-        var output = new MemoryStream();
-        try
-        {
-            var type = await service.CopyEvidenceAsync(id, evidenceId, output, t); output.Position = 0;
-            Response.Headers.XContentTypeOptions = "nosniff";
-            return File(output, type, "task-evidence" + (type == "image/png" ? ".png" : ".jpg"));
-        }
-        catch { await output.DisposeAsync(); throw; }
+        var source = await service.EvidenceSourceAsync(id, evidenceId, t);
+        return await ImageDeliveryResult.AuthorizedAsync(this, source, "task-evidence" + (source.ContentType == "image/png" ? ".png" : ".jpg"), t);
     }
     [HttpGet("notifications"), Authorize(Policy = Permissions.Notifications.ReadOwn)]
     public Task<TaskPage<TaskNotificationView>> Notifications([FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken t = default) => service.NotificationsAsync(page, pageSize, t);

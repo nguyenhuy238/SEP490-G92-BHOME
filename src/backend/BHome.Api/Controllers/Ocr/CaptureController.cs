@@ -2,6 +2,7 @@ using BHome.Application.Ocr;
 using BHome.Domain.IdentityAccess;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using BHome.Api.Controllers;
 
 namespace BHome.Api.Controllers.Ocr;
 
@@ -27,10 +28,14 @@ public sealed class CaptureController(CaptureService service) : ControllerBase
     public Task<IdResult> Evidence(Guid id, CancellationToken t) => service.UploadEvidenceAsync(id, Request.Body, t);
     [HttpPost("meter-tasks/{id:guid}/confirm"), Authorize(Roles = Roles.Staff), RequestSizeLimit(16384)] public Task<ConfirmedReading> ConfirmMeter(Guid id, MeterConfirmation x, CancellationToken t) => service.ConfirmMeterAsync(id, x, t);
     [HttpGet("readings/{id:guid}/evidence")]
-    public async Task EvidenceFile(Guid id, CancellationToken t)
+    public async Task<IActionResult> EvidenceFile(Guid id, CancellationToken t)
     {
+        if (ImageDeliveryResult.Variant(this) is not null)
+            return await ImageDeliveryResult.BufferedAsync(this, async (file, token) =>
+            { await service.CopyEvidenceAsync(id, file, token); return "application/octet-stream"; }, _ => "meter-evidence", t);
         Response.ContentType = "application/octet-stream";
         Response.Headers.ContentDisposition = "attachment; filename=meter-evidence";
         await service.CopyEvidenceAsync(id, Response.Body, t);
+        return new EmptyResult();
     }
 }

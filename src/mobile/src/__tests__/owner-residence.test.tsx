@@ -27,9 +27,14 @@ vi.mock('../features/workspace/WorkspaceProvider', () => ({
   useWorkspace: () => ({ go: state.go }),
 }));
 vi.mock('react-native', () => ({
-  Image: ({ accessibilityLabel }: { accessibilityLabel: string }) => (
-    <div role="img" aria-label={accessibilityLabel} />
-  ),
+  Platform: { OS: 'web' },
+  Image: ({
+    accessibilityLabel,
+    source,
+  }: {
+    accessibilityLabel: string;
+    source: { uri: string };
+  }) => <img alt={accessibilityLabel} src={source.uri} />,
 }));
 vi.mock('react-native-paper', () => ({
   Text: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -127,7 +132,7 @@ beforeEach(() => {
     history: [],
   } as unknown as ResidenceTask;
   state.request.mockImplementation(async (path: string, init?: RequestInit) => {
-    if (path.endsWith('/evidence')) {
+    if (path.endsWith('/evidence?variant=preview')) {
       if (!state.photo) throw { status: 404 };
       return new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
     }
@@ -143,8 +148,17 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 it('requires a reviewed private result before confirmation and reloads authoritative status', async () => {
-  render(<OwnerResidenceScreen />);
-  await screen.findByRole('img', { name: 'Minh chứng kết quả tạm trú' });
+  const revoke = vi.spyOn(URL, 'revokeObjectURL');
+  const view = render(<OwnerResidenceScreen />);
+  const uri = (await screen.findByRole('img', { name: 'Minh chứng kết quả tạm trú' })).getAttribute(
+    'src',
+  );
+  expect(uri).toMatch(/^blob:/);
+  expect(state.request).toHaveBeenCalledWith(
+    `/api/v1/residence-tasks/${contractId}/${residentId}/evidence?variant=preview`,
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    'bytes',
+  );
   fireEvent.change(screen.getByLabelText('Ghi chú xác nhận'), {
     target: { value: 'Đã đối chiếu kết quả' },
   });
@@ -165,6 +179,9 @@ it('requires a reviewed private result before confirmation and reloads authorita
       ([path]) => path === `/api/v1/residence-tasks/${contractId}/${residentId}`,
     ).length,
   ).toBeGreaterThanOrEqual(2);
+  view.unmount();
+  expect(revoke).toHaveBeenCalledWith(uri);
+  revoke.mockRestore();
 });
 it('resolves a Resident notification through scoped tenancy metadata instead of the first list page', async () => {
   state.params = { residentId };

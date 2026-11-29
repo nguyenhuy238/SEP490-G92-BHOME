@@ -182,6 +182,7 @@ export function SignaturePlacementField({
         )}
       </View>
       <Checkbox.Item
+        mode="android"
         label={
           shownPicture
             ? 'Hiển thị ảnh chữ ký của tôi trong ô ký'

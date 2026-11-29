@@ -1,8 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { Image, Modal, StyleSheet, View } from 'react-native';
 import { ActivityIndicator, Icon, Text, TouchableRipple } from 'react-native-paper';
 import { useSession } from '../lib/SessionProvider';
-import { ocrPreview } from '../lib/automaticOcr';
+import { usePrivatePhoto } from '../lib/usePrivatePhoto';
 import { errorMessage } from '../lib/api';
 import { colors as c, staffColors as s } from '../theme/theme';
 
@@ -11,82 +11,41 @@ const validReadingId = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 /** Read the authenticated Tenant-only meter photo as bytes on demand. Never build a public photo URL. */
 export function TenantMeterReadingEvidence({
   id,
+  version,
   label = 'Ảnh chỉ số đồng hồ',
   compact = false,
 }: {
   id: string;
+  version?: string;
   label?: string;
   compact?: boolean;
 }) {
   const { api, session } = useSession();
-  const [image, setImage] = useState<{ id: string; actor: string; uri: string } | null>(null);
-  const [failure, setFailure] = useState<{ id: string; actor: string; message: string } | null>(
-    null,
-  );
-  const [busyKey, setBusyKey] = useState<string | null>(null);
-  const pending = useRef<AbortController | null>(null);
-  useEffect(
-    () => () => {
-      pending.current?.abort();
-      pending.current = null;
-    },
-    [id, api, session?.userId],
-  );
-
-  // The image is never displayed under a different reading if the component
-  // is reused for a new ID while an old request is still in flight.
-  const uri = image?.id === id && image.actor === session?.userId ? image.uri : '';
-  const error = failure?.id === id && failure.actor === session?.userId ? failure.message : '';
-  const requestKey = `${session?.userId ?? ''}:${id}`;
-  const busy = busyKey === requestKey;
-
+  const [opened, setOpened] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
+  const requestKey = session?.userId + ':' + id;
   const permitted =
     !!api && !!session?.userId && !!session.roles.includes('Tenant') && validReadingId.test(id);
-  async function load() {
-    if (!permitted || !api || pending.current) return;
-    const controller = new AbortController();
-    pending.current = controller;
-    setBusyKey(requestKey);
-    setFailure(null);
-    try {
-      const bytes = await api.request<Uint8Array>(
-        `/api/v1/tenant/meter-readings/${encodeURIComponent(id)}/evidence`,
-        { signal: controller.signal },
-        'bytes',
-      );
-      try {
-        const png =
-          bytes.length >= 8 &&
-          bytes[0] === 137 &&
-          bytes[1] === 80 &&
-          bytes[2] === 78 &&
-          bytes[3] === 71 &&
-          bytes[4] === 13 &&
-          bytes[5] === 10 &&
-          bytes[6] === 26 &&
-          bytes[7] === 10;
-        const jpeg = bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
-        if (bytes.length > 5 * 1024 * 1024 || !(png || jpeg))
-          throw new Error('Ảnh không hợp lệ. Vui lòng liên hệ quản lý phòng.');
-        if (!controller.signal.aborted && session?.userId)
-          setImage({ id, actor: session.userId, uri: ocrPreview(bytes) });
-      } finally {
-        bytes.fill(0);
-      }
-    } catch (cause) {
-      if (!controller.signal.aborted && session?.userId)
-        setFailure({ id, actor: session.userId, message: errorMessage(cause) });
-    } finally {
-      if (pending.current === controller) pending.current = null;
-      if (!controller.signal.aborted) setBusyKey(null);
-    }
-  }
-
+  const path =
+    '/api/v1/tenant/meter-readings/' + encodeURIComponent(id) + '/evidence?variant=preview';
+  const {
+    uri,
+    loading: busy,
+    error: failure,
+  } = usePrivatePhoto(
+    permitted ? api : null,
+    opened === requestKey ? path + ':' + (version ?? '') + ':' + retry : null,
+    (signal) => api!.request<Uint8Array>(path, { signal }, 'bytes'),
+  );
+  const error = failure ? errorMessage(failure) : '';
   if (!permitted) return null;
   return (
     <View style={styles.root}>
       <TouchableRipple
-        onPress={() => (uri ? setImage(null) : void load())}
+        onPress={() => {
+          if (failure) setRetry((v) => v + 1);
+          else setOpened(uri ? null : requestKey);
+        }}
         disabled={busy}
         accessibilityRole="button"
         accessibilityLabel={`${uri ? 'Ẩn' : 'Xem'} ${label.toLocaleLowerCase('vi-VN')}`}
@@ -110,13 +69,13 @@ export function TenantMeterReadingEvidence({
       )}
       {!!uri &&
         (compact ? (
-          <Modal transparent visible animationType="fade" onRequestClose={() => setImage(null)}>
+          <Modal transparent visible animationType="fade" onRequestClose={() => setOpened(null)}>
             <View style={styles.imageOverlay}>
               <TouchableRipple
                 accessibilityRole="button"
                 accessibilityLabel="Đóng ảnh bằng chứng"
                 style={styles.closePhoto}
-                onPress={() => setImage(null)}
+                onPress={() => setOpened(null)}
               >
                 <View style={styles.closePhotoContents}>
                   <Icon source="close" size={20} color={c.white} />

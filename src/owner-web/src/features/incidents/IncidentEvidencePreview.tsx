@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { usePrivateImage } from '../../components/common/usePrivateImage';
 import { Box, CircularProgress, Typography } from '@mui/material';
 import { useMeterApi } from '../meters/useMeterApi';
 
@@ -6,28 +6,11 @@ import { useMeterApi } from '../meters/useMeterApi';
 // Fetch the bytes with the session and render them through an object URL.
 export function IncidentEvidencePreview({ path, alt }: { path: string; alt: string }) {
   const { request } = useMeterApi();
-  // State is tagged with the path it belongs to, so a path change shows the spinner
-  // without resetting state inside the effect.
-  const [loaded, setLoaded] = useState<{ path: string; url: string | null }>();
-  useEffect(() => {
-    const controller = new AbortController();
-    let objectUrl: string | null = null;
-    request<Blob>(path, { signal: controller.signal }, 'blob')
-      .then((blob) => {
-        objectUrl = URL.createObjectURL(blob);
-        setLoaded({ path, url: objectUrl });
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setLoaded({ path, url: null });
-      });
-    return () => {
-      controller.abort();
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [path, request]);
-  const current = loaded?.path === path ? loaded : undefined;
-  const url = current?.url;
-  if (current && !url)
+  const variantPath = path + (path.includes('?') ? '&' : '?') + 'variant=preview';
+  const { uri: url, error } = usePrivateImage(request, variantPath, (signal) =>
+    request<Blob>(variantPath, { signal }, 'blob'),
+  );
+  if (error)
     return (
       <Typography variant="caption" color="error">
         Không tải được ảnh xem trước.

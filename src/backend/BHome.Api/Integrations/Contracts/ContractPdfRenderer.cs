@@ -47,6 +47,7 @@ internal sealed class ContractPdfRenderer(IOptions<ContractPdfOptions> options)
         var snapshot = Snapshot(document);
         var amendment = snapshot.IsOperatingPolicyAmendment;
         var title = amendment ? "PHỤ LỤC NỘI QUY HỢP ĐỒNG" : template.Title;
+        const string testNotice = "TÀI LIỆU THỬ NGHIỆM — CHƯA KÝ, KHÔNG CÓ GIÁ TRỊ PHÁP LÝ";
         var values = Values(snapshot);
         var charges = snapshot.AgreedCharges?.Where(c => c.ChargeCode != "RENT").Select(c =>
             $"{c.Name ?? c.ChargeCode}: {c.Rate.ToString("#,0.####", Vietnamese)} VND/{(c.Category == (int)BHome.Domain.PropertyManagement.ChargeCategory.Electricity ? "kWh" :
@@ -55,7 +56,7 @@ internal sealed class ContractPdfRenderer(IOptions<ContractPdfOptions> options)
         // PdfFont belongs to one PDF document. Only the immutable font bytes are shared between requests.
         var font = PdfFontFactory.CreateFont(FontBytes.Value, PdfEncodings.IDENTITY_H,
             PdfFontFactory.EmbeddingStrategy.FORCE_EMBEDDED);
-        EnsureGlyphs(font, values.Values.Append(template.Title).Append(template.Notice).Concat(template.Fields.Select(f => f.Label)).Concat(charges));
+        EnsureGlyphs(font, values.Values.Append(template.Title).Append(template.Notice).Concat(template.Fields.Select(f => f.Label)).Concat(charges).Concat(snapshot.IsTestOnlyDownload ? [testNotice] : Array.Empty<string>()));
 
         using var output = new MemoryStream();
         using (var pdf = new PdfDocument(new PdfWriter(output)))
@@ -68,6 +69,7 @@ internal sealed class ContractPdfRenderer(IOptions<ContractPdfOptions> options)
             info.SetMoreInfo("BHomeTemplateVersion", template.Version.ToString(CultureInfo.InvariantCulture));
             layout.SetFont(font).SetFontSize(11);
             layout.Add(new Paragraph(title).SetFontSize(16));
+            if (snapshot.IsTestOnlyDownload) layout.Add(new Paragraph(testNotice).SetFontSize(14));
             if (!string.IsNullOrWhiteSpace(template.Notice)) layout.Add(new Paragraph(template.Notice).SetFontSize(10));
             layout.Add(new Paragraph($"Template: {template.Id} / v{template.Version}"));
             var table = new Table(UnitValue.CreatePercentArray([35f, 65f])).UseAllAvailableWidth();
@@ -87,7 +89,7 @@ internal sealed class ContractPdfRenderer(IOptions<ContractPdfOptions> options)
             layout.Add(new Paragraph(template.Fields.Single(f => f.Key == nameof(ContractDocument.Terms)).Label));
             // Plain text, never HTML. Preserve the stored terms; no legal clauses or client PDF are substituted.
             layout.Add(new Paragraph(snapshot.Terms));
-            AddSignatureBlock(pdf, layout, info);
+            if (!snapshot.IsTestOnlyDownload) AddSignatureBlock(pdf, layout, info);
         }
         t.ThrowIfCancellationRequested();
         var bytes = output.ToArray();

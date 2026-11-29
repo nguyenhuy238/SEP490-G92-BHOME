@@ -31,6 +31,8 @@ export function ContractEvidence({
   handover = false,
   readingId,
   pdf = false,
+  downloadOnly = false,
+  testOnly = false,
   contractKind,
   number,
   label,
@@ -50,6 +52,8 @@ export function ContractEvidence({
   handover?: boolean;
   readingId?: string;
   pdf?: boolean;
+  downloadOnly?: boolean;
+  testOnly?: boolean;
   contractKind?: string;
   number?: number;
   label?: string;
@@ -84,7 +88,7 @@ export function ContractEvidence({
   useEffect(() => {
     if (!thumbnail || localThumbnailUri || !(evidenceId || readingId)) return;
     let active = true;
-    const path = `/api/v1/contracts/${encodeURIComponent(contractId)}/handover/draft/evidence/${encodeURIComponent(evidenceId ?? '')}`;
+    const path = `/api/v1/contracts/${encodeURIComponent(contractId)}/handover/draft/evidence/${encodeURIComponent(evidenceId ?? '')}?variant=thumbnail`;
     const source = readingId
       ? finalMeterReading
         ? 'final-meter'
@@ -94,23 +98,23 @@ export function ContractEvidence({
         : 'contract-evidence';
     const photo = acquirePrivatePhotoThumbnail(
       api,
-      `${source}:${contractId}:${readingId ?? evidenceId}`,
+      `${source}:${contractId}:${readingId ?? evidenceId}:thumbnail`,
       (signal) => {
         if (Platform.OS === 'web')
           return readingId
             ? finalMeterReading
-              ? api.moveOutMeterEvidence(contractId, readingId, signal)
-              : api.handoverMeterEvidence(contractId, readingId, signal)
+              ? api.moveOutMeterEvidence(contractId, readingId, signal, 'thumbnail')
+              : api.handoverMeterEvidence(contractId, readingId, signal, 'thumbnail')
             : draftHandoverEvidence
               ? api.transport<Blob>(path, { signal }, 'blob')
-              : api.evidence(contractId, evidenceId!, signal);
+              : api.evidence(contractId, evidenceId!, signal, 'thumbnail');
         return readingId
           ? finalMeterReading
-            ? api.moveOutMeterEvidenceBytes(contractId, readingId, signal)
-            : api.handoverMeterEvidenceBytes(contractId, readingId, signal)
+            ? api.moveOutMeterEvidenceBytes(contractId, readingId, signal, 'thumbnail')
+            : api.handoverMeterEvidenceBytes(contractId, readingId, signal, 'thumbnail')
           : draftHandoverEvidence
             ? api.transport<Uint8Array<ArrayBuffer>>(path, { signal }, 'bytes')
-            : api.evidenceBytes(contractId, evidenceId!, signal);
+            : api.evidenceBytes(contractId, evidenceId!, signal, 'thumbnail');
       },
     );
     void photo.uri.then(
@@ -242,7 +246,12 @@ export function ContractEvidence({
               tab?.close();
               return;
             }
-            deliverWebDocument(bytes, true, contractPdfName(contractKind, contractId), tab);
+            deliverWebDocument(
+              bytes,
+              true,
+              (testOnly ? 'TEST-ONLY-' : '') + contractPdfName(contractKind, contractId),
+              tab,
+            );
           } finally {
             bytes.fill(0);
           }
@@ -303,7 +312,11 @@ export function ContractEvidence({
         temporary = new File(
           directory,
           pdf && !handoverDocumentId && !draftHandoverPdf
-            ? contractPdfName(contractKind, `${contractId.slice(0, 8)}-${randomUUID().slice(0, 8)}`)
+            ? (testOnly ? 'TEST-ONLY-' : '') +
+                contractPdfName(
+                  contractKind,
+                  `${contractId.slice(0, 8)}-${randomUUID().slice(0, 8)}`,
+                )
             : `${randomUUID()}.${pdf || handoverDocumentId || draftHandoverPdf ? 'pdf' : bytes[0] === 137 ? 'png' : 'jpg'}`,
         );
         temporary.create();
@@ -386,11 +399,17 @@ export function ContractEvidence({
             </>
           ) : pdf && Platform.OS === 'web' && !draftHandoverPdf && !handoverDocumentId ? (
             <>
-              <Button disabled={busy} loading={busy} onPress={() => void download(true)}>
-                {label ?? 'Xem PDF hợp đồng'}
-              </Button>
-              <Button disabled={busy} onPress={() => void download()}>
-                Tải PDF
+              {!downloadOnly && (
+                <Button disabled={busy} loading={busy} onPress={() => void download(true)}>
+                  {label ?? 'Xem PDF hợp đồng'}
+                </Button>
+              )}
+              <Button
+                disabled={busy}
+                loading={downloadOnly && busy}
+                onPress={() => void download()}
+              >
+                {downloadOnly ? (label ?? 'Tải PDF') : 'Tải PDF'}
               </Button>
             </>
           ) : (

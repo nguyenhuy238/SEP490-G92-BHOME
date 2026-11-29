@@ -31,23 +31,45 @@ internal sealed class IncidentFiles(BHomePersistenceContext context, IObjectStor
         catch (OpenCVException) { throw IncidentException.Invalid("invalid_incident_image"); }
     }
     public async Task PutAsync(Guid locationId, string key, byte[] content, string contentType, CancellationToken t)
+        => await PutBatchAsync(locationId, [new(key, content, contentType)], t);
+
+    public async Task PutBatchAsync(Guid locationId, IReadOnlyList<IncidentFileWrite> images, CancellationToken t)
     {
+        if (images.Count == 0) return;
+        if (images.Count > IncidentService.MaximumImages) throw IncidentException.Invalid("incident_evidence_limit");
         await using var staging = context.CreateIndependentContext();
-        var intent = new IncidentFileUpload { LocationId = locationId, ObjectKey = key, CleanupAfter = clock.GetUtcNow().AddHours(1) };
+        var intents = images.Select(image => new IncidentFileUpload
+        {
+            LocationId = locationId,
+            ObjectKey = image.Key,
+            CleanupAfter = clock.GetUtcNow().AddHours(1)
+        }).ToArray();
         if (staging is Compact24DbContext compact)
         {
             await using var tx = await compact.Database.BeginTransactionAsync(t);
-            await NativeIncidentWrites.WriteAsync(compact, intent, true, null, t);
+            foreach (var intent in intents) await NativeIncidentWrites.WriteAsync(compact, intent, true, null, t);
             await tx.CommitAsync(t);
         }
         else
         {
-            staging.Add(intent);
+            staging.AddRange(intents);
             await staging.SaveChangesAsync(t);
         }
+        // All cleanup intents are durable before any object is uploaded.
+        // Only independent storage IO is concurrent; EF never runs in parallel.
+        await Parallel.ForEachAsync(images, new ParallelOptions { MaxDegreeOfParallelism = 3, CancellationToken = t },
+            async (image, token) =>
+            {
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+                deadline.CancelAfter(TimeSpan.FromSeconds(30));
+                using var stream = new MemoryStream(image.Content, false);
+                await storage.PutAsync(image.Key, stream, image.Content.Length, image.ContentType, deadline.Token);
+            });
+    }
+    public async Task EnsureExistsAsync(string key, CancellationToken t)
+    {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(t); deadline.CancelAfter(TimeSpan.FromSeconds(30));
-        using var stream = new MemoryStream(content, false);
-        await storage.PutAsync(key, stream, content.Length, contentType, deadline.Token);
+        await storage.EnsureExistsAsync(key, deadline.Token);
     }
     public async Task CopyAsync(string key, Stream output, CancellationToken t)
     {

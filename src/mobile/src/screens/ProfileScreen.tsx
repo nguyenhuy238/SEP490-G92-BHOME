@@ -1,5 +1,4 @@
 import React, { useRef, useState } from 'react';
-import { TenantHouseholdPanel } from '../features/profile/TenantHouseholdPanel';
 import { View } from 'react-native';
 import { router } from 'expo-router';
 import { Avatar, Button, Dialog, Icon, Portal, Text } from 'react-native-paper';
@@ -26,6 +25,7 @@ export function ProfileScreen() {
   const { go, preview, leavePreview } = useWorkspace();
   const profile = useProfile();
   const staff = sessionRole(session?.roles ?? []) === 'Staff';
+  const tenant = sessionRole(session?.roles ?? []) === 'Tenant';
   const locations = useWorkspaceQuery<Named[]>(staff ? '/api/v1/capture/locations' : null);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -106,7 +106,6 @@ export function ProfileScreen() {
             </View>
           </View>
           <ProfileInfoCard profile={data} edit={() => go('profile-edit')} />
-          {role === 'Tenant' && <TenantHouseholdPanel />}
           {staff && (
             <View style={styles.card}>
               <Text variant="titleMedium" style={{ color: staffColors.navy }}>
@@ -136,20 +135,24 @@ export function ProfileScreen() {
         </Text>
         <ProfileSettingRow
           icon="shield-lock-outline"
-          label="Bảo mật và mật khẩu"
+          label="Đổi mật khẩu"
           onPress={() => go('security')}
         />
-        <View style={[styles.divider, { marginHorizontal: 16 }]} />
-        <ProfileSettingRow
-          icon="bell-outline"
-          label="Thông báo của tôi"
-          onPress={() => go('notifications')}
-        />
-        <ProfileSettingRow
-          icon="account-lock-outline"
-          label="Yêu cầu dữ liệu cá nhân"
-          onPress={() => go('personal-data-requests')}
-        />
+        {!tenant && (
+          <>
+            <View style={[styles.divider, { marginHorizontal: 16 }]} />
+            <ProfileSettingRow
+              icon="bell-outline"
+              label="Thông báo của tôi"
+              onPress={() => go('notifications')}
+            />
+            <ProfileSettingRow
+              icon="account-lock-outline"
+              label="Yêu cầu dữ liệu cá nhân"
+              onPress={() => go('personal-data-requests')}
+            />
+          </>
+        )}
       </View>
       <Button
         mode={staff ? 'outlined' : 'text'}

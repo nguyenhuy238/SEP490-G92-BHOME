@@ -239,6 +239,7 @@ export function MainDraftSigningReview({
       )}
       <Box>
         <Checkbox.Item
+          mode="android"
           label="Tôi đã kiểm tra đúng thông tin và nội dung hợp đồng"
           status={reviewed ? 'checked' : 'unchecked'}
           disabled={!file || readyFile !== file.id || !canReview || busy}

@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Image, Platform, View } from 'react-native';
 import { IconButton, Text } from 'react-native-paper';
 import { CameraCapture } from './CameraCapture';
 import { FloatingDemoPhotoButton } from './FloatingDemoPhotoButton';
-import { incidentPhotoUri } from './IncidentEvidencePicker';
+import { usePrivatePhoto } from '../lib/usePrivatePhoto';
+import { LocalEvidenceImage } from './LocalEvidenceImage';
 import { validateIncidentPhoto, type IncidentPhoto } from '../services/incidents';
 import { randomUUID } from '../lib/randomUUID';
 import { operationalTasks } from '../services/operationalTasks';
@@ -32,26 +33,11 @@ function createInventoryDemoPhoto(): Uint8Array<ArrayBuffer> {
 }
 
 function SavedThumbnail({ api, taskId, id }: { api: MobileApi; taskId: string; id: string }) {
-  const [uri, setUri] = useState('');
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    const abort = new AbortController();
-    void operationalTasks(api)
-      .imageBytes(taskId, id, abort.signal)
-      .then((bytes) => {
-        try {
-          if (!abort.signal.aborted && !validateIncidentPhoto(bytes))
-            setUri(incidentPhotoUri(bytes));
-          else if (!abort.signal.aborted) setFailed(true);
-        } finally {
-          bytes.fill(0);
-        }
-      })
-      .catch(() => {
-        if (!abort.signal.aborted) setFailed(true);
-      });
-    return () => abort.abort();
-  }, [api, taskId, id]);
+  const { uri, error: failed } = usePrivatePhoto(
+    api,
+    'task:' + taskId + ':' + id + ':thumbnail',
+    (signal) => operationalTasks(api).imageBytes(taskId, id, signal, 'thumbnail'),
+  );
   return uri ? (
     <Image
       source={{ uri }}
@@ -168,8 +154,8 @@ export function InventoryPhotoCapture({
               key={photo.id}
               style={{ width: '47%', minWidth: 104, maxWidth: 175, flexGrow: 1 }}
             >
-              <Image
-                source={{ uri: incidentPhotoUri(photo.bytes) }}
+              <LocalEvidenceImage
+                bytes={photo.bytes}
                 resizeMode="cover"
                 accessibilityLabel={`Ảnh minh chứng mới ${index + 1}`}
                 style={{ width: '100%', height: 110, borderRadius: 10 }}

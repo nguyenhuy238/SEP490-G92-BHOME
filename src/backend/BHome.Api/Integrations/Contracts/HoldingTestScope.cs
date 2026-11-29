@@ -44,4 +44,15 @@ internal sealed class HoldingTestScope(IConfiguration configuration, IHostEnviro
         var stagingDocker = anchoredStaging && target.Host == "postgres";
         return (localHost || stagingDocker) && System.Text.RegularExpressions.Regex.IsMatch(target.Database ?? "", pattern);
     }
+
+    // Read-only export of an existing explicitly marked demo snapshot. This
+    // must never extend the signing/payment sandbox.
+    public bool AllowsLegacyDemoDocument(Guid locationId)
+    {
+        if (Allows(locationId)) return true;
+        if (!environment.IsDevelopment()) return false;
+        var target = new NpgsqlConnectionStringBuilder(configuration.GetConnectionString("Database") ?? "");
+        return target.Host is "localhost" or "127.0.0.1" or "::1" &&
+            System.Text.RegularExpressions.Regex.IsMatch(target.Database ?? "", "^bhome_neon_local_[0-9]{8}$");
+    }
 }

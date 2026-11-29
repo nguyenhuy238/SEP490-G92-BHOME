@@ -522,6 +522,7 @@ export function IdentityWizard({
         </Text>
       )}
       <Checkbox.Item
+        mode="android"
         label="Tôi đã đối chiếu giấy tờ gốc và xác nhận toàn bộ thông tin"
         status={checked ? 'checked' : 'unchecked'}
         onPress={() => setChecked(!checked)}

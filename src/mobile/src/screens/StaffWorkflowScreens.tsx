@@ -151,6 +151,7 @@ export function ContractPreparation() {
           detail="Chỉ kích hoạt sau khi đủ chữ ký, điều kiện thanh toán và Owner xác nhận."
         />
         <Checkbox.Item
+          mode="android"
           label="Tôi đã rà soát hồ sơ và điều khoản để gửi Owner"
           status={review ? 'checked' : 'unchecked'}
           onPress={() => setReview(!review)}
@@ -273,6 +274,7 @@ export function Inspection({ moveIn = false }: { moveIn?: boolean }) {
       </Box>
       <Box>
         <Checkbox.Item
+          mode="android"
           label="Tôi đã kiểm tra đủ thiết bị và đối chiếu chỉ số/ảnh"
           status={confirmed ? 'checked' : 'unchecked'}
           onPress={() => setConfirmed(!confirmed)}

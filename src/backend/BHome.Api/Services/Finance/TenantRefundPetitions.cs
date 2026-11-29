@@ -14,7 +14,10 @@ namespace BHome.Application.Finance;
 public sealed record TenantRefundPetitionInput(
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal Amount,
     string Reason, Guid? SourcePaymentId = null,
-    Guid? SourceContractId = null, Guid? MoveOutProposalId = null);
+    Guid? SourceContractId = null, Guid? MoveOutProposalId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RecipientBankName = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RecipientAccountNumber = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RecipientAccountHolder = null);
 public sealed record TenantRefundPetitionDecision(int ExpectedVersion, bool Approve, string Reason, bool HumanConfirmed);
 public sealed record TenantRefundPetitionExecution(int ExpectedVersion, DateTimeOffset ExecutedAt,
     string ExternalReference, string Reason, bool HumanConfirmed);
@@ -26,7 +29,8 @@ public sealed record TenantRefundPetitionView(Guid Id,
     string Reason, string Status, Guid? SourcePaymentId, Guid? SourceContractId, DateTimeOffset CreatedAt,
     DateTimeOffset? DecidedAt, string? DecisionReason, DateTimeOffset? ExecutedAt, string? ExternalReference,
     bool HasEvidence, int Version, string? TenantLabel = null, RefundUploadView? ExecutionIntent = null,
-    Guid? MoveOutProposalId = null);
+    Guid? MoveOutProposalId = null, string? RecipientBankName = null,
+    string? RecipientAccountNumber = null, string? RecipientAccountHolder = null);
 
 public sealed class TenantRefundPetitionState
 {
@@ -34,6 +38,9 @@ public sealed class TenantRefundPetitionState
     public Guid? SourcePaymentId { get; set; }
     public Guid? SourceContractId { get; set; }
     public Guid? MoveOutProposalId { get; set; }
+    public string? RecipientBankName { get; set; }
+    public string? RecipientAccountNumber { get; set; }
+    public string? RecipientAccountHolder { get; set; }
     public List<RefundEvent> Events { get; set; } = [];
     public RefundUpload? Upload { get; set; }
 }
@@ -111,7 +118,8 @@ public sealed class TenantRefundPetitionService(
             owner && row.Status == "APPROVED" && row.State.Upload is { } intent
                 ? new(intent.Key, intent.ContentType, intent.Length, intent.Sha256, intent.ExecutedAt,
                     intent.ExternalReference, intent.Reason) : null,
-            row.State.MoveOutProposalId);
+            row.State.MoveOutProposalId, row.State.RecipientBankName,
+            row.State.RecipientAccountNumber, row.State.RecipientAccountHolder);
     /// <summary>Validated move-out petitions are requests only; the classified deposit refund
     /// ledger is the sole authority allowed to execute money. Never trust prefilled form values.</summary>
     public static void ValidateMoveOutRefund(MoveOutChargeProposalPreview preview, Guid contractId,
@@ -152,7 +160,13 @@ public sealed class TenantRefundPetitionService(
     public Task<TenantRefundPetitionView> CreateAsync(TenantRefundPetitionInput input, Guid key, CancellationToken token)
     {
         var actor = Actor(Roles.Tenant); Key(key);
-        var x = input with { Reason = Reason(input.Reason) };
+        var x = input with
+        {
+            Reason = Reason(input.Reason),
+            RecipientBankName = input.RecipientBankName?.Trim(),
+            RecipientAccountNumber = input.RecipientAccountNumber?.Trim(),
+            RecipientAccountHolder = input.RecipientAccountHolder?.Trim()
+        };
         if (x.Amount <= 0 || x.Amount >= 1_000_000_000_000_000_000m || decimal.Truncate(x.Amount) != x.Amount ||
             x.SourcePaymentId == Guid.Empty || x.SourceContractId == Guid.Empty ||
             x.MoveOutProposalId == Guid.Empty || x.MoveOutProposalId is not null &&
@@ -167,6 +181,15 @@ public sealed class TenantRefundPetitionService(
                     throw new FinanceException(409, "refund_idempotency_conflict");
                 return View(previous, false);
             }
+            // Keep historical idempotent replays valid, but require complete
+            // transfer instructions for every new petition. Do not execute a transfer here.
+            if (string.IsNullOrWhiteSpace(x.RecipientBankName) || x.RecipientBankName.Length > 150 ||
+                x.RecipientBankName.Any(char.IsControl) ||
+                string.IsNullOrWhiteSpace(x.RecipientAccountHolder) || x.RecipientAccountHolder.Length > 150 ||
+                x.RecipientAccountHolder.Any(char.IsControl) ||
+                string.IsNullOrWhiteSpace(x.RecipientAccountNumber) || x.RecipientAccountNumber.Length > 34 ||
+                !x.RecipientAccountNumber.All(char.IsAsciiDigit))
+                throw new FinanceException(400, "invalid_refund_recipient_account");
             var resident = await repository.ResidentIdAsync(actor, token)
                 ?? throw new FinanceException(409, "tenant_resident_required");
             var sources = await repository.SourcesAsync(actor, token);
@@ -199,7 +222,10 @@ public sealed class TenantRefundPetitionService(
                 {
                     SourcePaymentId = x.SourcePaymentId,
                     SourceContractId = x.SourceContractId,
-                    MoveOutProposalId = x.MoveOutProposalId
+                    MoveOutProposalId = x.MoveOutProposalId,
+                    RecipientBankName = x.RecipientBankName,
+                    RecipientAccountNumber = x.RecipientAccountNumber,
+                    RecipientAccountHolder = x.RecipientAccountHolder
                 }
             };
             row.State.Events.Add(new("Requested", actor, now, x.Reason, row.Version, key, fingerprint));
@@ -257,21 +283,14 @@ public sealed class TenantRefundPetitionService(
         // source-backed deposit refund ledger, never a second independent payout.
         if ((await repository.GetAsync(id, token)).State.MoveOutProposalId is not null)
             throw new FinanceException(409, "move_out_refund_use_deposit_ledger");
-        await using var buffer = new MemoryStream();
-        var block = new byte[81920];
-        while (true)
-        {
-            var count = await evidence.ReadAsync(block, token);
-            if (count == 0) break;
-            if (buffer.Length + count > 5 * 1024 * 1024)
-                throw new FinanceException(413, "refund_evidence_too_large");
-            await buffer.WriteAsync(block.AsMemory(0, count), token);
-        }
-        var bytes = buffer.ToArray();
+        PrivateImageContent validated;
+        try { validated = await PrivateImageEvidence.ReadValidatedAsync(evidence, images, token); }
+        catch (PrivateImageTooLargeException) { throw new FinanceException(413, "refund_evidence_too_large"); }
+        var bytes = validated.Bytes;
         try
         {
-            var contentType = images.Validate(bytes);
-            var sha = Convert.ToHexString(SHA256.HashData(bytes));
+            var contentType = validated.ContentType;
+            var sha = validated.Sha256;
             var fingerprint = Fingerprint(new { input = x, contentType, sha, length = bytes.Length });
             var pending = await repository.TransactionAsync(async () =>
             {
@@ -301,7 +320,7 @@ public sealed class TenantRefundPetitionService(
             }
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(TimeSpan.FromSeconds(30));
-            using (var content = new MemoryStream(bytes))
+            using (var content = new MemoryStream(bytes, writable: false))
                 await storage.PutAsync(intent.ObjectKey, content, bytes.Length, contentType, deadline.Token);
             await CopyVerifiedAsync(intent, Stream.Null, deadline.Token);
             return await repository.TransactionAsync(async () =>
@@ -333,12 +352,7 @@ public sealed class TenantRefundPetitionService(
     }
     private async Task CopyVerifiedAsync(RefundUpload upload, Stream destination, CancellationToken token)
     {
-        using var buffer = new MemoryStream();
-        await storage.CopyToAsync(upload.ObjectKey, buffer, token);
-        if (buffer.Length != upload.Length ||
-            Convert.ToHexString(SHA256.HashData(buffer.ToArray())) != upload.Sha256)
-            throw new FinanceException(409, "refund_evidence_integrity_failed");
-        buffer.Position = 0;
-        await buffer.CopyToAsync(destination, token);
+        try { await PrivateImageEvidence.CopyVerifiedAsync(storage, upload.ObjectKey, upload.Length, upload.Sha256, destination, token, StringComparison.Ordinal); }
+        catch (PrivateImageIntegrityException) { throw new FinanceException(409, "refund_evidence_integrity_failed"); }
     }
 }

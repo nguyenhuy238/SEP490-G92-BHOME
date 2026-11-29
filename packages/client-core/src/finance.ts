@@ -1,3 +1,4 @@
+import { imageVariantPath, type ImageVariant } from './privateImagePool';
 import type { ContractRequest } from './contracts';
 import { infrastructureError, catalogError } from './api';
 import { formatBillingDecimal } from './invoices';
@@ -621,8 +622,17 @@ export function financeClient(request: ContractRequest) {
         headers: { 'Content-Type': type, 'Idempotency-Key': key },
         body: bytes,
       }),
-    expenseEvidenceFile: (id: string, fileId: string, signal?: AbortSignal) =>
-      request<Blob>(`/api/v1/expenses/${id}/evidence/${fileId}`, { signal }, 'blob'),
+    expenseEvidenceFile: (
+      id: string,
+      fileId: string,
+      signal?: AbortSignal,
+      variant?: ImageVariant,
+    ) =>
+      request<Blob>(
+        imageVariantPath(`/api/v1/expenses/${id}/evidence/${fileId}`, variant),
+        { signal },
+        'blob',
+      ),
     createExpense: (input: ExpenseInput, key: string) =>
       request<Expense>('/api/v1/expenses', {
         method: 'POST',

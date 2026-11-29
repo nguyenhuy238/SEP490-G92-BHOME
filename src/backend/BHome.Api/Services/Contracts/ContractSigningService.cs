@@ -407,6 +407,38 @@ public sealed partial class ContractService
     public async Task<string> CopyDocumentAsync(Guid id, Stream output, CancellationToken t)
     {
         var c = await Load(id, [Roles.Owner, Roles.Tenant], t);
+        if (MainSandboxAcceptance.Read(c) is { } sandbox)
+        {
+            if (holdingTestScope?.Allows(c.Room.LocationId) != true)
+                throw ContractException.Conflict("sandbox_signing_not_available");
+            if (sandbox.ConfirmedAt is null || sandbox.TenantSimulatedAt is null || sandbox.TenantSimulatedBy is null)
+                throw ContractException.Conflict("signed_document_not_available");
+            if (!Intact(c)) throw ContractException.Conflict("signing_evidence_integrity_failed");
+            using var artifact = new MemoryStream();
+            await storage.CopyToAsync(sandbox.DocumentKey, artifact, t);
+            if (FileHash(artifact) != sandbox.DocumentHash ||
+                !artifact.GetBuffer().AsSpan(0, checked((int)artifact.Length)).StartsWith("%PDF-"u8))
+                throw ContractException.Conflict("signing_evidence_integrity_failed");
+            artifact.Position = 0;
+            await artifact.CopyToAsync(output, t);
+            return "TEST-ONLY-" + ContractDownloadName.For(c.Kind, c.Id);
+        }
+        // Legacy demo records were activated without a signing artifact. Only an
+        // intact saved snapshot may be rendered, visibly unsigned and test-only.
+        if (c.IsDevelopmentDemo && c.Kind == ContractKind.Main && c.Status == ContractStatus.Active &&
+            string.IsNullOrWhiteSpace(c.SigningMode) && c.InternalAcceptance == "{}" && c.Signatures.Count == 0)
+        {
+            if (holdingTestScope?.AllowsLegacyDemoDocument(c.Room.LocationId) != true)
+                throw ContractException.Conflict("sandbox_signing_not_available");
+            if (!Intact(c)) throw ContractException.Conflict("legacy_demo_snapshot_integrity_failed");
+            if (renderer is null) throw new IntegrationUnavailableException("contract PDF renderer");
+            var document = Document(c) with { IsTestOnlyDownload = true };
+            await renderer.ValidateAsync(document, t);
+            var pdf = await renderer.RenderAsync(document, t);
+            if (!pdf.AsSpan().StartsWith("%PDF-"u8)) throw ContractException.Conflict("contract_document_integrity_failed");
+            await output.WriteAsync(pdf, t);
+            return "TEST-ONLY-" + ContractDownloadName.For(c.Kind, c.Id);
+        }
         if (c.SigningMode == ContractSigningModes.Internal)
         {
             var evidence = AnonymousContractSigningService.AcceptedEvidence(c);

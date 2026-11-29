@@ -27,7 +27,11 @@ internal static class NativeBillingMeterQueries
     internal static IQueryable<BHome.Domain.Billing.MeterReading> Confirmed(Compact24DbContext db) =>
         db.Set<BHome.Domain.Billing.MeterReading>().FromSqlRaw(ConfirmedWithEvidence).AsNoTracking();
 
-    internal static IQueryable<BHome.Domain.Billing.MeterReading> TenantVisible(Compact24DbContext db, Guid actor) =>
+    internal static IQueryable<BHome.Domain.Billing.MeterReading> TenantVisible(Compact24DbContext db, Guid actor, DateOnly? readingMonth = null)
+    {
+        var from = readingMonth ?? new DateOnly(2000, 1, 1);
+        var through = new DateOnly(from.Year, from.Month, DateTime.DaysInMonth(from.Year, from.Month));
+        return
         db.Set<BHome.Domain.Billing.MeterReading>().FromSqlInterpolated($"""
             SELECT r.* FROM meter_readings r
             JOIN operational_tasks t ON t.id=r.operational_task_id
@@ -36,6 +40,7 @@ internal static class NativeBillingMeterQueries
               AND r.status IN ({(short)MeterReadingStatus.Confirmed},{(short)MeterReadingStatus.Corrected})
               AND r.confirmed_at<>{DateTimeOffset.MinValue}
               AND t.meter_id=m.id
+              AND ({readingMonth == null} OR COALESCE(t.billing_period,(t.task_data->'state'->>'readingDate')::date) BETWEEN {from} AND {through})
               AND EXISTS(SELECT 1 FROM jsonb_array_elements(t.evidence) e
                 WHERE e->>'recordType'='MeterEvidence'
                   AND e->>'taskId'=t.id::text
@@ -55,6 +60,7 @@ internal static class NativeBillingMeterQueries
                 OR EXISTS(SELECT 1 FROM invoice_items li JOIN invoices i ON i.id=li.invoice_id
                     WHERE li.meter_reading_id=r.id AND {actor}=ANY(i.recipient_user_ids)))
             """).AsNoTracking();
+    }
 
     internal static ReadingWithEvidence Read(MeterReading reading, BHome.Domain.Billing.OperationalTask task)
     {

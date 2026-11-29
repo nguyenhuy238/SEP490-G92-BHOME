@@ -1,5 +1,6 @@
 import { ContractNotice } from './ContractNotice';
 import { RentalContractFlow } from './main/RentalContractFlow';
+import { isTenantActiveContract, TenantActiveContract } from './main/TenantActiveContract';
 import { HoldingContractFlow } from './holding/HoldingContractFlow';
 import { conciseMessage, showError } from '../../lib/toast';
 import { useFeedbackState } from '../../lib/useFeedbackState';
@@ -465,27 +466,41 @@ function LiveContractDetail({
   const [section, setSection] = useState<ContractSection>(initialSection);
   // Move-in inspection does not depend on a move-out request. A contract
   // without one correctly returns 404, so do not fetch it for this section.
-  const detail = useContractDetail(api, id, role, 5000, section !== 'handover');
+  const tenantOverview =
+    role === 'Tenant' && !tenantHandoverOnly && ['overview', 'signing'].includes(section);
+  const detail = useContractDetail(api, id, role, 5000, section !== 'handover', tenantOverview);
   const currentContract = detail.data?.contract;
+  const simpleTenantDetail = tenantOverview && isTenantActiveContract(currentContract, role);
+  const [handoverRevision, setHandoverRevision] = useState(0);
+  const reload = detail.reload;
+  const refreshDetail = useCallback(() => {
+    reload();
+    setHandoverRevision((value) => value + 1);
+  }, [reload]);
   const staffDraft =
     role === 'Staff' && !!currentContract && isMainOnboardingDraft(currentContract);
   const completedFlow =
     currentContract?.status === 'Active' &&
     ['Main', 'Holding'].includes(currentContract.kind) &&
     ['overview', 'signing'].includes(section);
-  useWorkspaceHeaderRefresh(detail.reload, detail.loading, {
+  useWorkspaceHeaderRefresh(refreshDetail, detail.loading, {
     onBack: (staffDraft || completedFlow) && onComplete ? onComplete : onBack,
     title: tenantHandoverOnly
       ? 'Bàn giao / Chấm dứt hợp đồng'
       : handoverOnly
         ? 'Bàn giao phòng'
-        : detail.data?.contract.kind === 'Holding'
-          ? 'Hợp đồng giữ chỗ'
-          : 'Hợp đồng',
+        : simpleTenantDetail
+          ? 'Hợp đồng của tôi'
+          : detail.data?.contract.kind === 'Holding'
+            ? 'Hợp đồng giữ chỗ'
+            : 'Hợp đồng',
   });
   // Staff can prepare contracts but the signing-methods endpoint is scoped to
   // Owner/Tenant. Do not call it from Staff's handover or contract screens.
-  const signingMethods = useSigningMethods(api, role === 'Owner' || role === 'Tenant');
+  const signingMethods = useSigningMethods(
+    api,
+    role === 'Owner' || (role === 'Tenant' && !!currentContract && !simpleTenantDetail),
+  );
   const [selectedAction, setSelectedAction] = useState('');
   const [terminationRequested, setTerminationRequested] = useState(false);
   const [keys] = useState(() => mutationKeys(randomUUID));
@@ -512,6 +527,13 @@ function LiveContractDetail({
     );
   if (!detail.data) return null;
   const { contract: c, moveOut: m, readiness: r, history } = detail.data;
+  if (simpleTenantDetail)
+    return (
+      <>
+        {!!detail.refreshError && <ContractNotice message={conciseMessage(detail.refreshError)} />}
+        <TenantActiveContract api={api} contract={c} refreshRevision={handoverRevision} />
+      </>
+    );
   // Task entry points render only the inspection workspace, never the
   // contract navigation or unrelated contract actions.
   if (handoverOnly) {
@@ -1032,6 +1054,7 @@ function LiveContractDetail({
             Ảnh chỉ ghi nhận hiện trạng phòng và tài sản. Không chụp CCCD hoặc giấy tờ cá nhân.
           </Text>
           <Checkbox.Item
+            mode="android"
             label="Tôi đã kiểm tra ảnh không có giấy tờ cá nhân"
             status={uploadChecked ? 'checked' : 'unchecked'}
             onPress={() => setUploadChecked((v) => !v)}

@@ -359,6 +359,9 @@ function RoomSettlementPanel({
               label={`Ảnh hiện trạng ${index + 1}`}
               filename={`hien-trang-${index + 1}.jpg`}
               fetchBlob={(signal) => api.evidence(contract.id, evidenceId, signal)}
+              fetchImageVariant={(signal, variant) =>
+                api.evidence(contract.id, evidenceId, signal, variant)
+              }
               errorMessage={contractError}
             />
           ))}
@@ -449,6 +452,9 @@ function RoomSettlementPanel({
                               label={`${roomCheckNames[check.code] ?? check.code} · ảnh ${index + 1}`}
                               filename={`kiem-tra-phong-${check.code}-${index + 1}.jpg`}
                               fetchBlob={(signal) => api.evidence(contract.id, fileId, signal)}
+                              fetchImageVariant={(signal, variant) =>
+                                api.evidence(contract.id, fileId, signal, variant)
+                              }
                               errorMessage={contractError}
                             />
                           ))}
@@ -628,6 +634,9 @@ function RoomSettlementPanel({
                   label={`ảnh trả phòng ${index + 1} phiên bản ${i.version}`}
                   filename={`tra-phong-${i.version}-${index + 1}.jpg`}
                   fetchBlob={(signal) => api.evidence(contract.id, evidenceId, signal)}
+                  fetchImageVariant={(signal, variant) =>
+                    api.evidence(contract.id, evidenceId, signal, variant)
+                  }
                   errorMessage={contractError}
                 />
               ))}
@@ -637,6 +646,9 @@ function RoomSettlementPanel({
                   label={`ảnh chìa khóa trả phòng ${index + 1}`}
                   filename={`chia-khoa-tra-phong-${index + 1}.jpg`}
                   fetchBlob={(signal) => api.evidence(contract.id, fileId, signal)}
+                  fetchImageVariant={(signal, variant) =>
+                    api.evidence(contract.id, fileId, signal, variant)
+                  }
                   errorMessage={contractError}
                 />
               ))}
@@ -653,6 +665,9 @@ function RoomSettlementPanel({
                       label={`ảnh chỉ số ${label} chốt phiên bản ${i.version}`}
                       filename={`chi-so-${i.version}.jpg`}
                       fetchBlob={(signal) => api.readingEvidence(reading.id, signal)}
+                      fetchImageVariant={(signal, variant) =>
+                        api.readingEvidence(reading.id, signal, variant)
+                      }
                       errorMessage={contractError}
                     />
                   ),
@@ -665,6 +680,9 @@ function RoomSettlementPanel({
                   label={`${a.name} · Ảnh v${i.version} · ${n + 1}`}
                   filename="tai-san-tra-phong.jpg"
                   fetchBlob={(signal) => api.evidence(contract.id, fileId, signal)}
+                  fetchImageVariant={(signal, variant) =>
+                    api.evidence(contract.id, fileId, signal, variant)
+                  }
                   errorMessage={contractError}
                 />
               )),

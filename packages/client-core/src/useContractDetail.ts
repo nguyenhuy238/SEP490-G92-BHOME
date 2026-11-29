@@ -21,7 +21,13 @@ export function useContractDetail(
   role: string,
   refreshIntervalMs = 0,
   includeMoveOut = true,
+  skipActiveTenantMoveOut = false,
 ) {
+  const moveOutScope = includeMoveOut
+    ? skipActiveTenantMoveOut
+      ? 'except-active'
+      : 'all'
+    : 'none';
   const [state, setState] = useState<{
     id: string;
     data: ContractDetail | null;
@@ -29,11 +35,13 @@ export function useContractDetail(
     loading: boolean;
     client?: ContractClient;
     role?: string;
+    moveOutScope?: string;
   }>({ id: '', data: null, error: '', loading: false });
   const cached = useRef<{
     client: ContractClient;
     id: string;
     role: string;
+    moveOutScope: string;
     data: ContractDetail;
   } | null>(null);
   const [revision, setRevision] = useState(0);
@@ -52,10 +60,12 @@ export function useContractDetail(
       const retainData =
         cached.current?.client === client &&
         cached.current.id === id &&
-        cached.current.role === role;
+        cached.current.role === role &&
+        cached.current.moveOutScope === moveOutScope;
       if (!background) {
         setRefreshError('');
-        if (!retainData) setState({ id, client, role, data: null, error: '', loading: true });
+        if (!retainData)
+          setState({ id, client, role, moveOutScope, data: null, error: '', loading: true });
       }
       try {
         const contract = await client.get(id, signal);
@@ -66,11 +76,12 @@ export function useContractDetail(
           if (!signal.aborted) {
             pollingEligible = shouldPoll;
             const data = { contract, moveOut: null, readiness: null, history: [] };
-            cached.current = { client, id, role, data };
+            cached.current = { client, id, role, moveOutScope, data };
             setState({
               id,
               client,
               role,
+              moveOutScope,
               data,
               error: '',
               loading: false,
@@ -78,8 +89,13 @@ export function useContractDetail(
           }
           return;
         }
+        const simpleActiveRental =
+          skipActiveTenantMoveOut &&
+          role === 'Tenant' &&
+          contract.status === 'Active' &&
+          ['Main', 'Renewal'].includes(contract.kind);
         const moveOut =
-          !includeMoveOut || contract.kind === 'Holding'
+          !includeMoveOut || contract.kind === 'Holding' || simpleActiveRental
             ? null
             : await client.moveOut(id, signal).catch((e: unknown) => {
                 if ((e as { status?: number })?.status === 404) return null;
@@ -110,16 +126,17 @@ export function useContractDetail(
               ['AwaitingConsent', 'Requested'].includes(moveOut.status));
           setRefreshError('');
           const data = { contract, moveOut, readiness, history, historyError };
-          cached.current = { client, id, role, data };
+          cached.current = { client, id, role, moveOutScope, data };
           setState((previous) =>
             previous.id === id &&
             previous.client === client &&
             previous.role === role &&
+            previous.moveOutScope === moveOutScope &&
             !previous.loading &&
             !previous.error &&
             JSON.stringify(previous.data) === JSON.stringify(data)
               ? previous
-              : { id, client, role, data, error: '', loading: false },
+              : { id, client, role, moveOutScope, data, error: '', loading: false },
           );
         }
       } catch (e) {
@@ -128,7 +145,15 @@ export function useContractDetail(
           if ((background || retainData) && !accessLost) setRefreshError(contractError(e));
           else {
             cached.current = null;
-            setState({ id, client, role, data: null, error: contractError(e), loading: false });
+            setState({
+              id,
+              client,
+              role,
+              moveOutScope,
+              data: null,
+              error: contractError(e),
+              loading: false,
+            });
           }
         }
       } finally {
@@ -146,13 +171,26 @@ export function useContractDetail(
       controller.abort();
       if (timer !== null) clearInterval(timer);
     };
-  }, [client, id, role, revision, refreshIntervalMs, includeMoveOut]);
-  const currentScope = state.id === id && state.client === client && state.role === role;
+  }, [
+    client,
+    id,
+    role,
+    revision,
+    refreshIntervalMs,
+    includeMoveOut,
+    skipActiveTenantMoveOut,
+    moveOutScope,
+  ]);
+  const currentScope =
+    state.id === id &&
+    state.client === client &&
+    state.role === role &&
+    state.moveOutScope === moveOutScope;
   return {
     data: currentScope ? state.data : null,
     error: currentScope ? state.error : '',
     loading: !!id && (!currentScope || state.loading),
     reload,
-    refreshError,
+    refreshError: currentScope ? refreshError : '',
   };
 }

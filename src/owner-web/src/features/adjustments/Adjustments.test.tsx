@@ -103,6 +103,7 @@ it('previews and downloads adjustment evidence only through the authorized API a
       'request',
       'private-file',
       expect.any(AbortSignal),
+      'preview',
     );
     fireEvent.click(within(dialog).getByRole('button', { name: 'Đóng' }));
     await waitFor(() => expect(revokeUrl).toHaveBeenCalledWith('blob:private-adjustment'));
@@ -111,6 +112,11 @@ it('previews and downloads adjustment evidence only through the authorized API a
     );
     await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
     expect(mocks.api.evidence).toHaveBeenCalledTimes(2);
+    expect(mocks.api.evidence).toHaveBeenLastCalledWith(
+      'request',
+      'private-file',
+      expect.any(AbortSignal),
+    );
   } finally {
     click.mockRestore();
   }

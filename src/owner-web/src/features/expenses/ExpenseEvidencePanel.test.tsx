@@ -131,7 +131,12 @@ it('previews a verified uploaded expense image without changing evidence write/i
     'src',
     'blob:expense-evidence',
   );
-  expect(api.expenseEvidenceFile).toHaveBeenCalledWith('expense', 'file', expect.any(AbortSignal));
+  expect(api.expenseEvidenceFile).toHaveBeenCalledWith(
+    'expense',
+    'file',
+    expect.any(AbortSignal),
+    'preview',
+  );
   expect(api.uploadExpenseEvidence).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));
   expect(revoke).toHaveBeenCalledWith('blob:expense-evidence');

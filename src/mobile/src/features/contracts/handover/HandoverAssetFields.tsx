@@ -226,6 +226,7 @@ export function HandoverAssetFields({
               {!hideEvidenceChoices &&
                 evidenceIds.map((id, index) => (
                   <Checkbox.Item
+                    mode="android"
                     key={id}
                     label={`${a.name} · Ảnh ${index + 1}`}
                     status={values[`${a.id}.evidence.${id}`] === 'true' ? 'checked' : 'unchecked'}
@@ -252,6 +253,7 @@ export function HandoverAssetFields({
           {(quantities || showCheckWithoutQuantities) && (
             <View onLayout={({ nativeEvent }) => onCheckLayout?.(nativeEvent.layout.y)}>
               <Checkbox.Item
+                mode="android"
                 label={`Đã kiểm tra ${a.name}`}
                 status={values[`${a.id}.checked`] === 'true' ? 'checked' : 'unchecked'}
                 onPress={() =>

@@ -62,6 +62,9 @@ export function ContractAssetChangesPanel({ api, id }: { api: ContractClient; id
                 label={`Ảnh thay đổi tài sản ${n + 1}`}
                 filename="thay-doi-tai-san.jpg"
                 fetchBlob={(signal) => api.assetChangeEvidence(id, event.id, fileId, signal)}
+                fetchImageVariant={(signal, variant) =>
+                  api.assetChangeEvidence(id, event.id, fileId, signal, variant)
+                }
                 errorMessage={contractError}
               />
             )),

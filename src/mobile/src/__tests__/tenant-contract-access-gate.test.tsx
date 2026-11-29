@@ -56,6 +56,13 @@ vi.mock('react-native-paper', () => ({
     <span role="status">{accessibilityLabel}</span>
   ),
   Icon: () => <span aria-hidden="true" />,
+  IconButton: ({
+    accessibilityLabel,
+    onPress,
+  }: {
+    accessibilityLabel: string;
+    onPress: () => void;
+  }) => <button aria-label={accessibilityLabel} onClick={onPress} />,
   Button: ({ children, onPress }: { children: React.ReactNode; onPress: () => void }) => (
     <button onClick={onPress}>{children}</button>
   ),
@@ -145,15 +152,20 @@ it('only opens read-only contract detail, without actions or financial endpoints
   expect(screen.getByText('Loại hợp đồng')).toBeTruthy();
   expect(screen.getByText('Thời hạn')).toBeTruthy();
   expect(screen.getByText('Tiền thuê theo hợp đồng')).toBeTruthy();
-  expect(screen.getAllByText('Quay lại')).toHaveLength(1);
+  expect(screen.getAllByRole('button', { name: 'Quay lại' })).toHaveLength(1);
+  expect(
+    screen
+      .getByRole('button', { name: 'Quay lại' })
+      .parentElement?.contains(screen.getByText('Chi tiết hợp đồng')),
+  ).toBe(true);
   expect(screen.queryByText('Về danh sách hợp đồng')).toBeNull();
   expect(screen.queryByText('Thanh toán')).toBeNull();
   expect(screen.queryByText('Ký hợp đồng')).toBeNull();
-  fireEvent.click(screen.getByText('Quay lại'));
+  fireEvent.click(screen.getByRole('button', { name: 'Quay lại' }));
   expect(screen.getByText('Lịch sử hợp đồng')).toBeTruthy();
   expect(screen.getByText('Phòng A101')).toBeTruthy();
-  expect(screen.getAllByText('Quay lại')).toHaveLength(1);
-  fireEvent.click(screen.getByText('Quay lại'));
+  expect(screen.getAllByRole('button', { name: 'Quay lại' })).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Quay lại' }));
   expect(screen.getByText('Bạn hiện không có phòng đang thuê')).toBeTruthy();
   expect(screen.queryByText('Lịch sử hợp đồng')).toBeNull();
   expect(request.request.mock.calls.every(([path]) => path.startsWith('/api/v1/contracts'))).toBe(
