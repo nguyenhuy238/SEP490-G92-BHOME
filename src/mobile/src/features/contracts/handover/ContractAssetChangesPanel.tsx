@@ -125,6 +125,7 @@ export function ContractAssetChangesPanel({
                   disabled={busy}
                 />
                 <Checkbox.Item
+                  mode="android"
                   label="Tôi đã kiểm tra thay đổi tài sản thực tế"
                   status={values[`checked.${event.id}`] === 'true' ? 'checked' : 'unchecked'}
                   onPress={() =>
@@ -264,6 +265,7 @@ export function ContractAssetChangesPanel({
             multiline
           />
           <Checkbox.Item
+            mode="android"
             label="Ảnh không chứa giấy tờ cá nhân"
             status={values.safePhoto === 'true' ? 'checked' : 'unchecked'}
             onPress={() => set('safePhoto', values.safePhoto === 'true' ? 'false' : 'true')}
@@ -288,6 +290,7 @@ export function ContractAssetChangesPanel({
           />
           {q.choices?.evidence.map((f, n) => (
             <Checkbox.Item
+              mode="android"
               key={f.id}
               label={`Ảnh thay đổi tài sản ${n + 1}`}
               status={selected.includes(f.id) ? 'checked' : 'unchecked'}

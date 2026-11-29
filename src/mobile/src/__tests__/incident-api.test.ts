@@ -138,6 +138,7 @@ it('gates work actions by assignee, role, approval and workflow state', () => {
     'rework',
   ]);
   expect(workActions({ ...w, status: 'Verified' }, 'Owner', key)).toEqual([]);
+  expect(workActions({ ...w, incidentId: key }, 'Owner', key)).toEqual(['reassign', 'revoke']);
 });
 it('uploads proactive evidence through the WorkOrder endpoint and gates fast repair fallback', async () => {
   const request = vi

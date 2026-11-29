@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Image, Modal, View } from 'react-native';
 import { Button, Text } from 'react-native-paper';
 import { Action, Box, Heading, ui } from '../../components/WorkspaceKit';
-import { incidentPhotoUri } from '../../components/IncidentEvidencePicker';
+import { usePrivatePhoto } from '../../lib/usePrivatePhoto';
 import { useSession } from '../../lib/SessionProvider';
 import type { Incident } from '../../services/incidents';
 import {
@@ -73,35 +73,25 @@ export function EvidenceImage({
   evidence: IncidentEvidence;
 }) {
   const { api } = useSession();
-  const [state, setState] = useState<{ api: typeof api; uri: string } | null>(null);
-  // attempt starts at 1 so the photo loads as soon as the detail opens (same as Owner web);
-  // the button only retries.
-  const [attempt, setAttempt] = useState(1),
-    [error, setError] = useState(''),
-    [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(1);
+  const [displayError, setError] = useState('');
   const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (!api || attempt === 0) return;
-    const controller = new AbortController();
-    void incidentClient(api)
-      .evidence(incidentId, evidence.id, controller.signal, evidence.workOrderId)
-      .then(
-        (bytes) => {
-          if (!controller.signal.aborted) {
-            setState({ api, uri: incidentPhotoUri(bytes) });
-            setLoading(false);
-          }
-        },
-        (e) => {
-          if (!controller.signal.aborted) {
-            setError(incidentError(e));
-            setLoading(false);
-          }
-        },
-      );
-    return () => controller.abort();
-  }, [api, attempt, incidentId, evidence.id, evidence.workOrderId]);
-  const uri = state?.api === api ? state.uri : '';
+  const key = 'incident:' + (evidence.workOrderId || incidentId) + ':' + evidence.id;
+  const thumbnail = usePrivatePhoto(api, key + ':thumbnail:' + attempt, (signal) =>
+    incidentClient(api!).evidence(
+      incidentId,
+      evidence.id,
+      signal,
+      evidence.workOrderId,
+      'thumbnail',
+    ),
+  );
+  const full = usePrivatePhoto(api, open ? key + ':preview' : null, (signal) =>
+    incidentClient(api!).evidence(incidentId, evidence.id, signal, evidence.workOrderId, 'preview'),
+  );
+  const uri = thumbnail.uri;
+  const loading = thumbnail.loading;
+  const error = displayError || (thumbnail.error ? incidentError(thumbnail.error) : '');
   return (
     <Box>
       <Text>
@@ -126,7 +116,6 @@ export function EvidenceImage({
         loading={loading}
         disabled={loading}
         onPress={() => {
-          setLoading(true);
           setError('');
           setAttempt(attempt + 1);
         }}
@@ -143,7 +132,7 @@ export function EvidenceImage({
           <Button onPress={() => setOpen(false)}>Đóng ảnh</Button>
           {!!uri && (
             <Image
-              source={{ uri }}
+              source={{ uri: full.uri || uri }}
               accessibilityLabel="Ảnh minh chứng toàn màn hình"
               style={{ flex: 1 }}
               resizeMode="contain"
@@ -157,9 +146,10 @@ export function EvidenceImage({
 
 // Owner-only event snapshots: known fields are rendered as labeled facts, never raw JSON.
 const eventFields: Record<string, string> = {
-  Type: 'Loại sự cố',
-  Category: 'Nhóm sự cố',
   Severity: 'Mức độ',
+  Description: 'Nội dung công việc',
+  DirectCostLimit: 'Hạn mức chi phí',
+  MaxCost: 'Chi phí tối đa',
   ExpectedOutcome: 'Kết quả yêu cầu',
   TargetCompletionAt: 'Hạn hoàn thành',
   InspectionResult: 'Kết quả kiểm tra',
@@ -202,8 +192,13 @@ export function eventFacts(value: string | null): { label: string; value: string
                 ? entry
                   ? 'Có'
                   : 'Không'
-                : ['EstimatedCost', 'ActualCost', 'RequestedCost'].includes(key) &&
-                    typeof entry === 'number'
+                : [
+                      'EstimatedCost',
+                      'ActualCost',
+                      'RequestedCost',
+                      'DirectCostLimit',
+                      'MaxCost',
+                    ].includes(key) && typeof entry === 'number'
                   ? incidentMoney(entry)
                   : key === 'TargetCompletionAt' && typeof entry === 'string'
                     ? incidentDate(entry)
@@ -231,19 +226,59 @@ export function eventFacts(value: string | null): { label: string; value: string
     return [];
   }
 }
-export function IncidentTimeline({ items, owner }: { items: IncidentActivity[]; owner: boolean }) {
+export function IncidentTimeline({
+  items,
+  owner,
+  evidence = [],
+  incidentId = null,
+  actorId,
+  assignedStaffId,
+  assignedStaffName,
+}: {
+  items: IncidentActivity[];
+  owner: boolean;
+  evidence?: IncidentEvidence[];
+  incidentId?: string | null;
+  actorId?: string;
+  assignedStaffId?: string;
+  assignedStaffName?: string | null;
+}) {
   return (
     <>
       {items.map((item) => (
         <Box key={item.id}>
           <Heading title={incidentText(item.action)} detail={incidentDate(item.occurredAt)} />
+          {!!item.actorId && (
+            <Text style={ui.muted}>
+              {item.actorId === actorId
+                ? 'Bạn'
+                : item.actorId === assignedStaffId
+                  ? assignedStaffName || 'Nhân viên phụ trách'
+                  : 'Người thực hiện'}
+            </Text>
+          )}
           {!!item.note && <Text>{item.note}</Text>}
           {owner &&
             eventFacts(item.dataJson).map((fact, i) => (
               <IncidentInfo key={i} label={fact.label} value={fact.value} />
             ))}
+          {evidence
+            .filter((image) => image.activityId === item.id)
+            .map((image) => (
+              <EvidenceImage key={image.id} incidentId={incidentId} evidence={image} />
+            ))}
         </Box>
       ))}
+      {evidence.some((image) => !image.activityId) && (
+        <Box>
+          <Heading title="Ảnh chưa gắn với mốc tiến độ" />
+          {evidence
+            .filter((image) => !image.activityId)
+            .map((image) => (
+              <EvidenceImage key={image.id} incidentId={incidentId} evidence={image} />
+            ))}
+        </Box>
+      )}
     </>
   );
 }

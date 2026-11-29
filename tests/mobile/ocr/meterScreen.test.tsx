@@ -143,13 +143,8 @@ vi.mock('../../../src/mobile/src/features/workspace/WorkspaceProvider', () => ({
 }));
 import MeterScreen from '../../../src/mobile/src/app/meter';
 
-const proposal = {
-  proposedFields: { reading: '00123.4' },
-  warnings: ['possible_glare'],
-  isFallback: false,
-};
 const confirmLabel = 'Tôi đã đối chiếu ảnh và chỉ số';
-const valueLabel = 'Chỉ số xác nhận (kWh)';
+const valueLabel = 'Chỉ số công tơ điện (kWh)';
 const saveLabel = 'Xác nhận chỉ số';
 beforeEach(() => {
   vi.resetAllMocks();
@@ -176,52 +171,40 @@ async function capture() {
   await waitFor(() => expect(mocks.image).toHaveBeenCalled());
 }
 
-it('shows the server meter-type mismatch and never fills or confirms an electricity reading', async () => {
-  mocks.image
-    .mockResolvedValueOnce({
-      proposedFields: {},
-      warnings: ['meter_type_mismatch'],
-      isFallback: true,
-    })
-    .mockResolvedValueOnce({ id: 'evidence' });
+it('rejects an unsuccessful evidence upload without enabling confirmation', async () => {
+  mocks.image.mockRejectedValueOnce(new Error('Synthetic upload rejected'));
   render(<MeterScreen />);
   await capture();
-  expect(await screen.findByText(/Ảnh không đúng loại công tơ/)).toBeTruthy();
-  expect(screen.getByLabelText(valueLabel)).toHaveValue('');
-  expect(screen.getByText(saveLabel)).toBeDisabled();
+  expect(
+    await screen.findByText('Không thể hoàn thành. Kiểm tra kết nối và địa chỉ HTTPS.'),
+  ).toBeTruthy();
+  expect(screen.queryByLabelText(valueLabel)).toBeNull();
+  expect(screen.queryByText(saveLabel)).toBeNull();
   expect(mocks.json).not.toHaveBeenCalled();
 });
 
-it('keeps unknown images editable with explicit review and no automatic confirmation', async () => {
-  mocks.image
-    .mockResolvedValueOnce({
-      proposedFields: {},
-      warnings: ['meter_category_unverified'],
-      isFallback: true,
-    })
-    .mockResolvedValueOnce({ id: 'evidence' });
+it('requires a manual reading and human review after the server stores evidence', async () => {
+  mocks.image.mockResolvedValueOnce({ id: 'evidence' });
   render(<MeterScreen />);
   await capture();
-  expect(await screen.findByText(/Không nhận diện được chỉ số/)).toBeTruthy();
-  expect(screen.queryByText(/OCR chưa đọc được/)).toBeNull();
-  expect(screen.getByLabelText(valueLabel)).toHaveValue('');
+  expect(await screen.findByLabelText(valueLabel)).toHaveValue('');
+  expect(mocks.image.mock.calls[0][0]).toBe('/api/v1/capture/meter-tasks/synthetic-task/evidence');
+  expect(mocks.image.mock.calls[0][3]).toBe('PUT');
   expect(screen.getByLabelText(confirmLabel)).not.toBeChecked();
   expect(screen.getByText(saveLabel)).toBeDisabled();
-  fireEvent.change(screen.getByLabelText(valueLabel), { target: { value: '125.0' } });
-  expect(screen.getByLabelText(valueLabel)).toHaveValue('125.0');
+  fireEvent.change(screen.getByLabelText(valueLabel), { target: { value: '125' } });
+  expect(screen.getByLabelText(valueLabel)).toHaveValue('125');
   expect(screen.getByText(saveLabel)).toBeDisabled();
   expect(mocks.json).not.toHaveBeenCalled();
 });
 
-it('shows OCR progress, warnings, explicit correction and only one pending confirmation', async () => {
-  let finishOcr!: (value: unknown) => void;
-  mocks.image
-    .mockReturnValueOnce(
-      new Promise((resolve) => {
-        finishOcr = resolve;
-      }),
-    )
-    .mockResolvedValueOnce({ id: 'evidence' });
+it('shows upload progress and saves only one explicitly confirmed integer reading', async () => {
+  let finishUpload!: (value: unknown) => void;
+  mocks.image.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finishUpload = resolve;
+    }),
+  );
   let finishSave!: (value: unknown) => void;
   mocks.json.mockReturnValue(
     new Promise((resolve) => {
@@ -230,17 +213,17 @@ it('shows OCR progress, warnings, explicit correction and only one pending confi
   );
   render(<MeterScreen />);
   await capture();
-  expect(screen.getByText('Đang nhận dạng chỉ số…')).toBeTruthy();
-  await act(async () => finishOcr(proposal));
-  await waitFor(() => expect(screen.getByLabelText(valueLabel)).toHaveValue('00123.4'));
-  expect(screen.getByText(/Ảnh có thể mờ hoặc lóa/)).toBeTruthy();
-  fireEvent.change(screen.getByLabelText(valueLabel), { target: { value: '123.5' } });
+  expect(screen.getByText('Đang tải ảnh minh chứng…')).toBeTruthy();
+  expect(screen.queryByLabelText(valueLabel)).toBeNull();
+  await act(async () => finishUpload({ id: 'evidence' }));
+  const field = await screen.findByLabelText(valueLabel);
+  fireEvent.change(field, { target: { value: '123.5' } });
   fireEvent.click(screen.getByLabelText(confirmLabel));
   expect(screen.getByText(saveLabel)).toBeDisabled();
   expect(mocks.json).not.toHaveBeenCalled();
-  fireEvent.change(screen.getByLabelText(valueLabel), { target: { value: '124' } });
-  if (!(screen.getByLabelText(confirmLabel) as HTMLInputElement).checked)
-    fireEvent.click(screen.getByLabelText(confirmLabel));
+  fireEvent.change(field, { target: { value: '124' } });
+  expect(screen.getByLabelText(confirmLabel)).not.toBeChecked();
+  fireEvent.click(screen.getByLabelText(confirmLabel));
   const save = screen.getByRole('button', { name: saveLabel });
   fireEvent.click(save);
   fireEvent.click(save);
@@ -252,31 +235,29 @@ it('shows OCR progress, warnings, explicit correction and only one pending confi
     evidenceId: 'evidence',
   });
   await act(async () =>
-    finishSave({
-      id: 'reading',
-      confirmedValue: '124',
-      previousValue: '100',
-      consumption: '24',
-    }),
+    finishSave({ id: 'reading', confirmedValue: '124', previousValue: '100', consumption: '24' }),
   );
   await waitFor(() => expect(mocks.success).toHaveBeenCalledWith('Đã lưu chỉ số.'));
   expect(await screen.findByText('Chọn đồng hồ')).toBeTruthy();
 });
 
-it('clears the old proposal on retake and keeps manual entry when OCR fails', async () => {
+it('clears the old reading and evidence on a failed retake and permits a fresh retry', async () => {
   mocks.image
-    .mockResolvedValueOnce(proposal)
     .mockResolvedValueOnce({ id: 'old-evidence' })
-    .mockRejectedValueOnce(new Error('offline'))
+    .mockRejectedValueOnce(new Error('Synthetic offline'))
     .mockResolvedValueOnce({ id: 'new-evidence' });
   render(<MeterScreen />);
   await capture();
-  await waitFor(() => expect(screen.getByLabelText(valueLabel)).toHaveValue('00123.4'));
-  await waitFor(() => expect(screen.getByText('Chụp ảnh thử')).not.toBeDisabled());
+  fireEvent.change(await screen.findByLabelText(valueLabel), { target: { value: '124' } });
   fireEvent.click(screen.getByLabelText(confirmLabel));
   await capture();
-  await screen.findByText('Không nhận diện được chỉ số. Hãy nhập thủ công hoặc thử lại OCR.');
-  expect(screen.getByLabelText(valueLabel)).toHaveValue('');
+  expect(
+    await screen.findByText('Không thể hoàn thành. Kiểm tra kết nối và địa chỉ HTTPS.'),
+  ).toBeTruthy();
+  expect(screen.queryByLabelText(valueLabel)).toBeNull();
+  expect(mocks.json).not.toHaveBeenCalled();
+  await capture();
+  expect(await screen.findByLabelText(valueLabel)).toHaveValue('');
   expect(screen.getByLabelText(confirmLabel)).not.toBeChecked();
   fireEvent.change(screen.getByLabelText(valueLabel), { target: { value: '125' } });
   fireEvent.click(screen.getByLabelText(confirmLabel));
@@ -285,7 +266,7 @@ it('clears the old proposal on retake and keeps manual entry when OCR fails', as
   expect(mocks.json.mock.calls[0][1].evidenceId).toBe('new-evidence');
 });
 
-it('ignores a late OCR response after cancellation and never uploads its evidence', async () => {
+it('ignores a late evidence upload after cancellation and never confirms a reading', async () => {
   let finish!: (value: unknown) => void;
   mocks.image.mockReturnValue(
     new Promise((resolve) => {
@@ -295,8 +276,9 @@ it('ignores a late OCR response after cancellation and never uploads its evidenc
   render(<MeterScreen />);
   await capture();
   fireEvent.click(screen.getByText('Hủy yêu cầu'));
-  await act(async () => finish(proposal));
-  expect(screen.getByLabelText(valueLabel)).toHaveValue('');
+  await act(async () => finish({ id: 'late-evidence' }));
+  expect(await screen.findByText('Đã dừng tải ảnh. Hãy thử lại.')).toBeTruthy();
+  expect(screen.queryByLabelText(valueLabel)).toBeNull();
   expect(mocks.image).toHaveBeenCalledTimes(1);
-  expect(screen.getByText(saveLabel)).toBeDisabled();
+  expect(mocks.json).not.toHaveBeenCalled();
 });

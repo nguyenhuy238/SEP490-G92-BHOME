@@ -1,13 +1,33 @@
-import { Alert, Box, Button, LinearProgress, Paper, Stack, Typography } from '@mui/material';
+import {
+  Accordion,
+  AccordionDetails,
+  AccordionSummary,
+  Alert,
+  Box,
+  Button,
+  LinearProgress,
+  Paper,
+  Stack,
+  Typography,
+} from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../../../../packages/client-core/src/auth';
 import { financeError } from '../../../../../packages/client-core/src/finance';
 import { useFinanceApi } from '../expenses/useFinanceApi';
 import { financeMonthPeriod } from './monthPeriods';
 import { managementMoney } from './managementMoney';
-import { ArrowRight, ChevronRight } from 'lucide-react';
+import {
+  ArrowRight,
+  ChevronDown,
+  ChevronRight,
+  ReceiptText,
+  Wallet,
+  ChartNoAxesCombined,
+} from 'lucide-react';
 import { Link } from 'react-router';
 import { PageHeader } from '../../components/common/PortalUI';
+import { FinanceMetricBars } from './FinanceMetricBars';
+import { displayContractDate } from '../../../../../packages/client-core/src/contracts';
 import { isMockMode } from '../../services/config';
 
 type FinanceTask = {
@@ -127,9 +147,9 @@ function FinanceTaskLink({ task }: { task: FinanceTask }) {
         justifyContent: 'space-between',
         gap: 1.5,
         minWidth: 0,
-        minHeight: { xs: 64, md: 58 },
+        minHeight: 44,
         px: 1,
-        py: 1.25,
+        py: 0.75,
         borderTop: '1px solid',
         borderColor: 'divider',
         borderRadius: 1,
@@ -147,9 +167,6 @@ function FinanceTaskLink({ task }: { task: FinanceTask }) {
         <Typography variant="body2" sx={{ fontWeight: 700, lineHeight: 1.4 }}>
           {task.label}
         </Typography>
-        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
-          {task.description}
-        </Typography>
       </Box>
       <ChevronRight size={18} aria-hidden="true" style={{ flexShrink: 0 }} />
     </Box>
@@ -157,6 +174,8 @@ function FinanceTaskLink({ task }: { task: FinanceTask }) {
 }
 
 function FinanceArea({ area, featured = false }: { area: FinanceWorkArea; featured?: boolean }) {
+  const AreaIcon =
+    area.id === 'billing' ? ReceiptText : area.id === 'collections' ? Wallet : ChartNoAxesCombined;
   return (
     <Paper
       component="section"
@@ -178,6 +197,18 @@ function FinanceArea({ area, featured = false }: { area: FinanceWorkArea; featur
         }}
       >
         <Box sx={{ minWidth: 0 }}>
+          <Box
+            sx={{
+              display: 'inline-flex',
+              p: 1,
+              mb: 1,
+              borderRadius: 2,
+              bgcolor: 'primary.light',
+              color: 'primary.main',
+            }}
+          >
+            <AreaIcon size={22} aria-hidden="true" />
+          </Box>
           <Typography
             id={'finance-area-' + area.id}
             component="h2"
@@ -185,9 +216,6 @@ function FinanceArea({ area, featured = false }: { area: FinanceWorkArea; featur
             sx={{ fontWeight: 750, fontSize: { xs: 18, md: 20 }, lineHeight: 1.35 }}
           >
             {area.title}
-          </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, lineHeight: 1.5 }}>
-            {area.description}
           </Typography>
         </Box>
         {featured && (
@@ -221,84 +249,71 @@ export default function FinanceHomePage() {
   const [billing, collections, results] = workAreas;
   return (
     <>
-      <PageHeader
-        title="Tài chính & Hóa đơn"
-        subtitle="Bắt đầu theo quy trình thường dùng, hoặc mở trực tiếp công việc bạn đang cần."
-      />
+      <PageHeader title="Tài chính & Hóa đơn" />
       {!isMockMode && <FinanceSnapshot />}
-      <Paper
-        component="section"
-        aria-labelledby="finance-workflow-title"
-        variant="outlined"
-        sx={{ p: { xs: 1.75, md: 2.25 }, mb: 2, borderRadius: 2 }}
-      >
-        <Typography
-          component="h2"
-          id="finance-workflow-title"
-          variant="subtitle2"
-          sx={{ fontWeight: 750, mb: 2 }}
-        >
-          Quy trình thu tiền thường gặp
-        </Typography>
-        <Box
-          sx={{
-            display: 'grid',
-            gridTemplateColumns: {
-              xs: 'minmax(0, 1fr)',
-              sm: 'repeat(2, minmax(0, 1fr))',
-              lg: 'repeat(4, minmax(0, 1fr))',
-            },
-            gap: { xs: 1.5, lg: 2 },
-          }}
-        >
-          {workflow.map((step, i) => (
-            <Stack direction="row" key={step.label} sx={{ gap: 1.25, alignItems: 'flex-start' }}>
-              <Box
-                sx={{
-                  width: 34,
-                  height: 34,
-                  display: 'grid',
-                  placeItems: 'center',
-                  borderRadius: '50%',
-                  color: 'primary.main',
-                  bgcolor: 'primary.light',
-                  fontWeight: 750,
-                  flexShrink: 0,
-                }}
-                aria-label={'Giai đoạn ' + (i + 1)}
-              >
-                {i + 1}
-              </Box>
-              <Box sx={{ minWidth: 0 }}>
-                <Typography variant="body2" sx={{ fontWeight: 700, lineHeight: 1.45 }}>
-                  {step.label}
-                </Typography>
-                <Typography
-                  variant="caption"
-                  color="text.secondary"
-                  sx={{ display: 'block', mt: 0.25 }}
-                >
-                  {step.description}
-                </Typography>
-              </Box>
-            </Stack>
-          ))}
-        </Box>
-      </Paper>
       <Box
         sx={{
           display: 'grid',
-          gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 1.35fr) minmax(0, 1fr)' },
-          alignItems: 'start',
+          gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'repeat(3, minmax(0, 1fr))' },
+          alignItems: 'stretch',
           gap: 2,
+          mb: 2,
         }}
       >
-        <FinanceArea area={billing!} featured />
-        <Stack spacing={2} sx={{ minWidth: 0 }}>
-          <FinanceArea area={collections!} />
-          <FinanceArea area={results!} />
-        </Stack>
+        <FinanceArea area={billing!} />
+        <FinanceArea area={collections!} />
+        <FinanceArea area={results!} />
       </Box>
+      <Accordion
+        variant="outlined"
+        disableGutters
+        slotProps={{ transition: { unmountOnExit: true } }}
+      >
+        <AccordionSummary expandIcon={<ChevronDown size={18} />}>
+          <Typography variant="subtitle2" sx={{ fontWeight: 750 }}>
+            Quy trình thu tiền thường gặp
+          </Typography>
+        </AccordionSummary>
+        <AccordionDetails>
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: {
+                xs: 'minmax(0, 1fr)',
+                sm: 'repeat(2, minmax(0, 1fr))',
+                lg: 'repeat(4, minmax(0, 1fr))',
+              },
+              gap: { xs: 1.5, lg: 2 },
+            }}
+          >
+            {workflow.map((step, i) => (
+              <Stack direction="row" key={step.label} sx={{ gap: 1.25, alignItems: 'flex-start' }}>
+                <Box
+                  sx={{
+                    width: 34,
+                    height: 34,
+                    display: 'grid',
+                    placeItems: 'center',
+                    borderRadius: '50%',
+                    color: 'primary.main',
+                    bgcolor: 'primary.light',
+                    fontWeight: 750,
+                    flexShrink: 0,
+                  }}
+                  aria-label={'Giai đoạn ' + (i + 1)}
+                >
+                  {i + 1}
+                </Box>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography variant="body2" sx={{ fontWeight: 700, lineHeight: 1.45 }}>
+                    {step.label}
+                  </Typography>
+                </Box>
+              </Stack>
+            ))}
+          </Box>
+        </AccordionDetails>
+      </Accordion>
     </>
   );
 }
@@ -325,58 +340,96 @@ function FinanceSnapshot() {
   const total = report.data.total;
   const management = total.management;
   return (
-    <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
-      <Typography variant="h6">Tình hình tài chính tháng này</Typography>
-      <Typography variant="caption" color="text.secondary">
-        {report.data.filter.from} – {report.data.filter.to}
-      </Typography>
-      <Box
-        sx={{
-          display: 'grid',
-          gridTemplateColumns: {
-            xs: 'minmax(0,1fr)',
-            sm: 'repeat(2,minmax(0,1fr))',
-            lg: 'repeat(4,minmax(0,1fr))',
-          },
-          gap: 2,
-          my: 2,
-        }}
+    <Stack spacing={1.5} sx={{ mb: 2 }}>
+      <Stack
+        direction="row"
+        sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}
       >
-        {[
-          ['Tiền kinh doanh thực thu', management?.actualBusinessCollections],
-          ['Công nợ hiện tại', management?.currentOutstanding],
-          ['Chi phí vận hành', total.operatingExpenses],
-          ['Lợi nhuận vận hành', total.operatingProfit],
-        ].map(([label, amount]) => (
-          <Box key={label}>
-            <Typography variant="body2" color="text.secondary">
-              {label}
-            </Typography>
-            <Typography
-              variant="h6"
-              sx={{ overflowWrap: 'anywhere', fontVariantNumeric: 'tabular-nums' }}
-            >
-              {managementMoney(amount)}
-            </Typography>
-          </Box>
-        ))}
-      </Box>
-      <Stack spacing={0.5}>
-        <Typography>
-          Hóa đơn quá hạn: {managementMoney(management?.overdueInvoiceOutstanding)}
-        </Typography>
-        <Typography>
-          Chi phí chưa thanh toán: {managementMoney(management?.operatingUnpaidConfirmed)}
-        </Typography>
-        {management?.cashFlowUnavailableReason && (
-          <Alert severity="info">
-            Cần bổ sung lịch sử thanh toán hoặc đối chiếu khoản hoàn tiền.
-          </Alert>
-        )}
-        <Button component={Link} to="/reports" sx={{ alignSelf: 'flex-start' }}>
-          Xem báo cáo chi tiết
+        <Box>
+          <Typography variant="h6">Tài chính tháng này</Typography>
+          <Typography variant="caption" color="text.secondary">
+            {displayContractDate(report.data.filter.from)} –{' '}
+            {displayContractDate(report.data.filter.to)}
+          </Typography>
+        </Box>
+        <Button component={Link} to="/reports" endIcon={<ArrowRight size={16} />}>
+          Báo cáo
         </Button>
       </Stack>
-    </Paper>
+      <Paper variant="outlined" sx={{ p: 2 }}>
+        <FinanceMetricBars
+          label="Tài chính tháng này (VND)"
+          items={[
+            {
+              label: 'Tiền kinh doanh thực thu',
+              amount: management?.actualBusinessCollections,
+              tone: 'success',
+            },
+            {
+              label: 'Công nợ hiện tại',
+              amount: management?.currentOutstanding,
+              tone: 'warning',
+            },
+            { label: 'Chi phí vận hành', amount: total.operatingExpenses, tone: 'warning' },
+            {
+              label: 'Lợi nhuận vận hành',
+              amount: total.operatingProfit,
+              tone: 'success',
+            },
+          ]}
+        />
+      </Paper>
+      <Paper variant="outlined" sx={{ p: 2 }}>
+        <Typography variant="subtitle1" sx={{ mb: 1, fontWeight: 700 }}>
+          Cần theo dõi
+        </Typography>
+        <Box
+          sx={{
+            display: 'grid',
+            gap: 1,
+            gridTemplateColumns: { xs: '1fr', sm: 'repeat(2,minmax(0,1fr))' },
+          }}
+        >
+          {[
+            {
+              label: 'Hóa đơn quá hạn',
+              amount: management?.overdueInvoiceOutstanding,
+              to: '/debts',
+              action: 'Xem công nợ',
+            },
+            {
+              label: 'Chi phí chưa thanh toán',
+              amount: management?.operatingUnpaidConfirmed,
+              to: '/expenses',
+              action: 'Xem khoản chi',
+            },
+          ].map(({ label, amount, to, action }) => (
+            <Box
+              key={label}
+              sx={{ bgcolor: 'action.hover', p: 1.5, borderRadius: 1.5, minWidth: 0 }}
+            >
+              <Typography color="text.secondary" variant="body2">
+                {label}
+              </Typography>
+              <Typography
+                variant="h6"
+                sx={{
+                  overflowWrap: 'anywhere',
+                  color: amount != null && Number(amount) > 0 ? 'warning.dark' : 'text.primary',
+                }}
+              >
+                {managementMoney(amount)}
+              </Typography>
+              <Button component={Link} to={to} size="small" endIcon={<ChevronRight size={16} />}>
+                {action}
+              </Button>
+            </Box>
+          ))}
+        </Box>
+        {management?.cashFlowUnavailableReason && (
+          <Alert severity="info">Cần đối chiếu thanh toán hoặc hoàn tiền.</Alert>
+        )}
+      </Paper>
+    </Stack>
   );
 }

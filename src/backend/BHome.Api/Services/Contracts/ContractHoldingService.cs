@@ -316,6 +316,7 @@ public sealed partial class ContractService
             {
                 Remember(key, "holding-convert", new { id, input }, existing.Id); return new ContractId(existing.Id);
             }
+            await RequireRoomInventoryAsync(holding.RoomId, token);
             var main = new Contract
             {
                 RoomId = holding.RoomId,

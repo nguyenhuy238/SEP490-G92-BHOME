@@ -84,6 +84,10 @@ public sealed class IncidentReportsController(IncidentService service) : Control
     public Task<IReadOnlyList<EmergencyActionView>> EmergencyActions(Guid id, CancellationToken t) => service.EmergencyActionsAsync(id, t);
     [HttpPost("{id:guid}/emergency-actions/{entryId:guid}/cost-decision"), Authorize(Policy = Permissions.Incidents.Manage)]
     public Task<IncidentCommandResult> EmergencyCost(Guid id, Guid entryId, EmergencyCostDecision input, CancellationToken t) => service.EmergencyCostAsync(id, entryId, input, Key(), t);
+    [HttpPost("{id:guid}/emergency-response/submit"), Authorize(Policy = Permissions.Incidents.Respond)]
+    public Task<IncidentCommandResult> SubmitEmergencyResponse(Guid id, EmergencyResponseSubmission input, CancellationToken t) => service.SubmitEmergencyResponseAsync(id, input, Key(), t);
+    [HttpPost("{id:guid}/emergency-response/decision"), Authorize(Policy = Permissions.Incidents.Manage)]
+    public Task<IncidentCommandResult> DecideEmergencyResponse(Guid id, EmergencyResponseDecision input, CancellationToken t) => service.DecideEmergencyResponseAsync(id, input, Key(), t);
     [HttpGet("{id:guid}/expenses"), Authorize(Policy = Permissions.Incidents.Manage)]
     public Task<IReadOnlyList<ExpenseView>> Expenses(Guid id, CancellationToken t) => service.ExpensesAsync(id, t);
     [HttpGet("{id:guid}/evidence")]
@@ -94,14 +98,8 @@ public sealed class IncidentReportsController(IncidentService service) : Control
     [HttpGet("{id:guid}/evidence/{imageId:guid}")]
     public async Task<IActionResult> Download(Guid id, Guid imageId, CancellationToken t)
     {
-        var output = new MemoryStream();
-        try
-        {
-            var type = await service.CopyEvidenceAsync(id, imageId, output, t); output.Position = 0;
-            Response.Headers.XContentTypeOptions = "nosniff";
-            return File(output, type, "incident-evidence" + (type == "image/png" ? ".png" : ".jpg"));
-        }
-        catch { await output.DisposeAsync(); throw; }
+        var source = await service.EvidenceSourceAsync(id, imageId, t);
+        return await ImageDeliveryResult.AuthorizedAsync(this, source, "incident-evidence" + (source.ContentType == "image/png" ? ".png" : ".jpg"), t);
     }
     [HttpGet("notifications")]
     public Task<IncidentPage<IncidentNotificationView>> Notifications([FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken t = default) => service.NotificationsAsync(page, pageSize, t);

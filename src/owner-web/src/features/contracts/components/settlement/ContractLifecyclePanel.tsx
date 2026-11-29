@@ -59,7 +59,29 @@ const roomCheckResult: Record<string, string> = {
   NotApplicable: 'Cần xác minh',
 };
 
-export function ContractLifecyclePanel({
+export function ContractLifecyclePanel(props: {
+  api: ContractClient;
+  contract: ContractView;
+  moveOut: MoveOut;
+  onChanged: () => void;
+}) {
+  if (
+    ['personal_termination_scheduled', 'personal_termination_completed'].includes(
+      props.moveOut.pendingReason,
+    )
+  ) {
+    return (
+      <Alert severity="success">
+        {props.moveOut.pendingReason === 'personal_termination_completed'
+          ? 'Đã chấm dứt hợp đồng cá nhân.'
+          : 'Đã duyệt yêu cầu. Hợp đồng cá nhân sẽ tự chấm dứt vào ngày dự kiến; các hợp đồng khác tiếp tục.'}
+      </Alert>
+    );
+  }
+  return <RoomSettlementPanel {...props} />;
+}
+
+function RoomSettlementPanel({
   api,
   contract,
   moveOut,
@@ -337,6 +359,9 @@ export function ContractLifecyclePanel({
               label={`Ảnh hiện trạng ${index + 1}`}
               filename={`hien-trang-${index + 1}.jpg`}
               fetchBlob={(signal) => api.evidence(contract.id, evidenceId, signal)}
+              fetchImageVariant={(signal, variant) =>
+                api.evidence(contract.id, evidenceId, signal, variant)
+              }
               errorMessage={contractError}
             />
           ))}
@@ -427,6 +452,9 @@ export function ContractLifecyclePanel({
                               label={`${roomCheckNames[check.code] ?? check.code} · ảnh ${index + 1}`}
                               filename={`kiem-tra-phong-${check.code}-${index + 1}.jpg`}
                               fetchBlob={(signal) => api.evidence(contract.id, fileId, signal)}
+                              fetchImageVariant={(signal, variant) =>
+                                api.evidence(contract.id, fileId, signal, variant)
+                              }
                               errorMessage={contractError}
                             />
                           ))}
@@ -606,6 +634,9 @@ export function ContractLifecyclePanel({
                   label={`ảnh trả phòng ${index + 1} phiên bản ${i.version}`}
                   filename={`tra-phong-${i.version}-${index + 1}.jpg`}
                   fetchBlob={(signal) => api.evidence(contract.id, evidenceId, signal)}
+                  fetchImageVariant={(signal, variant) =>
+                    api.evidence(contract.id, evidenceId, signal, variant)
+                  }
                   errorMessage={contractError}
                 />
               ))}
@@ -615,6 +646,9 @@ export function ContractLifecyclePanel({
                   label={`ảnh chìa khóa trả phòng ${index + 1}`}
                   filename={`chia-khoa-tra-phong-${index + 1}.jpg`}
                   fetchBlob={(signal) => api.evidence(contract.id, fileId, signal)}
+                  fetchImageVariant={(signal, variant) =>
+                    api.evidence(contract.id, fileId, signal, variant)
+                  }
                   errorMessage={contractError}
                 />
               ))}
@@ -631,6 +665,9 @@ export function ContractLifecyclePanel({
                       label={`ảnh chỉ số ${label} chốt phiên bản ${i.version}`}
                       filename={`chi-so-${i.version}.jpg`}
                       fetchBlob={(signal) => api.readingEvidence(reading.id, signal)}
+                      fetchImageVariant={(signal, variant) =>
+                        api.readingEvidence(reading.id, signal, variant)
+                      }
                       errorMessage={contractError}
                     />
                   ),
@@ -643,6 +680,9 @@ export function ContractLifecyclePanel({
                   label={`${a.name} · Ảnh v${i.version} · ${n + 1}`}
                   filename="tai-san-tra-phong.jpg"
                   fetchBlob={(signal) => api.evidence(contract.id, fileId, signal)}
+                  fetchImageVariant={(signal, variant) =>
+                    api.evidence(contract.id, fileId, signal, variant)
+                  }
                   errorMessage={contractError}
                 />
               )),

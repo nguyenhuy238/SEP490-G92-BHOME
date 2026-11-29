@@ -11,7 +11,7 @@ export const reportUi = StyleSheet.create({
   form: { gap: 20 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   grow: { flex: 1, minWidth: 0 },
-  pageTitle: { ...fontStyle('bold', 22, 30), color: reportColors.navy },
+  pageTitle: { ...fontStyle('bold', 14, 20), color: colors.primary },
   heading: { ...typography.sectionHeading, color: reportColors.navy },
   body: { ...typography.body, color: reportColors.navy },
   label: { ...fontStyle('medium', 13, 20), color: reportColors.navy },
@@ -47,6 +47,16 @@ export const reportUi = StyleSheet.create({
   urgent: { borderColor: reportColors.red, backgroundColor: reportColors.redSoft },
   input: { backgroundColor: colors.white, ...typography.body },
   dialog: { borderRadius: 16, maxHeight: '85%', backgroundColor: colors.white },
-  modalRow: { paddingVertical: 12, gap: 4, borderBottomWidth: 1, borderBottomColor: colors.border },
+  lookupBody: { paddingHorizontal: 24, flexShrink: 1 },
+  // A native ScrollView needs a bounded viewport even when the lookup has only one row.
+  lookupScroll: { minHeight: 56, maxHeight: 280, flexGrow: 0 },
+  modalRow: {
+    minHeight: 56,
+    justifyContent: 'center',
+    paddingVertical: 12,
+    gap: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
   submit: { borderRadius: 12 },
 });

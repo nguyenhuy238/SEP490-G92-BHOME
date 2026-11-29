@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, StyleSheet, View } from 'react-native';
-import { ActivityIndicator, Button, Icon, Text } from 'react-native-paper';
+import { ActivityIndicator, Button, Icon, IconButton, Text } from 'react-native-paper';
 import type {
   ContractPage,
   ContractSummary,
@@ -257,12 +257,13 @@ const historyStyles = StyleSheet.create({
     gap: 10,
     paddingBottom: 8,
   },
-  backButton: {
-    alignSelf: 'flex-start',
-    marginLeft: -10,
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   heading: {
     color: colors.ink,
+    flex: 1,
   },
   subtitle: {
     color: colors.muted,
@@ -438,16 +439,16 @@ function TenantContractHistory({ onExit }: { onExit: () => void }) {
   return (
     <View style={restrictedStyles.history}>
       <View style={historyStyles.header}>
-        <Button
-          icon="arrow-left"
-          style={historyStyles.backButton}
-          onPress={() => (selected ? setSelected(null) : onExit())}
-        >
-          Quay lại
-        </Button>
-        <Text variant="headlineSmall" style={historyStyles.heading}>
-          {selected ? 'Chi tiết hợp đồng' : 'Lịch sử hợp đồng'}
-        </Text>
+        <View style={historyStyles.headerRow}>
+          <IconButton
+            icon="arrow-left"
+            accessibilityLabel="Quay lại"
+            onPress={() => (selected ? setSelected(null) : onExit())}
+          />
+          <Text variant="headlineSmall" style={historyStyles.heading}>
+            {selected ? 'Chi tiết hợp đồng' : 'Lịch sử hợp đồng'}
+          </Text>
+        </View>
         {!selected && (
           <Text variant="bodyMedium" style={historyStyles.subtitle}>
             Những hợp đồng đã được ghi nhận trong tài khoản của bạn.

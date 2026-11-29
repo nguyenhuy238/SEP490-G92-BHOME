@@ -68,7 +68,9 @@ public sealed partial class IncidentService
                 Description = description,
                 ExpectedOutcome = outcome,
                 TargetCompletionAt = input.TargetCompletionAt.ToUniversalTime(),
-                AssignedStaffId = staff
+                AssignedStaffId = staff,
+                AssignmentMode = ValidateAssignmentMode(input.AssignmentMode),
+                DirectCostLimit = ValidateDirectCostLimit(input.AssignmentMode, input.DirectCostLimit)
             };
             repository.Add(order);
             if (order.AssetId is { } assetId)
@@ -98,9 +100,14 @@ public sealed partial class IncidentService
 
     public async Task<string> CopyWorkEvidenceAsync(Guid id, Guid imageId, Stream output, CancellationToken t)
     {
+        var source = await WorkEvidenceSourceAsync(id, imageId, t);
+        await source.CopyAsync(output, t); return source.ContentType;
+    }
+    public async Task<BHome.Application.Storage.AuthorizedImageSource> WorkEvidenceSourceAsync(Guid id, Guid imageId, CancellationToken t)
+    {
         await WorkOrderAsync(id, t);
         var evidence = (await repository.WorkEvidenceAsync(id, t)).SingleOrDefault(e => e.Id == imageId) ?? throw IncidentException.Missing();
-        await files.CopyAsync(evidence.ObjectKey, output, t); return evidence.ContentType;
+        return new(evidence.ObjectKey, evidence.ContentType, (output, token) => files.CopyAsync(evidence.ObjectKey, output, token));
     }
 
     public async Task<IncidentCommandResult> UploadWorkEvidenceAsync(Guid id, IncidentEvidenceKind kind, Guid key, Stream stream, CancellationToken t)

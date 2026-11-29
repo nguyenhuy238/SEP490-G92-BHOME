@@ -15,7 +15,7 @@ namespace BHome.Application.Contracts;
 
 public sealed partial class ContractService(IContractRepository repository, ICurrentUser user, ResourceAccess access,
     IContractSigningProvider signing, IObjectStorage storage, IContractFileStore files, IContractImageValidator images,
-    IContractSettlementLedger ledger, IContractHoldingLedger holdings, TimeProvider clock,
+    IContractSettlementLedger ledger, IContractHoldingLedger holdings, TimeProvider clock, IContractRoomInventoryGate inventoryGate,
     IContractDocumentRenderer? renderer = null, IContractWorkflowRepository? workflowRepository = null, IContractWorkflowMode? workflowMode = null,
     IContractHandoverRepository? handoverRepository = null, IContractSigningPages? signingPages = null,
     IContractSigningDocumentSource? signingDocuments = null, IPropertyLifecycleChecks? lifecycle = null,
@@ -71,6 +71,11 @@ public sealed partial class ContractService(IContractRepository repository, ICur
         var room = await repository.RoomAsync(roomId, t) ?? throw ContractException.Missing();
         if (!room.Location.IsActive || !await access.CanAccessAsync(new(room.LocationId, null), [Roles.Owner, Roles.Staff], t))
             throw ContractException.Missing();
+    }
+    private async Task RequireRoomInventoryAsync(Guid roomId, CancellationToken t)
+    {
+        if (!await inventoryGate.IsConfirmedAsync(roomId, t))
+            throw ContractException.Conflict("room_inventory_confirmation_required");
     }
     private async Task<Guid?> Replay(Guid key, string operation, object input, CancellationToken t)
     {
@@ -168,10 +173,25 @@ public sealed partial class ContractService(IContractRepository repository, ICur
         var c = await Load(id, [Roles.Owner, Roles.Staff, Roles.Tenant], t);
         var customer = c.Kind == ContractKind.Holding && (user.IsInRole(Roles.Owner) || user.IsInRole(Roles.Staff))
             ? await repository.HoldingCustomerAsync(c.Id, c.RepresentativeResidentId, t) : null;
-        return View(c) with { Occupants = await repository.OccupantsAsync(c.Id, t), HoldingCustomer = customer };
+        var occupants = await repository.OccupantsAsync(c.Id, t);
+        IReadOnlyList<RoomOccupantView>? roomOccupants = null;
+        // Only an authorized active rental exposes names of current co-tenants.
+        // Keep the contract-specific occupants and representative metadata unchanged.
+        if (user.IsInRole(Roles.Tenant) && c.Status == ContractStatus.Active &&
+            c.Kind is ContractKind.Main or ContractKind.Renewal)
+        {
+            var members = occupants.ToList();
+            foreach (var other in await repository.RoomActiveContractsAsync(c.RoomId, t))
+                if (other.Id != c.Id)
+                    members.AddRange(await repository.OccupantsAsync(other.Id, t));
+            roomOccupants = members.DistinctBy(member => member.Id)
+                .Select(member => new RoomOccupantView(member.Id, member.Label))
+                .OrderBy(member => member.Label, StringComparer.Ordinal).ToArray();
+        }
+        return View(c) with { Occupants = occupants, HoldingCustomer = customer, RoomOccupants = roomOccupants };
     }
 
-    public Task<ContractPage> ListAsync(int page, int pageSize, Guid? locationId, string? status, CancellationToken t, string? kind = null)
+    public Task<ContractPage> ListAsync(int page, int pageSize, Guid? locationId, string? status, CancellationToken t, string? kind = null, string? search = null)
     {
         Role(Roles.Owner, Roles.Staff, Roles.Tenant);
         if (page < 1 || pageSize is < 1 or > 100 || page > int.MaxValue / pageSize || locationId == Guid.Empty)
@@ -190,7 +210,13 @@ public sealed partial class ContractService(IContractRepository repository, ICur
                 throw ContractException.Invalid("invalid_contract_kind");
             kindFilter = parsedKind;
         }
-        return repository.ListAsync(new(Actor, user.IsInRole(Roles.Owner), user.IsInRole(Roles.Staff), user.IsInRole(Roles.Tenant), Today, kindFilter),
+        search = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
+        if (search is not null)
+        {
+            Role(Roles.Owner);
+            if (search.Length > 150) throw ContractException.Invalid("invalid_contract_search");
+        }
+        return repository.ListAsync(new(Actor, user.IsInRole(Roles.Owner), user.IsInRole(Roles.Staff), user.IsInRole(Roles.Tenant), Today, kindFilter, search),
             page, pageSize, locationId, filter, t);
     }
 
@@ -217,6 +243,7 @@ public sealed partial class ContractService(IContractRepository repository, ICur
             if (await Replay(key, "draft", x, t) is { } prior) return new ContractId(prior);
             var room = (await repository.RoomAsync(x.RoomId, t))!;
             if (room.Status is not (RoomStatus.Available or RoomStatus.Occupied)) throw ContractException.Conflict("room_not_available");
+            await RequireRoomInventoryAsync(x.RoomId, t);
             if (x.ResidentIds.Length > room.Capacity) throw ContractException.Conflict("room_capacity_exceeded");
             if (!await repository.ActiveUserInRoleAsync(x.OwnerSignerId, Roles.Owner, t) ||
                 x.TenantUserId is { } tenant && !await repository.ActiveUserInRoleAsync(tenant, Roles.Tenant, t)) throw ContractException.Invalid("invalid_contract_signers");

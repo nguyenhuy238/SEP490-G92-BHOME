@@ -5,11 +5,16 @@ namespace BHome.Infrastructure.Ocr;
 public sealed class OcrOptions
 {
     public bool Enabled { get; set; }
+    // Temporarily disabled independently of identity card OCR.
+    public bool MeterRecognitionEnabled { get; set; }
     public string ModelDirectory { get; set; } = "/models";
     public int MaxImageBytes { get; set; } = 5 * 1024 * 1024;
     public int MaxPixels { get; set; } = 12_000_000;
     public int MaxDimension { get; set; } = 1600;
     public int TimeoutMilliseconds { get; set; } = 9000;
+    // Zero inherits the ordinary OCR deadline. A resource-constrained deployment
+    // may allow a longer identity-only scan without changing meter behaviour.
+    public int IdentityTimeoutMilliseconds { get; set; }
     public int MaxConcurrency { get; set; } = 1;
     public int InferenceThreads { get; set; } = 2;
     public int MaxTextRegions { get; set; } = 48;
@@ -23,9 +28,15 @@ public sealed class OcrOptions
     public Dictionary<OcrDocumentKind, ImageProfile> Profiles { get; set; } = Enum.GetValues<OcrDocumentKind>()
         .ToDictionary(x => x, _ => new ImageProfile());
 
+    public int TimeoutFor(OcrDocumentKind? kind) =>
+        kind is OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack && IdentityTimeoutMilliseconds > 0
+            ? IdentityTimeoutMilliseconds : TimeoutMilliseconds;
+
     public bool IsValid() => MaxImageBytes is >= 1024 and <= 10 * 1024 * 1024 &&
         MaxPixels is >= 10000 and <= 20_000_000 && MaxDimension is >= 320 and <= 2048 &&
         TimeoutMilliseconds is >= 100 and <= 9000 && MaxConcurrency is >= 1 and <= 4 &&
+        (IdentityTimeoutMilliseconds == 0 || IdentityTimeoutMilliseconds is >= 100 and <= 20000 &&
+            IdentityTimeoutMilliseconds >= TimeoutMilliseconds) &&
         InferenceThreads is >= 1 and <= 4 && MaxTextRegions is >= 1 and <= 64 &&
         float.IsFinite(MeterDetectionMinConfidence) && MeterDetectionMinConfidence is > 0 and <= 1 &&
         float.IsFinite(AutomaticClassificationMinConfidence) && AutomaticClassificationMinConfidence is > 0 and <= 1 &&

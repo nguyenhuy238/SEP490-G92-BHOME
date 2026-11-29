@@ -28,7 +28,7 @@ public sealed class InvoiceAdjustmentsController(AdjustmentService service) : Co
     [HttpGet("{id:guid}/evidence/{evidenceId:guid}")]
     public async Task<IActionResult> Evidence(Guid id, Guid evidenceId, CancellationToken t)
     {
-        var stream = new MemoryStream(); var mime = await service.CopyEvidenceAsync(id, evidenceId, stream, t); stream.Position = 0;
-        return File(stream, mime, mime == "image/png" ? "bang-chung.png" : "bang-chung.jpg");
+        var source = await service.EvidenceSourceAsync(id, evidenceId, t);
+        return await ImageDeliveryResult.AuthorizedAsync(this, source, source.ContentType == "image/png" ? "bang-chung.png" : "bang-chung.jpg", t);
     }
 }

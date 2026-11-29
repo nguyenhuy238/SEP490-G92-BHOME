@@ -40,7 +40,6 @@ export function CameraCapture({
   onPhotoCleared,
   meterStep = 1,
   meterCompact = false,
-  meterRetryResets = false,
   autoOpen = false,
   captureInstruction,
   retryOnly = false,
@@ -62,7 +61,6 @@ export function CameraCapture({
   lensPreferenceRef?: { current: string };
   meterStep?: number;
   meterCompact?: boolean;
-  meterRetryResets?: boolean;
   autoOpen?: boolean;
   captureInstruction?: string;
   onManual?: () => void;
@@ -226,7 +224,7 @@ export function CameraCapture({
         saved = await prepareCapture(
           picture,
           () => alive.current && epoch === generation.current,
-          presentation === 'evidence'
+          presentation === 'evidence' || presentation === 'meter'
             ? 'evidence'
             : presentation === 'document' || documentSide
               ? 'identity'
@@ -258,7 +256,7 @@ export function CameraCapture({
       if (alive.current && epoch === generation.current)
         setError(
           failure instanceof IdentityCaptureTooLargeError
-            ? 'Ảnh vượt giới hạn 5 MB. Hãy chụp để thẻ chiếm phần lớn khung, hoặc nhập thủ công; ảnh không được tự giảm chất lượng để gửi.'
+            ? 'Ảnh vẫn vượt giới hạn 5 MB. Hãy chụp lại để thẻ chiếm phần lớn khung hoặc nhập thủ công.'
             : presentation === 'meter' || presentation === 'evidence'
               ? 'Không xử lý được ảnh. Hãy chụp lại.'
               : 'Không xử lý được ảnh. Bạn có thể chụp lại hoặc nhập thủ công.',
@@ -335,6 +333,7 @@ export function CameraCapture({
         disabled={disabled || working}
         dark={presentation === 'document'}
         showControls={presentation !== 'evidence'}
+        previewHeight={presentation === 'meter' ? (meterCompact ? 300 : 460) : undefined}
         preserveIdentityDetail={presentation === 'document' || !!documentSide}
         lensPreferenceRef={lensPreferenceRef ?? localLensPreferenceRef}
         onReady={(value) => {
@@ -365,31 +364,25 @@ export function CameraCapture({
     setError('');
   };
   const retake = () => {
+    if (pending.current.startsWith('data:image/jpeg;base64,')) {
+      resetCapture();
+      void openCamera();
+      return;
+    }
     resetCapture();
     setSession(generation.current);
     setOpen(true);
   };
-  const selectDemoMeterPhoto = async () => {
-    if (!localMeterDemo || disabled || workingLock.current) return;
-    workingLock.current = true;
-    setWorking(true);
-    setError('');
-    let bytes: Uint8Array<ArrayBuffer> | null = null;
+  const selectDemoMeterPhoto = () => {
+    if (!localMeterDemo || disabled || workingLock.current || permissionLock.current) return;
     try {
       const uri = createMeterDemoJpeg();
-      bytes = meterDemoJpegBytes(uri);
-      closeCamera();
-      clearFiles();
-      setPreview(uri);
+      resetCapture();
       pending.current = uri;
+      setPreview(uri);
       onPhotoCaptured?.();
-      await onCapture(bytes);
     } catch {
-      if (alive.current) setError('Không tạo hoặc xử lý được ảnh mẫu. Hãy thử lại.');
-    } finally {
-      bytes?.fill(0);
-      workingLock.current = false;
-      if (alive.current) setWorking(false);
+      setError('Không tạo được ảnh mẫu. Hãy thử lại.');
     }
   };
   if (presentation === 'evidence') {
@@ -448,8 +441,7 @@ export function CameraCapture({
         onClose={closeCamera}
         onUse={() => void submitPending()}
         onRetake={retake}
-        onRetry={meterRetryResets ? resetCapture : undefined}
-        onUseDemo={localMeterDemo && !preview ? () => void selectDemoMeterPhoto() : undefined}
+        onUseDemo={localMeterDemo && !preview ? selectDemoMeterPhoto : undefined}
       />
     );
   if (presentation === 'document')

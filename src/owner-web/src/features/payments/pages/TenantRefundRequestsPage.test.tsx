@@ -37,6 +37,9 @@ type TestRow = {
   version: number;
   tenantLabel: string;
   moveOutProposalId?: string | null;
+  recipientBankName?: string | null;
+  recipientAccountNumber?: string | null;
+  recipientAccountHolder?: string | null;
 };
 
 const baseRow: TestRow = {
@@ -54,6 +57,9 @@ const baseRow: TestRow = {
   hasEvidence: false,
   version: 1,
   tenantLabel: 'Khách thuê thử nghiệm',
+  recipientBankName: 'Test Bank',
+  recipientAccountNumber: '000123456',
+  recipientAccountHolder: 'Test Recipient',
 };
 
 function page(items: TestRow[], totalCount = items.length) {
@@ -95,6 +101,9 @@ it('lists tenant petitions without requiring payment or contract and opens relat
   expect(within(table).getAllByText('75.000 ₫')).toHaveLength(2);
   expect(within(table).getByText('Không gắn nguồn')).toBeInTheDocument();
   fireEvent.click(within(table).getAllByRole('button', { name: 'Xem và xử lý' })[0]!);
+  expect(screen.getByText('Test Bank')).toBeVisible();
+  expect(screen.getByText('000123456')).toBeVisible();
+  expect(screen.getByText('Test Recipient')).toBeVisible();
   expect(screen.getByText('Không liên kết giao dịch thanh toán.')).toBeVisible();
   expect(screen.getByText('Không liên kết hợp đồng.')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Đóng chi tiết' }));

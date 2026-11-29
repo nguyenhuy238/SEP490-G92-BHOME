@@ -25,15 +25,16 @@ import {
 } from '../../services/incidents';
 
 const names: Record<string, string> = {
-  review: 'Phân loại sự cố',
   reject: 'Từ chối báo cáo',
   duplicate: 'Đánh dấu báo cáo trùng',
   cancel: 'Hủy',
+  revoke: 'Hủy công việc',
   resolve: 'Đóng sự cố',
   'work-orders': 'Giao lệnh sửa chữa',
   'direct-completion': 'Xử lý trực tiếp và hoàn tất',
   acknowledge: 'Tiếp nhận khẩn cấp',
   'emergency-actions': 'Ghi hành động khẩn cấp',
+  'emergency-response/submit': 'Gửi kết quả ứng phó khẩn cấp',
   reassign: 'Đổi nhân viên',
   proposal: 'Gửi phương án sửa chữa',
   'plan-decision': 'Quyết định phương án',
@@ -46,7 +47,7 @@ const names: Record<string, string> = {
   'cost-decision': 'Quyết định chi phí khẩn cấp',
   'report-photo': 'Bổ sung ảnh báo cáo',
   'fast-repair-start': 'Thực hiện sửa nhanh 0 VND',
-  'fast-repair-fallback': 'Dừng sửa nhanh và xin duyệt phương án',
+  'fast-repair-fallback': 'Dừng thực hiện và xin duyệt phương án',
   'asset-proposal': 'Đề xuất tài sản liên quan',
   'asset-decision': 'Xác nhận tài sản liên quan',
 };
@@ -54,8 +55,8 @@ export function incidentActions(report: Incident, role: string): string[] {
   if (!['Submitted', 'InProgress'].includes(report.status)) return [];
   if (role === 'Owner')
     return [
-      'review',
-      ...(report.type && report.category ? ['work-orders', 'direct-completion'] : []),
+      'work-orders',
+      'direct-completion',
       'resolve',
       'reject',
       'duplicate',
@@ -63,9 +64,18 @@ export function incidentActions(report: Incident, role: string): string[] {
       ...(report.severity === 'Emergency' ? ['emergency-actions'] : []),
     ];
   if (role === 'Staff')
-    return report.severity === 'Emergency'
-      ? [report.acknowledgedAt ? 'emergency-actions' : 'acknowledge']
-      : [];
+    if (report.severity === 'Emergency') {
+      // Legacy Emergency records (null response state) remain on the original
+      // emergency-action workflow and must not be promoted by the mobile UI.
+      if (report.emergencyResponseStatus == null)
+        return report.acknowledgedAt ? ['emergency-actions'] : ['acknowledge'];
+      const state = report.emergencyResponseStatus;
+      if (state === 'AwaitingAcknowledgement') return ['acknowledge'];
+      if (state === 'Responding' || state === 'ReworkRequired')
+        return ['emergency-response/submit', 'emergency-actions'];
+      return [];
+    }
+  if (role === 'Staff') return [];
   return role === 'Tenant' && report.status === 'Submitted' && !report.type
     ? ['cancel', 'report-photo']
     : [];
@@ -107,15 +117,17 @@ export function IncidentActionPanel({
   work,
   role,
   emergencyActions = [],
+  actionGroup,
 }: {
   report?: Incident;
   work?: WorkOrder;
   role: string;
   emergencyActions?: EmergencyAction[];
+  actionGroup?: 'proposal' | 'execution';
 }) {
   const { api, session } = useSession();
   const report = sourceReport ?? work!;
-  const allowed =
+  const available =
     role === 'Owner'
       ? work
         ? workActions(work, role, session?.userId ?? '').filter((action) =>
@@ -127,6 +139,14 @@ export function IncidentActionPanel({
         : sourceReport
           ? incidentActions(sourceReport, role)
           : [];
+  const allowed = available.filter(
+    (id) =>
+      (id !== 'fast-repair-start' ||
+        !sourceReport ||
+        (!!sourceReport.type && !!sourceReport.category)) &&
+      (!actionGroup ||
+        (actionGroup === 'proposal') === ['proposal', 'fast-repair-start'].includes(id)),
+  );
   const [action, setAction] = useState(''),
     [values, setValues] = useState<Record<string, string>>({});
   const [showMore, setShowMore] = useState(false);
@@ -137,7 +157,7 @@ export function IncidentActionPanel({
   const [assetLabel, setAssetLabel] = useState('');
   const mutation = useIncidentMutation();
   const policy = useIncidentQuery<{ version: number; activeCategories: string[] }>(
-    action === 'fast-repair-start' || (role === 'Staff' && !!work && work.status === 'Assigned')
+    action === 'fast-repair-start' || allowed.includes('fast-repair-start')
       ? '/api/v1/work-orders/fast-repair-policy'
       : null,
   );
@@ -150,7 +170,7 @@ export function IncidentActionPanel({
   const [originalPage, setOriginalPage] = useState(1);
   // Snapshot a report version after this form's own uploads, then retain it on ambiguous retries.
   const versions = useRef(new Map<string, number>());
-  const assignment = role === 'Owner' && ['work-orders', 'reassign'].includes(action);
+  const assignment = role === 'Owner' && action === 'reassign';
   const assignments = useIncidentQuery<Assignment[]>(
     assignment ? `/api/v1/staff-location-assignments?locationId=${report.locationId}` : null,
   );
@@ -186,6 +206,7 @@ export function IncidentActionPanel({
     'submit',
     'direct-completion',
     'emergency-actions',
+    'emergency-response/submit',
     'report-photo',
   ].includes(action);
   const assetOutcome =
@@ -218,9 +239,11 @@ export function IncidentActionPanel({
             ? 'Direct'
             : action === 'emergency-actions'
               ? 'EmergencyAction'
-              : action === 'report-photo'
-                ? 'Report'
-                : 'Completion';
+              : action === 'emergency-response/submit'
+                ? 'EmergencyResponse'
+                : action === 'report-photo'
+                  ? 'Report'
+                  : 'Completion';
       // Validate all scalar inputs BEFORE any evidence upload.
       let input:
         | IncidentCommands[keyof IncidentCommands]
@@ -271,17 +294,10 @@ export function IncidentActionPanel({
             reason: required('reason', 'Lý do', 2000),
           };
           break;
-        case 'review':
-          input = {
-            version,
-            type: required('type', 'Loại sự cố', 100),
-            category: required('category', 'Nhóm sự cố', 100),
-          };
-          break;
         case 'work-orders':
           input = {
             version,
-            staffId: required('staffId', 'Nhân viên'),
+            description: values.description?.trim() || sourceReport?.description,
             expectedOutcome: required('expectedOutcome', 'Kết quả yêu cầu', 4000),
             targetCompletionAt: targetDate(required('target', 'Hạn hoàn thành')),
           };
@@ -292,6 +308,9 @@ export function IncidentActionPanel({
             staffId: required('staffId', 'Nhân viên'),
             reason: required('reason', 'Lý do', 2000),
           };
+          break;
+        case 'revoke':
+          input = { version, reason: required('reason', 'Lý do', 2000) };
           break;
         case 'proposal': {
           const minutes = integer(required('minutes', 'Thời gian dự kiến'), 'Thời gian dự kiến')!;
@@ -324,12 +343,20 @@ export function IncidentActionPanel({
           break;
         case 'verify': {
           const actualCost = integer(required('cost', 'Chi phí thực tế'), 'Chi phí thực tế')!;
+          const limit =
+            work?.assignmentMode === 'DirectExecution'
+              ? (work.directCostLimit ?? 0)
+              : (work?.estimatedCost ?? 0);
+          if (actualCost > limit)
+            throw new UserFeedbackError(
+              'Chi phí thực tế không được vượt mức đã duyệt. Hãy yêu cầu làm lại nếu cần điều chỉnh hạn mức.',
+            );
           input = {
             version,
             actualCost,
             result: required('result', 'Kết quả nghiệm thu'),
             costVarianceReason:
-              work?.estimatedCost !== actualCost
+              work?.assignmentMode !== 'DirectExecution' && work?.estimatedCost !== actualCost
                 ? required('variance', 'Lý do chênh lệch chi phí', 2000)
                 : values.variance?.trim() || null,
             ...outcome,
@@ -358,6 +385,28 @@ export function IncidentActionPanel({
           };
           break;
         }
+        case 'emergency-response/submit': {
+          if (!photos.length)
+            throw new UserFeedbackError('Cần ít nhất một ảnh minh chứng kết quả ứng phó khẩn cấp.');
+          const safetyStatus = required('safetyStatus', 'Tình trạng an toàn') as
+            'Safe' | 'TemporarilyContained' | 'Uncontrolled';
+          const remainingRisk = values.remainingRisk?.trim() || null;
+          if (safetyStatus !== 'Safe' && !remainingRisk)
+            throw new UserFeedbackError(
+              'Cần mô tả nguy cơ còn tồn tại khi khu vực chưa an toàn hoàn toàn.',
+            );
+          if (values.repairRequired !== 'true' && values.repairRequired !== 'false')
+            throw new UserFeedbackError('Chọn rõ có cần sửa chữa sau ứng phó hay không.');
+          input = {
+            version,
+            result: required('result', 'Kết quả ứng phó', 4000),
+            safetyStatus,
+            remainingRisk,
+            repairRequired: values.repairRequired === 'true',
+            evidenceIds,
+          };
+          break;
+        }
         case 'cost-decision':
           required('entryId', 'Khoản chi phí');
           required('approve', 'Chọn quyết định');
@@ -374,11 +423,24 @@ export function IncidentActionPanel({
         case 'progress':
         case 'blocker':
         case 'submit':
-        case 'rework':
           if (action === 'submit' && !photos.length)
             throw new UserFeedbackError('Cần ít nhất một ảnh kết quả cho lần gửi nghiệm thu này.');
           input = { version, note: required('note', 'Nội dung cập nhật'), evidenceIds };
           break;
+        case 'rework': {
+          const reason = required('reason', 'Lý do yêu cầu làm lại', 2000);
+          if (reason.length < 10)
+            throw new UserFeedbackError('Lý do yêu cầu làm lại cần ít nhất 10 ký tự.');
+          input = {
+            version,
+            reason,
+            description: required('description', 'Nội dung công việc'),
+            expectedOutcome: required('expectedOutcome', 'Kết quả cần đạt', 4000),
+            targetCompletionAt: targetDate(required('target', 'Hạn hoàn thành')),
+            maxCost: integer(required('cost', 'Chi phí tối đa'), 'Chi phí tối đa')!,
+          };
+          break;
+        }
         case 'report-photo':
           if (!photos.length) throw new UserFeedbackError('Chọn ảnh báo cáo.');
           input = { version };
@@ -446,7 +508,7 @@ export function IncidentActionPanel({
       : null,
   );
   if (role === 'Owner' && !work)
-    return <OwnerWebNotice task="Phân loại sự cố, giao việc và quản lý chi phí khẩn cấp" />;
+    return <OwnerWebNotice task="Giao việc và quản lý chi phí khẩn cấp" />;
   if (!actions.length) return null;
   const primaryAction =
     role === 'Owner'
@@ -460,20 +522,34 @@ export function IncidentActionPanel({
               ? 'reassign'
               : actions[0]
       : work
-        ? work.status === 'Assigned' && actions.includes('fast-repair-start')
-          ? 'fast-repair-start'
-          : work.status === 'InProgress' && actions.includes('submit')
-            ? 'submit'
-            : actions.includes('proposal')
-              ? 'proposal'
-              : actions[0]
+        ? actions.includes('start')
+          ? 'start'
+          : work.status === 'Assigned' && actions.includes('fast-repair-start')
+            ? 'fast-repair-start'
+            : work.status === 'InProgress' && actions.includes('submit')
+              ? 'submit'
+              : actions.includes('proposal')
+                ? 'proposal'
+                : actions[0]
         : role === 'Tenant' && actions.includes('report-photo')
           ? 'report-photo'
           : actions[0];
   const selectAction = (id: string) => {
     setAction(id);
     setOriginalPage(1);
-    setValues({});
+    setValues(
+      id === 'rework' && work
+        ? {
+            description: work.description ?? '',
+            expectedOutcome: work.expectedOutcome,
+            cost: String(
+              work.assignmentMode === 'DirectExecution'
+                ? (work.directCostLimit ?? 0)
+                : (work.estimatedCost ?? 0),
+            ),
+          }
+        : {},
+    );
     setPhotos([]);
     setConfirmed(false);
     setShowMore(false);
@@ -483,10 +559,10 @@ export function IncidentActionPanel({
   return (
     <Box>
       <Heading title={role === 'Owner' ? 'Xem xét kết quả' : 'Cập nhật xử lý'} />
-      {role === 'Staff' && work?.status === 'Assigned' && policy.loading && (
+      {allowed.includes('fast-repair-start') && policy.loading && (
         <Text>Đang kiểm tra nhóm sửa chữa nhanh được Owner kích hoạt…</Text>
       )}
-      {role === 'Staff' && work?.status === 'Assigned' && policy.error && (
+      {allowed.includes('fast-repair-start') && policy.error && (
         <Text style={ui.red}>
           Không tải được chính sách sửa nhanh. Bạn vẫn có thể gửi phương án sửa chữa thông thường.
         </Text>
@@ -496,7 +572,21 @@ export function IncidentActionPanel({
           <Action disabled={mutation.busy} onPress={() => selectAction(primaryAction)}>
             {names[primaryAction]}
           </Action>
-          {actions.length > 1 && (
+          {actions.length > 1 &&
+            actionGroup === 'execution' &&
+            actions
+              .filter((id) => id !== primaryAction)
+              .map((id) => (
+                <Action
+                  key={id}
+                  secondary
+                  disabled={mutation.busy}
+                  onPress={() => selectAction(id)}
+                >
+                  {names[id]}
+                </Action>
+              ))}
+          {actions.length > 1 && actionGroup !== 'execution' && (
             <>
               <Button compact mode="text" onPress={() => setShowMore((value) => !value)}>
                 {showMore ? 'Ẩn thao tác khác' : 'Thao tác khác'}
@@ -523,12 +613,6 @@ export function IncidentActionPanel({
           <Button compact mode="text" disabled={mutation.busy} onPress={() => selectAction('')}>
             Quay lại chọn thao tác
           </Button>
-        </>
-      )}
-      {action === 'review' && (
-        <>
-          {field('type', 'Loại sự cố')}
-          {field('category', 'Nhóm sự cố')}
         </>
       )}
       {assignment && (
@@ -561,6 +645,8 @@ export function IncidentActionPanel({
       )}
       {action === 'work-orders' && (
         <>
+          <Text>Tự động giao cho nhân viên đang phụ trách cơ sở.</Text>
+          {field('description', 'Nội dung công việc', false, true)}
           {field('expectedOutcome', 'Kết quả yêu cầu', false, true)}
           {field('target', 'Hạn hoàn thành (dd/MM/yyyy HH:mm)')}
         </>
@@ -569,6 +655,7 @@ export function IncidentActionPanel({
         'reject',
         'duplicate',
         'cancel',
+        'revoke',
         'resolve',
         'reassign',
         'plan-decision',
@@ -737,7 +824,7 @@ export function IncidentActionPanel({
           onChange={(id) => set('entryId', id)}
         />
       )}
-      {['progress', 'blocker', 'submit', 'rework', 'emergency-actions'].includes(action) &&
+      {['progress', 'blocker', 'submit', 'emergency-actions'].includes(action) &&
         field(
           'note',
           action === 'emergency-actions'
@@ -748,6 +835,47 @@ export function IncidentActionPanel({
           false,
           true,
         )}
+      {action === 'emergency-response/submit' && (
+        <>
+          {field('result', 'Kết quả ứng phó đã thực hiện', false, true)}
+          <ChoiceField
+            label="Tình trạng an toàn hiện tại"
+            value={values.safetyStatus ?? ''}
+            disabled={mutation.busy}
+            options={[
+              { id: 'Safe', label: 'Đã an toàn, không còn nguy cơ' },
+              { id: 'TemporarilyContained', label: 'Đã cô lập tạm thời, còn việc cần khắc phục' },
+              { id: 'Uncontrolled', label: 'Chưa kiểm soát được nguy cơ' },
+            ]}
+            onChange={(value) => set('safetyStatus', value)}
+          />
+          {values.safetyStatus &&
+            values.safetyStatus !== 'Safe' &&
+            field('remainingRisk', 'Nguy cơ còn tồn tại và biện pháp kiểm soát', false, true)}
+          <ChoiceField
+            label="Có cần sửa chữa sau ứng phó không?"
+            value={values.repairRequired ?? ''}
+            disabled={mutation.busy}
+            options={[
+              { id: 'false', label: 'Không cần sửa chữa' },
+              { id: 'true', label: 'Cần tạo lệnh sửa chữa' },
+            ]}
+            onChange={(value) => set('repairRequired', value)}
+          />
+          <Text style={ui.muted}>
+            Gửi kết quả sẽ chuyển hồ sơ sang Owner xác nhận. Bạn không thể tự đóng sự cố.
+          </Text>
+        </>
+      )}
+      {action === 'rework' && (
+        <>
+          {field('reason', 'Lý do yêu cầu làm lại', false, true)}
+          {field('description', 'Nội dung công việc', false, true)}
+          {field('expectedOutcome', 'Kết quả cần đạt', false, true)}
+          {field('target', 'Hạn hoàn thành (dd/MM/yyyy HH:mm)')}
+          {field('cost', 'Chi phí tối đa (VND)', true)}
+        </>
+      )}
       {['verify', 'direct-completion', 'emergency-actions'].includes(action) && (
         <>
           {field(
@@ -760,7 +888,9 @@ export function IncidentActionPanel({
           {action !== 'emergency-actions' && field('result', 'Kết quả xác nhận', false, true)}
         </>
       )}
-      {action === 'verify' && field('variance', 'Lý do chênh lệch chi phí (nếu có)', false, true)}
+      {action === 'verify' &&
+        work?.assignmentMode !== 'DirectExecution' &&
+        field('variance', 'Lý do chênh lệch chi phí (nếu có)', false, true)}
       {assetOutcome && (
         <>
           {field('assetCondition', 'Hiện trạng tài sản sau xử lý', false, true)}
@@ -790,6 +920,7 @@ export function IncidentActionPanel({
       {!!action && (
         <>
           <Checkbox.Item
+            mode="android"
             label="Tôi đã kiểm tra thông tin và xác nhận gửi thao tác này"
             status={confirmed ? 'checked' : 'unchecked'}
             disabled={mutation.busy}

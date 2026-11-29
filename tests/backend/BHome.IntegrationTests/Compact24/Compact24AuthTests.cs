@@ -369,6 +369,7 @@ public sealed class Compact24FixtureTests
 
 public sealed class Compact24Fixture : IAsyncLifetime
 {
+    public BHome.Application.Common.DemoBusinessClock Clock { get; } = new(TimeProvider.System);
     // CREATE/DROP DATABASE can wait on template copying, checkpoints or active
     // connections under CI load. Keep DDL bounded without extending API queries.
     private const int DatabaseDdlTimeoutSeconds = 120;

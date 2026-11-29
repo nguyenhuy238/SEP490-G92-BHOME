@@ -59,6 +59,8 @@ public sealed partial class MainDraftApiTests(ContractFixture fixture) : IClassF
         db.AddRange(location, room, resident, new StaffLocationAssignment(location.Id, staff.Id, owner.Id, Today.AddDays(-5), Today.AddDays(500)));
         if (prices) foreach (var (code, category, rate) in new[] { ("RENT", ChargeCategory.Rent, 3100000m), ("ELECTRICITY", ChargeCategory.Electricity, 3500m), ("WATER", ChargeCategory.Water, 18000m) }) db.Add(new BillingPolicy { LocationId = location.Id, Category = category, ChargeCode = code, Name = code, Rate = rate, Method = category == ChargeCategory.Rent ? ChargingMethod.FixedPerRoomPerMonth : ChargingMethod.Metered, EffectiveFrom = Today.AddDays(-1) });
         await db.SaveChangesAsync();
+        if (scope.ServiceProvider.GetRequiredService<BHomePersistenceContext>() is BHome.Infrastructure.Persistence.Compact24.Compact24DbContext)
+            await BHome.IntegrationTests.Fixtures.OwnerInventoryTestSetup.ConfirmAsync(owner.Client, location.Id, room.Id);
         await BHome.IntegrationTests.Fixtures.MainDraftTestSettings.ResetOwnerPolicyAsync(db, owner.Id);
         if (settings)
         {

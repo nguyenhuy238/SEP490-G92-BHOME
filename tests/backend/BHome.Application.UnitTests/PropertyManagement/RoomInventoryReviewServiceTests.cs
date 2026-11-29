@@ -281,15 +281,21 @@ public sealed class RoomInventoryReviewServiceTests
         var world = new World();
         var room = world.AddRoom(World.Item("Chair", 2));
         var original = Assert.Single((await world.Read()).Rooms);
+        Assert.False(await world.Service.IsConfirmedAsync(room.Id, default));
         var checkedItems = original.Items.Select(item =>
             new RoomInventoryReviewInputItem(item.Id, true, [])).ToArray();
         var confirmed = await world.Confirm(new(Guid.NewGuid(), [World.Input(original, checkedItems)], true));
         Assert.Equal("Matched", Assert.Single(confirmed.Rooms).State);
+        Assert.True(await world.Service.IsConfirmedAsync(room.Id, default));
         Assert.Equal(0, await world.Service.CountRoomsRequiringReviewAsync(world.Location.Id, default));
 
         // Previous review persists as Matched, but its baseline is no longer
         // valid after new required assets are published for the same room.
         world.ReplaceRoomRequirements(room, World.Item("Desk", 1));
+        // Operational review still reports a changed template, but the Owner has
+        // already explicitly completed the room's inventory for rental eligibility.
+        Assert.True(await world.Service.IsConfirmedAsync(room.Id, default));
+        Assert.Contains(room.Id, await world.Service.ConfirmedRoomIdsAsync(world.Location.Id, [room.Id], default));
         Assert.NotEqual("Matched", Assert.Single((await world.Read()).Rooms).State);
         Assert.Equal(1, await world.Service.CountRoomsRequiringReviewAsync(world.Location.Id, default));
     }
@@ -305,6 +311,7 @@ public sealed class RoomInventoryReviewServiceTests
         Assert.Equal("NotChecked", row.State);
         Assert.Equal("no_asset_requirements", row.BlockedReason);
         Assert.Empty(row.Items);
+        Assert.False(await world.Service.IsConfirmedAsync(room.Id, default));
 
         var confirmed = await world.Confirm(new(Guid.NewGuid(), [World.Input(row)], true));
         Assert.Equal("NotChecked", Assert.Single(confirmed.Rooms).State);
@@ -315,7 +322,7 @@ public sealed class RoomInventoryReviewServiceTests
     public async Task PartialConfirmationAndOptionalEvidence()
     {
         var world = new World();
-        world.AddRoom(World.Item("Chair"), World.Item("Desk"));
+        var room = world.AddRoom(World.Item("Chair"), World.Item("Desk"));
         var row = Assert.Single((await world.Read()).Rooms);
         var evidence = world.AddEvidence();
         var uncheckedCommand = new RoomInventoryReviewConfirm(Guid.NewGuid(),
@@ -336,6 +343,7 @@ public sealed class RoomInventoryReviewServiceTests
 
         var partial = Assert.Single((await world.Confirm(uncheckedCommand)).Rooms);
         Assert.Equal("PartiallyChecked", partial.State);
+        Assert.False(await world.Service.IsConfirmedAsync(room.Id, default));
         var reloaded = Assert.Single((await world.Read()).Rooms);
         Assert.Equal("PartiallyChecked", reloaded.State);
         Assert.Equal(1, reloaded.CheckedCount);
@@ -344,6 +352,7 @@ public sealed class RoomInventoryReviewServiceTests
             [World.Input(row, row.Items.Select(item => new RoomInventoryReviewInputItem(item.Id, true, [])).ToArray())], true);
         var confirmed = Assert.Single((await world.Confirm(quickConfirm)).Rooms);
         Assert.Equal("Matched", confirmed.State);
+        Assert.True(await world.Service.IsConfirmedAsync(room.Id, default));
         Assert.All(confirmed.Items, item => Assert.Empty(item.Evidence));
         Assert.Equal("Matched", Assert.Single((await world.Read()).Rooms).State);
         await world.Confirm(quickConfirm);
@@ -506,10 +515,14 @@ public sealed class RoomInventoryReviewServiceTests
         var previous = Assert.Single((await world.Read()).Rooms);
         Assert.Equal("Matched", previous.State);
         Assert.Empty(Assert.Single(previous.Items).Evidence);
+        Assert.False(previous.OwnerInventoryConfirmed);
+        Assert.True(await world.Service.IsConfirmedAsync(room.Id, default));
         var command = new RoomInventoryReviewConfirm(Guid.NewGuid(),
             [World.Input(previous, new RoomInventoryReviewInputItem(item.Id, true, []))], true);
         var confirmed = Assert.Single((await world.Confirm(command)).Rooms);
-        Assert.Equal(previous.StateToken, confirmed.StateToken);
+        Assert.True(confirmed.OwnerInventoryConfirmed);
+        Assert.True(await world.Service.IsConfirmedAsync(room.Id, default));
+        Assert.NotEqual(previous.StateToken, confirmed.StateToken);
         Assert.Same(asset, Assert.Single(world.Assets));
     }
 

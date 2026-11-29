@@ -247,6 +247,7 @@ public static class DependencyInjection
         services.AddScoped<BHome.Application.PropertyManagement.RoomInventoryReviewService>();
         services.AddScoped<BHome.Application.PropertyManagement.CommonAssetInventoryReviewService>();
         services.AddScoped<BHome.Application.Contracts.IHandoverInventory>(p => p.GetRequiredService<BHome.Application.PropertyManagement.RoomInventoryReviewService>());
+        services.AddScoped<BHome.Application.Contracts.IContractRoomInventoryGate>(p => p.GetRequiredService<BHome.Application.PropertyManagement.RoomInventoryReviewService>());
         services.AddScoped<BHome.Application.PropertyManagement.AssetCountObservationService>();
         services.AddScoped<BHome.Application.PropertyManagement.SetupEvidenceService>();
         services.AddScoped<BHome.Infrastructure.Modules.PropertyManagement.AssetTemplateSyncJob>();
@@ -492,6 +493,9 @@ public static class DependencyInjection
         services.AddScoped<IHouseholdProfiles, HouseholdProfiles>();
         services.AddOptions<ObjectStorageOptions>().Bind(configuration.GetSection(ObjectStorageOptions.Section));
         services.AddSingleton<IObjectStorage, MinioObjectStorage>();
+        services.AddSingleton<BHome.Infrastructure.Storage.ImageVariantDelivery>();
+        services.AddSingleton<BHome.Infrastructure.Storage.ImageVariantWarmupQueue>();
+        services.AddHostedService<BHome.Infrastructure.Storage.ImageVariantWarmup>();
         services.AddOptions<JobWorkerOptions>().Bind(configuration.GetSection("Jobs"))
             .Validate(o => o.PollSeconds is >= 1 and <= 300, "Job polling must be 1-300 seconds.").ValidateOnStart();
         services.AddScoped<CompactJobPersistence>();

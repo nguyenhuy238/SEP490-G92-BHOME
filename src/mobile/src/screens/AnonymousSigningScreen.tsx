@@ -216,6 +216,7 @@ export default function AnonymousSigningScreen() {
             Vẽ lại
           </Button>
           <Checkbox.Item
+            mode="android"
             label="Tôi đã đọc đúng PDF, đồng ý nội dung và dùng nét ký trên để chấp thuận"
             status={consent ? 'checked' : 'unchecked'}
             onPress={() => setConsent((v) => !v)}

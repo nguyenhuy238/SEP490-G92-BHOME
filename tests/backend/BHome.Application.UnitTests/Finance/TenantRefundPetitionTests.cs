@@ -21,15 +21,18 @@ public sealed class TenantRefundPetitionTests
         var owner = Create(repository, OwnerId, "Owner");
 
         var key = Guid.NewGuid();
-        var created = await tenant.CreateAsync(new(125000, "Yêu cầu đối chiếu khoản hoàn"), key, default);
+        var created = await tenant.CreateAsync(new(125000, "Yêu cầu đối chiếu khoản hoàn", RecipientBankName: "Test Bank", RecipientAccountNumber: "000123456", RecipientAccountHolder: "Test Recipient"), key, default);
         Assert.Equal("REQUESTED", created.Status);
         Assert.Null(created.SourcePaymentId);
         Assert.Null(created.SourceContractId);
         Assert.Equal("125000", created.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture));
         Assert.Null(created.TenantLabel);
         Assert.Single((await tenant.TenantListAsync(1, 10, default)).Items);
-        Assert.Single((await owner.OwnerListAsync(1, 10, default)).Items);
-        Assert.Equal(created.Id, (await tenant.CreateAsync(new(125000, "Yêu cầu đối chiếu khoản hoàn"), key, default)).Id);
+        var ownerView = Assert.Single((await owner.OwnerListAsync(1, 10, default)).Items);
+        Assert.Equal("Test Bank", ownerView.RecipientBankName);
+        Assert.Equal("000123456", ownerView.RecipientAccountNumber);
+        Assert.Equal("Test Recipient", ownerView.RecipientAccountHolder);
+        Assert.Equal(created.Id, (await tenant.CreateAsync(new(125000, "Yêu cầu đối chiếu khoản hoàn", RecipientBankName: "Test Bank", RecipientAccountNumber: "000123456", RecipientAccountHolder: "Test Recipient"), key, default)).Id);
 
         var bad = await Assert.ThrowsAsync<FinanceException>(() =>
             owner.DecideAsync(created.Id, new(1, false, "", true), Guid.NewGuid(), default));
@@ -52,23 +55,47 @@ public sealed class TenantRefundPetitionTests
         var repository = new InMemoryRepository();
         var tenant = Create(repository, TenantId, "Tenant");
         var badSource = await Assert.ThrowsAsync<FinanceException>(() =>
-            tenant.CreateAsync(new(100, "Sai nguồn", Guid.NewGuid()), Guid.NewGuid(), default));
+            tenant.CreateAsync(new(100, "Sai nguồn", Guid.NewGuid(), RecipientBankName: "Test Bank", RecipientAccountNumber: "000123456", RecipientAccountHolder: "Test Recipient"), Guid.NewGuid(), default));
         Assert.Equal(404, badSource.Status);
         var badAmount = await Assert.ThrowsAsync<FinanceException>(() =>
-            tenant.CreateAsync(new(0, "Số tiền không hợp lệ"), Guid.NewGuid(), default));
+            tenant.CreateAsync(new(0, "Số tiền không hợp lệ", RecipientBankName: "Test Bank", RecipientAccountNumber: "000123456", RecipientAccountHolder: "Test Recipient"), Guid.NewGuid(), default));
         Assert.Equal("invalid_refund_request", badAmount.Code);
         var key = Guid.NewGuid();
         var source = repository.Sources.Payments[0];
-        var created = await tenant.CreateAsync(new(100, "Hoàn khoản chuyển dư", source.Id), key, default);
+        var created = await tenant.CreateAsync(new(100, "Hoàn khoản chuyển dư", source.Id, RecipientBankName: "Test Bank", RecipientAccountNumber: "000123456", RecipientAccountHolder: "Test Recipient"), key, default);
         Assert.Equal(source.Id, created.SourcePaymentId);
         var conflicting = await Assert.ThrowsAsync<FinanceException>(() =>
-            tenant.CreateAsync(new(200, "Hoàn khoản chuyển dư", source.Id), key, default));
+            tenant.CreateAsync(new(200, "Hoàn khoản chuyển dư", source.Id, RecipientBankName: "Test Bank", RecipientAccountNumber: "000123456", RecipientAccountHolder: "Test Recipient"), key, default));
         Assert.Equal("refund_idempotency_conflict", conflicting.Code);
         Assert.Single((await tenant.TenantListAsync(1, 10, default)).Items);
         Assert.Empty((await Create(repository, OtherTenantId, "Tenant").TenantListAsync(1, 10, default)).Items);
         var notTenant = await Assert.ThrowsAsync<FinanceException>(() =>
-            Create(repository, OwnerId, "Owner").CreateAsync(new(100, "Other"), Guid.NewGuid(), default));
+            Create(repository, OwnerId, "Owner").CreateAsync(new(100, "Other", RecipientBankName: "Test Bank", RecipientAccountNumber: "000123456", RecipientAccountHolder: "Test Recipient"), Guid.NewGuid(), default));
         Assert.Equal(403, notTenant.Status);
+    }
+
+    [Fact]
+    public async Task NewPetitionsRequireValidRecipientAndCannotChangeItOnReplay()
+    {
+        var repository = new InMemoryRepository();
+        var tenant = Create(repository, TenantId, "Tenant");
+        var key = Guid.NewGuid();
+        var input = new TenantRefundPetitionInput(1000, "Refund", RecipientBankName: " Test Bank ",
+            RecipientAccountNumber: "000123456", RecipientAccountHolder: " Test Recipient ");
+        foreach (var invalid in new[] { input with { RecipientBankName = null },
+            input with { RecipientAccountHolder = " " }, input with { RecipientAccountNumber = "12AB" } })
+        {
+            var error = await Assert.ThrowsAsync<FinanceException>(() => tenant.CreateAsync(invalid, key, default));
+            Assert.Equal("invalid_refund_recipient_account", error.Code);
+        }
+        var result = await tenant.CreateAsync(input, key, default);
+        Assert.Equal("Test Bank", result.RecipientBankName);
+        Assert.Equal("Test Recipient", result.RecipientAccountHolder);
+        Assert.Equal(result.Id, (await tenant.CreateAsync(input with { RecipientBankName = "Test Bank" }, key, default)).Id);
+        var conflict = await Assert.ThrowsAsync<FinanceException>(() =>
+            tenant.CreateAsync(input with { RecipientAccountNumber = "000999999" }, key, default));
+        Assert.Equal("refund_idempotency_conflict", conflict.Code);
+        Assert.Empty((await Create(repository, OtherTenantId, "Tenant").TenantListAsync(1, 10, default)).Items);
     }
 
     [Fact]
@@ -116,12 +143,12 @@ public sealed class TenantRefundPetitionTests
         var tenant = Create(repository, TenantId, "Tenant");
         var error = await Assert.ThrowsAsync<FinanceException>(() =>
             tenant.CreateAsync(new(200000, "Hoàn cọc sau trả phòng", null, contractId,
-                Guid.NewGuid()), Guid.NewGuid(), default));
+                Guid.NewGuid(), RecipientBankName: "Test Bank", RecipientAccountNumber: "000123456", RecipientAccountHolder: "Test Recipient"), Guid.NewGuid(), default));
         Assert.Equal("move_out_refund_validation_unavailable", error.Code);
         Assert.Empty((await tenant.TenantListAsync(1, 10, default)).Items);
         var malformed = await Assert.ThrowsAsync<FinanceException>(() =>
             tenant.CreateAsync(new(200000, "Sai nguồn", null, null,
-                Guid.NewGuid()), Guid.NewGuid(), default));
+                Guid.NewGuid(), RecipientBankName: "Test Bank", RecipientAccountNumber: "000123456", RecipientAccountHolder: "Test Recipient"), Guid.NewGuid(), default));
         Assert.Equal("invalid_refund_request", malformed.Code);
     }
 
@@ -162,7 +189,7 @@ public sealed class TenantRefundPetitionTests
         var storage = new InMemoryStorage();
         var tenant = Create(repository, TenantId, "Tenant", storage);
         var owner = Create(repository, OwnerId, "Owner", storage);
-        var created = await tenant.CreateAsync(new(40000, "Hoàn nhầm khoản thu"), Guid.NewGuid(), default);
+        var created = await tenant.CreateAsync(new(40000, "Hoàn nhầm khoản thu", RecipientBankName: "Test Bank", RecipientAccountNumber: "000123456", RecipientAccountHolder: "Test Recipient"), Guid.NewGuid(), default);
         var approved = await owner.DecideAsync(created.Id, new(1, true, "", true), Guid.NewGuid(), default);
         Assert.Equal("APPROVED", approved.Status);
         Assert.False(approved.HasEvidence);

@@ -78,3 +78,58 @@ it('skips the non-existent move-out resource while showing Staff move-in handove
   expect(api.moveOut).not.toHaveBeenCalled();
   expect(api.get).toHaveBeenCalledOnce();
 });
+
+it.each(['Main', 'Renewal'])(
+  'does not load unrelated move-out, history or readiness for the active Tenant %s summary',
+  async (kind) => {
+    const api = {
+      get: vi.fn().mockResolvedValue({ kind, status: 'Active' }),
+      moveOut: vi.fn(),
+      readiness: vi.fn(),
+      history: vi.fn(),
+    };
+    const { result } = renderHook(() =>
+      useContractDetail(api as unknown as ContractClient, 'current', 'Tenant', 0, true, true),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.data?.contract.kind).toBe(kind);
+    expect(api.moveOut).not.toHaveBeenCalled();
+    expect(api.readiness).not.toHaveBeenCalled();
+    expect(api.history).not.toHaveBeenCalled();
+  },
+);
+
+it('preserves pre-activation readiness and move-out lookup for existing Tenant flows', async () => {
+  const api = {
+    get: vi.fn().mockResolvedValue({ kind: 'Main', status: 'PendingActivation' }),
+    moveOut: vi.fn().mockResolvedValue(null),
+    readiness: vi.fn().mockResolvedValue({ ready: false }),
+    history: vi.fn(),
+  };
+  const { result } = renderHook(() =>
+    useContractDetail(api as unknown as ContractClient, 'main', 'Tenant', 0, true, true),
+  );
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(api.moveOut).toHaveBeenCalledOnce();
+  expect(api.readiness).toHaveBeenCalledOnce();
+});
+
+it('does not expose a stale empty move-out when switching from Tenant summary to lifecycle', async () => {
+  const api = {
+    get: vi.fn().mockResolvedValue({ kind: 'Main', status: 'Active' }),
+    moveOut: vi.fn().mockResolvedValue({ status: 'Requested' }),
+    readiness: vi.fn(),
+    history: vi.fn().mockResolvedValue([]),
+  };
+  const view = renderHook(
+    ({ summary }) =>
+      useContractDetail(api as unknown as ContractClient, 'main', 'Tenant', 0, true, summary),
+    { initialProps: { summary: true } },
+  );
+  await waitFor(() => expect(view.result.current.loading).toBe(false));
+  expect(view.result.current.data?.moveOut).toBeNull();
+  view.rerender({ summary: false });
+  expect(view.result.current.data).toBeNull();
+  await waitFor(() => expect(view.result.current.data?.moveOut?.status).toBe('Requested'));
+  expect(api.moveOut).toHaveBeenCalledOnce();
+});

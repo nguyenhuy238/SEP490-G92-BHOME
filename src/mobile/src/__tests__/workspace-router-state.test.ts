@@ -7,14 +7,14 @@ import type {
   NavigationState,
   RouterActionResult,
 } from '../../../../node_modules/expo-router/build/react-navigation/routers/types';
-import { tabs, type MobileRole } from '../features/workspace/navigation';
+import { navigatorTabs, type MobileRole } from '../features/workspace/navigation';
 
 function handled<T extends NavigationState>(result: RouterActionResult<T> | unknown): T {
   expect(result).toHaveProperty('state');
   return (result as RouterActionResult<T>).state;
 }
 function tabFixture(role: MobileRole) {
-  const names = tabs[role].map((tab) => tab.screen);
+  const names = navigatorTabs(role).map((tab) => tab.screen);
   return {
     router: TabRouter({ backBehavior: 'firstRoute' }),
     config: { routeNames: names, routeGetIdList: {} },
@@ -55,7 +55,7 @@ it.each(['Staff', 'Tenant', 'Owner'] as const)(
         ),
       );
       originalRoutes.forEach((route, index) => expect(current.routes[index]).toMatchObject(route));
-      expect(current.routes).toHaveLength(4);
+      expect(current.routes).toHaveLength(role === 'Tenant' ? 3 : 4);
     }
     const home = handled<typeof current>(
       router.getStateForAction(current, { type: 'GO_BACK' }, config),

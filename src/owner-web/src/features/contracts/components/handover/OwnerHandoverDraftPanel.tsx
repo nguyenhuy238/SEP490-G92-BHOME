@@ -200,11 +200,21 @@ function DraftImages({
       {ids.map((fileId, index) => (
         <InlineHandoverEvidence
           key={fileId}
+          imageScope={api}
           imageKey={`draft:${contractId}:${fileId}`}
           label={`${label} · Ảnh ${index + 1}`}
           fetchBlob={(signal) =>
             api.transport<Blob>(
               `${base}/${encodeURIComponent(contractId)}/handover/draft/evidence/${encodeURIComponent(fileId)}`,
+              { signal },
+              'blob',
+            )
+          }
+          fetchImageVariant={(signal, variant) =>
+            api.transport<Blob>(
+              `${base}/${encodeURIComponent(contractId)}/handover/draft/evidence/${encodeURIComponent(fileId)}` +
+                '?variant=' +
+                variant,
               { signal },
               'blob',
             )
@@ -286,7 +296,7 @@ function StaffWorkModules({
             >
               <Box sx={{ minWidth: 150, flex: '1 1 180px' }}>
                 <Typography variant="body2" sx={{ fontWeight: 650 }}>
-                  {label}:{' '}
+                  Chỉ số công tơ {label.toLowerCase()}:{' '}
                   {reading
                     ? `${displayMeterInteger(reading.value)} ${kind === 'electricity' ? 'kWh' : 'm³'}`
                     : 'Chưa xác nhận'}
@@ -299,9 +309,13 @@ function StaffWorkModules({
               </Box>
               {reading?.id && (
                 <InlineHandoverEvidence
+                  imageScope={api}
                   imageKey={`meter:${reading.id}`}
                   label={`Ảnh công tơ ${label.toLowerCase()} ban đầu`}
                   fetchBlob={(signal) => api.readingEvidence(reading.id, signal)}
+                  fetchImageVariant={(signal, variant) =>
+                    api.readingEvidence(reading.id, signal, variant)
+                  }
                 />
               )}
             </Stack>
@@ -499,11 +513,21 @@ function StaffWorkModules({
                 {(item.evidenceIds ?? []).map((fileId, index) => (
                   <InlineHandoverEvidence
                     key={fileId}
+                    imageScope={api}
                     imageKey={`inventory:${actual.taskId}:${fileId}`}
                     label={`${item.name} · Ảnh kiểm kê ${index + 1}`}
                     fetchBlob={(signal) =>
                       api.transport<Blob>(
                         `/api/v1/operational-tasks/${encodeURIComponent(actual.taskId)}/evidence/${encodeURIComponent(fileId)}`,
+                        { signal },
+                        'blob',
+                      )
+                    }
+                    fetchImageVariant={(signal, variant) =>
+                      api.transport<Blob>(
+                        `/api/v1/operational-tasks/${encodeURIComponent(actual.taskId)}/evidence/${encodeURIComponent(fileId)}` +
+                          '?variant=' +
+                          variant,
                         { signal },
                         'blob',
                       )
@@ -997,13 +1021,13 @@ function DraftDocument({ draft, api }: { draft: OwnerHandoverDraft; api: Contrac
         <Stack spacing={0.5}>
           <Typography variant="subtitle2">III. Chỉ số điện và nước ban đầu</Typography>
           <Typography variant="body2">
-            Điện:{' '}
+            Chỉ số công tơ điện:{' '}
             {draft.electricity
               ? `${displayMeterInteger(draft.electricity.value)} kWh`
               : 'Chờ nhân viên xác nhận'}
           </Typography>
           <Typography variant="body2">
-            Nước:{' '}
+            Chỉ số công tơ nước:{' '}
             {draft.water
               ? `${displayMeterInteger(draft.water.value)} m³`
               : 'Chờ nhân viên xác nhận'}
@@ -1541,6 +1565,9 @@ export function OwnerHandoverDraftPanel({
                         label={`Ảnh công tơ ${utility === 'electricity' ? 'điện' : 'nước'} ban đầu`}
                         filename={`cong-to-${utility === 'electricity' ? 'dien' : 'nuoc'}.jpg`}
                         fetchBlob={(signal) => api.readingEvidence(reading.id, signal)}
+                        fetchImageVariant={(signal, variant) =>
+                          api.readingEvidence(reading.id, signal, variant)
+                        }
                         errorMessage={contractError}
                       />
                     ) : null;
@@ -1688,11 +1715,15 @@ export function OwnerHandoverDraftPanel({
                 </Typography>
               )}
               {!!draft.reinspectionItems?.length && (
-                <Box component="ul" sx={{ pl: 3, mb: 0 }}>
+                <Box component="ul" sx={{ pl: 3, my: 1, '& li': { py: 0.5 } }}>
                   {draft.reinspectionItems.map((item, index) => (
                     <li key={`${item.kind}-${item.code ?? item.assetId ?? index}`}>
-                      {reinspectionLabel(item, draft)}{' '}
-                      {item.rechecked ? '· Đã kiểm tra lại' : '· Chờ nhân viên'}
+                      {reinspectionLabel(item, draft)}
+                      {item.rechecked && (
+                        <Typography component="span" color="success.main" variant="body2">
+                          {' · Đã kiểm tra lại'}
+                        </Typography>
+                      )}
                     </li>
                   ))}
                 </Box>

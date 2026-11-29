@@ -139,6 +139,29 @@ public sealed partial class IncidentApiTests
     }
 
     [CompactPostgresFact]
+    public async Task UnclassifiedIncidentCannotEnterFastRepairUntilOwnerClassifiesIt()
+    {
+        var w = await Setup();
+        const string category = "Synthetic classified-only adjustment";
+        var policy = (await w.Owner.Client.GetFromJsonAsync<FastRepairPolicyView>($"{Orders}/fast-repair-policy"))!;
+        await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Orders}/fast-repair-policy", new FastRepairPolicyWrite(policy.Version, [category])));
+
+        var incident = await Create(w);
+        var work = await Assign(w, incident);
+        var state = (await Work(w.Staff, work))!;
+        Assert.Null((await Report(w.Owner, incident))!.Type);
+        Assert.Null((await Report(w.Owner, incident))!.Category);
+        var start = new FastRepairStart(state.Version, category, "Inspected", "Zero-cost adjustment", 10, 0, false);
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(w.Staff, $"{Orders}/{work}/fast-repair-start", start)).StatusCode);
+        Assert.Equal("Assigned", (await Work(w.Staff, work))!.Status);
+
+        await Review(w, incident);
+        state = (await Work(w.Staff, work))!;
+        await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Orders}/{work}/fast-repair-start", start with { Version = state.Version }));
+        Assert.Equal("InProgress", (await Work(w.Staff, work))!.Status);
+    }
+
+    [CompactPostgresFact]
     public async Task StaffProposesAssetAndOwnerConfirmsWithinWorkScope()
     {
         var w = await Setup(); var created = await Ok<IncidentCommandResult>(await Send(w.Owner, Orders, Proactive(w) with { AssetId = null }));

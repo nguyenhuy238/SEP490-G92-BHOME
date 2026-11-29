@@ -8,4 +8,4 @@ namespace BHome.Domain.IncidentMaintenance;
 public enum IncidentSeverity { Normal, Emergency }
 public enum IncidentStatus { Submitted, InProgress, Resolved, Rejected, Duplicate, Cancelled }
 public enum WorkOrderStatus { Assigned, PendingApproval, InProgress, PendingVerification, Verified, Cancelled }
-public enum IncidentEvidenceKind { Report, EmergencyAction, Inspection, Completion, Direct }
+public enum IncidentEvidenceKind { Report, EmergencyAction, Inspection, Completion, Direct, EmergencyResponse }

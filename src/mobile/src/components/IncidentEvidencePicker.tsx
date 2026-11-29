@@ -1,32 +1,14 @@
-﻿import React, { useEffect, useRef, useState } from 'react';
-import { Image, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Platform, View } from 'react-native';
+import { LocalEvidenceImage } from './LocalEvidenceImage';
+import * as picker from 'expo-image-picker';
+import type { ImagePickerAsset } from 'expo-image-picker';
 import { Button, IconButton, Text } from 'react-native-paper';
 import { CameraCapture } from './CameraCapture';
 import { randomUUID } from '../lib/randomUUID';
 import { validateIncidentPhoto, type IncidentPhoto } from '../services/incidents';
 import { ui } from './WorkspaceKit';
 
-export function incidentPhotoUri(bytes: Uint8Array) {
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-  const parts: string[] = [];
-  let chunk = '';
-  for (let i = 0; i < bytes.length; i += 3) {
-    const a = bytes[i],
-      b = bytes[i + 1] ?? 0,
-      c = bytes[i + 2] ?? 0;
-    chunk +=
-      alphabet[a >> 2] +
-      alphabet[((a & 3) << 4) | (b >> 4)] +
-      (i + 1 < bytes.length ? alphabet[((b & 15) << 2) | (c >> 6)] : '=') +
-      (i + 2 < bytes.length ? alphabet[c & 63] : '=');
-    if (chunk.length >= 8192) {
-      parts.push(chunk);
-      chunk = '';
-    }
-  }
-  parts.push(chunk);
-  return `data:image/${bytes[0] === 137 ? 'png' : 'jpeg'};base64,${parts.join('')}`;
-}
 function decodePhoto(value: string) {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
   const clean = value.replace(/=+$/, '');
@@ -45,6 +27,48 @@ function decodePhoto(value: string) {
     }
   }
   return bytes;
+}
+async function readPhoto(asset: ImagePickerAsset): Promise<Uint8Array<ArrayBuffer>> {
+  const original = asset.base64
+    ? decodePhoto(asset.base64)
+    : asset.file
+      ? new Uint8Array(await asset.file.arrayBuffer())
+      : null;
+  const oversized =
+    (asset.fileSize ?? 0) > 5_000_000 ||
+    asset.width * asset.height > 12_000_000 ||
+    Math.max(asset.width, asset.height) > 16000;
+  if (original && !oversized && !validateIncidentPhoto(original)) return original;
+  if (!asset.uri) {
+    throw new Error(oversized ? 'Ảnh vượt quá 5.000.000 byte.' : 'Không đọc được ảnh đã chọn.');
+  }
+  const { ImageManipulator, SaveFormat } = await import('expo-image-manipulator');
+  const context = ImageManipulator.manipulate(asset.uri);
+  try {
+    const ratio = Math.min(1, 1600 / Math.max(asset.width, asset.height));
+    if (Number.isFinite(ratio) && ratio < 1)
+      context.resize({
+        width: Math.max(1, Math.round(asset.width * ratio)),
+        height: Math.max(1, Math.round(asset.height * ratio)),
+      });
+    const image = await context.renderAsync();
+    try {
+      const output = await image.saveAsync({
+        format: SaveFormat.JPEG,
+        compress: 0.8,
+        base64: true,
+      });
+      if (!output.base64) throw new Error('Không đọc được ảnh đã chọn.');
+      const bytes = decodePhoto(output.base64);
+      const message = validateIncidentPhoto(bytes);
+      if (message) throw new Error(message);
+      return bytes;
+    } finally {
+      image.release();
+    }
+  } finally {
+    context.release();
+  }
 }
 export function IncidentEvidencePicker({
   value,
@@ -74,58 +98,69 @@ export function IncidentEvidencePicker({
     else setLocal(photos);
   };
   function add(bytes: Uint8Array<ArrayBuffer>) {
-    if (!alive.current || disabled) return;
+    if (!alive.current || disabled) return false;
     const message = validateIncidentPhoto(bytes);
     if (message) {
       setError(message);
-      return;
+      return false;
     }
     if (current.current.length >= 5) {
       setError('Chỉ chọn tối đa 5 ảnh.');
-      return;
+      return false;
     }
     const photos = [
       ...current.current,
       {
         id: randomUUID(),
-        bytes,
+        // CameraCapture clears its temporary buffer after the callback returns.
+        bytes: bytes.slice(),
         contentType: bytes[0] === 137 ? ('image/png' as const) : ('image/jpeg' as const),
       },
     ];
     current.current = photos;
     update(photos);
     setError('');
+    return true;
   }
-  async function choose() {
+  async function choose(camera = false) {
     if (disabled || picking) return;
     setPicking(true);
     setError('');
     try {
-      const picker = await import('expo-image-picker');
-      const result = await picker.launchImageLibraryAsync({
+      // Open the browser picker during the original tap (Safari requires user activation).
+      const options = {
         mediaTypes: ['images'],
-        allowsMultipleSelection: true,
-        selectionLimit: 5 - current.current.length,
         base64: true,
         quality: 0.85,
         exif: false,
-      });
+      } satisfies import('expo-image-picker').ImagePickerOptions;
+      const result = camera
+        ? await picker.launchCameraAsync({ ...options, cameraType: picker.CameraType.back })
+        : await picker.launchImageLibraryAsync({
+            ...options,
+            allowsMultipleSelection: true,
+            selectionLimit: 5 - current.current.length,
+          });
       if (!result.canceled && alive.current) {
         for (const asset of result.assets) {
-          if (asset.fileSize && asset.fileSize > 5_000_000) {
-            setError('Ảnh vượt quá 5.000.000 byte.');
-            continue;
+          try {
+            add(await readPhoto(asset));
+          } catch (cause) {
+            setError(
+              cause instanceof Error && /^(Ảnh|Không đọc|Chỉ nhận)/.test(cause.message)
+                ? cause.message
+                : 'Không chuẩn hóa được ảnh. Hãy chụp lại hoặc chọn ảnh khác.',
+            );
           }
-          if (!asset.base64) {
-            setError('Không đọc được ảnh đã chọn. Hãy chụp lại hoặc chọn ảnh khác.');
-            continue;
-          }
-          add(decodePhoto(asset.base64));
         }
       }
     } catch {
       if (alive.current)
-        setError('Không mở được thư viện ảnh. Kiểm tra quyền ảnh hoặc chụp bằng camera.');
+        setError(
+          camera
+            ? 'Không mở được camera. Kiểm tra quyền camera và thử lại.'
+            : 'Không mở được thư viện ảnh. Kiểm tra quyền ảnh hoặc chụp bằng camera.',
+        );
     } finally {
       if (alive.current) setPicking(false);
     }
@@ -137,13 +172,24 @@ export function IncidentEvidencePicker({
       <Text style={ui.muted}>
         Ảnh chỉ được tải lên khi gửi thao tác. Không chụp giấy tờ cá nhân.
       </Text>
-      <CameraCapture
-        label="Chụp ảnh hiện trường"
-        disabled={disabled || picking || photos.length >= 5}
-        reviewBeforeSubmit
-        reviewActionLabel="Chọn ảnh này"
-        onCapture={async (bytes) => add(bytes)}
-      />
+      {Platform.OS === 'web' ? (
+        <Button
+          mode="outlined"
+          disabled={disabled || picking || photos.length >= 5}
+          onPress={() => void choose(true)}
+        >
+          Chụp ảnh hiện trường
+        </Button>
+      ) : (
+        <CameraCapture
+          label="Chụp ảnh hiện trường"
+          disabled={disabled || picking || photos.length >= 5}
+          presentation="evidence"
+          reviewBeforeSubmit
+          reviewActionLabel="Chọn ảnh này"
+          onCapture={async (bytes) => add(bytes)}
+        />
+      )}
       <Button
         icon="image-outline"
         disabled={disabled || picking || photos.length >= 5}
@@ -160,8 +206,8 @@ export function IncidentEvidencePicker({
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {photos.map((photo, index) => (
           <View key={photo.id} style={{ width: 100 }}>
-            <Image
-              source={{ uri: incidentPhotoUri(photo.bytes) }}
+            <LocalEvidenceImage
+              bytes={photo.bytes}
               accessibilityLabel={`Ảnh hiện trường ${index + 1}`}
               style={{ width: 100, height: 100, borderRadius: 10 }}
             />

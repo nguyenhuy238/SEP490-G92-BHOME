@@ -75,7 +75,13 @@ vi.mock('expo-image-picker', () => ({
 }));
 vi.mock('expo-file-system', () => ({
   Paths: { cache: { uri: 'file:///cache/' } },
+  Directory: class {
+    create() {}
+  },
   File: class {
+    uri = 'file:///cache/photo.png';
+    create() {}
+    write() {}
     get size() {
       return state.bytes.length;
     }
@@ -234,8 +240,9 @@ beforeEach(() => {
   state.permission.mockResolvedValue({ granted: false });
   fetcher = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
     const value = String(url);
-    if (value.includes('?')) return json({ items: [saved], page: 1, pageSize: 20, totalCount: 1 });
-    if (value.endsWith('/evidence')) {
+    if (value.includes('?') && !value.includes('/evidence'))
+      return json({ items: [saved], page: 1, pageSize: 20, totalCount: 1 });
+    if (value.includes('/evidence')) {
       if (init?.method === 'PUT') {
         saved = { ...saved, hasEvidence: true, ownerConfirmed: false, ownerConfirmedAt: null };
         return json(saved);
@@ -300,7 +307,7 @@ it('uploads one picked image as authenticated raw PNG bytes, refreshes evidence 
   fireEvent.click(screen.getByRole('button', { name: 'Tải ảnh lên' }));
   await screen.findByAltText('Ảnh minh chứng đã lưu');
   const upload = fetcher.mock.calls.find(
-    ([url, init]) => String(url).endsWith('/evidence') && init?.method === 'PUT',
+    ([url, init]) => String(url).includes('/evidence') && init?.method === 'PUT',
   )!;
   expect(upload[1]?.body).toBeInstanceOf(Uint8Array);
   expect(new Headers(upload[1]?.headers).get('Content-Type')).toBe('image/png');
@@ -453,7 +460,7 @@ it('does not block the result form when the evidence download fails', async () =
   saved.hasEvidence = true;
   const original = fetcher.getMockImplementation()!;
   fetcher.mockImplementation(async (url, init) =>
-    String(url).endsWith('/evidence') ? json({}, 404) : original(url, init),
+    String(url).includes('/evidence') ? json({}, 404) : original(url, init),
   );
   render(<TenantResidenceScreen />);
   await screen.findByRole('button', { name: 'Tải lại ảnh' });

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { FinancialScenariosApiPage } from './FinancialScenariosApiPage';
@@ -163,7 +163,11 @@ it('analyzes explicit assumptions and preserves a save key across uncertain erro
   mock.saveScenario.mockRejectedValue({ status: 503 });
   mount();
   fill();
-  await screen.findByText('Tiền thu dự kiến / tháng: 2.160.000 ₫');
+  expect(
+    within(await screen.findByRole('group', { name: 'Tiền thu dự kiến / tháng' })).getByText(
+      '2.160.000 ₫',
+    ),
+  ).toBeVisible();
   expect(mock.analyzeScenario).toHaveBeenCalledWith(input);
   fireEvent.click(screen.getByRole('button', { name: 'Lưu kịch bản' }));
   await screen.findByText('Không thể tải hoặc lưu dữ liệu tài chính. Vui lòng thử lại.');
@@ -182,8 +186,13 @@ it('loads saved snapshots for review and comparison without replaying analysis',
   mount();
   fireEvent.click(await screen.findByRole('button', { name: /Kịch bản đã lưu/ }));
   fireEvent.click(await screen.findByRole('button', { name: 'Xem Đã lưu' }));
-  await screen.findByText('Tiền thu dự kiến / tháng: 2.160.000 ₫');
+  expect(
+    within(await screen.findByRole('group', { name: 'Tiền thu dự kiến / tháng' })).getByText(
+      '2.160.000 ₫',
+    ),
+  ).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'So sánh Đã lưu' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Chi tiết kịch bản đối chiếu' }));
   await screen.findByText('So sánh: Kịch bản tổng hợp');
   expect(mock.analyzeScenario).not.toHaveBeenCalled();
   expect(mock.scenario).toHaveBeenCalledTimes(2);
@@ -203,7 +212,9 @@ it('shows negative forecasts and the full baseline period without recalculating 
   });
   mount();
   fill();
-  await screen.findByText('Lợi nhuận / tháng: -200 ₫');
+  expect(
+    within(await screen.findByRole('group', { name: 'Lợi nhuận / tháng' })).getByText('-200 ₫'),
+  ).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Xem đầy đủ kết quả và dữ liệu nền' }));
   expect(
     screen.getByText('Chênh lệch lợi nhuận tháng so với nền: -999.999.999.999.999.999 ₫'),
@@ -226,15 +237,13 @@ it('sets a completed baseline month with one explicit click without analyzing or
 });
 it('teaches the Analyze then Save flow and hides outdated results when assumptions change', async () => {
   mount();
-  expect(
-    screen.getByText(/Nút Lưu kịch bản chỉ dùng được khi đã có kết quả phân tích/),
-  ).toBeInTheDocument();
+  expect(screen.getByText(/Phân tích trước khi lưu/)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Lưu kịch bản' })).toBeDisabled();
   fill();
-  await screen.findByText(/Kết quả phân tích hiện chưa được lưu/);
+  await screen.findByText(/Chưa lưu kết quả/);
   expect(screen.getByRole('button', { name: 'Lưu kịch bản' })).not.toBeDisabled();
   fireEvent.change(screen.getByLabelText(/Giá thuê giả định/), { target: { value: '3500000' } });
-  expect(screen.queryByText(/Kết quả phân tích hiện chưa được lưu/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Chưa lưu kết quả/)).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Lưu kịch bản' })).toBeDisabled();
   expect(mock.saveScenario).not.toHaveBeenCalled();
 });
@@ -279,4 +288,25 @@ it('restores server defaults with future obligations without inventing an unreso
   );
   expect(mock.analyzeScenario).not.toHaveBeenCalled();
   expect(mock.saveScenario).not.toHaveBeenCalled();
+});
+
+it('resets edited assumptions to the selected server baseline and invalidates the result', async () => {
+  const baseline = financeMonthPeriod(-1);
+  mock.scenarioDefaults.mockResolvedValue({
+    baseline,
+    snapshotAt: '2026-11-26T00:00:00Z',
+    ...input.assumptions,
+    limitations: [],
+  });
+  mount();
+  fireEvent.change(screen.getByLabelText(/Tên kịch bản/), { target: { value: input.name } });
+  fireEvent.click(screen.getByRole('button', { name: 'Lấy số liệu thực tế' }));
+  await waitFor(() => expect(screen.getByLabelText(/Giá thuê giả định/)).toHaveValue('3.000.000'));
+  fireEvent.change(screen.getByLabelText(/Giá thuê giả định/), { target: { value: '3500000' } });
+  fireEvent.submit(screen.getByRole('button', { name: 'Phân tích' }).closest('form')!);
+  await screen.findByRole('group', { name: 'Lợi nhuận / tháng' });
+  fireEvent.click(screen.getByRole('button', { name: 'Đặt lại giả định' }));
+  await waitFor(() => expect(screen.getByLabelText(/Giá thuê giả định/)).toHaveValue('3.000.000'));
+  expect(screen.queryByRole('group', { name: 'Lợi nhuận / tháng' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Lưu kịch bản' })).toBeDisabled();
 });

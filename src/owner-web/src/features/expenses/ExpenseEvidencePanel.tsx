@@ -100,6 +100,9 @@ export function ExpenseEvidencePanel({
               expectedSize={f.length}
               disabled={busy || disabled}
               fetchBlob={(signal) => api.expenseEvidenceFile(expenseId, f.id, signal)}
+              fetchImageVariant={(signal, variant) =>
+                api.expenseEvidenceFile(expenseId, f.id, signal, variant)
+              }
               errorMessage={financeError}
             />
           )}

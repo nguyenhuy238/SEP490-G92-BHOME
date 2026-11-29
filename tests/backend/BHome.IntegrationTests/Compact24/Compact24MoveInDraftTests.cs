@@ -36,7 +36,7 @@ public sealed partial class Compact24OwnerSetupTests
                 ContractId = id,
                 TargetRoomId = contract.RoomId,
                 TargetLabel = contract.Room.RoomNumber,
-                TaskTitle = "Kiểm tra bàn giao test",
+                TaskTitle = $"Bàn giao vào phòng {contract.Room.RoomNumber}",
                 Requirements = "Staff kiểm tra hiện trạng và ảnh thật",
                 MeterStatus = MeterTaskStatus.Assigned,
                 AssignedStaffUserId = assignedStaff,
@@ -124,13 +124,7 @@ public sealed partial class Compact24OwnerSetupTests
         var jobs = await readDb.Set<OperationalTask>().AsNoTracking()
             .Where(x => x.ContractId != null && ids.Contains(x.ContractId.Value) && x.MeterStatus != MeterTaskStatus.Cancelled)
             .ToArrayAsync();
-        Assert.Single(jobs, x => x.Kind == OperationalTaskKind.AdHoc);
-        Assert.Single(jobs, x => x.Kind == OperationalTaskKind.MoveInInventory);
-        Assert.Single(jobs.Select(x => x.ContractId).Distinct());
-        var canonical = jobs[0].ContractId!.Value;
-        using var owner = await Client(w.Owner, host);
-        Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync($"/api/v1/contracts/{canonical}/handover/draft")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync($"/api/v1/contracts/{ids.Single(x => x != canonical)}/handover/draft")).StatusCode);
+        Assert.Empty(jobs);
     }
 
     [CompactPostgresFact]
@@ -196,14 +190,38 @@ public sealed partial class Compact24OwnerSetupTests
                 });
                 return Task.FromResult(contract.Id);
             }, default);
+            Assert.Empty(await db.Set<OperationalTask>().Where(task => task.ContractId == contract.Id).ToArrayAsync());
+            Assert.False(await db.Database.SqlQuery<bool>($"SELECT handover->'preparation' IS NOT NULL AS \"Value\" FROM contracts WHERE id={contract.Id}").SingleAsync());
+            // Simulate the persisted state reached by the independently tested activation service.
+            await repository.InTransactionAsync(w.Room, async () =>
+            {
+                // The strict runtime repository tracks its own native mutation;
+                // saving the separate archive fixture would not persist this contract.
+                var loaded = await repository.FindAsync(contract.Id, default) ?? throw new InvalidOperationException();
+                loaded.Status = ContractStatus.Active;
+                loaded.StartDate = Today;
+                loaded.ActivatedAt = DateTimeOffset.UtcNow;
+                loaded.ActivatedByUserId = w.Owner.Id;
+                loaded.Room.Status = RoomStatus.Occupied;
+                return true;
+            }, default);
+            var handovers = scope.ServiceProvider.GetRequiredService<IContractHandoverRepository>();
+            // Repeated preparation must remain idempotent after activation.
+            for (var attempt = 0; attempt < 2; attempt++)
+                await repository.InTransactionAsync(w.Room, async () =>
+                {
+                    var active = await repository.FindAsync(contract.Id, default) ?? throw new InvalidOperationException();
+                    await handovers.EnsureMoveInTaskAsync(active, w.Owner.Id, DateTimeOffset.UtcNow, default);
+                    return true;
+                }, default);
             var json = await db.Database.SqlQuery<string>($"""
                 SELECT (handover->'preparation')::text AS "Value"
                 FROM contracts WHERE id={contract.Id}
                 """).SingleAsync();
             Assert.Contains("synthetic-signed-terms-hash", json);
             Assert.Contains("\"version\": 1", json);
-            // Creating the contract populates handover, inventory and the
-            // contract-scoped initial electricity/water tasks before activation.
+            // Activation populates exactly one handover, inventory and the
+            // contract-scoped initial electricity/water tasks.
             var tasks = await db.Set<OperationalTask>().AsNoTracking()
                 .Where(task => task.ContractId == contract.Id).ToArrayAsync();
             Assert.Equal(4, tasks.Length);
@@ -219,7 +237,7 @@ public sealed partial class Compact24OwnerSetupTests
         Assert.Equal(contract.RentAmount, read.MonthlyRent);
         Assert.Equal(contract.RequiredDeposit, read.RequiredDeposit);
         Assert.Equal(contract.Terms, read.Terms);
-        Assert.Contains("contract_active", read.Missing);
+        Assert.DoesNotContain("contract_active", read.Missing);
         // The Owner inbox lists actual persisted handover preparations without
         // forcing a Location -> Room -> Contract drilldown. Filters apply before
         // pagination and a tenant cannot browse the Owner's workspace.
@@ -233,8 +251,19 @@ public sealed partial class Compact24OwnerSetupTests
         var inboxFiltered = await owner.GetFromJsonAsync<HandoverInboxPage>(
             $"/api/v1/contracts/handovers?room={Uri.EscapeDataString(read.RoomNumber)}&status=Ready");
         Assert.DoesNotContain(inboxFiltered!.Items, row => row.ContractId == contract.Id);
+        var staffStage = await owner.GetFromJsonAsync<HandoverInboxPage>(
+            $"/api/v1/contracts/handovers?pageSize=1&locationId={w.Location}&roomId={w.Room}&stage=Staff");
+        Assert.Contains(staffStage!.Items, row => row.ContractId == contract.Id);
+        var tenantStage = await owner.GetFromJsonAsync<HandoverInboxPage>(
+            $"/api/v1/contracts/handovers?locationId={w.Location}&roomId={w.Room}&stage=Tenant");
+        Assert.Equal(0, tenantStage!.TotalCount);
+        var roomOptions = await owner.GetFromJsonAsync<ContractChoice[]>($"/api/v1/contracts/handovers/rooms?locationId={w.Location}");
+        Assert.Contains(roomOptions!, room => room.Id == w.Room && room.Label == read.RoomNumber);
+        Assert.Empty((await owner.GetFromJsonAsync<ContractChoice[]>($"/api/v1/contracts/handovers/rooms?locationId={Guid.NewGuid()}"))!);
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.GetAsync($"/api/v1/contracts/handovers?roomId={w.Room}&stage=Staff")).StatusCode);
         using var staff = await Client(w.Staff, host);
         using var tenantForInbox = await Client(w.Tenant, host);
+        Assert.Equal(HttpStatusCode.Forbidden, (await tenantForInbox.GetAsync($"/api/v1/contracts/handovers/rooms?locationId={w.Location}")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,
             (await tenantForInbox.GetAsync("/api/v1/contracts/handovers")).StatusCode);
         var beforeStart = (await staff.GetFromJsonAsync<HandoverDraftView>(
@@ -253,6 +282,31 @@ public sealed partial class Compact24OwnerSetupTests
         }
         var working = await StartRealMoveInTask(staff, host.Services, contract.Id, w.Staff.Id);
         Assert.Equal(read.Version, working.Version);
+        // Both contract opening values can be corrected during the working
+        // handover, with a fresh photograph and the exact current task version.
+        var meterTasks = (await staff.GetFromJsonAsync<BHome.Application.Ocr.MeterTaskSummary[]>(
+            "/api/v1/capture/meter-tasks"))!.Where(task => task.ContractId == contract.Id && task.Purpose == ReadingPurpose.Initial).ToArray();
+        Assert.Equal(2, meterTasks.Length);
+        foreach (var meterTask in meterTasks)
+        {
+            var path = $"/api/v1/capture/meter-tasks/{meterTask.Id}";
+            using var firstPhoto = new ByteArrayContent(ReviewEvidenceImage()); firstPhoto.Headers.ContentType = new("image/png");
+            var proof = await Read<BHome.Application.Ocr.IdResult>(await staff.PutAsync(path + "/evidence", firstPhoto));
+            var first = await Read<BHome.Application.Ocr.ConfirmedReading>(await staff.PostAsJsonAsync(path + "/confirm",
+                new BHome.Application.Ocr.MeterConfirmation(true, 100, proof.Id)));
+            var detail = (await staff.GetFromJsonAsync<BHome.Application.Ocr.MeterTaskSummary>(path))!;
+            Assert.True(detail.CanCorrect);
+            Assert.Null(detail.CorrectionLockReason);
+            using var replacementPhoto = new ByteArrayContent(ReviewEvidenceImage()); replacementPhoto.Headers.ContentType = new("image/png");
+            var replacement = await Read<BHome.Application.Ocr.IdResult>(await staff.PutAsync(path + "/evidence", replacementPhoto));
+            Assert.NotEqual(proof.Id, replacement.Id);
+            var corrected = await Read<BHome.Application.Ocr.ConfirmedReading>(await staff.PostAsJsonAsync(path + "/confirm",
+                new BHome.Application.Ocr.MeterConfirmation(true, 101, replacement.Id, detail.Version)));
+            Assert.Equal(first.Id, corrected.Id);
+            Assert.Equal(101, corrected.ConfirmedValue);
+            Assert.Null(corrected.Consumption);
+            Assert.Equal(MeterReadingStatus.Corrected, corrected.Status);
+        }
         foreach (var input in new[]
         {
             new HandoverDraftWrite(read.Version, RoomCondition: "Thiếu ảnh tổng quan"),

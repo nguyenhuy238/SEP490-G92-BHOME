@@ -271,7 +271,7 @@ vi.mock('../components/WorkflowControls', () => ({
   }: {
     label: string;
     value: string;
-    options: { id: string; label: string }[];
+    options: { id: string; label: string; disabledReason?: string }[];
     onChange: (v: string) => void;
     disabled: boolean;
   }) => (
@@ -283,8 +283,9 @@ vi.mock('../components/WorkflowControls', () => ({
     >
       <option value="" />
       {options.map((o) => (
-        <option key={o.id} value={o.id}>
+        <option key={o.id} value={o.id} disabled={!!o.disabledReason}>
           {o.label}
+          {o.disabledReason ? ` — ${o.disabledReason}` : ''}
         </option>
       ))}
     </select>
@@ -331,7 +332,13 @@ vi.mock('../features/onboarding/useCaptureScope', () => ({
       ],
       rooms: location
         ? [
-            { id: 'room', label: '101', status: 'Available', capacity: state.roomCapacity },
+            {
+              id: 'room',
+              label: '101',
+              status: 'Available',
+              capacity: state.roomCapacity,
+              ownerInventoryConfirmed: true,
+            },
             {
               id: 'occupied',
               label: '102',
@@ -339,9 +346,23 @@ vi.mock('../features/onboarding/useCaptureScope', () => ({
               capacity: 2,
               remainingCapacity: 1,
               currentTenantLabels: ['Người thuê mẫu'],
+              ownerInventoryConfirmed: true,
             },
-            { id: 'full', label: '105', status: 'Occupied', capacity: 2, remainingCapacity: 0 },
-            { id: 'held', label: '103', status: 'OnHold', capacity: 2 },
+            {
+              id: 'full',
+              label: '105',
+              status: 'Occupied',
+              capacity: 2,
+              remainingCapacity: 0,
+              ownerInventoryConfirmed: true,
+            },
+            {
+              id: 'held',
+              label: '103',
+              status: 'OnHold',
+              capacity: 2,
+              ownerInventoryConfirmed: true,
+            },
             {
               id: 'waiting',
               label: '106',
@@ -349,7 +370,16 @@ vi.mock('../features/onboarding/useCaptureScope', () => ({
               capacity: 2,
               remainingCapacity: 1,
               waitingForOwnerSignature: true,
+              ownerInventoryConfirmed: true,
             },
+            {
+              id: 'unconfirmed',
+              label: '107',
+              status: 'Available',
+              capacity: 2,
+              ownerInventoryConfirmed: false,
+            },
+            { id: 'unknown', label: '108', status: 'Available', capacity: 2 },
             { id: 'unavailable', label: '104', status: 'Unavailable' },
           ]
         : [],
@@ -371,7 +401,12 @@ vi.mock('../features/contracts/holding/HoldingRoomPicker', () => ({
     onChange,
     fieldLabel,
   }: {
-    rooms: { id: string; label: string }[];
+    rooms: {
+      id: string;
+      label: string;
+      disabledReason?: string;
+      remainingCapacity?: number | null;
+    }[];
     value: string;
     onChange: (id: string) => void;
     fieldLabel: string;
@@ -383,8 +418,12 @@ vi.mock('../features/contracts/holding/HoldingRoomPicker', () => ({
     >
       <option value="" />
       {rooms.map((room) => (
-        <option key={room.id} value={room.id}>
+        <option key={room.id} value={room.id} disabled={!!room.disabledReason}>
           {room.label}
+          {room.remainingCapacity == null
+            ? ''
+            : ` · ${room.remainingCapacity === 0 ? 'Đã đủ người' : `Còn ${room.remainingCapacity} chỗ`}`}
+          {room.disabledReason ? ` — ${room.disabledReason}` : ''}
         </option>
       ))}
     </select>
@@ -394,6 +433,21 @@ import { OnboardingScreen } from '../screens/OnboardingScreen';
 import { MobileApiError } from '../lib/api';
 import { ContractProgress, signerState } from '../features/contracts/ContractProgress';
 import type { ContractView, Signature } from '../../../../packages/client-core/src/contracts';
+it('shows unconfirmed rooms with their reason but prevents selecting or continuing', () => {
+  render(<OnboardingScreen />);
+  const room = screen.getByRole('combobox', { name: 'Phòng *' });
+  expect(
+    within(room).getByRole('option', { name: /107.*Owner chưa xác nhận kiểm kê/ }),
+  ).toHaveProperty('disabled', true);
+  expect(
+    within(room).getByRole('option', { name: /108.*Chưa xác minh được kết quả kiểm kê/ }),
+  ).toHaveProperty('disabled', true);
+  fireEvent.change(room, { target: { value: 'unconfirmed' } });
+  expect(room).toHaveProperty('value', '');
+  expect(screen.getByRole('button', { name: 'Tiếp tục' })).toHaveProperty('disabled', true);
+  fireEvent.change(room, { target: { value: 'room' } });
+  expect(screen.getByRole('button', { name: 'Tiếp tục' })).toHaveProperty('disabled', false);
+});
 it('blocks a full room immediately at selection while allowing another room', () => {
   render(<OnboardingScreen />);
   const room = screen.getByRole('combobox', { name: 'Phòng *' });
@@ -724,7 +778,9 @@ it('allows manual confirmation after OCR failure and completes only after the se
 
   await openIdentity();
   fireEvent.click(screen.getByRole('button', { name: 'Chụp ảnh mặt trước' }));
-  await screen.findByText('OCR chưa thành công; nhập thủ công vẫn khả dụng.');
+  await screen.findByText(
+    'Thông tin đã đọc hoặc nhập trước đó được giữ lại. Bạn có thể quét lại hoặc nhập thủ công.',
+  );
   expect(state.image.mock.calls[0][0]).toBe('/api/v1/ocr/identity/resident-1/front');
   manualIdentity();
   expect(
@@ -1209,6 +1265,56 @@ it.each([
   closeIdentity();
   expect(screen.getAllByText('Đọc được một phần')).toHaveLength(1);
   expect(screen.getByText('Chưa đọc được')).toBeTruthy();
+});
+it('keeps usable fields and shows quality hints separately from a layout failure', async () => {
+  state.image
+    .mockResolvedValueOnce({
+      proposedFields: { fullName: 'NGƯỜI MẪU' },
+      warnings: ['unsupported_or_unreadable_layout', 'ocr_timeout', 'identity_small_card'],
+      missingFields: [],
+      confidence: {},
+      isFallback: false,
+    })
+    .mockResolvedValueOnce({
+      proposedFields: {},
+      warnings: ['no_text', 'identity_low_light', 'possible_glare'],
+      missingFields: [],
+      confidence: {},
+      isFallback: true,
+    });
+  render(<OnboardingScreen />);
+  selectRoom();
+  await openIdentity();
+  fireEvent.click(screen.getByRole('button', { name: 'Chụp ảnh mặt trước' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Chụp ảnh mặt sau' }));
+  expect(await screen.findByDisplayValue('NGƯỜI MẪU')).toBeTruthy();
+  expect(screen.getByText(/Đã đọc được một phần/)).toBeTruthy();
+  expect(screen.getByText(/Thẻ còn nhỏ trong ảnh/)).toBeTruthy();
+  expect(screen.getByText(/Vùng chữ thiếu sáng/)).toBeTruthy();
+  expect(screen.getByText(/Ảnh có thể bị lóa/)).toBeTruthy();
+  expect(screen.queryByText(/Chưa trích xuất được thông tin từ bố cục/)).toBeNull();
+  expect(screen.getByRole('checkbox').getAttribute('aria-checked')).toBe('false');
+  expect(state.json).toHaveBeenCalledTimes(1);
+});
+it('explains a transport timeout and retains unconfirmed values for manual review', async () => {
+  state.image
+    .mockResolvedValueOnce({
+      proposedFields: { fullName: 'NGƯỜI MẪU' },
+      warnings: [],
+      missingFields: [],
+      confidence: {},
+      isFallback: false,
+    })
+    .mockRejectedValueOnce(new MobileApiError(0, 'request_timeout'));
+  render(<OnboardingScreen />);
+  selectRoom();
+  await openIdentity();
+  fireEvent.click(screen.getByRole('button', { name: 'Chụp ảnh mặt trước' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Chụp ảnh mặt sau' }));
+  expect(await screen.findByDisplayValue('NGƯỜI MẪU')).toBeTruthy();
+  expect(screen.getByText(/Gửi ảnh hoặc nhận kết quả OCR quá thời gian chờ/)).toBeTruthy();
+  expect(screen.getByRole('checkbox').getAttribute('aria-checked')).toBe('false');
+  expect(state.json).toHaveBeenCalledTimes(1);
 });
 it('does not mark a person confirmed when the response lacks a verified status', async () => {
   render(<OnboardingScreen />);

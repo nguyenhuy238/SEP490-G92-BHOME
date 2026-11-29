@@ -151,7 +151,7 @@ internal static class LocationAssetInventoryTaskFactory
                             !string.Equals(old.Unit?.Trim() ?? "", item.Unit?.Trim() ?? "", StringComparison.OrdinalIgnoreCase) ||
                         old.Inherited != item.Inherited || old.SourceHandoverContractId != item.SourceHandoverContractId ||
                         !(item.AssetId.HasValue || item.RoomId.HasValue && item.Quantity == 0) ||
-                        (!old.Checked && old.IncidentId is null && string.IsNullOrWhiteSpace(old.Note))) return item;
+                        !LocationAssetInventorySync.HasStaffWork(old)) return item;
                     if (old.Checked && !item.Checked) carried++;
                     return item with
                     {
@@ -159,6 +159,13 @@ internal static class LocationAssetInventoryTaskFactory
                         Note = old.Note,
                         IncidentId = old.IncidentId,
                         Condition = old.Condition,
+                        VerifiedQuantity = old.VerifiedQuantity,
+                        RequiresDirectRecheck = old.RequiresDirectRecheck,
+                        RecheckOfHandoverContractId = old.RecheckOfHandoverContractId,
+                        IncidentRecheckRequired = old.IncidentRecheckRequired,
+                        RecheckedIncidentId = old.RecheckedIncidentId,
+                        IncidentStatus = old.IncidentStatus,
+                        RecheckEvidenceIds = old.RecheckEvidenceIds,
                         Unit = old.UnitCaptured && !item.UnitCaptured ? old.Unit : item.Unit,
                         UnitCaptured = old.UnitCaptured || item.UnitCaptured,
                         // A second replacement keeps the original checker, not the
@@ -260,6 +267,18 @@ internal static class LocationAssetInventoryTaskFactory
             locationId, assignment, task.ReadingDate, now, token);
         confirmed = PreserveExistingItemIds(confirmed, task.LocationAssetInventoryJson);
         if (!LocationAssetInventorySync.TryMerge(current, confirmed, out var merged)) return;
+        var incidentIds = merged.Items.Where(i => i.IncidentId.HasValue).Select(i => i.IncidentId!.Value).Distinct().ToArray();
+        if (incidentIds.Length > 0)
+        {
+            var targets = await db.Set<BHome.Domain.IncidentMaintenance.IncidentReport>().AsNoTracking()
+                .Where(x => incidentIds.Contains(x.Id))
+                .Select(x => new TaskIncidentTarget(x.Id, x.LocationId, x.RoomId, x.AssetId, x.ReporterUserId,
+                    x.Status == BHome.Domain.IncidentMaintenance.IncidentStatus.Submitted ||
+                    x.Status == BHome.Domain.IncidentMaintenance.IncidentStatus.InProgress ||
+                    x.Status == BHome.Domain.IncidentMaintenance.IncidentStatus.Resolved,
+                    x.Status == BHome.Domain.IncidentMaintenance.IncidentStatus.Resolved)).ToArrayAsync(token);
+            merged = LocationAssetInventorySync.ProjectIncidentRechecks(merged, locationId, targets);
+        }
         var changed = LocationAssetInventorySync.Changed(current, merged);
         // Responsibility transfers deliberately reopen the predecessor's submission.
         // Passive refresh cannot substitute for the successor's own review/action.

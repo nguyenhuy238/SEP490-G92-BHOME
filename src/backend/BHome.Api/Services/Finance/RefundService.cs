@@ -302,17 +302,13 @@ public sealed class RefundService(IRefundRepository repository, IObjectStorage s
             x.ExternalReference.Length is < 1 or > 200 || x.ExternalReference.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_' or ':' or '.' or '/')))
             throw new FinanceException(400, "invalid_refund_execution");
         _ = await repository.GetAsync(id, t);
-        using var buffer = new MemoryStream(); var block = new byte[81920];
-        while (true)
-        {
-            var count = await image.ReadAsync(block, t); if (count == 0) break;
-            if (buffer.Length + count > 5 * 1024 * 1024) throw new FinanceException(413, "refund_evidence_too_large");
-            await buffer.WriteAsync(block.AsMemory(0, count), t);
-        }
-        var bytes = buffer.ToArray();
+        PrivateImageContent validated;
+        try { validated = await PrivateImageEvidence.ReadValidatedAsync(image, images, t); }
+        catch (PrivateImageTooLargeException) { throw new FinanceException(413, "refund_evidence_too_large"); }
+        var bytes = validated.Bytes;
         try
         {
-            var type = images.Validate(bytes); var hash = Convert.ToHexString(SHA256.HashData(bytes));
+            var type = validated.ContentType; var hash = validated.Sha256;
             var fingerprint = Hash(new { input = x, type, hash, length = bytes.Length });
             var row = await repository.TransactionAsync(async () =>
             {
@@ -336,7 +332,7 @@ public sealed class RefundService(IRefundRepository repository, IObjectStorage s
             var intent = row.State.Upload ?? throw new FinanceException(409, "refund_evidence_missing");
             if (row.Status == "COMPLETED") { await CopyVerified(intent, Stream.Null, t); return View(row); }
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(t); deadline.CancelAfter(TimeSpan.FromSeconds(30));
-            using var content = new MemoryStream(bytes);
+            using var content = new MemoryStream(bytes, writable: false);
             await storage.PutAsync(intent.ObjectKey, content, bytes.Length, type, deadline.Token);
             await CopyVerified(intent, Stream.Null, deadline.Token);
             return await repository.TransactionAsync(async () =>
@@ -363,9 +359,7 @@ public sealed class RefundService(IRefundRepository repository, IObjectStorage s
     }
     private async Task CopyVerified(RefundUpload file, Stream output, CancellationToken t)
     {
-        using var bytes = new MemoryStream(); await storage.CopyToAsync(file.ObjectKey, bytes, t);
-        if (bytes.Length != file.Length || Convert.ToHexString(SHA256.HashData(bytes.ToArray())) != file.Sha256)
-            throw new FinanceException(409, "refund_evidence_integrity_failed");
-        bytes.Position = 0; await bytes.CopyToAsync(output, t);
+        try { await PrivateImageEvidence.CopyVerifiedAsync(storage, file.ObjectKey, file.Length, file.Sha256, output, t, StringComparison.Ordinal); }
+        catch (PrivateImageIntegrityException) { throw new FinanceException(409, "refund_evidence_integrity_failed"); }
     }
 }

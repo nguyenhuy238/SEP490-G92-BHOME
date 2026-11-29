@@ -4,6 +4,7 @@ import { AppState, Platform } from 'react-native';
 import { resolveApiEndpoint } from './apiEndpoint';
 import { MobileApiError } from './api';
 import { clearAbandonedCaptures } from './captureFiles';
+import { clearAbandonedPrivatePhotos, clearPrivatePhotos } from './privatePhotoThumbnails';
 import { createCredentialStore } from './credentialStore';
 import { MobileSessions, type SessionView } from './sessions';
 import { showWarning } from './toast';
@@ -129,6 +130,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [demoEnabled, demoApi, demoUser]);
   useEffect(() => {
     clearAbandonedCaptures();
+    void clearAbandonedPrivatePhotos().catch(() => {});
     const unsubscribe = manager.subscribe(setView);
     void manager.restore();
     const reconnect = () => {
@@ -145,6 +147,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       clearInterval(timer);
     };
   }, [manager]);
+  useEffect(() => {
+    const api = view.api;
+    return () => {
+      if (api) clearPrivatePhotos();
+    };
+  }, [view.api]);
   useEffect(() => {
     view.api?.queryCache.setForeground(
       AppState.currentState !== 'background' && AppState.currentState !== 'inactive',

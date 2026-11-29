@@ -679,7 +679,11 @@ it('loads a saved statement image only through the authorized detail action', as
     'src',
     'blob:synthetic-bank-statement',
   );
-  expect(mocks.api.transferEvidence).toHaveBeenCalledWith('transfer', expect.any(AbortSignal));
+  expect(mocks.api.transferEvidence).toHaveBeenCalledWith(
+    'transfer',
+    expect.any(AbortSignal),
+    'preview',
+  );
   fireEvent.click(
     within(screen.getByRole('dialog', { name: 'Xem ảnh sao kê' })).getByRole('button', {
       name: 'Đóng',

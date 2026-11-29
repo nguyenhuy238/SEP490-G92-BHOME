@@ -1,10 +1,10 @@
+import { usePrivatePhoto } from '../../lib/usePrivatePhoto';
 import React, { useEffect, useRef, useState } from 'react';
 import { Image, Modal, View } from 'react-native';
 import { ActivityIndicator, Button, IconButton, Text, TouchableRipple } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   residenceError,
-  residenceImageUri,
   type ResidenceClient,
   type ResidenceTask,
 } from '../../../../../packages/client-core/src/residence';
@@ -25,14 +25,10 @@ export function ResidenceEvidence({
   upload: (bytes: Uint8Array<ArrayBuffer>) => Promise<boolean>;
   reviewRequired: boolean;
 }) {
-  const [image, setImage] = useState<{ task: ResidenceTask; uri: string } | null>(null);
-  const uri = image?.task === task ? image.uri : '';
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0),
     [large, setLarge] = useState(false);
-  const [picked, setPicked] = useState<{ bytes: Uint8Array<ArrayBuffer>; uri: string } | null>(
-    null,
-  );
+  const [picked, setPicked] = useState<Awaited<ReturnType<typeof readResidencePhoto>> | null>(null);
   const [picking, setPicking] = useState(false),
     [approved, setApproved] = useState(false);
   const selected = useRef(picked),
@@ -46,31 +42,27 @@ export function ResidenceEvidence({
     return () => {
       alive.current = false;
       selected.current?.bytes.fill(0);
+      selected.current?.dispose();
     };
   }, []);
-  useEffect(() => {
-    const controller = new AbortController();
-    if (task.hasEvidence)
-      void api.image(task, controller.signal).then(
-        (bytes) => {
-          try {
-            if (!controller.signal.aborted) {
-              setImage({ task, uri: residenceImageUri(bytes) });
-              setError('');
-            }
-          } catch {
-            if (!controller.signal.aborted)
-              setError('Không đọc được ảnh minh chứng. Hãy tải lại ảnh.');
-          } finally {
-            bytes.fill(0);
-          }
-        },
-        (failure) => {
-          if (!controller.signal.aborted) setError(residenceError(failure));
-        },
-      );
-    return () => controller.abort();
-  }, [api, task, revision, retry]);
+  const imageKey = [
+    'residence',
+    task.contractId,
+    task.residentId,
+    task.reference ?? task.resultAt,
+    revision,
+    retry,
+  ].join(':');
+  const photo = usePrivatePhoto(api, task.hasEvidence ? imageKey + ':thumbnail' : null, (signal) =>
+    api.image(task, signal, 'thumbnail'),
+  );
+  const full = usePrivatePhoto(
+    api,
+    task.hasEvidence && large ? imageKey + ':preview' : null,
+    (signal) => api.image(task, signal, 'preview'),
+  );
+  const uri = photo.uri;
+  const loadError = photo.error ? residenceError(photo.error) : '';
   async function pick(camera: boolean) {
     if (lock.current || disabled || (task.ownerConfirmed && !approved)) return;
     lock.current = true;
@@ -96,9 +88,11 @@ export function ResidenceEvidence({
       const photo = await readResidencePhoto(result.assets[0]);
       if (!alive.current) {
         photo.bytes.fill(0);
+        photo.dispose();
         return;
       }
       selected.current?.bytes.fill(0);
+      selected.current?.dispose();
       selected.current = photo;
       setPicked(photo);
     } catch (failure) {
@@ -120,6 +114,7 @@ export function ResidenceEvidence({
     try {
       if (await upload(picked.bytes)) {
         picked.bytes.fill(0);
+        picked.dispose();
         selected.current = null;
         if (alive.current) {
           setPicked(null);
@@ -134,7 +129,7 @@ export function ResidenceEvidence({
   return (
     <View style={{ gap: 8 }}>
       <Text variant="titleSmall">Ảnh minh chứng</Text>
-      {task.hasEvidence && !uri && !error && <ActivityIndicator size="small" />}
+      {task.hasEvidence && !uri && !error && !loadError && <ActivityIndicator size="small" />}
       {!!uri && task.hasEvidence && (
         <TouchableRipple
           accessibilityRole="button"
@@ -150,10 +145,10 @@ export function ResidenceEvidence({
         </TouchableRipple>
       )}
       {!task.hasEvidence && <Text>Chưa có ảnh minh chứng</Text>}
-      {!!error && (
+      {!!(error || loadError) && (
         <>
           <Text accessibilityRole="alert" style={{ color: '#b42318' }}>
-            {error}
+            {error || loadError}
           </Text>
           {task.hasEvidence && (
             <Button
@@ -219,6 +214,7 @@ export function ResidenceEvidence({
                 disabled={picking}
                 onPress={() => {
                   picked.bytes.fill(0);
+                  picked.dispose();
                   selected.current = null;
                   setPicked(null);
                 }}
@@ -237,7 +233,7 @@ export function ResidenceEvidence({
             onPress={() => setLarge(false)}
           />
           <Image
-            source={{ uri }}
+            source={{ uri: full.uri || uri }}
             resizeMode="contain"
             accessibilityLabel="Ảnh minh chứng phóng lớn"
             style={{ flex: 1, width: '100%' }}

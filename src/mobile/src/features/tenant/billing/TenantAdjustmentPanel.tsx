@@ -1,4 +1,6 @@
-﻿import { useFeedbackState } from '../../../lib/useFeedbackState';
+import { usePrivatePhoto } from '../../../lib/usePrivatePhoto';
+import { createPrivatePhoto } from '../../../lib/privatePhotoThumbnails';
+import { useFeedbackState } from '../../../lib/useFeedbackState';
 import { showSuccess } from '../../../lib/toast';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -409,12 +411,6 @@ const modalStyles = StyleSheet.create({
     backgroundColor: colors.white,
   },
 });
-function evidencePreviewUri(bytes: Uint8Array, mime: string) {
-  let binary = '';
-  for (let offset = 0; offset < bytes.length; offset += 8192)
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
-  return `data:${mime};base64,${btoa(binary)}`;
-}
 type AdjustmentClient = ReturnType<typeof adjustmentClient>;
 function RequestForm({
   invoice,
@@ -430,7 +426,7 @@ function RequestForm({
   const [line, setLine] = useState(''),
     [amount, setAmount] = useState(''),
     [reason, setReason] = useState(''),
-    [evidence, setEvidence] = useState<{ id: string; uri: string }[]>([]),
+    [evidence, setEvidence] = useState<{ id: string; uri: string; dispose: () => void }[]>([]),
     [checked, setChecked] = useState(false),
     [busy, setBusy] = useState(false),
     [uploading, setUploading] = useState(false),
@@ -438,6 +434,17 @@ function RequestForm({
   const key = useRef(randomUUID()),
     lock = useRef(false),
     uploadLock = useRef(false);
+  const photoResources = useRef(new Set<() => void>());
+  const active = useRef(true);
+  useEffect(() => {
+    active.current = true;
+    const resources = photoResources.current;
+    return () => {
+      active.current = false;
+      for (const dispose of resources) dispose();
+      resources.clear();
+    };
+  }, []);
   const canUseSample = canUseLocalMeterDemo(
     typeof __DEV__ !== 'undefined' && __DEV__,
     Platform.OS,
@@ -494,9 +501,19 @@ function RequestForm({
         setError('Ảnh vượt quá 5 MB.');
         return false;
       }
-      const uri = evidencePreviewUri(bytes, mime);
-      const result = await client.upload(invoice.id, bytes, mime);
-      setEvidence((photos) => [...photos, { id: result.id, uri }]);
+      const photo = await createPrivatePhoto(bytes.slice(), new AbortController().signal);
+      try {
+        const result = await client.upload(invoice.id, bytes, mime);
+        if (!active.current) {
+          photo.dispose();
+          return false;
+        }
+        photoResources.current.add(photo.dispose);
+        setEvidence((photos) => [...photos, { id: result.id, ...photo }]);
+      } catch (cause) {
+        photo.dispose();
+        throw cause;
+      }
       changed();
       return true;
     } catch (e) {
@@ -575,6 +592,7 @@ function RequestForm({
         }}
       />
       <Checkbox.Item
+        mode="android"
         label="Tôi đã kiểm tra ảnh bằng chứng"
         status={checked ? 'checked' : 'unchecked'}
         disabled={busy || uploading}
@@ -608,6 +626,8 @@ function RequestForm({
                 disabled={busy || uploading}
                 onPress={() => {
                   if (lock.current || uploadLock.current) return;
+                  photo.dispose();
+                  photoResources.current.delete(photo.dispose);
                   setEvidence((photos) => photos.filter((entry) => entry.id !== photo.id));
                   changed();
                 }}
@@ -642,43 +662,20 @@ export function AdjustmentEvidenceImage({
   mime: string;
   number: number;
 }) {
-  const [uri, setUri] = useState(''),
-    [error, setError] = useFeedbackState(),
-    [busy, setBusy] = useState(false);
-  const lock = useRef(false),
-    abort = useRef<AbortController | null>(null);
-  useEffect(() => () => abort.current?.abort(), []);
+  const [opened, setOpened] = useState(false);
+  const key = 'adjustment:' + id + ':' + fileId + ':' + mime + ':preview';
+  const {
+    uri,
+    loading: busy,
+    error: failure,
+  } = usePrivatePhoto(client, opened ? key : null, (signal) =>
+    client.evidenceBytes(id, fileId, signal, 'preview'),
+  );
+  const error = failure ? adjustmentError(failure) : '';
   return (
     <>
-      <Action
-        secondary
-        disabled={busy || !!uri}
-        onPress={() => {
-          if (lock.current) return;
-          lock.current = true;
-          setBusy(true);
-          setError('');
-          const controller = new AbortController();
-          abort.current = controller;
-          void client
-            .evidenceBytes(id, fileId, controller.signal)
-            .then((bytes) => {
-              if (controller.signal.aborted) return;
-              let binary = '';
-              for (let offset = 0; offset < bytes.length; offset += 8192)
-                binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
-              setUri(`data:${mime};base64,${btoa(binary)}`);
-            })
-            .catch((e) => {
-              if (!controller.signal.aborted) setError(adjustmentError(e));
-            })
-            .finally(() => {
-              lock.current = false;
-              if (!controller.signal.aborted) setBusy(false);
-            });
-        }}
-      >
-        Xem bằng chứng {number}
+      <Action secondary disabled={busy} onPress={() => setOpened(!opened)}>
+        {opened ? 'Ẩn' : 'Xem'} bằng chứng {number}
       </Action>
       {!!error && <Text style={ui.red}>{error}</Text>}
       {!!uri && (

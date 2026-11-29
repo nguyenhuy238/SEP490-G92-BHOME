@@ -29,8 +29,13 @@ public sealed record IncidentReview(int Version, string Type, string Category);
 public sealed record IncidentDecision(int Version, string Reason, Guid? DuplicateOfId = null,
     AssetStatus? AssetStatus = null, string? AssetCondition = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record WorkOrderAssign(int Version, Guid StaffId, string ExpectedOutcome,
-    [property: JsonConverter(typeof(BHome.Application.StaffOperations.TaskOffsetConverter))] DateTimeOffset TargetCompletionAt);
+public sealed record WorkOrderAssign(int Version, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? StaffId, string ExpectedOutcome,
+    [property: JsonConverter(typeof(BHome.Application.StaffOperations.TaskOffsetConverter))] DateTimeOffset TargetCompletionAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AssignmentMode = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? DirectCostLimit = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Description = null);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record WorkOrderRevoke(int Version, string Reason);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record WorkOrderReassign(int Version, Guid StaffId, string Reason);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -41,6 +46,11 @@ public sealed record PlanDecision(int Version, [Required] bool? Approve, string?
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record WorkOrderAction(int Version, string? Note = null, Guid[]? EvidenceIds = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record WorkOrderRework(int Version, string? Reason = null, string? Description = null, string? ExpectedOutcome = null,
+    [property: JsonConverter(typeof(BHome.Application.StaffOperations.TaskOffsetConverter))] DateTimeOffset TargetCompletionAt = default,
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal? MaxCost = null,
+    string? Note = null, Guid[]? EvidenceIds = null);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record MaintenanceVerification(int Version, [Required] decimal? ActualCost, string Result, string? CostVarianceReason,
     string? AssetCondition, AssetStatus AssetStatus = AssetStatus.Active);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -50,6 +60,11 @@ public sealed record DirectCompletion(int Version, [Required] decimal? ActualCos
 public sealed record EmergencyEntry(int Version, string Note, Guid[] EvidenceIds, decimal? RequestedCost = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record EmergencyCostDecision(int Version, [Required] bool? Approve, string Reason);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record EmergencyResponseSubmission(int Version, string Result, string SafetyStatus,
+    string? RemainingRisk, bool? RepairRequired, Guid[] EvidenceIds);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record EmergencyResponseDecision(int Version, string Decision, string Reason);
 
 // Tenant views never include internal proposal, vendor, amounts, actor IDs or internal event data.
 public sealed record IncidentView(Guid Id, string Code, Guid LocationId, Guid? RoomId, string? CommonArea,
@@ -57,7 +72,11 @@ public sealed record IncidentView(Guid Id, string Code, Guid LocationId, Guid? R
     DateTimeOffset? AcknowledgedAt, string? ResolutionNote, int Version, DateTimeOffset CreatedAt,
     bool? StaffAvailable, bool EscalationEnabled = false, string? LocationName = null,
     string? RoomNumber = null, string? AssetName = null,
-    string? OpenWorkOrderStatus = null, string? AssignedStaffName = null);
+    string? OpenWorkOrderStatus = null, string? AssignedStaffName = null,
+    string? EmergencyResponseStatus = null, string? EmergencyResponseResult = null,
+    string? EmergencySafetyStatus = null, string? EmergencyRemainingRisk = null,
+    bool? EmergencyRepairRequired = null, DateTimeOffset? EmergencyResponseSubmittedAt = null,
+    string? EmergencyResponseDecision = null, string? EmergencyResponseDecisionNote = null);
 public sealed record WorkOrderView(Guid Id, Guid? IncidentId, Guid LocationId, Guid? RoomId, Guid? AssetId,
     Guid AssignedStaffId, string ExpectedOutcome, DateTimeOffset TargetCompletionAt, bool IsOverdue,
     string Status, string? InspectionResult, string? ProposedSolution, int? EstimatedMinutes, decimal? EstimatedCost,
@@ -68,7 +87,7 @@ public sealed record WorkOrderView(Guid Id, Guid? IncidentId, Guid LocationId, G
     bool AssetProposalPending = false, Guid? ProposedAssetId = null, string? ProposedAssetName = null,
     string? ProposedAssetCategory = null, string? ProposedAssetCondition = null,
     string? LocationName = null, string? RoomNumber = null, string? AssetName = null,
-    string? AssignedStaffName = null);
+    string? AssignedStaffName = null, string AssignmentMode = "ProposalRequired", string? ClosureKind = null, decimal? DirectCostLimit = null);
 public sealed record IncidentActivityView(Guid Id, Guid? WorkOrderId, string Action, string Note,
     DateTimeOffset OccurredAt, Guid? ActorId, string? DataJson);
 // Deliberately excludes WorkOrder IDs, Staff identities, internal notes, costs, vendors and evidence.
@@ -88,7 +107,9 @@ public sealed record IncidentCommandResult(Guid? IncidentId, Guid? WorkOrderId =
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ProactiveMaintenance(Guid LocationId, Guid? RoomId, string? CommonArea, Guid? AssetId,
     string Description, string ExpectedOutcome,
-    [property: JsonConverter(typeof(BHome.Application.StaffOperations.TaskOffsetConverter))] DateTimeOffset TargetCompletionAt);
+    [property: JsonConverter(typeof(BHome.Application.StaffOperations.TaskOffsetConverter))] DateTimeOffset TargetCompletionAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AssignmentMode = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? DirectCostLimit = null);
 public sealed record MaintenanceAssignment(Guid? StaffId, bool Available);
 
 // Shared execution context. Proactive work has no IncidentReport entity or persisted placeholder.
@@ -121,11 +142,19 @@ public sealed class IncidentException(int status, string code) : Exception(code)
     public static IncidentException Conflict(string code) => new(409, code);
 }
 
+public sealed record IncidentFileWrite(string Key, byte[] Content, string ContentType);
+
 public interface IIncidentFiles
 {
     string Validate(byte[] content);
     Task PutAsync(Guid locationId, string key, byte[] content, string contentType, CancellationToken token);
+    async Task PutBatchAsync(Guid locationId, IReadOnlyList<IncidentFileWrite> images, CancellationToken token)
+    {
+        foreach (var image in images)
+            await PutAsync(locationId, image.Key, image.Content, image.ContentType, token);
+    }
     Task CopyAsync(string key, Stream output, CancellationToken token);
+    Task EnsureExistsAsync(string key, CancellationToken token) => CopyAsync(key, Stream.Null, token);
 }
 
 public interface IIncidentRepository

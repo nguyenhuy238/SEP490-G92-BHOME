@@ -81,7 +81,7 @@ it('keeps the real contract identity, status, rent and review action visible on 
   expect(within(identity).getByText('Chờ ký')).toBeVisible();
   fireEvent.click(within(table).getByRole('button', { name: 'Chi tiết' }));
   expect(await screen.findByText('Reviewed contract')).toBeVisible();
-  expect(mocks.list).toHaveBeenCalledWith(1, '', '', expect.any(AbortSignal), '', 10);
+  expect(mocks.list).toHaveBeenCalledWith(1, '', '', expect.any(AbortSignal), '', 10, '');
 });
 
 it('paginates ten contracts and resets to the first page when changing kind', async () => {
@@ -94,17 +94,41 @@ it('paginates ten contracts and resets to the first page when changing kind', as
     items: data.items.map((item: Record<string, unknown>) => ({
       ...item,
       representativeName: 'Người đại diện kiểm thử',
+      representativeCitizenNumber: 'SYNTHETIC-ID',
     })),
   });
   mount(<ContractsPage />);
   expect(await screen.findByText('Người đại diện kiểm thử')).toBeVisible();
+  expect(screen.getByText('SYNTHETIC-ID')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: /go to page 2/i }));
   await waitFor(() =>
-    expect(mocks.list).toHaveBeenCalledWith(2, '', '', expect.any(AbortSignal), '', 10),
+    expect(mocks.list).toHaveBeenCalledWith(2, '', '', expect.any(AbortSignal), '', 10, ''),
+  );
+  fireEvent.change(screen.getByRole('textbox', { name: 'Tìm theo tên, số điện thoại hoặc CCCD' }), {
+    target: { value: ' Synthetic ' },
+  });
+  await waitFor(() =>
+    expect(mocks.list).toHaveBeenCalledWith(
+      1,
+      '',
+      '',
+      expect.any(AbortSignal),
+      '',
+      10,
+      'Synthetic',
+    ),
   );
   fireEvent.click(screen.getByRole('tab', { name: 'Giữ chỗ' }));
   await waitFor(() =>
-    expect(mocks.list).toHaveBeenCalledWith(1, '', '', expect.any(AbortSignal), 'Holding', 10),
+    expect(mocks.list).toHaveBeenCalledWith(
+      1,
+      '',
+      '',
+      expect.any(AbortSignal),
+      'Holding',
+      10,
+      'Synthetic',
+    ),
   );
 });
 

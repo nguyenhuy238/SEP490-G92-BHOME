@@ -62,4 +62,22 @@ public sealed class PrivateImageEvidenceTests
             PrivateImageEvidence.CopyVerifiedAsync(storage, "private/test", file.Length, file.Sha256, leaked, default));
         Assert.Equal(0, leaked.Length);
     }
+
+    [Fact]
+    public async Task VerificationWithoutDestinationStillRejectsTamperedOrOversizedEvidence()
+    {
+        var storage = new FakeStorage();
+        var bytes = new byte[] { 1, 2, 3 };
+        var sha = Convert.ToHexString(SHA256.HashData(bytes));
+        storage.Objects["proof"] = bytes;
+        await PrivateImageEvidence.CopyVerifiedAsync(storage, "proof", bytes.Length, sha, Stream.Null, default);
+        storage.Objects["proof"] = [1, 2, 4];
+        await Assert.ThrowsAsync<PrivateImageIntegrityException>(() =>
+            PrivateImageEvidence.CopyVerifiedAsync(storage, "proof", bytes.Length, sha, Stream.Null, default));
+        storage.Objects["proof"] = [1, 2, 3, 4];
+        using var output = new MemoryStream();
+        await Assert.ThrowsAsync<PrivateImageIntegrityException>(() =>
+            PrivateImageEvidence.CopyVerifiedAsync(storage, "proof", bytes.Length, sha, output, default));
+        Assert.Equal(0, output.Length);
+    }
 }

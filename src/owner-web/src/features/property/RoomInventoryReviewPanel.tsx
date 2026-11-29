@@ -70,6 +70,7 @@ const states: Record<
   NotChecked: { label: 'Chưa kiểm kê', color: 'default' },
   PartiallyChecked: { label: 'Kiểm kê chưa đủ', color: 'error' },
   Matched: { label: 'Đã kiểm kê đủ', color: 'success' },
+  OwnerPending: { label: 'Chờ Owner xác nhận', color: 'warning' },
   NeedsReview: { label: 'Cần đối chiếu', color: 'warning' },
   // Compatibility while older snapshots are still served during rollout.
   Checked: { label: 'Đã kiểm kê đủ', color: 'success' },
@@ -97,8 +98,15 @@ const itemChecked = (item: ReviewItem) => item.checked;
 const itemEvidence = (item: ReviewItem): Evidence[] =>
   item.evidence.map((evidence) => ({ ...evidence }));
 const checkedCount = (room: RoomInventoryReviewRow) => room.items.filter(itemChecked).length;
+const needsOwnerConfirmation = (room: RoomInventoryReviewRow) =>
+  room.ownerInventoryConfirmed === false &&
+  ((room.state as string) === 'Matched' || (room.state as string) === 'Checked');
+const effectiveState = (room: RoomInventoryReviewRow) =>
+  needsOwnerConfirmation(room) ? 'OwnerPending' : room.state;
 const isCheckedRoom = (room: RoomInventoryReviewRow) =>
-  (room.state as string) === 'Matched' || (room.state as string) === 'Checked';
+  room.ownerInventoryConfirmed === true ||
+  (!needsOwnerConfirmation(room) &&
+    ((room.state as string) === 'Matched' || (room.state as string) === 'Checked'));
 const isBlocked = (room: RoomInventoryReviewRow) => !!room.blockedReason;
 
 export function RoomInventoryReviewPanel({
@@ -179,7 +187,7 @@ export function RoomInventoryReviewPanel({
   const visible = rooms.filter(
     (room) =>
       room.roomNumber.toLocaleLowerCase('vi').includes(search.trim().toLocaleLowerCase('vi')) &&
-      (filter === 'all' || (room.state as string) === filter),
+      (filter === 'all' || (effectiveState(room) as string) === filter),
   );
 
   const openDialog = (rows: RoomInventoryReviewRow[], scope: ReviewDialog['scope'] = 'room') => {
@@ -499,7 +507,9 @@ export function RoomInventoryReviewPanel({
           <MenuItem value="all">Tất cả phòng</MenuItem>
           {Object.entries(states)
             .filter(([key]) =>
-              ['NotChecked', 'PartiallyChecked', 'Matched', 'NeedsReview'].includes(key),
+              ['NotChecked', 'PartiallyChecked', 'OwnerPending', 'Matched', 'NeedsReview'].includes(
+                key,
+              ),
             )
             .map(([key, state]) => (
               <MenuItem key={key} value={key}>
@@ -557,7 +567,7 @@ export function RoomInventoryReviewPanel({
           </TableHead>
           <TableBody>
             {visible.map((room) => {
-              const state = states[room.state as string] ?? states.NeedsReview;
+              const state = states[effectiveState(room) as string] ?? states.NeedsReview;
               const count = checkedCount(room);
               return (
                 <TableRow key={room.roomId} hover>

@@ -1,11 +1,12 @@
 using BHome.Application.IdentityAccess;
+using BHome.Application.Contracts;
 using BHome.Domain.IdentityAccess;
 
 namespace BHome.Application.Ocr;
 
 // HTTP-independent entry point. Repository queries also scope every lookup and re-read under locks.
 public sealed class CaptureService(ICaptureRepository repository, ICurrentUser user,
-    BHome.Application.PropertyManagement.PropertyService properties)
+    BHome.Application.PropertyManagement.PropertyService properties, IContractRoomInventoryGate inventoryGate)
 {
     private Task<T> Allow<T>(string[] roles, Func<Task<T>> work)
     {
@@ -14,7 +15,13 @@ public sealed class CaptureService(ICaptureRepository repository, ICurrentUser u
     }
     private static readonly string[] Operators = [Roles.Owner, Roles.Staff];
     public Task<IReadOnlyList<NamedResource>> LocationsAsync(CancellationToken t) => Allow(Operators, () => repository.LocationsAsync(t));
-    public Task<IReadOnlyList<NamedResource>> RoomsAsync(Guid id, CancellationToken t) => Allow(Operators, () => repository.RoomsAsync(id, t));
+    public Task<IReadOnlyList<NamedResource>> RoomsAsync(Guid id, CancellationToken t) => Allow<IReadOnlyList<NamedResource>>(Operators, async () =>
+    {
+        var rooms = await repository.RoomsAsync(id, t);
+        if (rooms.Count == 0) return rooms;
+        var confirmed = await inventoryGate.ConfirmedRoomIdsAsync(id, rooms.Select(room => room.Id).ToArray(), t);
+        return rooms.Select(room => room with { OwnerInventoryConfirmed = confirmed.Contains(room.Id) }).ToArray();
+    });
     public Task<IReadOnlyList<NamedResource>> StaffAsync(CancellationToken t) => Allow([Roles.Owner], () => repository.StaffAsync(t));
     public Task<IdResult> CreateStaffAsync(StaffInput x, CancellationToken t) => Allow([Roles.Owner], () => repository.CreateStaffAsync(x, t));
     public Task<IdResult> CreateLocationAsync(LocationInput x, CancellationToken t) => Allow([Roles.Owner], async () =>

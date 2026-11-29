@@ -41,6 +41,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.request.mockImplementation(async (path: string) => {
     if (path === '/api/v1/incidents/incident') return incident;
+    if (path === '/api/v1/work-orders/assignment?locationId=location')
+      return { staffId: 'staff', available: true };
     if (
       path.includes('/history?') ||
       path.startsWith('/api/v1/locations?') ||
@@ -79,7 +81,7 @@ it('renders proactive maintenance with work-owned evidence and no incident reque
   expect(
     mocks.request.mock.calls.some(([path]) => path === '/api/v1/work-orders/proactive/evidence'),
   ).toBe(false);
-  fireEvent.click(screen.getByRole('tab', { name: 'Ảnh' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Tiến độ' }));
   await waitFor(() =>
     expect(
       mocks.request.mock.calls.some(([path]) => path === '/api/v1/work-orders/proactive/evidence'),
@@ -110,10 +112,7 @@ it.each([true, false])(
     // PrivateEvidenceViewer verifies the file signature before allowing inline
     // rendering, so the fixture must contain a real PNG signature rather than
     // arbitrary text labelled as image/png.
-    const blob = new Blob(
-      [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0, 0, 0, 0, 0])],
-      { type: 'image/png' },
-    );
+    const blob = new Blob([new Uint8Array([255, 216, 255, 217])], { type: 'image/jpeg' });
     mocks.request.mockImplementation(async (path: string, init?: RequestInit, type?: string) => {
       if (path === '/api/v1/work-orders/work')
         return {
@@ -127,7 +126,13 @@ it.each([true, false])(
         };
       if (path === '/api/v1/work-orders/work/evidence')
         return [{ id: 'proof', kind: 'Completion', length: 200 }];
-      if (path === '/api/v1/work-orders/work/evidence/proof' && type === 'blob') {
+      if (
+        [
+          '/api/v1/work-orders/work/evidence/proof?variant=thumbnail',
+          '/api/v1/work-orders/work/evidence/proof?variant=preview',
+        ].includes(path) &&
+        type === 'blob'
+      ) {
         if (!allowed) throw { status: 403 };
         return blob;
       }
@@ -135,29 +140,50 @@ it.each([true, false])(
     });
     const view = mount(<WorkOrderDetail id="work" />);
     expect(
-      mocks.request.mock.calls.some(([path]) => path === '/api/v1/work-orders/work/evidence/proof'),
+      mocks.request.mock.calls.some(([path]) =>
+        path.startsWith('/api/v1/work-orders/work/evidence/proof'),
+      ),
     ).toBe(false);
-    // The default overview is lazy. Opening the photos tab fetches evidence
-    // metadata and authenticated thumbnails; the viewer still checks the
-    // image signature when the Owner explicitly chooses a preview.
-    fireEvent.click(await screen.findByRole('tab', { name: 'Ảnh' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Xem ảnh kết quả sửa chữa' }));
-    const dialog = screen.getByRole('dialog', { name: 'Xem ảnh kết quả sửa chữa' });
+    // The default overview is lazy; the timeline loads authenticated,
+    // signature-checked thumbnails and separately requests a larger preview.
+    fireEvent.click(await screen.findByRole('tab', { name: 'Tiến độ' }));
     if (allowed) {
+      await screen.findByRole('img', { name: 'Ảnh kết quả sửa chữa' });
+      fireEvent.click(screen.getByRole('button', { name: 'Xem Ảnh kết quả sửa chữa' }));
+      const dialog = screen.getByRole('dialog', { name: 'Xem Ảnh kết quả sửa chữa' });
       expect(
-        await within(dialog).findByRole('img', { name: 'ảnh kết quả sửa chữa' }),
+        await within(dialog).findByRole('img', { name: 'Ảnh kết quả sửa chữa' }),
       ).toHaveAttribute('src', 'blob:synthetic-work-evidence');
-      expect(createUrl).toHaveBeenCalledWith(expect.objectContaining({ type: 'image/png' }));
+      expect(createUrl).toHaveBeenCalledWith(expect.objectContaining({ type: 'image/jpeg' }));
+      expect(
+        mocks.request.mock.calls.filter(
+          ([path]) => path === '/api/v1/work-orders/work/evidence/proof?variant=thumbnail',
+        ),
+      ).toHaveLength(1);
+      expect(mocks.request).toHaveBeenCalledWith(
+        '/api/v1/work-orders/work/evidence/proof?variant=preview',
+        { signal: expect.any(AbortSignal) },
+        'blob',
+      );
     } else {
-      expect(await within(dialog).findByText('Không tải được chứng từ.')).toBeVisible();
-      expect(within(dialog).queryByRole('img')).toBeNull();
-      expect(within(dialog).queryByRole('img')).toBeNull();
+      expect(await screen.findByText('Không tải được ảnh')).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Xem Ảnh kết quả sửa chữa' })).toBeDisabled();
+      expect(screen.queryByRole('img', { name: 'Ảnh kết quả sửa chữa' })).toBeNull();
+      expect(createUrl).not.toHaveBeenCalled();
+      expect(
+        mocks.request.mock.calls.some(
+          ([path]) => path === '/api/v1/work-orders/work/evidence/proof?variant=preview',
+        ),
+      ).toBe(false);
     }
     expect(mocks.request).toHaveBeenCalledWith(
-      '/api/v1/work-orders/work/evidence/proof',
+      '/api/v1/work-orders/work/evidence/proof?variant=thumbnail',
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
       'blob',
     );
+    expect(
+      mocks.request.mock.calls.some(([path]) => path === '/api/v1/work-orders/work/evidence/proof'),
+    ).toBe(false);
     view.unmount();
     if (allowed) expect(revokeUrl).toHaveBeenCalledWith('blob:synthetic-work-evidence');
   },
@@ -189,10 +215,19 @@ it('posts the reviewed incident version once and preserves fields and retry key 
     return original(path, init);
   });
   mount(<IncidentDetail id="incident" />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Phân loại sự cố' }));
+  const assign = await screen.findByRole('button', { name: 'Giao nhân viên xử lý' });
+  await waitFor(() => expect(assign).toBeEnabled());
+  fireEvent.click(assign);
   const dialog = screen.getByRole('dialog');
-  fireEvent.change(within(dialog).getByLabelText(/Loại sự cố/), { target: { value: 'Plumbing' } });
-  fireEvent.change(within(dialog).getByLabelText(/Nhóm xử lý/), { target: { value: 'Water' } });
+  fireEvent.change(within(dialog).getByLabelText(/Nội dung công việc/), {
+    target: { value: 'Repair leaking pipe' },
+  });
+  fireEvent.change(within(dialog).getByLabelText(/Kết quả cần đạt/), {
+    target: { value: 'Pipe repaired' },
+  });
+  fireEvent.change(within(dialog).getByLabelText(/Hạn hoàn thành/), {
+    target: { value: '2099-01-01T10:00' },
+  });
   fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận' }));
   await within(dialog).findByText(
     'Chưa hoàn thành yêu cầu. Tải lại dữ liệu để kiểm tra trước khi thử lại.',
@@ -202,8 +237,10 @@ it('posts the reviewed incident version once and preserves fields and retry key 
   expect(writes).toHaveLength(2);
   expect(JSON.parse(writes[0][1].body)).toEqual({
     version: 7,
-    type: 'Plumbing',
-    category: 'Water',
+    description: 'Repair leaking pipe',
+    expectedOutcome: 'Pipe repaired',
+    targetCompletionAt: '2099-01-01T03:00:00.000Z',
+    assignmentMode: 'ProposalRequired',
   });
   expect(writes[0][1].headers['Idempotency-Key']).toBe(writes[1][1].headers['Idempotency-Key']);
   expect(screen.queryByRole('button', { name: 'Tiếp nhận khẩn cấp' })).toBeNull();
@@ -219,13 +256,15 @@ it('shows both private evidence actions and never bypasses the authorized incide
     return original(path, init);
   });
   mount(<IncidentDetail id="incident" />);
-  fireEvent.click(await screen.findByRole('tab', { name: 'Ảnh & bằng chứng' }));
+  fireEvent.click(await screen.findByRole('tab', { name: 'Tiến độ' }));
   const label = /Ảnh Owner xử lý trực tiếp/;
   expect(
     await screen.findByRole('button', { name: new RegExp(`Tải xuống ${label.source}`) }),
   ).toBeInTheDocument();
-  fireEvent.click(await screen.findByRole('button', { name: 'Xem ảnh' }));
-  expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  expect(await screen.findByText('Không tải được ảnh')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Xem Ảnh Owner xử lý trực tiếp' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Tải xuống Ảnh Owner xử lý trực tiếp' }));
+  expect(await screen.findByText('Không tải được chứng từ.')).toBeVisible();
   await waitFor(() =>
     expect(mocks.request).toHaveBeenCalledWith(
       '/api/v1/incidents/incident/evidence/proof',
@@ -316,7 +355,10 @@ it('requires a rework reason and posts the reviewed version once', async () => {
         id: 'work',
         incidentId: 'incident',
         locationId: 'location',
+        description: 'Repair pipe',
         expectedOutcome: 'Repair',
+        assignmentMode: 'DirectExecution',
+        directCostLimit: 100000,
         status: 'PendingVerification',
         targetCompletionAt: '2026-11-10T03:00:00Z',
         version: 9,
@@ -329,10 +371,13 @@ it('requires a rework reason and posts the reviewed version once', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Yêu cầu làm lại' }));
   const dialog = screen.getByRole('dialog');
   fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận' }));
-  expect(await within(dialog).findByText('Nhập yêu cầu làm lại.')).toBeInTheDocument();
+  expect(await within(dialog).findByText('Nhập lý do làm lại.')).toBeInTheDocument();
   expect(mocks.request.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
-  fireEvent.change(within(dialog).getByLabelText(/Yêu cầu làm lại/), {
+  fireEvent.change(within(dialog).getByLabelText(/Lý do làm lại/), {
     target: { value: 'Cần bổ sung bằng chứng sửa chữa tổng hợp.' },
+  });
+  fireEvent.change(within(dialog).getByLabelText(/Hạn hoàn thành mới/), {
+    target: { value: '2099-01-01T10:00' },
   });
   fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận' }));
   fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận' }));
@@ -342,13 +387,178 @@ it('requires a rework reason and posts the reviewed version once', async () => {
   const call = mocks.request.mock.calls.find(([, init]) => init?.method === 'POST')!;
   expect(JSON.parse(call[1].body)).toEqual({
     version: 9,
-    note: 'Cần bổ sung bằng chứng sửa chữa tổng hợp.',
+    reason: 'Cần bổ sung bằng chứng sửa chữa tổng hợp.',
+    description: 'Repair pipe',
+    expectedOutcome: 'Repair',
+    targetCompletionAt: '2099-01-01T03:00:00.000Z',
+    maxCost: '100000',
   });
 });
 it('does not display rounded financial values beyond JavaScript exact integers', () => {
   expect(formatIncidentMoney(9007199254740992)).toBe('Cần đối chiếu số tiền trên chứng từ.');
   expect(formatIncidentMoney(null)).toBe('Chưa có');
   expect(formatIncidentMoney(100000)).toMatch(/^100\.000\s₫$/);
+});
+it('groups photos only by exact activity ID, deduplicates them, and keeps null legacy photos separate from other pages', async () => {
+  const original = mocks.request.getMockImplementation()!;
+  const first = {
+    id: 'activity-1',
+    action: 'progress',
+    note: 'Đã kiểm tra đường ống',
+    actorId: 'staff-1',
+    occurredAt: '2026-11-28T10:00:00Z',
+  };
+  const second = {
+    id: 'activity-2',
+    action: 'submit',
+    note: 'Đã gửi nghiệm thu',
+    actorId: 'owner',
+    occurredAt: '2026-11-28T11:00:00Z',
+  };
+  const later = {
+    id: 'activity-later',
+    action: 'blocker',
+    note: 'Vướng mắc trước đó',
+    actorId: null,
+    occurredAt: '2026-11-27T09:00:00Z',
+  };
+  const proof = {
+    id: 'proof-first',
+    activityId: first.id,
+    workOrderId: 'work',
+    kind: 'Inspection',
+    length: 12,
+    contentType: 'image/png',
+  };
+  mocks.request.mockImplementation(async (path: string, init?: RequestInit, type?: string) => {
+    if (path === '/api/v1/work-orders/work')
+      return {
+        id: 'work',
+        incidentId: null,
+        locationId: 'location',
+        assignedStaffId: 'staff-1',
+        assignedStaffName: 'Nhân viên A',
+        status: 'Verified',
+        expectedOutcome: 'Sửa ống nước',
+        targetCompletionAt: '2027-01-01T03:00:00Z',
+        version: 4,
+      };
+    if (path.startsWith('/api/v1/work-orders/work/history?'))
+      return { items: path.includes('page=2&') ? [later] : [second, first], totalCount: 21 };
+    if (path === '/api/v1/work-orders/work/evidence')
+      return [
+        proof,
+        { ...proof },
+        { ...proof, id: 'proof-second', activityId: second.id, kind: 'Completion' },
+        { ...proof, id: 'proof-later', activityId: later.id, kind: 'Before' },
+        { ...proof, id: 'proof-legacy', activityId: null, kind: 'After' },
+      ];
+    if (type === 'blob') throw { status: 403 };
+    return original(path, init);
+  });
+  mount(<WorkOrderDetail id="work" />);
+  await screen.findByRole('heading', { name: 'Sửa ống nước' });
+  expect(
+    mocks.request.mock.calls.some(
+      ([path]) => path.includes('/work/history?') || path.includes('/work/evidence'),
+    ),
+  ).toBe(false);
+  fireEvent.click(screen.getByRole('tab', { name: 'Tiến độ' }));
+  const progress = await screen.findByRole('article', { name: 'Đã cập nhật tiến độ' });
+  const completion = screen.getByRole('article', { name: 'Đã gửi yêu cầu nghiệm thu' });
+  expect(within(progress).getByText(/Nhân viên A/)).toBeVisible();
+  expect(within(progress).getByText(first.note)).toBeVisible();
+  expect(within(completion).getByText(/Owner/)).toBeVisible();
+  expect(await within(progress).findAllByRole('button', { name: 'Xem Ảnh kiểm tra' })).toHaveLength(
+    1,
+  );
+  expect(within(progress).queryByRole('button', { name: 'Xem Ảnh kết quả sửa chữa' })).toBeNull();
+  expect(
+    within(completion).getByRole('button', { name: 'Xem Ảnh kết quả sửa chữa' }),
+  ).toBeVisible();
+  expect(screen.getByText('Ảnh chưa gắn hoạt động')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Xem Ảnh sau sửa chữa' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Xem Ảnh trước sửa chữa' })).toBeNull();
+  expect(mocks.request.mock.calls.some(([path]) => path.endsWith('/proof-later'))).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Trang sau' }));
+  const laterCard = await screen.findByRole('article', { name: 'Đã ghi nhận vướng mắc' });
+  expect(within(laterCard).getByRole('button', { name: 'Xem Ảnh trước sửa chữa' })).toBeVisible();
+  expect(screen.queryByText('Ảnh chưa gắn hoạt động')).toBeNull();
+});
+
+it('rejects an actual cost above the current authorized cap before sending verification', async () => {
+  const original = mocks.request.getMockImplementation()!;
+  mocks.request.mockImplementation(async (path: string, init?: RequestInit) =>
+    path === '/api/v1/work-orders/work'
+      ? {
+          id: 'work',
+          incidentId: null,
+          locationId: 'location',
+          status: 'PendingVerification',
+          assignmentMode: 'DirectExecution',
+          directCostLimit: 100000,
+          description: 'Sửa ống nước',
+          expectedOutcome: 'Ống không rò',
+          targetCompletionAt: '2027-01-01T03:00:00Z',
+          version: 4,
+        }
+      : original(path, init),
+  );
+  mount(<WorkOrderDetail id="work" />);
+  fireEvent.click(await screen.findByRole('button', { name: /Xác minh hoàn tất/ }));
+  const dialog = screen.getByRole('dialog');
+  fireEvent.change(within(dialog).getByLabelText(/Chi phí thực tế/), {
+    target: { value: '100001' },
+  });
+  fireEvent.change(within(dialog).getByLabelText(/Kết quả xác minh/), {
+    target: { value: 'Đã kiểm tra' },
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận' }));
+  expect(
+    await within(dialog).findByText('Chi phí thực tế không được vượt hạn mức chi phí đã duyệt.'),
+  ).toBeVisible();
+  expect(
+    mocks.request.mock.calls.some(
+      ([path, init]) => path.endsWith('/verify') && init?.method === 'POST',
+    ),
+  ).toBe(false);
+});
+it('rejects a proposal verification cost above estimatedCost before sending verification', async () => {
+  const original = mocks.request.getMockImplementation()!;
+  mocks.request.mockImplementation(async (path: string, init?: RequestInit) =>
+    path === '/api/v1/work-orders/work'
+      ? {
+          id: 'work',
+          incidentId: 'incident',
+          locationId: 'location',
+          status: 'PendingVerification',
+          assignmentMode: 'ProposalRequired',
+          estimatedCost: 100000,
+          description: 'Sửa ống nước',
+          expectedOutcome: 'Ống không rò',
+          targetCompletionAt: '2027-01-01T03:00:00Z',
+          version: 4,
+        }
+      : original(path, init),
+  );
+  mount(<WorkOrderDetail id="work" />);
+  fireEvent.click(await screen.findByRole('button', { name: /Xác minh hoàn tất/ }));
+  const dialog = screen.getByRole('dialog');
+  fireEvent.change(within(dialog).getByLabelText(/Chi phí thực tế/), {
+    target: { value: '100001' },
+  });
+  fireEvent.change(within(dialog).getByLabelText(/Kết quả xác minh/), {
+    target: { value: 'Đã kiểm tra' },
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận' }));
+  expect(
+    await within(dialog).findByText('Chi phí thực tế không được vượt hạn mức chi phí đã duyệt.'),
+  ).toBeVisible();
+  expect(
+    mocks.request.mock.calls.some(
+      ([path, init]) => path.endsWith('/verify') && init?.method === 'POST',
+    ),
+  ).toBe(false);
 });
 it('chooses a duplicate reference by code and excludes itself or mismatched Room records', async () => {
   const change = vi.fn();

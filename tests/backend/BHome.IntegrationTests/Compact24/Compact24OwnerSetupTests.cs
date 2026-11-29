@@ -25,8 +25,22 @@ using Microsoft.Extensions.Configuration;
 namespace BHome.IntegrationTests.Compact24;
 
 [Trait("Category", "CompactPostgres")]
-public sealed partial class Compact24OwnerSetupTests(Compact24Fixture fixture) : IClassFixture<Compact24Fixture>
+public sealed partial class Compact24OwnerSetupTests : IClassFixture<Compact24Fixture>
 {
+    private readonly Compact24Fixture fixture;
+    public Compact24OwnerSetupTests(Compact24Fixture fixture)
+    {
+        this.fixture = fixture;
+        fixture.Clock.Change(null, fixture.Clock.Read().Version);
+    }
+    private void BeginNoticePeriod() => fixture.Clock.Change(BusinessDate.AddDays(-30), fixture.Clock.Read().Version);
+    private static async Task RunExpiryJob(IServiceProvider services)
+    {
+        await using var scope = services.CreateAsyncScope();
+        await scope.ServiceProvider.GetServices<IBackgroundJobHandler>().Single(h => h.Name == "contract-expiry")
+            .ExecuteAsync(new(Guid.NewGuid(), "synthetic-personal-expiry", "{}"), default);
+    }
+    private void AdvanceTo(DateOnly date) => fixture.Clock.Change(date, fixture.Clock.Read().Version);
     private async Task<HoldingPreparation> ConfigureHoldingPolicyAsync(HttpClient owner, Guid roomId, string terms)
     {
         using var response = await owner.GetAsync("/api/v1/contracts/holding-settings");
@@ -49,6 +63,7 @@ public sealed partial class Compact24OwnerSetupTests(Compact24Fixture fixture) :
     }
     private sealed record Workspace(User Owner, User Staff, User Tenant, Guid Location, Guid Room);
     private static DateOnly Today => BHome.Application.Billing.BillingAutomationDates.BusinessDate(DateTimeOffset.UtcNow);
+    private DateOnly BusinessDate => fixture.Clock.Read().BusinessDate;
     private async Task<Workspace> Seed()
     {
         await using var scope = fixture.Factory!.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
@@ -69,7 +84,11 @@ public sealed partial class Compact24OwnerSetupTests(Compact24Fixture fixture) :
         db.Add(new StaffLocationAssignment(location.Id, staff.Id, owner.Id, Today.AddYears(-1), Today.AddYears(1)));
         await db.SaveChangesAsync(); return new(owner, staff, tenant, location.Id, room.Id);
     }
-    private WebApplicationFactory<Program> Host(Files? files = null) => fixture.Factory!.WithWebHostBuilder(builder => builder.ConfigureServices(s => s.AddSingleton<IObjectStorage>(files ?? new Files())));
+    private WebApplicationFactory<Program> Host(Files? files = null) => fixture.Factory!.WithWebHostBuilder(builder => builder.ConfigureServices(s =>
+    {
+        s.AddSingleton<TimeProvider>(fixture.Clock);
+        s.AddSingleton<IObjectStorage>(files ?? new Files());
+    }));
     private async Task<HttpClient> Client(User account, WebApplicationFactory<Program>? host = null)
     {
         var client = (host ?? fixture.Factory!).CreateClient();
@@ -587,6 +606,7 @@ public sealed partial class Compact24OwnerSetupTests(Compact24Fixture fixture) :
         }
         async Task<HttpResponseMessage> Post(HttpClient client, string path, object? input = null)
         { client.DefaultRequestHeaders.Remove("Idempotency-Key"); client.DefaultRequestHeaders.Add("Idempotency-Key", Guid.NewGuid().ToString()); return input is null ? await client.PostAsync(path, null) : await client.PostAsJsonAsync(path, input); }
+        await BHome.IntegrationTests.Fixtures.OwnerInventoryTestSetup.ConfirmAsync(owner, w.Location, w.Room);
         var quote = await ConfigureHoldingPolicyAsync(owner, w.Room, "Synthetic Holding terms");
         var input = new HoldingDraftInput(w.Room, w.Owner.Id, w.Tenant.Id, resident, [resident], quote.StartDate, quote.EndDate, quote.ExpiresAt, quote.HoldingDeposit, quote.Terms, 1, quote.SettingsVersion);
         var a = (await Read<ContractId>(await Post(owner, "/api/v1/contracts/holdings", input))).Id;

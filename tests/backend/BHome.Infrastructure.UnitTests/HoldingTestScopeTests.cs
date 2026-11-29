@@ -40,6 +40,24 @@ public sealed class HoldingTestScopeTests
         Assert.False(scope.Allows(location));
     }
 
+    [Theory]
+    [InlineData("Development", "127.0.0.1", "bhome_neon_local_20261115", true)]
+    [InlineData("Development", "postgres.example.invalid", "bhome_neon_local_20261115", false)]
+    [InlineData("Development", "127.0.0.1", "bhome", false)]
+    [InlineData("Staging", "127.0.0.1", "bhome_neon_local_20261115", false)]
+    [InlineData("Production", "127.0.0.1", "bhome_neon_local_20261115", false)]
+    public void LegacyDemoReadOnlyExportNeverWidensSigningScope(string environment, string host, string database, bool allowed)
+    {
+        var location = Guid.NewGuid();
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:Database"] = $"Host={host};Database={database};Username=synthetic"
+        }).Build();
+        var scope = new HoldingTestScope(configuration, new Host(environment), new SePayOptions());
+        Assert.False(scope.Allows(location));
+        Assert.Equal(allowed, scope.AllowsLegacyDemoDocument(location));
+    }
+
     private sealed class Host(string environment) : IHostEnvironment
     {
         public string EnvironmentName { get; set; } = environment;

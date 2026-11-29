@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Diagnostics;
 using BHome.Application.Common;
 using BHome.Application.Ocr;
 using Microsoft.Extensions.Logging;
@@ -30,14 +31,24 @@ public sealed class LocalOcrService : IOcrService, IAutomaticOcrService, IExperi
     public Task<OcrProposal> ExtractAsync(Stream temporaryInput, OcrDocumentKind kind, CancellationToken cancellationToken)
     {
         if (!Enum.IsDefined(kind)) throw new OcrInputException("unsupported_profile");
+        var identity = kind is OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack;
+        var clock = Stopwatch.StartNew();
         return ExecuteAsync(temporaryInput, async (readyEngine, bytes, token) =>
         {
             var text = await readyEngine.RecognizeAsync(bytes, kind, token);
             token.ThrowIfCancellationRequested();
             var proposal = OcrFieldParser.Parse(text, kind);
-            return kind is OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack ? proposal :
+            if (identity)
+                logger.LogInformation("Identity OCR {Side}: {ElapsedMs} ms, {FieldCount} proposed fields, fallback {Fallback}",
+                    kind, clock.ElapsedMilliseconds, proposal.ProposedFields.Count, proposal.IsFallback);
+            return identity ? proposal :
                 proposal with { SourceImageHash = Convert.ToHexString(SHA256.HashData(bytes.Span)) };
-        }, Fallback, cancellationToken);
+        }, code =>
+        {
+            if (identity)
+                logger.LogInformation("Identity OCR {Side}: {ElapsedMs} ms, fallback {Code}", kind, clock.ElapsedMilliseconds, code);
+            return Fallback(code);
+        }, cancellationToken, options.TimeoutFor(kind));
     }
 
     public Task<AutomaticOcrResult> ExtractAutomaticAsync(Stream temporaryInput, CancellationToken token) =>
@@ -65,12 +76,12 @@ public sealed class LocalOcrService : IOcrService, IAutomaticOcrService, IExperi
 
     private async Task<T> ExecuteAsync<T>(Stream temporaryInput,
         Func<IOcrEngine, ReadOnlyMemory<byte>, CancellationToken, Task<T>> extract,
-        Func<string, T> fallback, CancellationToken cancellationToken)
+        Func<string, T> fallback, CancellationToken cancellationToken, int? timeoutMilliseconds = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!options.Enabled) throw new IntegrationUnavailableException("internal OCR");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(options.TimeoutMilliseconds);
+        timeout.CancelAfter(timeoutMilliseconds ?? options.TimeoutMilliseconds);
         var entered = false;
         byte[]? buffer = null;
         try

@@ -284,7 +284,9 @@ function TenantInvoiceList({ intent }: { intent?: 'adjustment' }) {
       {period.data && !hasCurrentInvoice && (
         <Box>
           <Heading title="Chưa có hóa đơn kỳ này" />
-          <Text style={invoiceUi.secondary}>{tenantInvoiceScheduleMessage(period.data)}</Text>
+          <Text variant="titleSmall" style={{ color: colors.primary, fontWeight: '700' }}>
+            {tenantInvoiceScheduleMessage(period.data)}
+          </Text>
         </Box>
       )}
       <View style={invoiceUi.card}>

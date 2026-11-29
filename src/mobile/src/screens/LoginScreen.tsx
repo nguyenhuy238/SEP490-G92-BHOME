@@ -6,7 +6,7 @@ import { router } from 'expo-router';
 import { Image, KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
 import { Button, Icon, Text, TextInput } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Box, Row, ui } from '../components/WorkspaceKit';
+import { Box, ui } from '../components/WorkspaceKit';
 import { useSession } from '../lib/SessionProvider';
 import { checkApiConnection, errorMessage } from '../lib/api';
 import { colors as c } from '../theme/theme';
@@ -154,16 +154,11 @@ export function LoginScreen() {
                 {validation.password}
               </Text>
             )}
-            <Row spread>
-              <Text variant="labelSmall" style={[ui.muted, ui.grow]}>
-                {Platform.OS === 'web'
-                  ? 'Tải lại hoặc đóng trang sẽ kết thúc phiên đăng nhập'
-                  : 'Phiên đăng nhập được lưu bảo mật trên thiết bị'}
-              </Text>
+            <View style={{ alignItems: 'flex-end' }}>
               <Button compact textColor={c.blue} onPress={() => router.push('/forgot-password')}>
                 Quên mật khẩu?
               </Button>
-            </Row>
+            </View>
             {!!(error || restoreError) && (
               <Text accessibilityRole="alert" style={ui.red}>
                 {conciseMessage(error || restoreError || '')}

@@ -4,23 +4,23 @@ import { Redirect } from 'expo-router';
 import { Tabs, type BottomTabBarProps } from 'expo-router/js-tabs';
 import { WorkspaceTabBar } from '../../components/WorkspaceTabBar';
 import { useWorkspace } from '../../features/workspace/WorkspaceProvider';
-import { isWorkspaceScreen, tabs } from '../../features/workspace/navigation';
+import {
+  isWorkspaceScreen,
+  navigatorTabs,
+  tabs,
+  type MobileRole,
+} from '../../features/workspace/navigation';
 import { WorkspaceTabsContext } from '../../features/workspace/WorkspaceTabsContext';
 import { staffColors } from '../../theme/theme';
 
 export function NavigatorTabBar({ state, emitter, navigateToTab, insets }: BottomTabBarProps) {
-  const { role, requestNavigation } = useWorkspace();
+  const { role, go, requestNavigation } = useWorkspace();
   const current = state.routes[state.index];
   if (!role || !current || !isWorkspaceScreen(current.name)) return null;
   return (
     <View
       style={{
-        backgroundColor:
-          role === 'Staff'
-            ? '#ffffff'
-            : role === 'Tenant' && current.name === 'tenant-home'
-              ? '#173654'
-              : staffColors.navy,
+        backgroundColor: role === 'Staff' || role === 'Tenant' ? '#ffffff' : staffColors.navy,
         paddingLeft: insets.left,
         paddingRight: insets.right,
       }}
@@ -30,6 +30,10 @@ export function NavigatorTabBar({ state, emitter, navigateToTab, insets }: Botto
         screen={current.name}
         active={current.name}
         onSelect={(screen) => {
+          if (role === 'Tenant' && screen === 'tenant-room') {
+            go(screen);
+            return;
+          }
           const target = state.routes.find((route) => route.name === screen);
           // Reselecting a tab preserves its scroll and local selection.
           if (!target || target.key === current.key) return;
@@ -61,18 +65,19 @@ export default function WorkspaceTabsLayout() {
         screenOptions={{ headerShown: false, animation: 'none', lazy: true }}
         tabBar={renderWorkspaceTabBar}
       >
-        {tabs[role].map((tab) => (
+        {navigatorTabs(role).map((tab) => (
           <Tabs.Screen key={tab.screen} name={tab.screen} options={{ title: tab.title }} />
         ))}
         <Tabs.Protected guard={false}>
           {Array.from(
             new Set(
-              Object.values(tabs)
+              (Object.keys(tabs) as MobileRole[])
+                .map(navigatorTabs)
                 .flat()
                 .map((tab) => tab.screen),
             ),
           )
-            .filter((screen) => !tabs[role].some((tab) => tab.screen === screen))
+            .filter((screen) => !navigatorTabs(role).some((tab) => tab.screen === screen))
             .map((screen) => (
               <Tabs.Screen key={screen} name={screen} />
             ))}

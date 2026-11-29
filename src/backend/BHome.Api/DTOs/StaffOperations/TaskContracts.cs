@@ -62,7 +62,8 @@ public sealed record TaskView(Guid Id, Guid LocationId, string Kind, string Titl
     Guid? CurrentResponsibleStaffUserId, Guid? RecordedStaffUserId, bool ResponsibilityAvailable,
     string? Result, int Version, Guid? VerifiedByUserId, DateTimeOffset? VerifiedAt,
     DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TaskTargetView? Target = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TaskTargetView? Target = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? ReinspectionRequestedAt = null);
 public sealed record TaskHistoryView(Guid Id, Guid ActorId, string Action, string Note, string ChangesJson,
     Guid? ResponsibleStaffUserId, DateTimeOffset OccurredAt, bool WasOverdue, int TaskVersion);
 public sealed record TaskActorView(Guid UserId, string DisplayName);
@@ -72,7 +73,7 @@ public sealed record TaskNotificationView(Guid Id, Guid TaskId, string Event, Da
 public sealed record TaskResponsibility(Guid AssignmentId, Guid StaffUserId);
 public sealed record TaskLocation(Guid Id, bool IsActive);
 public sealed record TaskIncidentTarget(Guid Id, Guid LocationId, Guid? RoomId, Guid? AssetId,
-    Guid ReporterId, bool IsValidReport);
+    Guid ReporterId, bool IsValidReport, bool IsResolved = false);
 
 public sealed class OperationalTaskException(int status, string code) : Exception(code)
 {
@@ -94,6 +95,7 @@ public interface ITaskEvidenceFiles
     string Validate(byte[] content, int maximumBytes);
     Task PutAsync(Guid taskId, string key, byte[] content, string contentType, CancellationToken t);
     Task CopyAsync(string key, Stream output, CancellationToken t);
+    Task EnsureExistsAsync(string key, CancellationToken t) => CopyAsync(key, Stream.Null, t);
 }
 
 public interface IOperationalTaskRepository

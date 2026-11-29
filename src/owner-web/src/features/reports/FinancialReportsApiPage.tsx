@@ -9,6 +9,7 @@ import {
   Button,
   Collapse,
   LinearProgress,
+  MenuItem,
   Paper,
   Stack,
   Typography,
@@ -30,20 +31,20 @@ import { OptionPicker } from '../../components/common/OptionPicker';
 import { FinancialAmountChart } from './FinancialAmountChart';
 import { FinancialTrendChart } from './FinancialTrendChart';
 import { useFinanceApi } from '../expenses/useFinanceApi';
-import { downloadFinance, reportCsv } from '../../services/financeExport';
+import { downloadFinance, reportCsv, reportVietnameseCsv } from '../../services/financeExport';
 import { formatInstant } from '../../../../../packages/client-core/src/localization';
 import { financeMonthPeriod } from '../finance/monthPeriods';
 import { useFinanceSearch } from '../finance/financeScope';
 import { ManagementFinanceSummary } from './ManagementFinanceSummary';
 import { BusinessFinanceOverview } from './BusinessFinanceOverview';
 import { managementMoney } from '../finance/managementMoney';
-import { compareDecimal } from '../finance/compareDecimal';
 import { ExpenseSourceDetails } from './ExpenseSourceDetails';
 import { DepreciationSourceDetails } from './DepreciationSourceDetails';
 import { LocationPerformanceTable } from './LocationPerformanceTable';
 import { FinanceLedgerDetails } from './FinanceLedgerDetails';
 import { sourceLabels } from './financeSourceLabels';
 import { BankReceiptSourceDetails, BankRefundSourceDetails } from './BankReceiptSourceDetails';
+import { ReportVisualOverview } from './ReportVisualOverview';
 
 export function FinancialReportsApiPage() {
   const api = useFinanceApi();
@@ -67,6 +68,7 @@ export function FinancialReportsApiPage() {
   const [expenseDetailsOpen, setExpenseDetailsOpen] = useState(false);
   const [categoryDetails, setCategoryDetails] = useState<string | null>(null);
   const [ledgerKind, setLedgerKind] = useState<FinanceSourceKind | null>(null);
+  const [detailLocationId, setDetailLocationId] = useState('');
   const locations = useQuery({
     queryKey: ['finance-locations', session?.userId],
     queryFn: ({ signal }) => api.locations(signal),
@@ -95,6 +97,7 @@ export function FinancialReportsApiPage() {
     setExpenseDetailsOpen(false);
     setCategoryDetails(null);
     setLedgerKind(null);
+    setDetailLocationId('');
     setReportScope(
       [
         locationValue
@@ -114,6 +117,23 @@ export function FinancialReportsApiPage() {
     });
   }
   const value = report.data;
+  const loadedFilter = value?.filter ?? filter;
+  const loadedScope = !loadedFilter?.locationId
+    ? 'Toàn chuỗi'
+    : loadedFilter.roomId &&
+        loadedFilter.locationId === filter?.locationId &&
+        loadedFilter.roomId === filter?.roomId
+      ? reportScope
+      : [
+          locations.data?.find((item) => item.id === loadedFilter.locationId)?.label ??
+            value?.locations.find((item) => item.locationId === loadedFilter.locationId)
+              ?.locationName ??
+            'Cơ sở đã chọn',
+          loadedFilter.roomId ? 'Phòng đã chọn' : '',
+        ]
+          .filter(Boolean)
+          .join(' · ');
+  const detailLocation = value?.locations.find((l) => l.locationId === detailLocationId);
   const cashCapital = value?.total.management?.cashCapital;
   const filtersChanged =
     filter !== null &&
@@ -139,10 +159,7 @@ export function FinancialReportsApiPage() {
   };
   return (
     <>
-      <PageHeader
-        title="Báo cáo kinh doanh"
-        subtitle="Thu bao nhiêu, chi bao nhiêu, lợi nhuận còn lại bao nhiêu."
-      />
+      <PageHeader title="Báo cáo kinh doanh" />
       <Paper variant="outlined" sx={{ p: 1.5, mb: 1.5 }}>
         <ValidatedForm
           onSubmit={(e) => {
@@ -184,6 +201,23 @@ export function FinancialReportsApiPage() {
               }}
             >
               Tháng này
+            </Button>
+            <Button
+              size="small"
+              variant={
+                from === financeMonthPeriod(-6).from && to === financeMonthPeriod(-1).to
+                  ? 'contained'
+                  : 'outlined'
+              }
+              onClick={() => {
+                const start = financeMonthPeriod(-6).from;
+                const end = financeMonthPeriod(-1).to;
+                setFrom(start);
+                setTo(end);
+                loadReport(start, end);
+              }}
+            >
+              6 tháng gần nhất
             </Button>
             <Box sx={{ width: { xs: '100%', sm: 220 } }}>
               <OptionPicker
@@ -256,28 +290,29 @@ export function FinancialReportsApiPage() {
               />
             </Stack>
           </Collapse>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }} aria-live="polite">
-            Bộ lọc đang chọn: {displayContractDate(from)} – {displayContractDate(to)} ·{' '}
-            {location
-              ? (locations.data?.find((item) => item.id === location)?.label ?? location)
-              : 'Toàn chuỗi'}
-            {room && ` · ${rooms.data?.find((item) => item.id === room)?.label ?? room}`}
-            {filtersChanged
-              ? ' · Chưa áp dụng'
-              : report.isError
-                ? ' · Tải thất bại'
-                : report.isPending || report.isFetching
-                  ? ' · Đang tải'
-                  : value
-                    ? ' · Đã tải'
-                    : ' · Chưa có kết quả'}
-          </Typography>
+          {(!value || filtersChanged || report.isError || report.isFetching) && (
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }} aria-live="polite">
+              Bộ lọc đang chọn: {displayContractDate(from)} – {displayContractDate(to)} ·{' '}
+              {location
+                ? (locations.data?.find((item) => item.id === location)?.label ?? location)
+                : 'Toàn chuỗi'}
+              {room && ` · ${rooms.data?.find((item) => item.id === room)?.label ?? room}`}
+              {filtersChanged
+                ? ' · Chưa áp dụng'
+                : report.isError
+                  ? ' · Tải thất bại'
+                  : report.isPending || report.isFetching
+                    ? ' · Đang tải'
+                    : value
+                      ? ' · Đã tải'
+                      : ' · Chưa có kết quả'}
+            </Typography>
+          )}
         </ValidatedForm>
       </Paper>
       {filtersChanged && (
         <Alert severity="warning" sx={{ mb: 2 }}>
-          Bộ lọc đã thay đổi. Nhấn <strong>Xem báo cáo</strong> để cập nhật; số liệu đang hiển thị
-          vẫn thuộc kỳ trước đó.
+          Đang xem kỳ cũ. Nhấn <strong>Xem báo cáo</strong> để áp dụng bộ lọc.
         </Alert>
       )}
       {(locations.isPending || report.isFetching) && <LinearProgress />}
@@ -305,28 +340,48 @@ export function FinancialReportsApiPage() {
             direction={{ xs: 'column', sm: 'row' }}
             useFlexGap
             spacing={1}
-            sx={{ justifyContent: 'space-between', alignItems: { sm: 'center' } }}
+            sx={{
+              justifyContent: 'space-between',
+              alignItems: { sm: 'center' },
+              px: 1.5,
+              py: 1,
+              bgcolor: 'background.paper',
+              border: 1,
+              borderColor: 'divider',
+              borderRadius: 2,
+            }}
           >
-            <Box sx={{ minWidth: 0 }}>
+            <Stack
+              direction="row"
+              useFlexGap
+              sx={{ minWidth: 0, alignItems: 'center', flexWrap: 'wrap', gap: 1.5 }}
+            >
               <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                Kỳ báo cáo đã tải: {filter && displayContractDate(filter.from)} –{' '}
-                {filter && displayContractDate(filter.to)}
+                Kỳ báo cáo đã tải: {loadedFilter && displayContractDate(loadedFilter.from)} –{' '}
+                {loadedFilter && displayContractDate(loadedFilter.to)}
               </Typography>
-              <Typography variant="body2">
-                Phạm vi:{' '}
-                {filter?.locationId && !filter.roomId
-                  ? (locations.data?.find((item) => item.id === filter.locationId)?.label ??
-                    reportScope)
-                  : reportScope}
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                sx={{
+                  px: 1,
+                  py: 0.5,
+                  bgcolor: 'action.hover',
+                  borderRadius: 1,
+                  overflowWrap: 'anywhere',
+                }}
+              >
+                Phạm vi: {loadedScope}
               </Typography>
-            </Box>
+            </Stack>
             <Button
               size="small"
+              variant="outlined"
               sx={{ flexShrink: 0 }}
               onClick={() =>
                 downloadFinance(
-                  reportCsv(value),
-                  'bao-cao-kinh-doanh.csv',
+                  reportVietnameseCsv(value, loadedScope),
+                  'bao-cao-kinh-doanh-tieng-viet.csv',
                   'text/csv;charset=utf-8',
                 )
               }
@@ -335,7 +390,7 @@ export function FinancialReportsApiPage() {
             </Button>
           </Stack>
           {value.total.management ? (
-            <BusinessFinanceOverview totals={value.total} />
+            <BusinessFinanceOverview totals={value.total} comparison={value.comparison} />
           ) : (
             <KPIGrid
               items={[
@@ -358,13 +413,7 @@ export function FinancialReportsApiPage() {
               ]}
             />
           )}
-          {value.comparison && (
-            <Typography variant="body2">
-              {compareDecimal(value.comparison.operatingExpenses.change, '0') === 0
-                ? 'Chi phí vận hành không đổi so với kỳ trước.'
-                : `Chi phí vận hành ${compareDecimal(value.comparison.operatingExpenses.change, '0') > 0 ? 'tăng' : 'giảm'} ${managementMoney(value.comparison.operatingExpenses.change.replace(/^-/, ''))} so với kỳ trước.`}
-            </Typography>
-          )}
+          {value.total.management && <ReportVisualOverview report={value} />}
           <Accordion variant="outlined" disableGutters>
             <AccordionSummary expandIcon={<ChevronDown size={18} />}>
               <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
@@ -377,6 +426,19 @@ export function FinancialReportsApiPage() {
                   Cập nhật:{' '}
                   {value.snapshotAt ? formatInstant(value.snapshotAt) : 'Chưa có thời điểm'}
                 </Typography>
+                <Button
+                  size="small"
+                  sx={{ alignSelf: 'flex-start' }}
+                  onClick={() =>
+                    downloadFinance(
+                      reportCsv(value),
+                      'bao-cao-kinh-doanh.csv',
+                      'text/csv;charset=utf-8',
+                    )
+                  }
+                >
+                  Tải CSV đối chiếu kỹ thuật
+                </Button>
                 {value.total.management ? (
                   <Accordion
                     variant="outlined"
@@ -478,22 +540,24 @@ export function FinancialReportsApiPage() {
                     )}
                   </Paper>
                 )}
-                <Accordion variant="outlined" disableGutters>
-                  <AccordionSummary expandIcon={<ChevronDown size={18} />}>
-                    <Typography variant="subtitle1" sx={{ fontWeight: 750 }}>
-                      Biểu đồ các khoản thu chi
-                    </Typography>
-                  </AccordionSummary>
-                  <AccordionDetails>
-                    <FinancialTrendChart
-                      points={value.trend}
-                      unavailableReason={value.trendUnavailableReason}
-                    />
-                    <Box sx={{ mt: 2 }}>
-                      <FinancialAmountChart totals={value.total} />
-                    </Box>
-                  </AccordionDetails>
-                </Accordion>
+                {!value.total.management && (
+                  <Accordion variant="outlined" disableGutters>
+                    <AccordionSummary expandIcon={<ChevronDown size={18} />}>
+                      <Typography variant="subtitle1" sx={{ fontWeight: 750 }}>
+                        Biểu đồ các khoản thu chi
+                      </Typography>
+                    </AccordionSummary>
+                    <AccordionDetails>
+                      <FinancialTrendChart
+                        points={value.trend}
+                        unavailableReason={value.trendUnavailableReason}
+                      />
+                      <Box sx={{ mt: 2 }}>
+                        <FinancialAmountChart totals={value.total} />
+                      </Box>
+                    </AccordionDetails>
+                  </Accordion>
+                )}
                 <Accordion
                   variant="outlined"
                   disableGutters
@@ -818,22 +882,41 @@ export function FinancialReportsApiPage() {
                         nếu đã chọn một phòng hoặc cơ sở, thử bỏ lựa chọn đó và nhấn Xem báo cáo.
                       </Alert>
                     )}
-                    {value.locations.map((l) => (
+                    {value.locations.length > 0 && (
+                      <TextField
+                        select
+                        size="small"
+                        label="Cơ sở cần xem chi tiết"
+                        value={detailLocationId}
+                        onChange={(e) => setDetailLocationId(e.target.value)}
+                      >
+                        <MenuItem value="">Chọn cơ sở</MenuItem>
+                        {value.locations.map((l) => (
+                          <MenuItem value={l.locationId} key={l.locationId}>
+                            {l.locationName}
+                          </MenuItem>
+                        ))}
+                      </TextField>
+                    )}
+                    {detailLocation && (
                       <Paper
-                        key={l.locationId}
+                        key={detailLocation.locationId}
                         variant="outlined"
                         sx={{ p: 1.5, minWidth: 0, overflowWrap: 'anywhere' }}
                       >
                         <Typography variant="h2" component="h2" sx={{ mb: 1 }}>
-                          {l.locationName}
+                          {detailLocation.locationName}
                         </Typography>
-                        <Totals value={l.totals} />
-                        {l.totals.management && (
-                          <ManagementFinanceSummary value={l.totals.management} compact />
+                        <Totals value={detailLocation.totals} />
+                        {detailLocation.totals.management && (
+                          <ManagementFinanceSummary
+                            value={detailLocation.totals.management}
+                            compact
+                          />
                         )}
-                        <SettlementSources value={l.settlementSources} />
+                        <SettlementSources value={detailLocation.settlementSources} />
                       </Paper>
-                    ))}
+                    )}
                   </AccordionDetails>
                 </Accordion>
                 <Typography variant="caption">

@@ -89,7 +89,7 @@ vi.mock('expo-clipboard', () => ({
 vi.mock('react-native', () => ({
   AppState: { currentState: 'active', addEventListener: () => ({ remove: () => {} }) },
   StyleSheet: { create: (styles: unknown) => styles },
-  Platform: { OS: 'ios' },
+  Platform: { OS: 'web' },
   View: ({
     children,
     accessibilityLabel,
@@ -489,18 +489,22 @@ describe('Tenant Invoice, VietQR Payment & Notification Flow', () => {
     setApi(fetcher);
     render(<TenantMeterHistoryScreen />);
 
-    expect(await screen.findAllByText('Ngày đo: 01/11/2026 · Kỳ 2026-11')).toHaveLength(2);
-    expect(screen.getByText('Chỉ số trước: 1.000')).toBeTruthy();
-    expect(screen.getByText('Đã xác nhận: 1.120')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Tháng 11/2026' }));
+    expect(screen.getByText('1.000 kWh')).toBeTruthy();
+    expect(screen.getByText('1.120 kWh')).toBeTruthy();
     expect(screen.getByText('Tiêu thụ: 120 kWh')).toBeTruthy();
-    expect(screen.getByText('Chỉ số trước: 50')).toBeTruthy();
-    expect(screen.getByText('Đã xác nhận: 58')).toBeTruthy();
+    expect(screen.getByText('50 m³')).toBeTruthy();
+    expect(screen.getByText('58 m³')).toBeTruthy();
     expect(screen.getByText('Tiêu thụ: 8 m³')).toBeTruthy();
-    expect(screen.getByText('Chỉ số trước: Chưa có')).toBeTruthy();
-    expect(screen.getByText('Tiêu thụ: Chỉ số mốc')).toBeTruthy();
-
-    fireEvent.click(screen.getByText('Xem hóa đơn và thanh toán'));
-    expect(mocks.go).toHaveBeenCalledWith('billing-history');
+    expect(screen.queryByText('Chỉ số khởi tạo: 1.000 kWh')).toBeNull();
+    expect(screen.getAllByText('Chỉ số đầu kỳ')).toHaveLength(2);
+    expect(screen.getAllByText('Chỉ số cuối kỳ')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Khởi tạo chỉ số công tơ' }));
+    expect(screen.getByText('Chỉ số khởi tạo: 1.000 kWh')).toBeTruthy();
+    expect(screen.queryByText('Chỉ số đầu kỳ')).toBeNull();
+    expect(screen.queryByText('Chỉ số cuối kỳ')).toBeNull();
+    expect(screen.queryByText('Xem hóa đơn và thanh toán')).toBeNull();
   });
 
   it('Test 3: renders Draft Invoice with full charge breakdown (Rent, Electricity, Water, ServiceFee, Other) and hides VietQR payment', async () => {
@@ -584,7 +588,7 @@ describe('Tenant Invoice, VietQR Payment & Notification Flow', () => {
     const fetcher = vi.fn<Transport>().mockImplementation(async (url) => {
       const path = String(url);
       if (path.endsWith(`/invoices/${invoiceId}`)) return json(baseInvoice);
-      if (path.endsWith(`/tenant/meter-readings/${readingId}/evidence`))
+      if (path.endsWith(`/tenant/meter-readings/${readingId}/evidence?variant=preview`))
         return new Response(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), {
           status: 200,
           headers: { 'Content-Type': 'image/png' },
@@ -592,7 +596,8 @@ describe('Tenant Invoice, VietQR Payment & Notification Flow', () => {
       throw new Error(`Unexpected endpoint ${path}`);
     });
     setApi(fetcher);
-    render(<TenantInvoicesScreen />);
+    const revoke = vi.spyOn(URL, 'revokeObjectURL');
+    const view = render(<TenantInvoicesScreen />);
 
     await screen.findByText('Bản nháp');
     expect(
@@ -600,13 +605,22 @@ describe('Tenant Invoice, VietQR Payment & Notification Flow', () => {
     ).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Tiền điện sinh hoạt, xem chi tiết' }));
     fireEvent.click(screen.getByRole('button', { name: 'Xem ảnh công tơ đã xác nhận' }));
-    expect(await screen.findByAltText('Ảnh công tơ đã xác nhận')).toBeTruthy();
+    const uri = (await screen.findByAltText('Ảnh công tơ đã xác nhận')).getAttribute('src');
+    expect(uri).toMatch(/^blob:/);
     expect(
       fetcher.mock.calls.filter(([url]) => String(url).includes('/tenant/meter-readings/')).length,
     ).toBe(1);
     expect(fetcher.mock.calls.some(([url]) => String(url).includes('/capture/readings/'))).toBe(
       false,
     );
+    const evidenceRequest = fetcher.mock.calls.find(([url]) =>
+      String(url).includes('/tenant/meter-readings/'),
+    )!;
+    expect(String(evidenceRequest[0])).toContain('/evidence?variant=preview');
+    expect(new Headers(evidenceRequest[1]?.headers).get('Authorization')).toMatch(/^Bearer /);
+    view.unmount();
+    expect(revoke).toHaveBeenCalledWith(uri);
+    revoke.mockRestore();
   });
 
   it('Test 4: renders Final Invoice with payable/paid/outstanding amounts, real VietQR image, and bank transfer copy actions', async () => {

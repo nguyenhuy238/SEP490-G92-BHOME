@@ -248,6 +248,9 @@ public sealed partial class OperationalTaskService(IOperationalTaskRepository re
             if (IsMoveOutTask(task) && action is not ("start" or "progress" or "blockers" or "coordinate") ||
                 task.ContractId is not null && action is "submit" or "verify" or "cancel")
                 throw OperationalTaskException.Conflict("contract_handover_workflow_required");
+            if (IsMoveOutTask(task) && action == "start" && (Today < task.ReadingDate ||
+                handovers is not null && !await handovers.CanStartMoveOutTaskAsync(task.ContractId!.Value, t)))
+                throw OperationalTaskException.Conflict("move_out_inspection_not_due_or_room_still_occupied");
             if (action == "assign")
             {
                 if (task.MeterStatus is MeterTaskStatus.Completed or MeterTaskStatus.Cancelled) throw OperationalTaskException.Conflict("task_closed");
@@ -264,7 +267,7 @@ public sealed partial class OperationalTaskService(IOperationalTaskRepository re
                 foreach (var image in evidence.Where(x => ids.Contains(x.Id)))
                 {
                     // Private object availability is revalidated before recording completion evidence.
-                    await files.CopyAsync(image.ObjectKey, Stream.Null, t);
+                    await files.EnsureExistsAsync(image.ObjectKey, t);
                     image.SubmissionId = key;
                 }
                 task.Result = input.Note!.Trim();
@@ -274,7 +277,7 @@ public sealed partial class OperationalTaskService(IOperationalTaskRepository re
             {
                 var latest = evidence.Where(x => x.SubmissionId != null).ToArray();
                 if (latest.Length == 0) throw OperationalTaskException.Conflict("completion_evidence_required");
-                foreach (var image in latest) await files.CopyAsync(image.ObjectKey, Stream.Null, t);
+                foreach (var image in latest) await files.EnsureExistsAsync(image.ObjectKey, t);
             }
             var wasOverdue = task.IsOverdue(Now);
             try { task.ApplyAction(action, Now, Actor); }
@@ -355,7 +358,7 @@ public sealed partial class OperationalTaskService(IOperationalTaskRepository re
                         throw OperationalTaskException.Invalid("invalid_task_evidence");
                     foreach (var image in evidence.Where(x => ids.Contains(x.Id)))
                     {
-                        await files.CopyAsync(image.ObjectKey, Stream.Null, t);
+                        await files.EnsureExistsAsync(image.ObjectKey, t);
                         image.SubmissionId = key;
                     }
                     repository.Track(task);
@@ -506,9 +509,14 @@ public sealed partial class OperationalTaskService(IOperationalTaskRepository re
     }
     public async Task<string> CopyEvidenceAsync(Guid id, Guid evidenceId, Stream output, CancellationToken t)
     {
+        var source = await EvidenceSourceAsync(id, evidenceId, t);
+        await source.CopyAsync(output, t); return source.ContentType;
+    }
+    public async Task<BHome.Application.Storage.AuthorizedImageSource> EvidenceSourceAsync(Guid id, Guid evidenceId, CancellationToken t)
+    {
         await GetAsync(id, t);
         var evidence = (await repository.EvidenceAsync(id, t)).SingleOrDefault(x => x.Id == evidenceId) ?? throw OperationalTaskException.Missing();
-        await files.CopyAsync(evidence.ObjectKey, output, t); return evidence.ContentType;
+        return new(evidence.ObjectKey, evidence.ContentType, (output, token) => files.CopyAsync(evidence.ObjectKey, output, token));
     }
     public Task<TaskPage<TaskNotificationView>> NotificationsAsync(int page, int size, CancellationToken t)
     {

@@ -1,3 +1,4 @@
+import { usePrivatePhoto } from '../lib/usePrivatePhoto';
 import { useFeedbackState } from '../lib/useFeedbackState';
 import { EquipmentInspectionPanel } from '../features/workspace/EquipmentInspectionPanel';
 import { showSuccess } from '../lib/toast';
@@ -94,6 +95,7 @@ function OwnerTaskList({ approvals }: { approvals: boolean }) {
         }}
       />
       <Checkbox.Item
+        mode="android"
         label="Chỉ công việc quá hạn"
         status={overdueOnly ? 'checked' : 'unchecked'}
         onPress={() => {
@@ -317,6 +319,7 @@ function TaskDetail({ id }: { id: string }) {
               <PrivateTaskImage taskId={id} evidence={file} number={index + 1} />
               {role === 'Staff' && actions.includes('submit') && (
                 <Checkbox.Item
+                  mode="android"
                   label={`Dùng ảnh ${index + 1} cho lần gửi này`}
                   status={selected.includes(file.id) ? 'checked' : 'unchecked'}
                   disabled={busy}
@@ -464,11 +467,21 @@ function PrivateTaskImage({
   number: number;
 }) {
   const { api } = useSession();
-  const [uri, setUri] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useFeedbackState();
-  const abort = useRef<AbortController | null>(null);
-  React.useEffect(() => () => abort.current?.abort(), []);
+  const [opened, setOpened] = useState(false);
+  const path =
+    '/api/v1/operational-tasks/' +
+    guid(taskId) +
+    '/evidence/' +
+    guid(evidence.id) +
+    '?variant=preview';
+  const {
+    uri,
+    loading: busy,
+    error: failure,
+  } = usePrivatePhoto(api, opened ? path : null, (signal) =>
+    api!.request<Uint8Array>(path, { signal }, 'bytes'),
+  );
+  const error = failure ? errorMessage(failure) : '';
   return (
     <>
       <Text>
@@ -482,35 +495,8 @@ function PrivateTaskImage({
           resizeMode="contain"
         />
       )}
-      <Action
-        secondary
-        disabled={busy}
-        onPress={async () => {
-          if (!api || busy) return;
-          setBusy(true);
-          setError('');
-          const controller = new AbortController();
-          abort.current = controller;
-          try {
-            const bytes = await api.request<Uint8Array<ArrayBuffer>>(
-              `/api/v1/operational-tasks/${guid(taskId)}/evidence/${guid(evidence.id)}`,
-              { signal: controller.signal },
-              'bytes',
-            );
-            // Inline data is held only in component memory; no public object URL or disk cache.
-            let binary = '';
-            for (let i = 0; i < bytes.length; i += 8192)
-              binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-            if (!controller.signal.aborted)
-              setUri(`data:${evidence.contentType};base64,${btoa(binary)}`);
-          } catch (e) {
-            if (!controller.signal.aborted) setError(errorMessage(e));
-          } finally {
-            if (!controller.signal.aborted) setBusy(false);
-          }
-        }}
-      >
-        Xem ảnh {number}
+      <Action secondary disabled={busy} onPress={() => setOpened(!opened)}>
+        {opened ? 'Ẩn' : 'Xem'} ảnh {number}
       </Action>
       {!!error && <Text style={ui.red}>{error}</Text>}
     </>
@@ -635,6 +621,7 @@ export function TaskWorkForm({
           disabled={busy}
         />
         <Checkbox.Item
+          mode="android"
           label="Bắt buộc ảnh kết quả"
           status={required ? 'checked' : 'unchecked'}
           disabled={busy}

@@ -6,6 +6,20 @@ namespace BHome.Application.UnitTests.Ocr;
 
 public sealed class OcrParserTests
 {
+    [Theory]
+    [InlineData("7")]
+    [InlineData("1")]
+    [InlineData("|")]
+    public void BlurredBilingualSeparatorCannotTurnAnEmptyAddressLabelIntoAValue(string separator)
+    {
+        var label = $"Nơi thường trú {separator} Place of residence:";
+        var empty = OcrFieldParser.Parse(new([new(label, .99f)], "synthetic", []), OcrDocumentKind.IdentityFront);
+        Assert.True(empty.IsFallback);
+        Assert.False(empty.ProposedFields.ContainsKey("residentialAddress"));
+        var populated = OcrFieldParser.Parse(new([new(label + " 7 Thôn Mẫu", .99f)], "synthetic", []), OcrDocumentKind.IdentityFront);
+        Assert.Equal("7 Thôn Mẫu", populated.ProposedFields["residentialAddress"]);
+    }
+
     [Fact]
     public void ChipCardDateCanBeSeparatedFromItsLabelByBilingualWhitespace()
     {
@@ -86,13 +100,14 @@ public sealed class OcrParserTests
     }
 
     [Fact]
-    public void PartialTextWithoutIdentityFieldsDoesNotClaimPartialIdentityData()
+    public void PartialTextWithoutIdentityFieldsReportsTimeoutNotUnsupportedLayout()
     {
         var result = OcrFieldParser.Parse(new([new("BACKGROUND TEST TEXT", .99f)], "synthetic", ["ocr_partial"]), OcrDocumentKind.IdentityFront);
         Assert.True(result.IsFallback);
         Assert.Empty(result.ProposedFields);
         Assert.DoesNotContain("ocr_partial", result.Warnings);
-        Assert.Contains("unsupported_or_unreadable_layout", result.Warnings);
+        Assert.Contains("ocr_timeout", result.Warnings);
+        Assert.DoesNotContain("unsupported_or_unreadable_layout", result.Warnings);
     }
 
     [Fact]

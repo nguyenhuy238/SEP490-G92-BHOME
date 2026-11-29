@@ -4,6 +4,7 @@ import { IdentityRetentionPanel } from './IdentityRetentionPanel';
 import { TenantAccountStatus, type ResidentAccount } from './TenantAccountStatus';
 import {
   Button,
+  Box,
   Dialog,
   DialogActions,
   DialogContent,
@@ -13,7 +14,15 @@ import {
   Stack,
   Typography,
   Alert,
+  Divider,
+  Accordion,
+  AccordionDetails,
+  AccordionSummary,
+  Drawer,
+  IconButton,
+  useMediaQuery,
 } from '@mui/material';
+import { ChevronDown, Plus, RefreshCw, X } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router';
 import {
   PageHeader,
@@ -28,14 +37,35 @@ import {
   useOwnerAction,
   useOwnerQuery,
   type OwnerPage,
+  type OwnerLocation,
 } from '../../hooks/useOwnerWorkspace';
 import { formatInstant } from '../../../../../packages/client-core/src/localization';
+import { displayContractDate } from '../../../../../packages/client-core/src/contracts';
+interface Tenancy {
+  contractId: string;
+  status: string;
+  role: string;
+  residenceFrom: string;
+  residenceTo: string | null;
+  contractKind?: string | null;
+  actualResidenceFrom?: string | null;
+  actualMoveOutDate?: string | null;
+  roomId?: string | null;
+  roomNumber?: string | null;
+  locationId?: string | null;
+  locationName?: string | null;
+}
 interface Resident {
   id: string;
   locationId: string | null;
   roomId: string | null;
   roomNumber: string;
   displayLabel: string;
+  accountName?: string | null;
+  accountIsActive?: boolean | null;
+  locationName?: string | null;
+  relevantTenancy?: Tenancy | null;
+  residenceStatus?: string | null;
   residentType: string;
   verificationStatus: string;
   confirmedAt: string | null;
@@ -44,15 +74,103 @@ interface Resident {
   contactPhone: string | null;
   account?: ResidentAccount | null;
   version: string;
-  tenancies: {
-    contractId: string;
-    status: string;
-    role: string;
-    residenceFrom: string;
-    residenceTo: string | null;
-  }[];
+  tenancies: Tenancy[];
+}
+const residentRole = (value: string) =>
+  value === 'Representative' ? 'Đại diện' : value === 'CoOccupant' ? 'Người ở cùng' : value;
+const verificationLabel = (value: string) =>
+  ({ Verified: 'Đã xác minh', Rejected: 'Đã từ chối', Pending: 'Chờ xác minh' })[value] ??
+  'Chưa xác định';
+const accountLabel = (resident: Resident) => {
+  if (!resident.tenantUserId) return 'Chưa liên kết';
+  const active = resident.accountIsActive ?? resident.account?.isActive;
+  return active === true ? 'Đang hoạt động' : active === false ? 'Ngừng hoạt động' : 'Đã liên kết';
+};
+const tenancyRoomLabel = (tenancy: Tenancy) =>
+  [tenancy.roomNumber, tenancy.locationName].filter(Boolean).join(' · ');
+const tenancyStatus: Record<string, string> = {
+  Draft: 'Bản nháp',
+  PendingSigning: 'Chờ ký',
+  PendingActivation: 'Chờ kích hoạt',
+  Active: 'Đang hiệu lực',
+  Expired: 'Đã hết hạn',
+  Terminated: 'Đã kết thúc',
+  Superseded: 'Đã thay thế',
+  Cancelled: 'Đã hủy',
+  Converted: 'Đã chuyển sang hợp đồng thuê',
+  Applied: 'Đã áp dụng',
+};
+const residenceLabels: Record<string, string> = {
+  NoContract: 'Chưa có hợp đồng',
+  NotApplicable: 'Không áp dụng',
+  MovedOut: 'Đã rời phòng',
+  Residing: 'Đang lưu trú',
+  NotConfirmed: 'Chưa xác nhận vào ở',
+};
+const kindLabels: Record<string, string> = {
+  MAIN: 'Thuê chính thức',
+  RENEWAL: 'Gia hạn',
+  HOLDING: 'Giữ chỗ',
+  ADDENDUM: 'Phụ lục',
+};
+function ResidentName({ resident }: { resident: Resident }) {
+  const name = resident.accountName?.trim();
+  return (
+    <Stack spacing={0.25}>
+      <Typography variant="body2" sx={{ fontWeight: 650 }}>
+        {name || resident.displayLabel || 'Chưa có tên hồ sơ'}
+      </Typography>
+      {name && resident.displayLabel && name !== resident.displayLabel && (
+        <Typography variant="caption" color="text.secondary">
+          {resident.displayLabel}
+        </Typography>
+      )}
+    </Stack>
+  );
+}
+function ResidenceSummary({ resident }: { resident: Resident }) {
+  const tenancy = resident.relevantTenancy;
+  return (
+    <Stack spacing={0.5} sx={{ alignItems: 'flex-start' }}>
+      <StatusChip label={residenceLabels[resident.residenceStatus ?? ''] ?? 'Chưa xác định'} />
+      {tenancy && (
+        <Typography variant="caption" color="text.secondary">
+          {kindLabels[tenancy.contractKind ?? ''] ?? 'Hợp đồng'} ·{' '}
+          {tenancyStatus[tenancy.status] ?? 'Chưa xác định'}
+        </Typography>
+      )}
+      {tenancy?.roomId && tenancy.roomId !== resident.roomId && tenancyRoomLabel(tenancy) && (
+        <Typography variant="caption" color="text.secondary">
+          Phòng hợp đồng: {tenancyRoomLabel(tenancy)}
+        </Typography>
+      )}
+    </Stack>
+  );
+}
+
+function ResidentRoom({ resident }: { resident: Resident }) {
+  const location = useOwnerQuery<OwnerLocation>(
+    ['resident-location', resident.locationId],
+    `/api/v1/locations/${resident.locationId}`,
+    !!resident.locationId && resident.locationName === undefined,
+  );
+  return (
+    <Stack spacing={0.25}>
+      <Typography variant="body2" sx={{ fontWeight: 600 }}>
+        {resident.roomId ? resident.roomNumber || 'Chưa có số phòng' : 'Không có phòng hiện tại'}
+      </Typography>
+      {resident.locationId && (
+        <Typography variant="caption" color="text.secondary">
+          {resident.locationName ||
+            location.data?.name ||
+            (location.isFetching ? 'Đang tải cơ sở…' : 'Chưa tải được tên cơ sở')}
+        </Typography>
+      )}
+    </Stack>
+  );
 }
 export function TenantsApiPage() {
+  const compact = useMediaQuery('(max-width:599px)');
   const [params] = useSearchParams();
   const [location, setLocation] = useState(''),
     [room, setRoom] = useState(''),
@@ -78,56 +196,103 @@ export function TenantsApiPage() {
       <PageHeader
         title="Khách thuê và người ở"
         actions={
-          <Button onClick={() => setCreate(true)} variant="contained">
+          <Button
+            onClick={() => setCreate(true)}
+            variant="contained"
+            startIcon={<Plus size={18} />}
+          >
             Thêm người ở
           </Button>
         }
       />
-      <FilterToolbar>
-        <OwnerLocationPicker
-          value={location}
-          change={(v) => {
-            setLocation(v);
-            setRoom('');
-            setPage(1);
-          }}
-        />
-        <OwnerRoomPicker
-          key={location}
-          location={location}
-          value={room}
-          change={(v) => {
-            setRoom(v);
-            setPage(1);
-          }}
-        />
-        <TextField
-          label="Tìm tên hiển thị"
-          value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            setPage(1);
-          }}
-        />
-        <TextField
-          select
-          label="Xác minh định danh"
-          value={status}
-          onChange={(e) => {
-            setStatus(e.target.value);
-            setPage(1);
+      <Paper variant="outlined" sx={{ p: 2 }}>
+        <Stack spacing={1.5}>
+          <FilterToolbar>
+            <OwnerLocationPicker
+              value={location}
+              change={(v) => {
+                setLocation(v);
+                setRoom('');
+                setPage(1);
+              }}
+            />
+            <OwnerRoomPicker
+              key={location}
+              location={location}
+              value={room}
+              change={(v) => {
+                setRoom(v);
+                setPage(1);
+              }}
+            />
+            <TextField
+              size="small"
+              label="Tìm tên hoặc phòng"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+            />
+            <TextField
+              size="small"
+              select
+              label="Xác minh định danh"
+              value={status}
+              onChange={(e) => {
+                setStatus(e.target.value);
+                setPage(1);
+              }}
+            >
+              <MenuItem value="">Tất cả</MenuItem>
+              <MenuItem value="0">Chờ xác minh</MenuItem>
+              <MenuItem value="1">Đã xác minh</MenuItem>
+              <MenuItem value="2">Đã từ chối</MenuItem>
+            </TextField>
+            <Button
+              disabled={list.isFetching}
+              onClick={() => void list.refetch()}
+              startIcon={<RefreshCw size={16} />}
+            >
+              Tải lại
+            </Button>
+            {(location || room || search || status) && (
+              <Button
+                onClick={() => {
+                  setLocation('');
+                  setRoom('');
+                  setSearch('');
+                  setStatus('');
+                  setPage(1);
+                }}
+              >
+                Xóa bộ lọc
+              </Button>
+            )}
+          </FilterToolbar>
+        </Stack>
+      </Paper>
+      <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
+        <Stack
+          direction="row"
+          sx={{
+            p: 2,
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 1,
+            flexWrap: 'wrap',
           }}
         >
-          <MenuItem value="">Tất cả</MenuItem>
-          <MenuItem value="0">Chờ xác minh</MenuItem>
-          <MenuItem value="1">Đã xác minh</MenuItem>
-          <MenuItem value="2">Đã từ chối</MenuItem>
-        </TextField>
-        <Button disabled={list.isFetching} onClick={() => void list.refetch()}>
-          Tải lại
-        </Button>
-      </FilterToolbar>
-      <Paper>
+          <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+            Danh sách người ở
+          </Typography>
+          {list.data && !list.error && (
+            <Typography variant="body2" color="text.secondary">
+              {list.data.totalCount.toLocaleString('vi-VN')} hồ sơ
+            </Typography>
+          )}
+        </Stack>
+        <Divider />
         <OwnerTable
           loading={list.isFetching}
           error={list.error}
@@ -136,40 +301,61 @@ export function TenantsApiPage() {
           rows={list.data?.items ?? []}
           id={(x) => x.id}
           select={(x) => setId(x.id)}
-          columns={[
-            { label: 'Người ở', render: (x) => x.displayLabel },
-            { label: 'Phòng', render: (x) => x.roomNumber },
-            {
-              label: 'Vai trò',
-              render: (x) => (x.residentType === 'Representative' ? 'Đại diện' : 'Người ở cùng'),
-            },
-            {
-              label: 'Xác minh',
-              render: (x) => (
-                <StatusChip
-                  label={
-                    x.verificationStatus === 'Verified'
-                      ? 'Đã xác minh'
-                      : x.verificationStatus === 'Rejected'
-                        ? 'Đã từ chối'
-                        : 'Chờ xác minh'
-                  }
-                />
-              ),
-            },
-            {
-              label: 'Liên hệ tài khoản',
-              render: (x) => `${x.contactEmail ?? 'Chưa liên kết'} ${x.contactPhone ?? ''}`,
-            },
-          ]}
+          compactAction
+          columns={
+            compact
+              ? [
+                  {
+                    label: 'Người ở',
+                    render: (x) => (
+                      <Stack spacing={0.75} sx={{ minWidth: 0 }}>
+                        <ResidentName resident={x} />
+                        <ResidentRoom resident={x} />
+                        <ResidenceSummary resident={x} />
+                        <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', gap: 0.5 }}>
+                          <StatusChip label={residentRole(x.residentType)} />
+                          <StatusChip label={verificationLabel(x.verificationStatus)} />
+                          <StatusChip label={accountLabel(x)} />
+                        </Stack>
+                      </Stack>
+                    ),
+                  },
+                ]
+              : [
+                  {
+                    label: 'Người ở',
+                    render: (x) => <ResidentName resident={x} />,
+                  },
+                  { label: 'Phòng / cơ sở', render: (x) => <ResidentRoom resident={x} /> },
+                  {
+                    label: 'Vai trò',
+                    render: (x) => residentRole(x.residentType),
+                  },
+                  {
+                    label: 'Lưu trú / hợp đồng',
+                    render: (x) => <ResidenceSummary resident={x} />,
+                  },
+                  {
+                    label: 'Xác minh',
+                    render: (x) => <StatusChip label={verificationLabel(x.verificationStatus)} />,
+                  },
+                  {
+                    label: 'Tài khoản',
+                    render: (x) => <StatusChip label={accountLabel(x)} />,
+                  },
+                ]
+          }
         />
+        <Divider />
+        <Box sx={{ p: 1 }}>
+          <OwnerPagination
+            page={page}
+            total={list.data?.totalCount ?? 0}
+            change={setPage}
+            busy={list.isFetching}
+          />
+        </Box>
       </Paper>
-      <OwnerPagination
-        page={page}
-        total={list.data?.totalCount ?? 0}
-        change={setPage}
-        busy={list.isFetching}
-      />
       {id && <ResidentDetail key={id} id={id} close={() => setId('')} />}
       {create && (
         <CreateResident
@@ -228,8 +414,36 @@ function ResidentDetail({ id, close }: { id: string; close: () => void }) {
     }
   }
   return (
-    <Paper sx={{ p: 2 }}>
-      <Stack spacing={2}>
+    <Drawer
+      anchor="right"
+      open
+      onClose={action.busy ? undefined : close}
+      slotProps={{
+        paper: {
+          role: 'dialog',
+          'aria-labelledby': 'resident-detail-title',
+          sx: { width: { xs: '100%', sm: 540 }, maxWidth: '100%', overflowX: 'hidden' },
+        },
+      }}
+    >
+      <Stack
+        direction="row"
+        sx={{
+          p: 2,
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          borderBottom: 1,
+          borderColor: 'divider',
+        }}
+      >
+        <Typography component="h2" variant="h6" id="resident-detail-title">
+          Hồ sơ khách thuê
+        </Typography>
+        <IconButton aria-label="Đóng chi tiết" disabled={action.busy} onClick={close}>
+          <X size={22} />
+        </IconButton>
+      </Stack>
+      <Stack spacing={2} sx={{ p: 2, minWidth: 0, overflowWrap: 'anywhere' }}>
         <OwnerFeedback
           busy={q.isFetching || action.busy}
           error={action.error || q.error || accounts.error || house.error}
@@ -237,109 +451,223 @@ function ResidentDetail({ id, close }: { id: string; close: () => void }) {
         />
         {r && (
           <>
-            <Typography variant="h6">
-              {r.displayLabel} · {r.roomId ? 'Phòng ' + r.roomNumber : 'Đã rời phòng'}
-            </Typography>
-            <Typography>
-              Tài khoản: {r.tenantUserId ?? 'Chưa liên kết'} · {r.contactEmail} · {r.contactPhone}
-            </Typography>
-            <TenantAccountStatus account={r.account} />
-            <Button disabled={q.isFetching} onClick={() => void q.refetch()}>
-              Tải lại trạng thái tài khoản
-            </Button>
-            <Typography>
-              Xác minh: {r.verificationStatus} {r.confirmedAt && formatInstant(r.confirmedAt)}
-            </Typography>
-            <Alert severity="info">
-              Staff xác minh định danh trên Mobile. Màn hình này không hiển thị CCCD và không lưu
-              ảnh CCCD. Sửa dữ liệu định danh đã xác minh cần quy trình được phê duyệt.
-            </Alert>
-            <TextField
-              label="Tên hiển thị hồ sơ"
-              value={label ?? r.displayLabel}
-              onChange={(e) => setLabel(e.target.value)}
-              slotProps={{ htmlInput: { maxLength: 150 } }}
-            />
-            <TextField
-              label="Lý do chỉnh sửa"
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              slotProps={{ htmlInput: { maxLength: 500 } }}
-            />
-            <Button
-              disabled={
-                action.busy || q.isFetching || !reason.trim() || !(label ?? r.displayLabel).trim()
-              }
-              onClick={() => setOp('label')}
-            >
-              Lưu tên hiển thị
-            </Button>
-            <TextField
-              select
-              label="Tài khoản Tenant hiện hữu"
-              value={account}
-              onChange={(e) => setAccount(e.target.value)}
-            >
-              <MenuItem value="">Chọn tài khoản</MenuItem>
-              {accounts.data?.map((x) => (
-                <MenuItem key={x.id} value={x.id}>
-                  {x.label}
-                </MenuItem>
-              ))}
-            </TextField>
-            <Button
-              disabled={action.busy || !account || r.verificationStatus !== 'Verified'}
-              onClick={() => setOp('link')}
-            >
-              Liên kết tài khoản đã chọn
-            </Button>
-            <TextField
-              type="email"
-              label="Email nhận lời mời"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-            <Button
-              disabled={
-                action.busy ||
-                !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
-                !r.tenancies.some((x) => x.status === 'Active')
-              }
-              onClick={() => setOp('invite')}
-            >
-              Gửi lời mời Tenant
-            </Button>
-            <Typography variant="caption">
-              Tài khoản được cấp cho người ở có email Owner đã duyệt khi kích hoạt Main Contract.
-              Lời mời yêu cầu Main Contract đang hoạt động và kênh email đã cấu hình.
-            </Typography>
-            <Typography variant="subtitle1">Người ở cùng phòng</Typography>
-            {house.data?.items.map((p) => (
-              <Typography key={p.id}>
-                {p.displayLabel} ·{' '}
-                {p.residentType === 'Representative' ? 'Đại diện' : 'Người ở cùng'}
+            <Paper variant="outlined" sx={{ p: 2 }}>
+              <Stack spacing={1}>
+                <ResidentName resident={r} />
+                <ResidentRoom resident={r} />
+                <ResidenceSummary resident={r} />
+                <Stack direction="row" useFlexGap sx={{ gap: 0.75, flexWrap: 'wrap' }}>
+                  <StatusChip label={residentRole(r.residentType)} />
+                  <StatusChip label={verificationLabel(r.verificationStatus)} />
+                  <StatusChip label={accountLabel(r)} />
+                </Stack>
+                <Typography variant="caption" color="text.secondary">
+                  Xác minh{' '}
+                  {r.confirmedAt ? formatInstant(r.confirmedAt) : 'chưa có thời điểm xác nhận'}
+                </Typography>
+              </Stack>
+            </Paper>
+            <Paper variant="outlined" sx={{ p: 1.5 }}>
+              <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1 }}>
+                Hợp đồng & thời gian lưu trú
               </Typography>
-            ))}
-            {house.data && house.data.totalCount > house.data.items.length && (
-              <Alert severity="info">
-                Phòng có thêm người ở. Dùng bộ lọc phòng và phân trang ở danh sách để xem đầy đủ.
-              </Alert>
-            )}
+              {r.tenancies.length === 0 && (
+                <Typography variant="body2" color="text.secondary">
+                  Chưa có hợp đồng liên kết.
+                </Typography>
+              )}
+              <Stack spacing={1}>
+                {r.tenancies.map((x) => (
+                  <Box
+                    key={x.contractId}
+                    sx={{ p: 1.25, borderRadius: 1, bgcolor: 'action.hover' }}
+                  >
+                    <Stack
+                      direction="row"
+                      useFlexGap
+                      sx={{
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 1,
+                      }}
+                    >
+                      <Typography variant="body2" sx={{ fontWeight: 650 }}>
+                        {kindLabels[x.contractKind ?? ''] ?? 'Hợp đồng'} · {residentRole(x.role)}
+                      </Typography>
+                      <StatusChip label={tenancyStatus[x.status] ?? 'Chưa xác định'} />
+                    </Stack>
+                    {tenancyRoomLabel(x) && (
+                      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                        {tenancyRoomLabel(x)}
+                      </Typography>
+                    )}
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      sx={{ display: 'block', my: 0.75 }}
+                    >
+                      Dự kiến: {displayContractDate(x.residenceFrom)} –{' '}
+                      {x.residenceTo ? displayContractDate(x.residenceTo) : 'Chưa kết thúc'}
+                    </Typography>
+                    {(x.actualResidenceFrom || x.actualMoveOutDate) && (
+                      <Typography variant="caption" sx={{ display: 'block' }}>
+                        Vào ở:{' '}
+                        {x.actualResidenceFrom
+                          ? displayContractDate(x.actualResidenceFrom)
+                          : 'Chưa xác định'}
+                        {x.actualMoveOutDate &&
+                          ` · Rời phòng: ${displayContractDate(x.actualMoveOutDate)}`}
+                      </Typography>
+                    )}
+                    <Button
+                      size="small"
+                      component={Link}
+                      to={`/contracts?contractId=${x.contractId}`}
+                    >
+                      Xem hợp đồng
+                    </Button>
+                  </Box>
+                ))}
+              </Stack>
+            </Paper>
+            <Accordion variant="outlined" disableGutters>
+              <AccordionSummary expandIcon={<ChevronDown size={18} />}>
+                <Typography variant="subtitle2">Chỉnh sửa tên hồ sơ</Typography>
+              </AccordionSummary>
+              <AccordionDetails>
+                <Stack spacing={1.5}>
+                  <TextField
+                    label="Tên hiển thị hồ sơ"
+                    value={label ?? r.displayLabel}
+                    onChange={(e) => setLabel(e.target.value)}
+                    slotProps={{ htmlInput: { maxLength: 150 } }}
+                  />
+                  <TextField
+                    label="Lý do chỉnh sửa"
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                    slotProps={{ htmlInput: { maxLength: 500 } }}
+                  />
+                  <Button
+                    disabled={
+                      action.busy ||
+                      q.isFetching ||
+                      !reason.trim() ||
+                      !(label ?? r.displayLabel).trim()
+                    }
+                    onClick={() => setOp('label')}
+                  >
+                    Lưu tên hiển thị
+                  </Button>
+                </Stack>
+              </AccordionDetails>
+            </Accordion>
+            <Accordion variant="outlined" disableGutters>
+              <AccordionSummary expandIcon={<ChevronDown size={18} />}>
+                <Typography variant="subtitle2">Quản lý tài khoản & liên hệ</Typography>
+              </AccordionSummary>
+              <AccordionDetails>
+                <Stack spacing={1.5}>
+                  {r.contactEmail && (
+                    <Typography variant="body2">Email liên hệ: {r.contactEmail}</Typography>
+                  )}
+                  {r.contactPhone && (
+                    <Typography variant="body2">Điện thoại: {r.contactPhone}</Typography>
+                  )}
+                  <TenantAccountStatus account={r.account} />
+                  <Button disabled={q.isFetching} onClick={() => void q.refetch()}>
+                    Tải lại trạng thái tài khoản
+                  </Button>
+                  <TextField
+                    select
+                    label="Tài khoản Tenant hiện hữu"
+                    value={account}
+                    onChange={(e) => setAccount(e.target.value)}
+                  >
+                    <MenuItem value="">Chọn tài khoản</MenuItem>
+                    {accounts.data?.map((x) => (
+                      <MenuItem key={x.id} value={x.id}>
+                        {x.label}
+                      </MenuItem>
+                    ))}
+                  </TextField>
+                  <Button
+                    disabled={action.busy || !account || r.verificationStatus !== 'Verified'}
+                    onClick={() => setOp('link')}
+                  >
+                    Liên kết tài khoản đã chọn
+                  </Button>
+                  <TextField
+                    type="email"
+                    label="Email nhận lời mời"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                  <Button
+                    disabled={
+                      action.busy ||
+                      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+                      !r.tenancies.some((x) => x.status === 'Active')
+                    }
+                    onClick={() => setOp('invite')}
+                  >
+                    Gửi lời mời Tenant
+                  </Button>
+                  <Typography variant="caption">
+                    Cần hợp đồng hiệu lực và email đã cấu hình.
+                  </Typography>
+                </Stack>
+              </AccordionDetails>
+            </Accordion>
+            <Accordion variant="outlined" disableGutters>
+              <AccordionSummary expandIcon={<ChevronDown size={18} />}>
+                <Typography variant="subtitle2">Hồ sơ cùng phòng</Typography>
+              </AccordionSummary>
+              <AccordionDetails>
+                {!r.roomId && (
+                  <Typography variant="body2" color="text.secondary">
+                    Chưa liên kết phòng hiện tại.
+                  </Typography>
+                )}
+                {house.data?.items
+                  .filter((p) => p.id !== r.id)
+                  .map((p) => (
+                    <Stack
+                      direction="row"
+                      key={p.id}
+                      sx={{
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 1,
+                        py: 0.75,
+                      }}
+                    >
+                      <Box sx={{ minWidth: 0 }}>
+                        <ResidentName resident={p} />
+                        <Typography variant="caption" color="text.secondary">
+                          {residentRole(p.residentType)}
+                        </Typography>
+                      </Box>
+                      <ResidenceSummary resident={p} />
+                    </Stack>
+                  ))}
+                {house.data && house.data.totalCount <= 1 && (
+                  <Typography variant="body2" color="text.secondary">
+                    Chưa có hồ sơ khác cùng phòng.
+                  </Typography>
+                )}
+                {house.data && house.data.totalCount > house.data.items.length && (
+                  <Alert severity="info">Xem thêm qua bộ lọc phòng.</Alert>
+                )}
+              </AccordionDetails>
+            </Accordion>
+            <Typography variant="caption" color="text.secondary">
+              Xác minh qua Mobile · Không hiển thị CCCD.
+            </Typography>
             <IdentityRetentionPanel residentId={r.id} />
-            <Typography variant="subtitle1">Hợp đồng / vai trò người ở</Typography>
-            {r.tenancies.map((x) => (
-              <Button
-                key={x.contractId}
-                component={Link}
-                to={`/contracts?contractId=${x.contractId}`}
-              >
-                {x.role === 'Representative' ? 'Đại diện' : 'Người ở cùng'} · {x.status} ·{' '}
-                {x.residenceFrom} – {x.residenceTo ?? 'Chưa kết thúc'}
-              </Button>
-            ))}
           </>
         )}
-        <Button onClick={close}>Đóng chi tiết</Button>
         <ConfirmDialog
           open={!!op}
           title="Xác nhận cập nhật hồ sơ người ở"
@@ -351,7 +679,7 @@ function ResidentDetail({ id, close }: { id: string; close: () => void }) {
           Máy chủ sẽ kiểm tra quyền, liên kết và phiên bản hiện tại.
         </ConfirmDialog>
       </Stack>
-    </Paper>
+    </Drawer>
   );
 }
 function CreateResident({

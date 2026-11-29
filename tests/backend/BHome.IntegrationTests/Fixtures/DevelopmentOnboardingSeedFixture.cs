@@ -29,7 +29,7 @@ public sealed record DevelopmentOnboardingSeedResult(Guid ContractId, Guid RoomI
 // The explicitly approved demo shortcut does not change the normal contract workflow.
 public sealed class DevelopmentOnboardingSeedService(
     BHomePersistenceContext db, ICurrentUser actor, UserManager<User> users,
-    IIdentityProtection identities, IContractRepository contracts, IPropertyLifecycleChecks lifecycle,
+    IIdentityProtection identities, IContractRepository contracts, IContractHandoverRepository handovers, IPropertyLifecycleChecks lifecycle,
     RoomInventoryReviewService inventory, TimeProvider clock,
     IHostEnvironment environment, IConfiguration configuration)
 {
@@ -216,6 +216,8 @@ public sealed class DevelopmentOnboardingSeedService(
                 CreatedAt = now
             });
             contracts.Audit(ownerId, "DevelopmentContractFixtureCreated", contract.Id, now);
+            await contracts.FlushAsync(t);
+            await handovers.EnsureMoveInTaskAsync(contract, ownerId, now, t);
             return new DevelopmentOnboardingSeedResult(contract.Id, room.Id, room.RoomNumber, room.Location.Name,
                 emailAddress, tenantPassword, nameLabel);
         }, t);

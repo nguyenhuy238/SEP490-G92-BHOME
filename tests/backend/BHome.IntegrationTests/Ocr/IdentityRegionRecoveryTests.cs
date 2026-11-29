@@ -8,6 +8,15 @@ namespace BHome.IntegrationTests.Ocr;
 public sealed class IdentityRegionRecoveryTests
 {
     [Fact]
+    public void EmptyPageCannotStartContrastRecoveryButPartialPageCan()
+    {
+        var empty = new OcrProposal(new Dictionary<string, string>(), "synthetic") { IsFallback = true };
+        Assert.False(IdentityFieldRegions.CanRecover(empty));
+        var partial = new OcrProposal(new Dictionary<string, string> { ["dateOfIssue"] = "2023-06-14" }, "synthetic");
+        Assert.True(IdentityFieldRegions.CanRecover(partial));
+    }
+
+    [Fact]
     public void LocalQrDecoderReadsSyntheticUtf8WithoutNetworkOrFileWrites()
     {
         using var code = QRCodeGenerator.GenerateQrCode("000000001234||NGƯỜI THỬ NGHIỆM|12032001|Nam|Xã Giả Lập|14062023", QRCodeGenerator.ECCLevel.Q);

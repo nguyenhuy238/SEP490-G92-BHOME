@@ -120,6 +120,40 @@ it('does not expose the retired quick contract generator', async () => {
   expect(mocks.request).toHaveBeenCalledTimes(1);
 });
 
+it('drags the floating clock within the viewport without opening it and still opens on click', async () => {
+  mocks.request.mockResolvedValue({ ...clock, canChange: true });
+  mount();
+  await screen.findByText('Workspace content');
+  const toggle = screen.getByRole('button', { name: 'Mở Demo Clock' });
+  const floating = toggle.parentElement!.parentElement!;
+  vi.spyOn(floating, 'getBoundingClientRect').mockReturnValue({
+    x: 700,
+    y: 700,
+    left: 700,
+    top: 700,
+    right: 1000,
+    bottom: 744,
+    width: 300,
+    height: 44,
+    toJSON: () => ({}),
+  });
+  const pointer = (type: string, x: number, y: number) => {
+    const event = new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y });
+    Object.defineProperty(event, 'pointerId', { value: 1 });
+    fireEvent(toggle, event);
+  };
+  pointer('pointerdown', 850, 720);
+  pointer('pointermove', 650, 520);
+  pointer('pointerup', 650, 520);
+  fireEvent.click(toggle, { detail: 1 });
+  expect(getComputedStyle(floating).right).toBe(window.innerWidth - 1000 + 200 + 'px');
+  expect(getComputedStyle(floating).bottom).toBe(window.innerHeight - 744 + 200 + 'px');
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  pointer('pointerdown', 650, 520);
+  pointer('pointerup', 650, 520);
+  fireEvent.click(toggle, { detail: 1 });
+  expect(screen.getByRole('region', { name: 'Điều khiển Demo Clock' })).toBeInTheDocument();
+});
 it('displays the real and business times and applies an exact time without an automation switch', async () => {
   const original = {
     ...clock,

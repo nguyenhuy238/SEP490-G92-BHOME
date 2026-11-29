@@ -95,9 +95,14 @@ internal sealed class PostgresOperationalTaskRepository(BHomePersistenceContext 
             .Select(x => new TaskTargetOption(x.Id, x.Name, x.RoomId, x.CommonArea)).ToArrayAsync(t);
         return new(items, page, pageSize, total);
     }
+    private IQueryable<OperationalTask> EligibleMoveInTasks(IQueryable<OperationalTask> rows) => rows.Where(task =>
+        task.ContractId == null || task.MeterStatus == MeterTaskStatus.Completed || task.MeterStatus == MeterTaskStatus.Cancelled ||
+        !(task.Kind == OperationalTaskKind.MoveInInventory || task.Kind == OperationalTaskKind.AdHoc && task.TaskTitle.StartsWith("Bàn giao vào phòng")) ||
+        db.Set<Contract>().Any(c => c.Id == task.ContractId && c.Status == ContractStatus.Active));
+
     public Task<OperationalTask?> FindAsync(Guid id, CancellationToken t) => db is Compact24DbContext compact
         ? NativeOperationalTaskPersistence.FindAsync(compact, id, t)
-        : db.Set<OperationalTask>().AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, t);
+        : EligibleMoveInTasks(db.Set<OperationalTask>().AsNoTracking()).SingleOrDefaultAsync(x => x.Id == id, t);
     public async Task<MeterTaskStatus?> MoveInMainTaskStatusAsync(Guid contractId, CancellationToken t) =>
         db is Compact24DbContext compact
         ? (await NativeOperationalTaskPersistence.Roots(compact).Where(x => x.TaskType == "GENERAL" && x.ContractId == contractId && x.Title != null && x.Title.StartsWith("Bàn giao vào phòng")).ToArrayAsync(t))
@@ -131,11 +136,12 @@ internal sealed class PostgresOperationalTaskRepository(BHomePersistenceContext 
         db is Compact24DbContext compact
         ? await compact.Set<IncidentReport>().AsNoTracking().Where(x => ids.Contains(x.Id))
             .Select(x => new TaskIncidentTarget(x.Id, x.LocationId, x.RoomId, x.AssetId, x.ReporterUserId,
-                x.Status == IncidentStatus.Submitted || x.Status == IncidentStatus.InProgress || x.Status == IncidentStatus.Resolved)).ToArrayAsync(t)
+                x.Status == IncidentStatus.Submitted || x.Status == IncidentStatus.InProgress || x.Status == IncidentStatus.Resolved,
+                x.Status == IncidentStatus.Resolved)).ToArrayAsync(t)
         : await db.Set<IncidentReport>().AsNoTracking().Where(x => ids.Contains(x.Id))
             .Select(x => new TaskIncidentTarget(x.Id, x.LocationId, x.RoomId, x.AssetId, x.ReporterId,
                 x.Status == IncidentStatus.Submitted || x.Status == IncidentStatus.InProgress ||
-                x.Status == IncidentStatus.Resolved)).ToArrayAsync(t);
+                x.Status == IncidentStatus.Resolved, x.Status == IncidentStatus.Resolved)).ToArrayAsync(t);
     public async Task<bool> IncidentsResolvedAsync(Guid[] incidentIds, CancellationToken t)
     {
         var ids = incidentIds.Distinct().ToArray();
@@ -252,7 +258,7 @@ internal sealed class PostgresOperationalTaskRepository(BHomePersistenceContext 
 
     private IQueryable<OperationalTask> Visible(Guid? staffId, DateOnly date)
     {
-        var rows = db.Set<OperationalTask>().AsNoTracking();
+        var rows = EligibleMoveInTasks(db.Set<OperationalTask>().AsNoTracking());
         if (staffId is { } staff) rows = rows.Where(task => task.Location.IsActive && EligibleStaff(date).Contains(staff) &&
             db.StaffLocationAssignments.Any(a => a.LocationId == task.RequiredLocationId && a.StaffUserId == staff && a.StartDate <= date && a.EndDate >= date) &&
             db.Users.Any(u => u.Id == staff && u.IsActive && db.UserRoles.Any(ur => ur.UserId == staff && db.Roles.Any(r => r.Id == ur.RoleId && r.Name == Roles.Staff))));

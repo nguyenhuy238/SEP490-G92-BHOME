@@ -13,6 +13,7 @@ import { MainDraftScreen } from './MainDraftScreen';
 import { router } from 'expo-router';
 import { HoldingMainStart } from '../holding/HoldingMainStart';
 import { RoomCapacityFilter } from './RoomCapacityFilter';
+import { roomInventoryBlocker } from '../roomInventoryEligibility';
 import { HoldingRoomPicker } from '../holding/HoldingRoomPicker';
 
 // Standalone entry for already-onboarded Residents. The onboarding handoff supplies these IDs directly.
@@ -42,6 +43,7 @@ export function MainDraftStart({
     [error, setError] = useFeedbackState('warning', false),
     [loading, setLoading] = useState(true);
   const [minimumCapacity, setMinimumCapacity] = useState('');
+  const [revision, setRevision] = useState(0);
   const [capacityResult, setCapacityResult] = useState<{
     location: string;
     values: Map<string, number>;
@@ -64,7 +66,7 @@ export function MainDraftStart({
       },
     );
     return () => controller.abort();
-  }, [api, location]);
+  }, [api, location, revision]);
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
@@ -83,7 +85,7 @@ export function MainDraftStart({
     }
     void load();
     return () => controller.abort();
-  }, [api, location, setError]);
+  }, [api, location, revision, setError]);
   if (open)
     return (
       <MainDraftScreen
@@ -106,6 +108,8 @@ export function MainDraftStart({
     );
   const residents = data?.residents.filter((r) => r.roomId === room && r.verified) ?? [];
   const capacity = capacityResult?.location === location ? capacityResult : undefined;
+  const selectedRoom = data?.rooms.find((item) => item.id === room);
+  const inventoryBlocked = selectedRoom ? roomInventoryBlocker(selectedRoom) : undefined;
   const roomOptions = (data?.rooms ?? [])
     .filter(
       (item) =>
@@ -113,9 +117,14 @@ export function MainDraftStart({
     )
     .map((item) => {
       const size = capacity?.values.get(item.id);
-      return { ...item, capacity: size };
+      return {
+        ...item,
+        capacity: size,
+        disabledReason: roomInventoryBlocker(item),
+      };
     });
   function chooseRoom(value: string) {
+    if (value && !roomOptions.some((item) => item.id === value && !item.disabledReason)) return;
     setRoom(value);
     setPeople([]);
     setRepresentative('');
@@ -144,6 +153,14 @@ export function MainDraftStart({
         }}
       />
       {capacityFilter}
+      {!loading &&
+        roomOptions.length > 0 &&
+        roomOptions.every((item) => item.ownerInventoryConfirmed == null) && (
+          <>
+            <ContractNotice message="Backend chưa trả về trạng thái kiểm kê của các phòng. Vui lòng tải lại danh sách sau khi Backend được cập nhật." />
+            <Button onPress={() => setRevision((value) => value + 1)}>Tải lại phòng</Button>
+          </>
+        )}
       {capacity?.failed && <Text>Chưa tải được sức chứa. Bạn vẫn có thể chọn phòng.</Text>}
       {!!Number(minimumCapacity) && !roomOptions.length && (
         <Text>Không có phòng phù hợp sức chứa đã nhập.</Text>
@@ -158,9 +175,10 @@ export function MainDraftStart({
         loading={loading}
         onChange={chooseRoom}
       />
+      {!!inventoryBlocked && <ContractNotice message={inventoryBlocked} />}
     </>
   );
-  if (data?.rooms.find((r) => r.id === room)?.status === 'OnHold')
+  if (selectedRoom?.status === 'OnHold' && !inventoryBlocked)
     return (
       <Box>
         <Heading title="Tạo hợp đồng từ phòng đang giữ chỗ" />
@@ -222,6 +240,7 @@ export function MainDraftStart({
       {(owner ? residents.filter((person) => person.residentType === 'CoOccupant') : residents).map(
         (person) => (
           <Checkbox.Item
+            mode="android"
             key={person.id}
             label={person.label}
             status={people.includes(person.id) ? 'checked' : 'unchecked'}
@@ -258,9 +277,16 @@ export function MainDraftStart({
         contentStyle={{ minHeight: 48 }}
         mode="contained"
         disabled={
-          loading || !room || !representative || !people.length || !people.includes(representative)
+          loading ||
+          !room ||
+          (!draftId && (!selectedRoom || !!inventoryBlocked)) ||
+          !representative ||
+          !people.length ||
+          !people.includes(representative)
         }
-        onPress={() => setOpen(true)}
+        onPress={() => {
+          if (draftId || (selectedRoom && !inventoryBlocked)) setOpen(true);
+        }}
       >
         {draftId ? 'Mở lại hợp đồng nháp' : 'Tiếp tục tạo hợp đồng nháp'}
       </Button>

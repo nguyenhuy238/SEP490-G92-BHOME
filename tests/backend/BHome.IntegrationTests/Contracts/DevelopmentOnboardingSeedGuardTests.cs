@@ -50,6 +50,8 @@ public sealed class DevelopmentOnboardingSeedGuardTests
     [Fact]
     public void DevelopmentSeedIsOwnerOnlyAndDoesNotExposeDatabaseToController()
     {
+        Assert.DoesNotContain(typeof(Program).Assembly.GetTypes(), type =>
+            type.Name is "DevelopmentOnboardingSeedController" or nameof(DevelopmentOnboardingSeedFixtureController));
         var authorization = Assert.Single(typeof(DevelopmentOnboardingSeedFixtureController)
             .GetCustomAttributes(typeof(AuthorizeAttribute), true).Cast<AuthorizeAttribute>());
         Assert.Equal(Roles.Owner, authorization.Roles);

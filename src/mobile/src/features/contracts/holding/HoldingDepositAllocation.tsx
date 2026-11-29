@@ -259,6 +259,7 @@ export function HoldingDepositAllocation({
                 }}
               />
               <Checkbox.Item
+                mode="android"
                 label="Đã đối chiếu giao dịch và người thực chuyển tiền"
                 status={checked ? 'checked' : 'unchecked'}
                 disabled={busy || loading || !!context.problems.length}

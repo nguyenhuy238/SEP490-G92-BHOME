@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import React, { forwardRef, useEffect, useImperativeHandle, useMemo } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
 const state = vi.hoisted(() => ({
   push: vi.fn(),
+  locationRequest: vi.fn(),
+  locationsEnabled: false,
   navigate: vi.fn(),
   dismissTo: vi.fn(),
   segments: ['workspace', '[screen]'],
@@ -75,8 +77,10 @@ vi.mock('../features/workspace/WorkspaceScreenView', () => ({
     <div data-testid="screen-view">{screen}</div>
   ),
 }));
+const staffLocationApi = { request: state.locationRequest };
 vi.mock('../lib/SessionProvider', () => ({
   useSession: () => ({
+    api: state.locationsEnabled ? staffLocationApi : undefined,
     session: state.signedIn ? { userId: state.userId, roles: state.roles } : null,
   }),
 }));
@@ -199,7 +203,8 @@ import {
   canOpenScreen,
   activeWorkspaceTab,
   isWorkspaceTabDestination,
-  tabs,
+  navigatorTabs,
+  screenRoles,
   type WorkspaceScreen,
 } from '../features/workspace/navigation';
 import WorkspaceTabsLayout, { NavigatorTabBar } from '../app/(tabs)/_layout';
@@ -226,10 +231,56 @@ beforeEach(() => {
   state.params = {};
   state.renderTabBar = false;
   state.viewportWidth = 390;
+  state.locationsEnabled = false;
   vi.clearAllMocks();
   state.canGoBack.mockReturnValue(false);
   state.navigation.isFocused.mockReturnValue(true);
 });
+function LocationContentProbe() {
+  const { staffLocationId } = useWorkspace();
+  return <span>Dữ liệu {staffLocationId}</span>;
+}
+it.each([
+  'staff-home',
+  'work-orders',
+  'meter-reading',
+  'staff-handovers',
+  'rooms',
+  'staff-incidents',
+  'profile',
+] as const)(
+  'opens the shared location modal from the brand header and keeps %s open',
+  async (page) => {
+    state.locationsEnabled = true;
+    state.locationRequest.mockResolvedValue([
+      { id: 'loc-a', label: 'Cơ sở A' },
+      { id: 'loc-b', label: 'Cơ sở B' },
+    ]);
+    render(
+      <WorkspaceProvider>
+        <WorkspaceShell screen={page}>
+          <LocationContentProbe />
+        </WorkspaceShell>
+      </WorkspaceProvider>,
+    );
+    await screen.findByText('Dữ liệu loc-a');
+    fireEvent.click(screen.getByText('BHome Nhân viên'));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('Đổi cơ sở')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cơ sở B' }));
+    await waitFor(() => expect(screen.getByText('Dữ liệu loc-b')).toBeTruthy());
+    // Staff Home displays its location in the dashboard, not in the shell header.
+    // The probe above verifies that the dashboard receives the newly selected ID.
+    if (page === 'staff-home') expect(screen.queryByText('Cơ sở B')).toBeNull();
+    else expect(screen.getByText('Cơ sở B')).toBeTruthy();
+    expect(screen.queryByText('Dữ liệu loc-a')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(state.push).not.toHaveBeenCalled();
+    expect(state.navigate).not.toHaveBeenCalled();
+    expect(state.dismissTo).not.toHaveBeenCalled();
+    expect(state.replace).not.toHaveBeenCalled();
+  },
+);
 it('restricts the feature catalog to Tenant and returns to Home through normal back navigation', () => {
   expect(canOpenScreen('Tenant', 'tenant-features')).toBe(true);
   expect(canOpenScreen('Staff', 'tenant-features')).toBe(false);
@@ -247,7 +298,7 @@ it('restricts the feature catalog to Tenant and returns to Home through normal b
   expect(screen.getByText('Tất cả chức năng')).toBeTruthy();
   expect(screen.getAllByRole('tab')).toHaveLength(4);
   expect((screen.getAllByRole('tab')[0].firstElementChild as HTMLElement).style.minHeight).toBe(
-    '54px',
+    '60px',
   );
   expect(view.container.querySelector('main')?.getAttribute('data-edges')).toBe('top,left,right');
   expect(screen.getAllByRole('tab')[0].parentElement?.style.paddingBottom).toBe('24px');
@@ -320,6 +371,17 @@ it('shows only the inline draft back button while the Staff contract form is vis
   rerender(view(false));
   expect(screen.getByRole('button', { name: 'Quay lại' })).toBeTruthy();
 });
+it('does not render an outer back button when the Staff move-in box owns navigation', () => {
+  render(
+    <WorkspaceProvider>
+      <WorkspaceShell screen="move-in">
+        <InlineContractHeader visible />
+      </WorkspaceShell>
+    </WorkspaceProvider>,
+  );
+  expect(screen.getByRole('button', { name: 'Quay lại: CCCD' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Quay lại' })).toBeNull();
+});
 function ContractHeaderProbe({ refresh }: { refresh: () => void }) {
   useWorkspaceHeaderRefresh(refresh, false);
   return <span>Danh sách hợp đồng</span>;
@@ -387,21 +449,48 @@ it('shows a contextual add action at the top right of the Staff report tab', () 
 });
 it('keeps a compact Staff header and scrollable move-in content at 320px', () => {
   state.viewportWidth = 320;
+  const onBack = vi.fn();
   const view = render(
     <WorkspaceProvider>
-      <WorkspaceShell screen="move-in">
+      <WorkspaceShell screen="move-in" onBack={onBack}>
         <span>Đối chiếu kiểm kê đầu vào</span>
       </WorkspaceShell>
     </WorkspaceProvider>,
   );
   expect(screen.getByText('BHome Nhân viên')).toBeTruthy();
   expect(screen.getByText('Đối chiếu kiểm kê đầu vào')).toBeTruthy();
+  const backButton = screen.getByRole('button', { name: 'Quay lại' });
+  expect(
+    screen.getByText('Đối chiếu kiểm kê đầu vào').compareDocumentPosition(backButton) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(screen.queryByText('Quay lại')).toBeNull();
+  fireEvent.click(backButton);
+  expect(onBack).toHaveBeenCalledOnce();
   expect(screen.getByTestId('shell-scroll')).toBeTruthy();
   expect(screen.getAllByRole('tab')).toHaveLength(4);
   expect(view.container.querySelector('main')?.getAttribute('data-edges')).toBe('top,left,right');
   expect(
     screen.getByText('BHome Nhân viên').parentElement?.parentElement?.parentElement?.style.width,
   ).not.toBe('0px');
+});
+it('places the Staff move-out back arrow below the inspection without visible text', () => {
+  const onBack = vi.fn();
+  render(
+    <WorkspaceProvider>
+      <WorkspaceShell screen="move-out" onBack={onBack}>
+        <span>Kiểm tra trả phòng</span>
+      </WorkspaceShell>
+    </WorkspaceProvider>,
+  );
+  const backButton = screen.getByRole('button', { name: 'Quay lại' });
+  expect(
+    screen.getByText('Kiểm tra trả phòng').compareDocumentPosition(backButton) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(screen.queryByText('Quay lại')).toBeNull();
+  fireEvent.click(backButton);
+  expect(onBack).toHaveBeenCalledOnce();
 });
 function ProfileEditFooterProbe() {
   useWorkspaceHeaderRefresh(state.leave, false, {
@@ -502,6 +591,13 @@ it('provides pull-to-refresh to Tenant My Room and leaves profile controls uncha
   fireEvent.click(screen.getByRole('button', { name: 'Kéo để tải lại' }));
   expect(refresh).toHaveBeenCalledOnce();
   expect(screen.getAllByRole('tab')).toHaveLength(4);
+  expect(screen.getByRole('tab', { name: 'Hợp đồng' }).getAttribute('aria-selected')).toBe('true');
+  const back = screen.getByRole('button', { name: 'Quay lại' });
+  expect(back.parentElement?.contains(screen.getByText('Phòng của tôi'))).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Tải lại phòng của tôi' }));
+  expect(refresh).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole('tab', { name: 'Hợp đồng' }));
+  expect(state.push).not.toHaveBeenCalled();
   expect(screen.queryByRole('button', { name: 'Tải lại hợp đồng' })).toBeNull();
   view.rerender(
     <WorkspaceProvider>
@@ -634,7 +730,7 @@ it('renders four labeled Staff tabs at 60dp and applies Android bottom inset exa
 it.each([
   ['Owner', 'owner-home', ['Tổng quan', 'Cần xử lý', 'Vận hành', 'Tài khoản']],
   ['Staff', 'staff-home', ['Trang chủ', 'Công việc', 'Phòng', 'Cá nhân']],
-  ['Tenant', 'tenant-home', ['Trang chủ', 'Hóa đơn', 'Yêu cầu', 'Cá nhân']],
+  ['Tenant', 'tenant-home', ['Trang chủ', 'Hợp đồng', 'Hóa đơn', 'Cá nhân']],
 ] as const)('keeps %s destinations in the shared Staff shell', (role, home, labels) => {
   state.roles = [role];
   const view = render(
@@ -647,16 +743,10 @@ it.each([
   const tabs = screen.getAllByRole('tab');
   expect(tabs.map((tab) => tab.getAttribute('aria-label'))).toEqual([...labels]);
   expect(tabs[0].getAttribute('aria-selected')).toBe('true');
-  expect((tabs[0].firstElementChild as HTMLElement).style.minHeight).toBe(
-    role === 'Tenant' ? '54px' : '60px',
-  );
+  expect((tabs[0].firstElementChild as HTMLElement).style.minHeight).toBe('60px');
   expect(tabs[0].parentElement?.style.paddingBottom).toBe('24px');
   expect(view.container.querySelector('main')?.style.backgroundColor).toBe(
-    role === 'Staff'
-      ? 'rgb(239, 245, 253)'
-      : role === 'Tenant'
-        ? 'rgb(23, 54, 84)'
-        : 'rgb(25, 54, 83)',
+    role === 'Staff' || role === 'Tenant' ? 'rgb(239, 245, 253)' : 'rgb(25, 54, 83)',
   );
   fireEvent.click(screen.getByRole('button', { name: 'Thông báo' }));
   expect(state.push).toHaveBeenLastCalledWith({
@@ -664,10 +754,83 @@ it.each([
     params: { screen: 'notifications' },
   });
   fireEvent.click(tabs[1]);
-  expect(state.dismissTo).toHaveBeenLastCalledWith(
-    `/(tabs)/${role === 'Owner' ? 'approvals' : role === 'Staff' ? 'work-orders' : 'invoice'}`,
-  );
+  if (role === 'Tenant') {
+    expect(state.push).toHaveBeenLastCalledWith({
+      pathname: '/workspace/[screen]',
+      params: { screen: 'tenant-room' },
+    });
+  } else {
+    expect(state.dismissTo).toHaveBeenLastCalledWith(
+      `/(tabs)/${role === 'Owner' ? 'approvals' : 'work-orders'}`,
+    );
+  }
 });
+it.each(
+  (Object.keys(screenRoles) as WorkspaceScreen[]).filter(
+    (page) => page !== 'tenant-home' && canOpenScreen('Tenant', page),
+  ),
+)(
+  'uses the light Staff-style workspace shell on Tenant %s without changing role destinations',
+  (page) => {
+    state.roles = ['Tenant'];
+    const view = render(
+      <WorkspaceProvider>
+        <WorkspaceShell screen={page}>
+          <span>Nội dung Tenant</span>
+        </WorkspaceShell>
+      </WorkspaceProvider>,
+    );
+    const root = view.container.querySelector('main')!;
+    expect(root.style.backgroundColor).toBe('rgb(255, 255, 255)');
+    const header = root.firstElementChild as HTMLElement;
+    expect(header.style.backgroundColor).toBe('rgb(255, 255, 255)');
+    expect(header.style.minHeight).toBe('64px');
+    expect(screen.getByText('BHome Khách thuê')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Mở tài khoản cá nhân' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Đổi cơ sở' })).toBeNull();
+    const tabBar = screen.getAllByRole('tab')[0].parentElement!;
+    expect(tabBar.style.borderTopLeftRadius).toMatch(/^0(?:px)?$/);
+    expect(tabBar.style.borderTopRightRadius).toMatch(/^0(?:px)?$/);
+    expect(screen.getAllByRole('tab').map((tab) => tab.getAttribute('aria-label'))).toEqual([
+      'Trang chủ',
+      'Hợp đồng',
+      'Hóa đơn',
+      'Cá nhân',
+    ]);
+    expect(screen.getByText('Nội dung Tenant')).toBeTruthy();
+  },
+);
+it('returns to Tenant home when the brand is pressed on a child screen', () => {
+  state.roles = ['Tenant'];
+  render(
+    <WorkspaceProvider>
+      <WorkspaceShell screen="tenant-meters">
+        <span>Nội dung Tenant</span>
+      </WorkspaceShell>
+    </WorkspaceProvider>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Về trang chủ' }));
+  expect(state.dismissTo).toHaveBeenCalledWith('/(tabs)/tenant-home');
+  expect(state.push).not.toHaveBeenCalled();
+});
+it.each(['MoveIn', 'MoveOut'])(
+  'returns from the %s handover queue to Staff home instead of reopening an inspection',
+  (tab) => {
+    state.params = { tab };
+    state.canGoBack.mockReturnValue(true);
+    render(
+      <WorkspaceProvider>
+        <WorkspaceShell screen="staff-handovers">
+          <span>Nội dung</span>
+        </WorkspaceShell>
+      </WorkspaceProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Quay lại' }));
+    expect(state.dismissTo).toHaveBeenCalledWith('/(tabs)/staff-home');
+    expect(state.back).not.toHaveBeenCalled();
+    expect(state.push).not.toHaveBeenCalled();
+  },
+);
 it('returns to the preceding Staff screen when navigation history exists', () => {
   state.canGoBack.mockReturnValue(true);
   render(
@@ -724,7 +887,7 @@ it.each(['Owner', 'Staff', 'Tenant'] as const)(
       </WorkspaceProvider>,
     );
     expect(screen.getAllByTestId('tab-route').map((route) => route.textContent)).toEqual(
-      tabs[role].map((tab) => tab.screen),
+      navigatorTabs(role).map((tab) => tab.screen),
     );
     const navigator = screen.getByTestId('navigator');
     expect(navigator.dataset.animation).toBe('none');
@@ -786,13 +949,56 @@ it('does not classify another role section as an authorized tab', () => {
 });
 function navigatorBarProps(index = 0, prevent = false) {
   return {
-    state: { index, routes: tabs.Staff.map((tab) => ({ name: tab.screen, key: tab.screen })) },
+    state: {
+      index,
+      routes: navigatorTabs(state.roles[0] as 'Staff' | 'Tenant' | 'Owner').map((tab) => ({
+        name: tab.screen,
+        key: tab.screen,
+      })),
+    },
     descriptors: {},
     insets: { top: 0, bottom: 24, left: 0, right: 0 },
     emitter: { emit: vi.fn(() => ({ defaultPrevented: prevent })) },
     navigateToTab: vi.fn(),
   } as unknown as React.ComponentProps<typeof NavigatorTabBar>;
 }
+it('opens the room tab through the exact existing stack route and keeps invoice as the third tab', () => {
+  state.roles = ['Tenant'];
+  state.segments = ['(tabs)', 'tenant-home'];
+  const props = navigatorBarProps();
+  render(
+    <WorkspaceProvider>
+      <NavigatorTabBar {...props} />
+    </WorkspaceProvider>,
+  );
+  expect(screen.getAllByRole('tab').map((tab) => tab.getAttribute('aria-label'))).toEqual([
+    'Trang chủ',
+    'Hợp đồng',
+    'Hóa đơn',
+    'Cá nhân',
+  ]);
+  fireEvent.click(screen.getByRole('tab', { name: 'Hợp đồng' }));
+  expect(state.push).toHaveBeenCalledExactlyOnceWith({
+    pathname: '/workspace/[screen]',
+    params: { screen: 'tenant-room' },
+  });
+  expect(props.navigateToTab).not.toHaveBeenCalled();
+  expect(isWorkspaceTabDestination('Tenant', 'tenant-room')).toBe(false);
+  expect(activeWorkspaceTab('Tenant', 'contract')).toBe('tenant-room');
+  fireEvent.click(screen.getByRole('tab', { name: 'Hóa đơn' }));
+  expect(props.navigateToTab).toHaveBeenCalledExactlyOnceWith('invoice');
+});
+it('does not redirect the tenant-room deep link to a different URL', () => {
+  state.roles = ['Tenant'];
+  state.params = { screen: 'tenant-room' };
+  render(
+    <WorkspaceProvider>
+      <WorkspaceRoute />
+    </WorkspaceProvider>,
+  );
+  expect(screen.queryByTestId('redirect')).toBeNull();
+  expect(screen.getByTestId('screen-view').textContent).toBe('tenant-room');
+});
 it('uses navigator selection, retains the bar node, and ignores a reselected tab', () => {
   const props = navigatorBarProps();
   const view = render(

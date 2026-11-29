@@ -373,7 +373,10 @@ vi.mock('../../../src/mobile/src/components/CameraCapture', () => ({
       'Chụp ảnh bằng chứng điều chỉnh',
       'Chụp ảnh minh chứng',
     ].includes(label) ? (
-      <button disabled={disabled} onClick={() => void onCapture(new Uint8Array([137, 80, 78, 71]))}>
+      <button
+        disabled={disabled}
+        onClick={() => void onCapture(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]))}
+      >
         {label}
       </button>
     ) : (
@@ -874,6 +877,7 @@ it.each([false, true])(
   async (compact) => {
     mocks.role = 'Tenant';
     mocks.actor = 'tenant';
+    mocks.platform = 'web';
     let attempts = 0;
     const request = {
       id: 'request',
@@ -913,7 +917,8 @@ it.each([false, true])(
     fireEvent.click(screen.getByLabelText('Tôi đã kiểm tra ảnh bằng chứng'));
     fireEvent.click(screen.getByText('Chụp ảnh'));
     await screen.findByText('Đã tải 1/5 ảnh.');
-    expect(screen.getByAltText('Ảnh bằng chứng 1')).toBeTruthy();
+    const preview = screen.getByAltText('Ảnh bằng chứng 1').getAttribute('src');
+    expect(preview).toMatch(/^blob:/);
     fireEvent.click(screen.getByText('Gửi yêu cầu cho Owner'));
     fireEvent.click(screen.getByText('Gửi yêu cầu cho Owner'));
     await screen.findByText('Chưa xác nhận thành công. Hãy tải lại và thử lại.');
@@ -987,13 +992,15 @@ it('previews floating DEV samples and excludes deleted photos from the submitted
     expect(fillText).toHaveBeenCalledWith('BHOME - ẢNH MẪU DEV', 36, 160);
     expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1);
     expect(fetcher.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
-    expect(screen.getByAltText('Ảnh bằng chứng 1').getAttribute('src')).toBe(
-      'data:image/jpeg;base64,' + btoa(String.fromCharCode(255, 216, 255, 217)),
-    );
+    const removedUri = screen.getByAltText('Ảnh bằng chứng 1').getAttribute('src');
+    expect(removedUri).toMatch(/^blob:/);
     fireEvent.click(within(floating).getByText('Ảnh mẫu DEV'));
     await screen.findByText('Đã tải 2/5 ảnh.');
     expect(screen.getByAltText('Ảnh bằng chứng 2')).toBeTruthy();
+    const revoke = vi.spyOn(URL, 'revokeObjectURL');
+    const remainingUri = screen.getByAltText('Ảnh bằng chứng 2').getAttribute('src');
     fireEvent.click(screen.getByLabelText('Xóa ảnh bằng chứng 1'));
+    expect(revoke).toHaveBeenCalledWith(removedUri);
     expect(screen.queryByAltText('Ảnh bằng chứng 2')).toBeNull();
     expect(screen.getByText('Đã tải 1/5 ảnh.')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Lý do yêu cầu điều chỉnh'), {
@@ -1004,6 +1011,8 @@ it('previews floating DEV samples and excludes deleted photos from the submitted
     const post = fetcher.mock.calls.find(([, init]) => init?.method === 'POST');
     expect(JSON.parse(post![1]!.body as string).evidenceIds).toEqual([remainingId]);
     expect(screen.queryByRole('group', { name: 'Công cụ ảnh mẫu DEV' })).toBeNull();
+    expect(revoke).toHaveBeenCalledWith(remainingUri);
+    revoke.mockRestore();
   } finally {
     allowDemo.mockRestore();
     canvas.mockRestore();
@@ -1597,7 +1606,7 @@ it('retries an uncertain upload with the original bytes and idempotency key', as
   await waitFor(() => expect(getToastSnapshot().toast?.message).toBe('Đã tải ảnh minh chứng.'));
   expect(uploads).toHaveLength(2);
   expect(uploads[0]).toEqual(uploads[1]);
-  expect(uploads[0]!.bytes).toEqual([137, 80, 78, 71]);
+  expect(uploads[0]!.bytes).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
 });
 it('shows Owner verification only after server data loads and sends the matching version', async () => {
   mocks.role = 'Owner';
@@ -1712,7 +1721,7 @@ it('renders Tenant contracts from the scoped endpoint without fetching Owner or 
       ([url]) => !String(url).includes('/capture/') && !String(url).includes('/operational-tasks'),
     ),
   ).toBe(true);
-  fireEvent.click(screen.getByRole('button', { name: 'Bàn giao / Trả phòng' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Bàn giao / Chấm dứt hợp đồng' }));
   expect(mocks.go).toHaveBeenLastCalledWith('tenant-handovers');
   expect(screen.queryByRole('button', { name: 'Thanh toán' })).toBeNull();
   cleanup();
@@ -1736,7 +1745,7 @@ it('shows an empty Tenant dashboard without preview contract or payment values',
   await screen.findByText('Chưa có hợp đồng đang hiệu lực');
   expect(screen.queryByText(/5.420.000|Hoàng Tuấn Anh|Phòng 301/)).toBeNull();
   expect(screen.queryByRole('button', { name: 'Báo cáo sự cố' })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Bàn giao / Trả phòng' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Bàn giao / Chấm dứt hợp đồng' })).toBeNull();
   expect(mocks.go).not.toHaveBeenCalled();
 });
 it('shows current invoice, backend payment status and confirmed utility quantities without initiating payment', async () => {
@@ -1851,7 +1860,7 @@ it('keeps Tenant preview free of fixture finance and preserves all feature desti
     ['Tạm trú VNeID', 'residence'],
     ['Lịch sử thanh toán', 'billing-history'],
     ['Yêu cầu của tôi', 'tenant-requests'],
-    ['Bàn giao / Trả phòng', 'checklist'],
+    ['Bàn giao / Chấm dứt hợp đồng', 'checklist'],
     ['Điện nước', 'tenant-meters'],
   ];
   for (const [label, destination] of destinations) {
@@ -1926,12 +1935,12 @@ it('validates password confirmation and keeps the session when the server reject
   fireEvent.change(screen.getByLabelText('Mật khẩu mới'), {
     target: { value: 'Synthetic-New!2026' },
   });
-  fireEvent.click(screen.getByText('Đổi mật khẩu & Đăng xuất'));
+  fireEvent.click(screen.getByRole('button', { name: 'Đổi mật khẩu' }));
   expect(fetcher).not.toHaveBeenCalled();
   fireEvent.change(screen.getByLabelText('Xác nhận mật khẩu mới'), {
     target: { value: 'Synthetic-New!2026' },
   });
-  fireEvent.click(screen.getByText('Đổi mật khẩu & Đăng xuất'));
+  fireEvent.click(screen.getByRole('button', { name: 'Đổi mật khẩu' }));
   await screen.findByText(/Mật khẩu hiện tại không đúng hoặc mật khẩu mới chưa đáp ứng yêu cầu/);
   expect(fetcher).toHaveBeenCalledTimes(1);
   expect(mocks.logout).not.toHaveBeenCalled();
@@ -1956,11 +1965,14 @@ it('toggles each password independently and validates length before sending', as
     expect(field.getAttribute('type')).toBe('password');
   }
   fireEvent.change(current, { target: { value: 'Synthetic-Old!2026' } });
-  for (const value of ['Short!1', 'A'.repeat(1025)]) {
+  for (const [value, message] of [
+    ['Short!1', 'ít nhất 12 ký tự'],
+    ['A'.repeat(1025), 'vượt quá độ dài cho phép'],
+  ] as const) {
     fireEvent.change(password, { target: { value } });
     fireEvent.change(confirm, { target: { value } });
-    fireEvent.click(screen.getByText('Đổi mật khẩu & Đăng xuất'));
-    expect(screen.getByRole('alert').textContent).toContain('12 đến 1024');
+    fireEvent.click(screen.getByRole('button', { name: 'Đổi mật khẩu' }));
+    expect(screen.getByRole('alert').textContent).toContain(message);
     expect(fetcher).not.toHaveBeenCalled();
   }
   fireEvent.click(screen.getByLabelText('Hiện mật khẩu hiện tại'));
@@ -1985,8 +1997,8 @@ it('clears password fields in the background and logs out only after a successfu
   fireEvent.change(screen.getByLabelText('Xác nhận mật khẩu mới'), {
     target: { value: 'Synthetic-New!2026' },
   });
-  fireEvent.click(screen.getByText('Đổi mật khẩu & Đăng xuất'));
-  fireEvent.click(screen.getByText('Đổi mật khẩu & Đăng xuất'));
+  fireEvent.click(screen.getByRole('button', { name: 'Đổi mật khẩu' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Đổi mật khẩu' }));
   await waitFor(() => expect(mocks.logout).toHaveBeenCalledTimes(1));
   expect(fetcher).toHaveBeenCalledTimes(1);
   expect(JSON.parse(fetcher.mock.calls[0]![1]!.body as string)).toEqual({
@@ -2021,7 +2033,7 @@ const tenantHandover = {
     assets: [{ id: 'asset', name: 'Điều hòa', observedCondition: 'Hoạt động' }],
   },
 };
-it('loads My Room through authorized contracts and handover without requesting Staff capture data', async () => {
+it('loads My Room through authorized contracts without requesting handover or Staff capture data', async () => {
   mocks.role = 'Tenant';
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async (url) => {
     const path = String(url);
@@ -2037,13 +2049,13 @@ it('loads My Room through authorized contracts and handover without requesting S
   render(<TenantRoomScreen />);
   await screen.findByText('Phòng T.101');
   expect(screen.queryByText('Điều hòa: Hoạt động')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Người ở trong hợp đồng' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Thông tin bàn giao' }));
-  await screen.findByText('Điều hòa: Hoạt động');
+  fireEvent.click(screen.getByRole('button', { name: 'Thành viên trong phòng' }));
   expect(screen.getByText('Người cùng ở được cấp quyền')).toBeTruthy();
   expect(screen.queryByText('PRIVATE-ID-MUST-NOT-RENDER')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Xem biên bản bàn giao và bằng chứng' }));
-  expect(mocks.go).toHaveBeenLastCalledWith('checklist', { contractId: id, section: 'handover' });
+  expect(screen.queryByRole('button', { name: 'Thông tin bàn giao' })).toBeNull();
+  expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/handover'))).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Xem hợp đồng và quyền lợi' }));
+  expect(mocks.go).toHaveBeenLastCalledWith('contract', { contractId: id, section: 'overview' });
   expect(fetcher.mock.calls.every(([url]) => !String(url).includes('/capture/'))).toBe(true);
 });
 it('renders the complete compact room summary without a selector or pagination for one contract', async () => {
@@ -2063,23 +2075,22 @@ it('renders the complete compact room summary without a selector or pagination f
   await screen.findByText('Phòng T.101');
   expect(screen.queryByText('125.5 kWh')).toBeNull();
   expect(screen.queryByText('Hai chìa khóa')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Thông tin bàn giao' }));
-  await screen.findByText('125.5 kWh');
-  expect(screen.getByText('32 m³')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Thông tin bàn giao' })).toBeNull();
+  expect(screen.queryByText('32 m³')).toBeNull();
   expect(screen.getByText(/^3\.000\.000\s₫$/)).toBeTruthy();
   expect(screen.getByText(/^6\.000\.000\s₫$/)).toBeTruthy();
   expect(screen.getAllByText('01/11/2026').length).toBeGreaterThan(0);
-  expect(screen.getByText('Hai chìa khóa')).toBeTruthy();
-  expect(screen.queryByText('Chưa có thông tin người ở trong hợp đồng này.')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Người ở trong hợp đồng' }));
-  expect(screen.getByText('Chưa có thông tin người ở trong hợp đồng này.')).toBeTruthy();
+  expect(screen.queryByText('Hai chìa khóa')).toBeNull();
+  expect(screen.queryByText('Chưa có thông tin thành viên.')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Thành viên trong phòng' }));
+  expect(screen.getByText('Chưa có thông tin thành viên.')).toBeTruthy();
   expect(screen.queryByRole('combobox')).toBeNull();
   expect(screen.queryByText('Tải lại dữ liệu')).toBeNull();
   expect(screen.queryByLabelText('Trang hợp đồng sau')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Xem hợp đồng và quyền lợi' }));
   expect(mocks.go).toHaveBeenLastCalledWith('contract', { contractId: id, section: 'overview' });
 });
-it('turns only a handover 404 into absence after the selected contract was successfully loaded', async () => {
+it('waits for the selected contract and never requests the removed handover preview', async () => {
   mocks.role = 'Tenant';
   let resolveDetail!: (response: Response) => void;
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async (url) => {
@@ -2095,10 +2106,9 @@ it('turns only a handover 404 into absence after the selected contract was succe
   await waitFor(() => expect(resolveDetail).toBeDefined());
   expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/handover'))).toBe(false);
   await act(async () => resolveDetail(json(tenantRoomDetail)));
-  await screen.findByRole('button', { name: 'Thông tin bàn giao' });
-  fireEvent.click(screen.getByRole('button', { name: 'Thông tin bàn giao' }));
-  await screen.findByText('Chưa có biên bản bàn giao');
-  expect(screen.getByText('Biên bản sẽ hiển thị khi được tạo cho hợp đồng này.')).toBeTruthy();
+  await screen.findByRole('button', { name: 'Thành viên trong phòng' });
+  expect(screen.queryByRole('button', { name: 'Thông tin bàn giao' })).toBeNull();
+  expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/handover'))).toBe(false);
   expect(screen.queryByRole('alert')).toBeNull();
 });
 it.each([403, 404, 401])(
@@ -2148,7 +2158,7 @@ it('requires an explicit choice for multiple contracts and never silently switch
   expect(screen.getByRole('option', { name: /01\/10\/2026/ })).toBeTruthy();
   fireEvent.change(selector, { target: { value: secondId } });
   await screen.findByText('Phòng T.101');
-  fireEvent.click(screen.getByRole('button', { name: 'Người ở trong hợp đồng' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Thành viên trong phòng' }));
   await screen.findByText('Người hợp đồng B');
   fireEvent.click(screen.getByRole('button', { name: 'Xem hợp đồng và quyền lợi' }));
   expect(mocks.go).toHaveBeenLastCalledWith('contract', {
@@ -2159,10 +2169,10 @@ it('requires an explicit choice for multiple contracts and never silently switch
   expect(screen.queryByText('Người hợp đồng B')).toBeNull();
   await waitFor(() =>
     expect(
-      screen.getByRole('button', { name: 'Người ở trong hợp đồng' }).getAttribute('aria-expanded'),
+      screen.getByRole('button', { name: 'Thành viên trong phòng' }).getAttribute('aria-expanded'),
     ).toBe('false'),
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Người ở trong hợp đồng' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Thành viên trong phòng' }));
   await screen.findByText('Người hợp đồng A');
   items = [second];
   await waitFor(() => expect(screen.queryByText('Đang tải bàn giao…')).toBeNull());
@@ -2173,8 +2183,8 @@ it('requires an explicit choice for multiple contracts and never silently switch
   fireEvent.change(screen.getByLabelText('Chọn hợp đồng đang thuê'), {
     target: { value: secondId },
   });
-  await screen.findByRole('button', { name: 'Người ở trong hợp đồng' });
-  fireEvent.click(screen.getByRole('button', { name: 'Người ở trong hợp đồng' }));
+  await screen.findByRole('button', { name: 'Thành viên trong phòng' });
+  fireEvent.click(screen.getByRole('button', { name: 'Thành viên trong phòng' }));
   await screen.findByText('Người hợp đồng B');
 });
 it.each([null, {}, { items: null }, page([{ ...tenantContract, id: '../invalid' }])])(
@@ -2205,7 +2215,7 @@ it.each([
   await screen.findByRole('alert');
   expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/handover'))).toBe(false);
 });
-it('shows a retry for handover server errors and recovers without inventing data', async () => {
+it('shows a retry for contract detail server errors and recovers without inventing data', async () => {
   mocks.role = 'Tenant';
   let failed = true;
   setApi(
@@ -2214,23 +2224,19 @@ it('shows a retry for handover server errors and recovers without inventing data
       .mockImplementation(async (url) =>
         String(url).includes('/contracts?')
           ? json(page([tenantContract]))
-          : String(url).endsWith('/handover')
-            ? failed
-              ? json({}, 503)
-              : json(tenantHandover)
+          : failed
+            ? json({}, 503)
             : json(tenantRoomDetail),
       ),
   );
   render(<TenantRoomScreen />);
-  await screen.findByRole('button', { name: 'Thông tin bàn giao' });
-  fireEvent.click(screen.getByRole('button', { name: 'Thông tin bàn giao' }));
   await screen.findByRole('alert');
-  expect(screen.queryByText('Chưa có biên bản bàn giao')).toBeNull();
+  expect(screen.queryByText('Phòng T.101')).toBeNull();
   failed = false;
   fireEvent.click(screen.getByText('Thử lại'));
-  await screen.findByText('125.5 kWh');
+  await screen.findByText('Phòng T.101');
 });
-it('limits the asset preview and renders nullable occupants without inventing people', async () => {
+it('renders nullable occupants without inventing people or showing removed asset previews', async () => {
   mocks.role = 'Tenant';
   const assets = Array.from({ length: 8 }, (_, index) => ({
     id: String(index),
@@ -2249,13 +2255,12 @@ it('limits the asset preview and renders nullable occupants without inventing pe
       ),
   );
   render(<TenantRoomScreen />);
-  await screen.findByRole('button', { name: 'Thông tin bàn giao' });
-  fireEvent.click(screen.getByRole('button', { name: 'Thông tin bàn giao' }));
-  await screen.findByText('Tài sản 2: Tốt');
+  await screen.findByRole('button', { name: 'Thành viên trong phòng' });
+  expect(screen.queryByText('Tài sản 2: Tốt')).toBeNull();
   expect(screen.queryByText('Tài sản 3: Tốt')).toBeNull();
-  expect(screen.getByText('Xem thêm 5 tài sản trong biên bản.')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Người ở trong hợp đồng' }));
-  expect(screen.getByText('Chưa có thông tin người ở trong hợp đồng này.')).toBeTruthy();
+  expect(screen.queryByText('Xem thêm 5 tài sản trong biên bản.')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Thành viên trong phòng' }));
+  expect(screen.getByText('Chưa có thông tin thành viên.')).toBeTruthy();
 });
 it('does not load private room details when no active rental contract exists', async () => {
   mocks.role = 'Tenant';
@@ -2275,26 +2280,29 @@ it('shows a real empty Active page without requesting detail or handover', async
   await screen.findByText('Chưa có hợp đồng đang hiệu lực trên trang này.');
   expect(fetcher.mock.calls.every(([url]) => String(url).includes('/contracts?'))).toBe(true);
 });
-it.each([403, 500])('does not convert a handover error %s into absence', async (status) => {
-  mocks.role = 'Tenant';
-  setApi(
-    vi
-      .fn<typeof fetch>()
-      .mockImplementation(async (url) =>
-        String(url).includes('/contracts?')
-          ? json(page([tenantContract]))
-          : String(url).endsWith('/handover')
-            ? json({}, status)
-            : json(tenantRoomDetail),
-      ),
-  );
-  render(<TenantRoomScreen />);
-  await screen.findByRole('button', { name: 'Thông tin bàn giao' });
-  fireEvent.click(screen.getByRole('button', { name: 'Thông tin bàn giao' }));
-  await screen.findByRole('alert');
-  expect(screen.queryByText('Chưa có biên bản bàn giao')).toBeNull();
-});
-it('handles a malformed handover as an invalid response instead of crashing or making an empty record', async () => {
+it.each([403, 500])(
+  'keeps removed handover endpoint errors (%s) isolated from room details',
+  async (status) => {
+    mocks.role = 'Tenant';
+    setApi(
+      vi
+        .fn<typeof fetch>()
+        .mockImplementation(async (url) =>
+          String(url).includes('/contracts?')
+            ? json(page([tenantContract]))
+            : String(url).endsWith('/handover')
+              ? json({}, status)
+              : json(tenantRoomDetail),
+        ),
+    );
+    render(<TenantRoomScreen />);
+    await screen.findByRole('button', { name: 'Thành viên trong phòng' });
+    expect(screen.queryByRole('button', { name: 'Thông tin bàn giao' })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText('Chưa có biên bản bàn giao')).toBeNull();
+  },
+);
+it('does not render a malformed response from the removed handover preview', async () => {
   mocks.role = 'Tenant';
   setApi(
     vi
@@ -2308,9 +2316,8 @@ it('handles a malformed handover as an invalid response instead of crashing or m
       ),
   );
   render(<TenantRoomScreen />);
-  await screen.findByRole('button', { name: 'Thông tin bàn giao' });
-  fireEvent.click(screen.getByRole('button', { name: 'Thông tin bàn giao' }));
-  await screen.findByRole('alert');
+  await screen.findByRole('button', { name: 'Thành viên trong phòng' });
+  expect(screen.queryByRole('button', { name: 'Thông tin bàn giao' })).toBeNull();
   expect(screen.queryByText('RAW_UNKNOWN')).toBeNull();
   expect(screen.queryByText('Chưa có biên bản bàn giao')).toBeNull();
 });
@@ -2331,9 +2338,8 @@ it('shows a compact network error and reloads all room queries from the header',
   expect(screen.queryByText('SYNTHETIC-NETWORK-DETAIL')).toBeNull();
   offline = false;
   fireEvent.click(screen.getByLabelText('Tải lại phòng của tôi'));
-  await screen.findByRole('button', { name: 'Thông tin bàn giao' });
-  fireEvent.click(screen.getByRole('button', { name: 'Thông tin bàn giao' }));
-  await screen.findByText('125.5 kWh');
+  await screen.findByText('Phòng T.101');
+  expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/handover'))).toBe(false);
   expect(screen.queryByRole('alert')).toBeNull();
 });
 it('uses compact pagination for larger results and keeps selection explicit on the next page', async () => {
@@ -2356,9 +2362,7 @@ it('uses compact pagination for larger results and keeps selection explicit on t
   fireEvent.change(await screen.findByLabelText('Chọn hợp đồng đang thuê'), {
     target: { value: id },
   });
-  await screen.findByRole('button', { name: 'Thông tin bàn giao' });
-  fireEvent.click(screen.getByRole('button', { name: 'Thông tin bàn giao' }));
-  await screen.findByText('125.5 kWh');
+  await screen.findByRole('button', { name: 'Thành viên trong phòng' });
   fireEvent.click(screen.getByLabelText('Trang hợp đồng sau'));
   await screen.findByText(/Hợp đồng đã chọn không còn trên trang này/);
   expect(screen.getByText('Trang 2 / 2')).toBeTruthy();
@@ -2381,7 +2385,7 @@ it('shows room authorization errors without exposing rejected private data', asy
 it('shows confirmed readings and requests evidence only through Tenant-authorized private bytes', async () => {
   mocks.role = 'Tenant';
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async (url) =>
-    String(url).endsWith(`/tenant/meter-readings/${id}/evidence`)
+    String(url).endsWith(`/tenant/meter-readings/${id}/evidence?variant=preview`)
       ? json({ privatePhotoUrl: 'MUST-NOT-LEAK' }, 403)
       : json(
           page([
@@ -2406,7 +2410,8 @@ it('shows confirmed readings and requests evidence only through Tenant-authorize
   );
   setApi(fetcher);
   render(<TenantMeterHistoryScreen />);
-  await screen.findByText('Đã xác nhận: 125,5');
+  fireEvent.click(await screen.findByRole('button', { name: 'Tháng 11/2026' }));
+  await screen.findByText('125,5 kWh');
   expect(screen.getByText('Tiêu thụ: 25,5 kWh')).toBeTruthy();
   expect(screen.queryByText(/999999/)).toBeNull();
   expect(fetcher.mock.calls.every(([url]) => String(url).includes('/tenant/meter-readings?'))).toBe(
@@ -2415,7 +2420,7 @@ it('shows confirmed readings and requests evidence only through Tenant-authorize
   fireEvent.click(screen.getByRole('button', { name: 'Xem ảnh bằng chứng' }));
   await screen.findByRole('alert');
   expect(fetcher.mock.calls.map(([url]) => String(url))).toContain(
-    `https://api.example.invalid/api/v1/tenant/meter-readings/${id}/evidence`,
+    `https://api.example.invalid/api/v1/tenant/meter-readings/${id}/evidence?variant=preview`,
   );
   expect(fetcher.mock.calls.every(([url]) => !String(url).includes('/capture/'))).toBe(true);
   expect(screen.queryByRole('img')).toBeNull();
@@ -2667,8 +2672,8 @@ it('clears earlier tenancy details immediately when the authenticated API change
   );
   setApi(first);
   const view = render(<TenantRoomScreen />);
-  await screen.findByRole('button', { name: 'Người ở trong hợp đồng' });
-  fireEvent.click(screen.getByRole('button', { name: 'Người ở trong hợp đồng' }));
+  await screen.findByRole('button', { name: 'Thành viên trong phòng' });
+  fireEvent.click(screen.getByRole('button', { name: 'Thành viên trong phòng' }));
   await screen.findByText('Earlier account occupant');
   mocks.actor = 'new-tenant';
   setApi(vi.fn<typeof fetch>(() => new Promise(() => {})));
@@ -3440,7 +3445,7 @@ it('keeps Home focused on monthly billing and the four verified-rental shortcuts
     'Lịch sử hóa đơn',
     'Báo cáo sự cố',
     'Yêu cầu hoàn tiền',
-    'Bàn giao / Trả phòng',
+    'Bàn giao / Chấm dứt hợp đồng',
   ])
     expect(screen.getByRole('button', { name: label })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Hợp đồng' })).toBeNull();
@@ -3456,7 +3461,7 @@ it('keeps Home focused on monthly billing and the four verified-rental shortcuts
   expect(mocks.go).toHaveBeenLastCalledWith('incidents');
   fireEvent.click(screen.getByRole('button', { name: 'Yêu cầu hoàn tiền' }));
   expect(mocks.go).toHaveBeenLastCalledWith('refund-requests');
-  fireEvent.click(screen.getByRole('button', { name: 'Bàn giao / Trả phòng' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Bàn giao / Chấm dứt hợp đồng' }));
   expect(mocks.go).toHaveBeenLastCalledWith('tenant-handovers');
   expect(screen.getByRole('button', { name: 'Xem phòng và hợp đồng' })).toBe(room);
   expect(screen.getByText(utilities.textContent!)).toBe(utilities);
@@ -3471,7 +3476,7 @@ it('reuses the feature registry and exact contract intent on the dedicated catal
   );
   fireEvent.click(screen.getByRole('button', { name: 'Hợp đồng' }));
   expect(mocks.go).toHaveBeenLastCalledWith('contract', { contractId: id });
-  fireEvent.click(screen.getByRole('button', { name: 'Bàn giao / Trả phòng' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Bàn giao / Chấm dứt hợp đồng' }));
   expect(mocks.go).toHaveBeenLastCalledWith('checklist', { contractId: id });
   fireEvent.click(screen.getByRole('button', { name: 'Thanh toán' }));
   expect(mocks.go).toHaveBeenLastCalledWith('invoice', { focus: 'payment' });

@@ -108,6 +108,18 @@ public sealed class LocationAssetHandoverService(
                 var quantity = int.TryParse(ReadString(item, "quantity"), NumberStyles.Integer,
                     CultureInfo.InvariantCulture, out var count) ? count : -1;
                 var checkedItem = bool.TryParse(ReadString(item, "checked"), out var confirmed) && confirmed;
+                var condition = ReadString(item, "condition") ?? "Unassessed";
+                var verifiedText = ReadString(item, "verifiedQuantity");
+                int? verifiedQuantity = null;
+                if (!string.IsNullOrWhiteSpace(verifiedText) && verifiedText != "null")
+                {
+                    if (!int.TryParse(verifiedText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var actual) ||
+                        actual < 0 || actual > quantity || condition == "Intact" && actual != quantity ||
+                        condition == "Missing" && actual >= quantity || condition == "Damaged" && actual == 0 ||
+                        condition == "NotAccessible")
+                        throw OperationalTaskException.Conflict("location_inventory_snapshot_invalid");
+                    verifiedQuantity = actual;
+                }
                 var inherited = bool.TryParse(ReadString(item, "inherited"), out var inheritedValue) && inheritedValue;
                 var source = Guid.TryParse(ReadString(item, "sourceHandoverContractId"), out var sourceId)
                     ? sourceId : (Guid?)null;
@@ -130,7 +142,8 @@ public sealed class LocationAssetHandoverService(
                 result.Add(new(id, scope, name, quantity, inherited, source, incident,
                     ReadString(item, "note"), priorTask, priorStaff)
                 {
-                    Condition = ReadString(item, "condition") ?? "Unassessed",
+                    Condition = condition,
+                    VerifiedQuantity = verifiedQuantity,
                     Unit = ReadString(item, "unit"),
                     IsCommonArea = isCommonArea
                 });
@@ -310,7 +323,8 @@ public sealed class LocationAssetHandoverService(
                 item.Condition, item.Inherited, item.SourceHandoverContractId, item.IncidentId,
                 item.Note, item.PriorStaffTaskId, item.PriorStaffUserId)
             {
-                Unit = item.Unit
+                Unit = item.Unit,
+                VerifiedQuantity = item.VerifiedQuantity
             }).ToArray();
         return new(ArchiveListItem(state), items);
     }
@@ -722,6 +736,25 @@ public sealed class LocationAssetHandoverService(
         return signingPages.RenderPage(bytes, page, 960);
     }
 
+    private async Task ValidateIncidentRecheckDecisionAsync(TaskState task, string? exception, CancellationToken token)
+    {
+        var snapshot = JsonSerializer.Deserialize<LocationAssetInventorySnapshot>(task.InventoryJson, Json)
+            ?? throw OperationalTaskException.Conflict("location_inventory_snapshot_invalid");
+        var ids = snapshot.Items.Where(x => x.IncidentId.HasValue).Select(x => x.IncidentId!.Value).Distinct().ToArray();
+        var resolved = ids.Length == 0 ? [] : await db.Set<BHome.Domain.IncidentMaintenance.IncidentReport>().AsNoTracking()
+            .Where(x => ids.Contains(x.Id) && x.LocationId == task.LocationId &&
+                x.Status == BHome.Domain.IncidentMaintenance.IncidentStatus.Resolved)
+            .Select(x => x.Id).ToArrayAsync(token);
+        if ((exception?.Trim().Length ?? 0) >= 10) return;
+        if (snapshot.Items.Any(x => !x.Inherited && x.Condition is "Missing" or "Damaged" &&
+            x.IncidentId is { } id && resolved.Contains(id) && x.RecheckedIncidentId != id))
+            throw OperationalTaskException.Conflict("location_handover_incident_recheck_required");
+        if (resolved.Length != ids.Length)
+            throw OperationalTaskException.Conflict("location_handover_unresolved_incident_requires_owner_decision");
+        if (snapshot.Items.Any(x => !x.Inherited && x.Condition is "Missing" or "Damaged" or "NotAccessible"))
+            throw OperationalTaskException.Conflict("location_handover_inventory_exception_required");
+    }
+
     public async Task<LocationAssetHandoverReportView> ApproveAsync(
         Guid taskId, LocationAssetHandoverApprove input, CancellationToken token)
     {
@@ -749,16 +782,7 @@ public sealed class LocationAssetHandoverService(
         if (exception?.Length > 2000) throw OperationalTaskException.Invalid("invalid_location_handover_exception");
         if (items.Count == 0 && exception is null)
             throw OperationalTaskException.Conflict("location_handover_empty_inventory_requires_decision");
-        var incidentIds = items.Where(x => x.IncidentId.HasValue).Select(x => x.IncidentId!.Value).Distinct().ToArray();
-        if (incidentIds.Length > 0)
-        {
-            var resolved = await db.Set<BHome.Domain.IncidentMaintenance.IncidentReport>().AsNoTracking()
-                .Where(x => incidentIds.Contains(x.Id) && x.LocationId == task.LocationId &&
-                    x.Status == BHome.Domain.IncidentMaintenance.IncidentStatus.Resolved)
-                .Select(x => x.Id).ToArrayAsync(token);
-            if (resolved.Length != incidentIds.Length && (exception?.Length ?? 0) < 10)
-                throw OperationalTaskException.Conflict("location_handover_unresolved_incident_requires_owner_decision");
-        }
+        await ValidateIncidentRecheckDecisionAsync(task, exception, token);
         var revision = (prior?.Manifest.Revision ?? 0) + 1;
         var approvedAt = Now;
         var snapshotBytes = Encoding.UTF8.GetBytes(task.InventoryJson);
@@ -770,12 +794,12 @@ public sealed class LocationAssetHandoverService(
         var pdf = LocationAssetHandoverPdfRenderer.Render(new(task.Id, task.AssignmentId.Value,
             revision, task.LocationName, task.Address, Actor, task.StaffId.Value, approvedAt,
             hash, exception, items, OwnerDisplayName: ownerName, StaffDisplayName: staffName,
-            AssignmentStart: assignmentPeriod.Start, AssignmentEnd: assignmentPeriod.End), token);
+            AssignmentStart: assignmentPeriod.Start, AssignmentEnd: assignmentPeriod.End, LayoutVersion: 3), token);
         var manifest = new ReportManifest(task.Id, task.LocationId, task.AssignmentId.Value,
             task.StaffId.Value, Actor, task.Version, revision, task.LocationName, task.Address,
             items.Count, items.Count(x => !x.Inherited), items.Count(x => x.Inherited),
             hash, snapshotKey, Hash(pdf), pdfKey, approvedAt, exception, ownerName, staffName,
-            assignmentPeriod.Start, assignmentPeriod.End, PdfLayoutVersion: 2);
+            assignmentPeriod.Start, assignmentPeriod.End, PdfLayoutVersion: 3);
         // Object keys are server generated and scoped to the specific task/revision.
         // Their integrity digests are stored in the append-only manifest.
         await using (var memory = new MemoryStream(snapshotBytes, writable: false))
@@ -821,6 +845,7 @@ public sealed class LocationAssetHandoverService(
             input.ItemIds.Any(id => snapshot.Items.All(item => item.Id != id)))
             throw OperationalTaskException.Invalid("location_handover_rework_item_not_found");
         var selection = input.ItemIds.ToHashSet();
+        var priorItems = snapshot.Items.Where(item => selection.Contains(item.Id)).ToArray();
         for (var i = 0; i < snapshot.Items.Length; i++)
         {
             var item = snapshot.Items[i];
@@ -833,10 +858,16 @@ public sealed class LocationAssetHandoverService(
                 {
                     Checked = false,
                     Condition = "Unassessed",
+                    VerifiedQuantity = null,
                     Inherited = false,
                     RecheckOfHandoverContractId = item.SourceHandoverContractId ?? item.RecheckOfHandoverContractId,
+                    RequiresDirectRecheck = true,
                     SourceHandoverContractId = null,
                     IncidentId = null,
+                    IncidentRecheckRequired = false,
+                    RecheckedIncidentId = item.IncidentId ?? item.RecheckedIncidentId,
+                    IncidentStatus = null,
+                    RecheckEvidenceIds = null,
                     Note = null
                 };
             }
@@ -852,7 +883,7 @@ public sealed class LocationAssetHandoverService(
                 {
                     id = historyId, taskId, actorId = Actor,
                     action = "location_asset_handover_rework_requested", note = input.Note.Trim(),
-                    changesJson = JsonSerializer.Serialize(new { input.ItemIds, priorRevision = report?.Manifest.Revision }),
+                    changesJson = JsonSerializer.Serialize(new { input.ItemIds, priorRevision = report?.Manifest.Revision, Before = priorItems }),
                     responsibleStaffUserId = task.StaffId, occurredAt = now, wasOverdue = false,
                     taskVersion = task.Version + 1, createdAt = now, updatedAt = now
                 }
@@ -939,6 +970,7 @@ public sealed class LocationAssetHandoverService(
             throw OperationalTaskException.Conflict("location_handover_inventory_changed");
         await ValidateOwnerSourceAsync(task, token);
         await ValidateInheritedEvidenceAsync(task, token);
+        await ValidateIncidentRecheckDecisionAsync(task, report.ExceptionDecision, token);
         var png = inkRenderer.Render(input.Ink);
         if (png.Length is < 50 or > 1024 * 1024)
             throw OperationalTaskException.Invalid("location_handover_handwritten_signature_invalid");

@@ -82,6 +82,9 @@ public sealed class ApiFoundationTests : IClassFixture<ApiFactory>
         var response = await client.GetAsync(path);
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var thumbnail = await client.GetAsync(path + "?variant=thumbnail");
+        Assert.Equal(HttpStatusCode.Unauthorized, thumbnail.StatusCode);
+        Assert.Equal("application/problem+json", thumbnail.Content.Headers.ContentType?.MediaType);
     }
 
     [Theory]
