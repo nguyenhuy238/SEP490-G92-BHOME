@@ -5,12 +5,15 @@ import { AppState } from 'react-native';
 import { router } from 'expo-router';
 import { Text, TextInput } from 'react-native-paper';
 import { Action, Box, Heading, ui } from '../components/WorkspaceKit';
+import { WorkspaceHeaderContext } from '../components/WorkspaceHeaderContext';
 import { useSession } from '../lib/SessionProvider';
 import { errorMessage, MobileApiError } from '../lib/api';
 import { getFieldErrors } from '../../../../packages/client-core/src/api';
 
 export function AccountSecurityScreen() {
-  const { api, logout } = useSession();
+  const { api, logout, session } = useSession();
+  const header = React.useContext(WorkspaceHeaderContext);
+  const inTenantShell = !!header && session?.roles.includes('Tenant');
   const [current, setCurrent] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -129,7 +132,13 @@ export function AccountSecurityScreen() {
   }
   return (
     <>
-      <Heading title="Bảo mật tài khoản" detail="Đổi mật khẩu của tài khoản đang đăng nhập" />
+      {inTenantShell ? (
+        <Text variant="labelSmall" style={ui.muted}>
+          Đổi mật khẩu của tài khoản đang đăng nhập
+        </Text>
+      ) : (
+        <Heading title="Bảo mật tài khoản" detail="Đổi mật khẩu của tài khoản đang đăng nhập" />
+      )}
       <Box>
         <TextInput
           ref={(target: unknown) => {

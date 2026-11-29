@@ -1236,4 +1236,41 @@ public sealed class ContractServiceTests
         var r = new Rig(); var c = await r.Create(); r.User.Role = role; r.User.UserId = Guid.NewGuid();
         Assert.Equal(404, (await Assert.ThrowsAsync<ContractException>(() => r.Service.GetAsync(c.Id, default))).Status);
     }
+
+    [Fact]
+    public async Task ActiveTenantSeesRoomMemberNamesWithoutAccessToOtherContracts()
+    {
+        var r = new Rig();
+        var own = await r.Ready();
+        own.Status = ContractStatus.Active;
+        var otherTenant = Guid.NewGuid();
+        var otherResident = Guid.NewGuid();
+        var other = new Contract
+        {
+            RoomId = own.RoomId,
+            Room = own.Room,
+            Kind = ContractKind.Main,
+            Status = ContractStatus.Active,
+            OwnerSignerId = own.OwnerSignerId,
+            TenantUserId = otherTenant,
+            RepresentativeResidentId = otherResident,
+            StartDate = own.StartDate,
+            EndDate = own.EndDate
+        };
+        var ended = new Contract { RoomId = own.RoomId, Room = own.Room, Kind = ContractKind.Main, Status = ContractStatus.Terminated };
+        var differentRoom = new Contract { RoomId = Guid.NewGuid(), Kind = ContractKind.Main, Status = ContractStatus.Active };
+        r.Contracts.AddRange([other, ended, differentRoom]);
+        r.Repo.OccupantsAsync(own.Id, default).Returns(new ContractOccupantView[] { new(r.Resident.Id, "Own tenant", true) });
+        r.Repo.OccupantsAsync(other.Id, default).Returns(new ContractOccupantView[] { new(otherResident, "Room member", true), new(r.Resident.Id, "Own tenant", false) });
+        r.User.Role = Roles.Tenant;
+        r.User.UserId = own.TenantUserId;
+        var view = await r.Service.GetAsync(own.Id, default);
+        Assert.Single(view.Occupants!);
+        Assert.Equal(new[] { "Own tenant", "Room member" }, view.RoomOccupants!.Select(member => member.Label));
+        await r.Repo.DidNotReceive().OccupantsAsync(ended.Id, Arg.Any<CancellationToken>());
+        await r.Repo.DidNotReceive().OccupantsAsync(differentRoom.Id, Arg.Any<CancellationToken>());
+        Assert.Equal(404, (await Assert.ThrowsAsync<ContractException>(() => r.Service.GetAsync(other.Id, default))).Status);
+        own.Status = ContractStatus.Terminated;
+        Assert.Null((await r.Service.GetAsync(own.Id, default)).RoomOccupants);
+    }
 }

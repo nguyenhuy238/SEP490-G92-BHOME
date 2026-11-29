@@ -31,6 +31,7 @@ export function ContractEvidence({
   handover = false,
   readingId,
   pdf = false,
+  downloadOnly = false,
   contractKind,
   number,
   label,
@@ -50,6 +51,7 @@ export function ContractEvidence({
   handover?: boolean;
   readingId?: string;
   pdf?: boolean;
+  downloadOnly?: boolean;
   contractKind?: string;
   number?: number;
   label?: string;
@@ -386,11 +388,17 @@ export function ContractEvidence({
             </>
           ) : pdf && Platform.OS === 'web' && !draftHandoverPdf && !handoverDocumentId ? (
             <>
-              <Button disabled={busy} loading={busy} onPress={() => void download(true)}>
-                {label ?? 'Xem PDF hợp đồng'}
-              </Button>
-              <Button disabled={busy} onPress={() => void download()}>
-                Tải PDF
+              {!downloadOnly && (
+                <Button disabled={busy} loading={busy} onPress={() => void download(true)}>
+                  {label ?? 'Xem PDF hợp đồng'}
+                </Button>
+              )}
+              <Button
+                disabled={busy}
+                loading={downloadOnly && busy}
+                onPress={() => void download()}
+              >
+                {downloadOnly ? (label ?? 'Tải PDF') : 'Tải PDF'}
               </Button>
             </>
           ) : (

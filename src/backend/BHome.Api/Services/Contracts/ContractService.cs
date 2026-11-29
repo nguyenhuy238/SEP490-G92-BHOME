@@ -173,7 +173,22 @@ public sealed partial class ContractService(IContractRepository repository, ICur
         var c = await Load(id, [Roles.Owner, Roles.Staff, Roles.Tenant], t);
         var customer = c.Kind == ContractKind.Holding && (user.IsInRole(Roles.Owner) || user.IsInRole(Roles.Staff))
             ? await repository.HoldingCustomerAsync(c.Id, c.RepresentativeResidentId, t) : null;
-        return View(c) with { Occupants = await repository.OccupantsAsync(c.Id, t), HoldingCustomer = customer };
+        var occupants = await repository.OccupantsAsync(c.Id, t);
+        IReadOnlyList<RoomOccupantView>? roomOccupants = null;
+        // Only an authorized active rental exposes names of current co-tenants.
+        // Keep the contract-specific occupants and representative metadata unchanged.
+        if (user.IsInRole(Roles.Tenant) && c.Status == ContractStatus.Active &&
+            c.Kind is ContractKind.Main or ContractKind.Renewal)
+        {
+            var members = occupants.ToList();
+            foreach (var other in await repository.RoomActiveContractsAsync(c.RoomId, t))
+                if (other.Id != c.Id)
+                    members.AddRange(await repository.OccupantsAsync(other.Id, t));
+            roomOccupants = members.DistinctBy(member => member.Id)
+                .Select(member => new RoomOccupantView(member.Id, member.Label))
+                .OrderBy(member => member.Label, StringComparer.Ordinal).ToArray();
+        }
+        return View(c) with { Occupants = occupants, HoldingCustomer = customer, RoomOccupants = roomOccupants };
     }
 
     public Task<ContractPage> ListAsync(int page, int pageSize, Guid? locationId, string? status, CancellationToken t, string? kind = null, string? search = null)

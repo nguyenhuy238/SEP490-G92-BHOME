@@ -3,7 +3,10 @@ import { useLocalSearchParams } from 'expo-router';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { Icon, IconButton, Text, TouchableRipple } from 'react-native-paper';
 import { Action as SharedAction, Box, Heading, Pill, ui } from '../../components/WorkspaceKit';
-import { useWorkspaceHeaderRefresh } from '../../components/WorkspaceHeaderContext';
+import {
+  WorkspaceHeaderContext,
+  useWorkspaceHeaderRefresh,
+} from '../../components/WorkspaceHeaderContext';
 import { StaffWorkflowTabs } from '../../components/StaffWorkflowTabs';
 import { ChoiceField } from '../../components/WorkflowControls';
 import { QueryState as SharedQueryState, Pagination } from '../../components/WorkspaceQueryState';
@@ -244,6 +247,8 @@ export function IncidentListScreen({
   sentOnly?: boolean;
 }) {
   const { role, preview, go, staffLocationId } = useWorkspace();
+  const inTenantHistoryShell =
+    !!React.useContext(WorkspaceHeaderContext) && role === 'Tenant' && sentOnly;
   const { session } = useSession();
   const [page, setPage] = useState(1),
     [status, setStatus] = useState(''),
@@ -259,6 +264,10 @@ export function IncidentListScreen({
     <>
       {role === 'Staff' ? (
         <StaffIncidentListHeader query={query} emergency={emergency} />
+      ) : inTenantHistoryShell ? (
+        <Text variant="labelSmall" style={ui.muted}>
+          Dữ liệu theo quyền tài khoản và phân công hiện hành
+        </Text>
       ) : (
         <Heading
           title={
@@ -1433,6 +1442,7 @@ function WorkDetail({
 export function IncidentInbox() {
   const { api, session } = useSession();
   const { preview, go, role } = useWorkspace();
+  const inTenantShell = !!React.useContext(WorkspaceHeaderContext) && role === 'Tenant';
   const [page, setPage] = useState(1);
   const query = useIncidentQuery<IncidentPage<IncidentNotification>>(
     !preview && session ? `${incidentRoot}/notifications?page=${page}&pageSize=20` : null,
@@ -1440,7 +1450,7 @@ export function IncidentInbox() {
   const mutation = useIncidentMutation();
   return (
     <>
-      <Heading title="Thông báo sự cố và bảo trì" />
+      {!inTenantShell && <Heading title="Thông báo sự cố và bảo trì" />}
       <QueryState {...query} />
       {query.data?.items.length === 0 && <Text>Chưa có thông báo sự cố trên trang này.</Text>}
       {query.data?.items.map((item) => (

@@ -117,6 +117,7 @@ export const tabs: Record<MobileRole, { screen: WorkspaceScreen; title: string; 
     ],
     Tenant: [
       { screen: 'tenant-home', title: 'Trang chủ', icon: 'home-outline' },
+      { screen: 'tenant-room', title: 'Hợp đồng', icon: 'file-document-outline' },
       { screen: 'invoice', title: 'Hóa đơn', icon: 'receipt-text-outline' },
       { screen: 'tenant-requests', title: 'Yêu cầu', icon: 'clipboard-text-outline' },
       { screen: 'profile', title: 'Cá nhân', icon: 'account-outline' },
@@ -127,13 +128,21 @@ export function activeWorkspaceTab(role: MobileRole, screen: WorkspaceScreen): W
   if (role === 'Owner' && screen === 'signing') return 'approvals';
   if (screen === 'profile-edit') return 'profile';
   if (role === 'Tenant') {
-    if (['profile', 'security', 'preferences'].includes(screen)) return 'profile';
+    if (['profile', 'security', 'preferences', 'personal-data-requests'].includes(screen))
+      return 'profile';
+    if (
+      ['tenant-room', 'contract', 'checklist', 'signing', 'residence', 'tenant-handovers'].includes(
+        screen,
+      )
+    )
+      return 'tenant-room';
     if (['invoice', 'billing-history', 'adjustment', 'tenant-meters'].includes(screen))
       return 'invoice';
     if (
       [
         'incidents',
         'tenant-requests',
+        'contract-request',
         'incident-detail',
         'incident-inbox',
         'refund-requests',
@@ -212,11 +221,17 @@ export function isWorkspaceTabDestination(
   params?: Record<string, unknown>,
 ) {
   return (
-    tabs[role].some((tab) => tab.screen === screen) &&
+    navigatorTabs(role).some((tab) => tab.screen === screen) &&
     !Object.entries(params ?? {}).some(
       ([key, value]) => key !== 'screen' && value !== undefined && value !== '',
     )
   );
+}
+
+// My Room is a stack destination so its existing /workspace/tenant-room URL
+// and back navigation remain intact even when selected from the bottom bar.
+export function navigatorTabs(role: MobileRole) {
+  return tabs[role].filter((tab) => tab.screen !== 'tenant-room');
 }
 
 export function workspaceTabHref(screen: WorkspaceScreen): Href {

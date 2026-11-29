@@ -92,6 +92,7 @@ export interface ContractView {
   roomNumber?: string;
   locationName?: string;
   occupants?: { id: string; label: string; representative: boolean }[] | null;
+  roomOccupants?: { id: string; label: string }[] | null;
   holdingExpiresAt?: string | null;
   approvedAt?: string | null;
   priceLockedAt?: string | null;

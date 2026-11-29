@@ -8,7 +8,8 @@ import type {
 } from '../../../../../../packages/client-core/src/tenantReadings';
 import { formatBillingDecimal } from '../../../../../../packages/client-core/src/invoices';
 import { formatInstant } from '../../../../../../packages/client-core/src/localization';
-import { Action, Box, Heading } from '../../../components/WorkspaceKit';
+import { Action, Box, Heading, ui } from '../../../components/WorkspaceKit';
+import { useWorkspaceHeaderRefresh } from '../../../components/WorkspaceHeaderContext';
 import { Pagination, QueryState } from '../../../components/WorkspaceQueryState';
 import { TenantMeterReadingEvidence } from '../../../components/TenantMeterReadingEvidence';
 import { useWorkspaceQuery } from '../../workspace/useWorkspaceQuery';
@@ -166,6 +167,9 @@ export function TenantMeterHistoryScreen() {
     { load: loadTenantReadings },
   );
   const reload = query.reload;
+  const inShell = useWorkspaceHeaderRefresh(reload, query.loading, {
+    title: 'Điện nước theo tháng',
+  });
   useFocusEffect(
     useCallback(() => {
       reload();
@@ -175,10 +179,16 @@ export function TenantMeterHistoryScreen() {
 
   return (
     <>
-      <Heading
-        title="Điện nước theo tháng"
-        detail="Số liệu đồng hồ đã được xác nhận trong thời gian thuê của bạn"
-      />
+      {inShell ? (
+        <Text variant="labelSmall" style={ui.muted}>
+          Số liệu đồng hồ đã được xác nhận trong thời gian thuê của bạn
+        </Text>
+      ) : (
+        <Heading
+          title="Điện nước theo tháng"
+          detail="Số liệu đồng hồ đã được xác nhận trong thời gian thuê của bạn"
+        />
+      )}
       <View style={styles.introduction}>
         <Text variant="bodySmall" style={styles.explain}>
           Lượng điện (kWh) và nước (m³) được lấy từ chỉ số đã xác nhận. Số 0 nghĩa là đã ghi nhận

@@ -305,6 +305,9 @@ function TenantRefundHistory() {
     notifyError: false,
   });
   const refresh = requests.reload;
+  const inShell = useWorkspaceHeaderRefresh(refresh, requests.loading, {
+    title: 'Yêu cầu hoàn tiền đã gửi',
+  });
   useFocusEffect(
     useCallback(() => {
       refresh();
@@ -312,12 +315,14 @@ function TenantRefundHistory() {
   );
   return (
     <Box>
-      <Row spread>
-        <Heading title="Yêu cầu hoàn tiền đã gửi" />
-        <Button compact icon="refresh" disabled={requests.loading} onPress={refresh}>
-          Tải lại
-        </Button>
-      </Row>
+      {!inShell && (
+        <Row spread>
+          <Heading title="Yêu cầu hoàn tiền đã gửi" />
+          <Button compact icon="refresh" disabled={requests.loading} onPress={refresh}>
+            Tải lại
+          </Button>
+        </Row>
+      )}
       <QueryState {...requests} />
       {requests.data?.items.length === 0 && (
         <Text style={ui.muted}>Bạn chưa gửi yêu cầu hoàn tiền nào.</Text>

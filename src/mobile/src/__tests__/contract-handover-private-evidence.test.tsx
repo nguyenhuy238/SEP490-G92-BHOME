@@ -130,6 +130,32 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+it('downloads the signed contract using the scoped authenticated document API without preview controls', async () => {
+  const blob = new Blob([new Uint8Array([37, 80, 68, 70, 45])], { type: 'application/pdf' });
+  Object.defineProperty(blob, 'arrayBuffer', {
+    value: async () => new Uint8Array([37, 80, 68, 70, 45]).buffer,
+  });
+  state.transport.mockResolvedValue(blob);
+  render(
+    <ContractEvidence
+      api={finalApi}
+      contractId={contractId}
+      contractKind="Main"
+      pdf
+      downloadOnly
+      label="Tải PDF hợp đồng"
+    />,
+  );
+  expect(screen.queryByRole('button', { name: 'Xem PDF hợp đồng' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Tải PDF hợp đồng' }));
+  await waitFor(() => expect(HTMLAnchorElement.prototype.click).toHaveBeenCalledOnce());
+  expect(state.transport).toHaveBeenCalledWith(
+    `/api/v1/contracts/${contractId}/document`,
+    { signal: expect.any(AbortSignal), headers: { Accept: 'application/pdf' } },
+    'blob',
+  );
+});
+
 it('previews and downloads an authenticated draft photo, revoking its private blob URL on close', async () => {
   render(
     <ContractEvidence

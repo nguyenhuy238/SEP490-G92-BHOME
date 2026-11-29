@@ -191,7 +191,8 @@ vi.mock('../features/contracts/main/MainDraftStart', () => ({
   MainDraftStart: () => <span>Main preparation</span>,
 }));
 vi.mock('../features/contracts/ContractEvidence', () => ({
-  ContractEvidence: () => <span>Signed PDF</span>,
+  ContractEvidence: ({ label, downloadOnly }: { label?: string; downloadOnly?: boolean }) =>
+    downloadOnly ? <button>{label}</button> : <span>Signed PDF</span>,
 }));
 vi.mock('../features/contracts/ContractWorkflowPanel', () => ({
   ContractWorkflowPanel: ({ section }: { section: string }) => <span>Workflow {section}</span>,
@@ -502,12 +503,78 @@ it('renders only the inspection workspace when Staff opens a handover task and r
   state.headerBack?.();
   expect(state.go).toHaveBeenCalledWith('staff-handovers', { tab: 'MoveIn' });
 });
-it('ignores an invalid initial contract section', () => {
+it('ignores an invalid initial contract section', async () => {
   state.role = 'Tenant';
   state.section = '../unknown';
   render(<ContractScreen />);
-  expect(screen.getByText('Hợp đồng đã được kích hoạt')).toBeTruthy();
+  expect(screen.getByText('Hợp đồng đã kích hoạt')).toBeTruthy();
+  await screen.findByText('Phòng chưa hoàn tất bàn giao');
   expect(screen.queryByText('Handover panel')).toBeNull();
+});
+
+it.each(['Main', 'Renewal'])(
+  'shows the active Tenant %s agreement with only agreed rates, signed PDF and actual handover completion',
+  async (kind) => {
+    state.role = 'Tenant';
+    state.contract = {
+      ...state.contract,
+      kind,
+      agreedCharges: [
+        { chargeCode: 'RENT', category: 0, method: 0, rate: '3000000' },
+        { chargeCode: 'ELECTRICITY', category: 1, method: 1, rate: '3800' },
+        { chargeCode: 'WATER', category: 2, method: 1, rate: '15000' },
+        { chargeCode: 'INTERNET', name: 'Internet', category: 3, method: 0, rate: '100000' },
+        { chargeCode: 'SERVICE', name: 'Vệ sinh', category: 3, method: 2, rate: '50000' },
+      ],
+    };
+    state.request.mockImplementation(async (path: string) =>
+      path === `/api/v1/contracts/${id}/handover`
+        ? { status: 'Confirmed' }
+        : { items: [], totalCount: 0, page: 1, pageSize: 20 },
+    );
+    render(<ContractScreen />);
+    expect(screen.getByText('Hợp đồng đã kích hoạt')).toBeTruthy();
+    expect(await screen.findByText('Phòng đã bàn giao')).toBeTruthy();
+    expect(screen.getByText('Giá thuê')).toBeTruthy();
+    expect(screen.getByText('3.800 đ/kWh')).toBeTruthy();
+    expect(screen.getByText('15.000 đ/m³')).toBeTruthy();
+    expect(screen.getByText('100.000 đ/tháng')).toBeTruthy();
+    expect(screen.getByText('50.000 đ/người/tháng')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Tải PDF hợp đồng' })).toBeTruthy();
+    for (const name of [
+      'Tổng quan',
+      'Ký & kích hoạt',
+      'Bàn giao',
+      'Gia hạn & trả phòng',
+      'Lịch sử',
+      'Xem chi tiết hợp đồng',
+      'Quay về danh sách hợp đồng',
+    ])
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    expect(screen.getByText('Người thuê')).toBeTruthy();
+    expect(screen.getByText('Người ở tổng hợp')).toBeTruthy();
+    expect(screen.getByText('Phòng CT204')).toBeTruthy();
+    expect(screen.getByText('Giá chỉ số công tơ điện')).toBeTruthy();
+    expect(screen.getByText('Giá chỉ số công tơ nước')).toBeTruthy();
+    expect(screen.queryByText(/Máy chủ đã xác nhận/)).toBeNull();
+    expect(screen.queryByText(/Môi trường thử nghiệm/)).toBeNull();
+    expect(screen.queryByText('Contract progress')).toBeNull();
+  },
+);
+
+it.each([
+  [404, 'Phòng chưa hoàn tất bàn giao'],
+  [503, 'Chưa tải được trạng thái bàn giao'],
+])('does not claim handover completion when the server responds %s', async (status, message) => {
+  state.role = 'Tenant';
+  state.request.mockImplementation(async (path: string) => {
+    if (path.endsWith('/handover')) throw { status };
+    return { items: [], page: 1, pageSize: 20, totalCount: 0 };
+  });
+  render(<ContractScreen />);
+  expect(await screen.findByText(message as string)).toBeTruthy();
+  expect(screen.queryByText('Phòng đã bàn giao')).toBeNull();
+  expect(screen.getByText('Chưa có thông tin đơn giá đã chốt trong hợp đồng.')).toBeTruthy();
 });
 
 it('groups each contract exactly once and keeps closed renewals in history', () => {
