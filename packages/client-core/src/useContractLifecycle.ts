@@ -122,6 +122,8 @@ const blockers: Record<string, string> = {
   final_charge_review_required: 'Owner cần xác nhận đủ danh sách khoản thu trả phòng hiện tại.',
   settlement_charge_sources_incomplete:
     'Còn nguồn khoản thu chưa xác nhận hoặc khoản phải thu chưa thanh toán.',
+  early_termination_deposit_requires_proposal:
+    'Khách thuê trả phòng trước hạn. Cần xử lý khoản giữ cọc qua đề xuất quyết toán trước.',
   deposit_offset_reconciliation_required:
     'Cần đối chiếu phân bổ cọc với từng quyết định cấn trừ đã duyệt.',
   settlement_receivable_outstanding: 'Còn khoản phải thu chuyển ra chưa thanh toán hết.',

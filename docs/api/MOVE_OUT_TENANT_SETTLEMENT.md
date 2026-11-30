@@ -1,7 +1,24 @@
 # Tenant xác nhận phí trả phòng, SePay và hoàn cọc
 
 Phạm vi: BF-03/BF-06, UC-19/UC-22–25, GBR-10; giữ các quy tắc đối soát
-và khấu trừ cọc hiện có, không tự đặt một chính sách khấu trừ mới (OQ-01/OQ-05).
+và khấu trừ cọc hiện có, bổ sung chính sách giữ cọc trả phòng trước hạn theo
+quyết định nghiệp vụ đã được người dùng xác nhận.
+
+## Trả phòng trước hạn
+
+- Backend đối chiếu người yêu cầu trả phòng với tài khoản Tenant của hợp đồng,
+  quyết định phê duyệt và ngày kiểm tra trả phòng thực tế với ngày hết hạn hợp đồng.
+- Nếu Tenant chủ động trả phòng trước hạn, đề xuất tự động có khoản
+  `EarlyTerminationDeposit` bằng số tiền cọc đã xác minh còn khả dụng. Không
+  tính lại phần cọc đã phân bổ, hoàn hoặc đang được dành cho nghĩa vụ khác.
+- Khi Tenant đồng ý đề xuất, khoản giữ cọc được ghi sổ và cấn trừ trước các
+  khoản điện, nước, dịch vụ và bồi thường trong cùng transaction. Phần phí còn
+  lại được thanh toán qua các khoản phải thu/SePay hiện có; không hoàn cọc.
+- Chủ trọ chủ động trả phòng và trường hợp trả đúng/sau hạn không tự động
+  phát sinh khoản giữ cọc. Luồng trả phòng bắt buộc của Staff giữ nguyên.
+- Giữ nguyên lịch sử đã ghi nhận. Các đề xuất cũ không còn khớp chính sách
+  cần đối chiếu trước khi phát sinh khoản thu hoặc hoàn mới. Không tự ý sửa
+  hợp đồng đã ký, giao dịch cũ hay phân bổ cọc của người cùng phòng.
 
 ## Luồng chính
 

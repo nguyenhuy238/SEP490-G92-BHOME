@@ -15,7 +15,7 @@ public sealed partial class FinancialReportRepository
                 WITH charges AS (
                   SELECT c.id contract_id,c.room_id,room.location_id,(h->'state'->>'id')::uuid charge_id,
                     (h->'state'->>'amount')::numeric amount,
-                    (h->'state'->>'contractId'=c.id::text AND h->'state'->>'roomId'=c.room_id::text AND h->'state'->>'kind' IN ('TenantDamage','FinalUtility','FinalFixed')) valid_source,
+                    (h->'state'->>'contractId'=c.id::text AND h->'state'->>'roomId'=c.room_id::text AND h->'state'->>'kind' IN ('TenantDamage','FinalUtility','FinalFixed','EarlyTerminationDeposit')) valid_source,
                     CASE h->'state'->>'kind' WHEN 'FinalUtility' THEN (h->'state'->'utility'->>'billingPeriod')::date
                       WHEN 'FinalFixed' THEN (h->'state'->'fixedCharge'->>'billingPeriod')::date
                       ELSE ((h->'state'->>'approvedAt')::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh')::date END basis_date

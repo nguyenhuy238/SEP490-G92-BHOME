@@ -1334,6 +1334,11 @@ export function OwnerMoveOutReviewPanel({
                       >
                         <Box>
                           <Typography>{item.name}</Typography>
+                          {item.kind === 'EarlyTerminationDeposit' && (
+                            <Typography variant="caption" color="text.secondary">
+                              Cọc bị giữ lại; điện, nước và các khoản phí khác thanh toán riêng.
+                            </Typography>
+                          )}
                           {item.previousReading != null && item.confirmedReading != null && (
                             <Typography variant="caption" color="text.secondary">
                               Chỉ số: {item.previousReading} → {item.confirmedReading}

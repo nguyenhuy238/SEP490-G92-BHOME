@@ -26,8 +26,9 @@ public sealed partial class ContractLifecycleApiTests
     [InlineData(3500000, "Payable", 500000)]
     [InlineData(2800000, "RefundEligible", 200000)]
     [InlineData(3000000, "Settled", 0)]
+    [InlineData(655000, "Payable", 655000, false, true)]
     public async Task TenantAcceptedVerifiedMoveOutQuotePostsOnlyNetMoneyAndSePaySettlesOnce(
-        int proposedFee, string expectedStatus, int expectedAmount, bool recoverPreviousConsent = false)
+        int proposedFee, string expectedStatus, int expectedAmount, bool recoverPreviousConsent = false, bool earlyTermination = false)
     {
         BeginNoticePeriod();
         if (!await UsesCompact24()) return;
@@ -50,7 +51,8 @@ public sealed partial class ContractLifecycleApiTests
             });
             await db.SaveChangesAsync();
         }
-        var contractId = await Active(w);
+        var returnDate = Today.AddDays(30);
+        var contractId = await Active(w, earlyTermination ? null : returnDate);
         // A testing bank account and a marked synthetic contract keep every
         // test webhook out of the real/Live SePay payment environment.
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
@@ -73,9 +75,17 @@ public sealed partial class ContractLifecycleApiTests
             });
             await db.SaveChangesAsync();
         }
-        var termination = new TerminationInput(Today.AddDays(30), "Synthetic verified move-out quote");
-        await Success<MoveOutView>(await Post(w.Tenant, Path(contractId, "termination-requests"), termination));
-        await ApproveDueMoveOut(w, contractId);
+        var termination = new TerminationInput(returnDate, "Synthetic verified move-out quote");
+        if (earlyTermination)
+        {
+            await Success<MoveOutView>(await Post(w.Tenant, Path(contractId, "termination-requests"), termination));
+            await ApproveDueMoveOut(w, contractId);
+        }
+        else
+        {
+            AdvanceTo(returnDate);
+            await Success<MoveOutView>(await Post(w.Owner, Path(contractId, "expiry-move-out"), termination));
+        }
         await StartMoveOutTaskForInspection(w, contractId);
         var electricity = await FinalReading(w, contractId, UtilityType.Electricity);
         var water = await FinalReading(w, contractId, UtilityType.Water);
@@ -135,7 +145,17 @@ public sealed partial class ContractLifecycleApiTests
         Assert.Equal(70000m, Assert.Single(automatic, row => row.Code == "Electricity").Amount);
         Assert.Equal(300000m, Assert.Single(automatic, row => row.Code == "Water").Amount);
         Assert.Equal(30000m, Assert.Single(automatic, row => row.Code == "CLEANING").Amount);
-        var manualFee = proposedFee - automatic.Sum(row => row.Amount!.Value);
+        var retainedDeposit = earlyTermination ? 3000000m : 0m;
+        if (earlyTermination)
+        {
+            Assert.Equal(retainedDeposit, Assert.Single(automatic, row => row.Kind == MoveOutProposalSettlementRules.EarlyTerminationDepositKind).Amount);
+            var review = await Success<SettlementChargeReviewPreview>(await w.Owner.Client.GetAsync(
+                Path(contractId, "move-out/receivables/charge-review")));
+            Assert.Contains("early_termination_deposit_requires_proposal", review.MissingInputs);
+        }
+        else
+            Assert.DoesNotContain(automatic, row => row.Kind == MoveOutProposalSettlementRules.EarlyTerminationDepositKind);
+        var manualFee = proposedFee + retainedDeposit - automatic.Sum(row => row.Amount!.Value);
         var cleaning = Assert.Single(preview.Items, i => i.Kind == "RoomCheck" && i.RoomCheckCode == "cleanliness");
         Assert.Contains(roomProof, cleaning.EvidenceIds);
         var quoteInput = new MoveOutChargeProposalInput(preview.Reference, preview.InspectionId,
@@ -170,7 +190,7 @@ public sealed partial class ContractLifecycleApiTests
         }
         else
             proposal = await Success<MoveOutChargeProposal>(await Post(w.Owner, path, quoteInput));
-        Assert.Equal(proposedFee, proposal.TotalCharges);
+        Assert.Equal(proposedFee + retainedDeposit, proposal.TotalCharges);
         var feedbackInput = new MoveOutChargeProposalFeedbackInput(proposal.Id, preview.Reference, true);
         var key = Guid.NewGuid();
         MoveOutChargeProposalFeedback accepted;
@@ -248,7 +268,24 @@ public sealed partial class ContractLifecycleApiTests
         Assert.Contains(fixedCharge.Evidence, file => file.Id == roomProof);
         var charge = Assert.Single(view.Receivables, row => row.Charge.Kind == "TenantDamage");
         Assert.Equal(manualFee, charge.Charge.Amount);
-        Assert.Equal(proposedFee, view.Receivables.Sum(row => row.Charge.Amount));
+        Assert.Equal(proposedFee + retainedDeposit, view.Receivables.Sum(row => row.Charge.Amount));
+        if (earlyTermination)
+        {
+            var retained = Assert.Single(view.Receivables, row => row.Charge.Kind == MoveOutProposalSettlementRules.EarlyTerminationDepositKind);
+            Assert.Equal(retainedDeposit, retained.Charge.Amount);
+            Assert.Equal(0m, retained.Outstanding);
+            Assert.Equal(retainedDeposit, Assert.Single(view.Offsets).Amount);
+            Assert.Equal(retained.Charge.Id, Assert.Single(view.Offsets).ReceivableId);
+            Assert.Equal(0m, view.AvailableDeposit);
+            Assert.Equal(proposedFee, view.Receivables.Sum(row => row.Outstanding));
+            Assert.Equal(manualFee, charge.Outstanding);
+            Assert.Equal(0m, accepted.Settlement.RefundAmount);
+            Assert.DoesNotContain(accepted.Settlement.PayableReceivables!, row => row.Id == retained.Charge.Id);
+            Assert.Equal(HttpStatusCode.Conflict, (await Post(w.Tenant, "/api/v1/tenant/refund-requests",
+                new TenantRefundPetitionInput(1000, "Synthetic invalid refund", null, contractId, proposal.Id,
+                    "Test Bank", "000123456", "Test Recipient"))).StatusCode);
+            return;
+        }
         Assert.Equal(expectedStatus == "Payable" ? expectedAmount : 0, charge.Outstanding);
         Assert.Equal(Math.Min(3000000, proposedFee), view.Offsets.Sum(row => row.Amount));
 

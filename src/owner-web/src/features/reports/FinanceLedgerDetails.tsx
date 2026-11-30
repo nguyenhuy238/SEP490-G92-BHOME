@@ -21,6 +21,7 @@ const kinds: Record<string, string> = {
   TenantDamage: 'Bồi thường trả phòng',
   FinalUtility: 'Điện nước trả phòng',
   FinalFixed: 'Phí cố định trả phòng',
+  EarlyTerminationDeposit: 'Giữ cọc do trả phòng trước hạn',
 };
 
 export function FinanceLedgerDetails({

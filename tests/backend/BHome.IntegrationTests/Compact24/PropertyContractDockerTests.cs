@@ -134,4 +134,8 @@ public sealed class PropertyContractDockerTests(PropertyContractDockerFixture fi
     public Task MoveOutAlreadyAcceptedReconcilesWithoutSecondConsent() =>
         new ContractLifecycleApiTests(fixture.Contracts).TenantAcceptedVerifiedMoveOutQuotePostsOnlyNetMoneyAndSePaySettlesOnce(
             3500000, "Payable", 500000, recoverPreviousConsent: true);
+    [Fact]
+    public Task EarlyTenantMoveOutRetainsDepositBeforeOtherCharges() =>
+        new ContractLifecycleApiTests(fixture.Contracts).TenantAcceptedVerifiedMoveOutQuotePostsOnlyNetMoneyAndSePaySettlesOnce(
+            655000, "Payable", 655000, earlyTermination: true);
 }
