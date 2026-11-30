@@ -180,7 +180,9 @@ internal sealed partial class SettlementReceivablesRepository(BHomePersistenceCo
             contract.Kind is ContractKind.Main or ContractKind.Renewal && contract.Status is ContractStatus.Active or ContractStatus.Terminated && move?.ApprovedAt != null && inspection?.OwnerDecision == "Confirmed",
             inspection?.NoAdditionalCharges ?? true, issueAssets.Keys.ToArray(), verifiedEvidenceIds, recipients,
             legacy is not null, ContractPaymentModes.IsTest(contract), issueAssets, issueRoomChecks,
-            observed?.RoomChecks is { Length: > 0 }, position.Received);
+            observed?.RoomChecks is { Length: > 0 }, position.Received,
+            MoveOutProposalSettlementRules.IsTenantEarlyTermination(contract.TenantUserId, move?.RequestedByUserId,
+                move?.ApprovedAt is not null, observed?.Date, contract.EndDate));
     }
     private async Task<T?> OperationAsync<T>(Guid actor, Guid key, string kind, CancellationToken token)
     {

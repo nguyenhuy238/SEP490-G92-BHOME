@@ -644,7 +644,7 @@ export interface MoveOutProposalReconcileInput {
   proposalId: string;
 }
 export interface MoveOutAutomaticCharge {
-  kind: 'FinalUtility' | 'FinalFixed';
+  kind: 'FinalUtility' | 'FinalFixed' | 'EarlyTerminationDeposit';
   code: string;
   name: string;
   amount: string | null;

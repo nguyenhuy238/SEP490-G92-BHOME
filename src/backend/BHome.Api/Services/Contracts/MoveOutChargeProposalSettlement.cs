@@ -6,8 +6,21 @@ namespace BHome.Application.Contracts;
 
 public static class MoveOutProposalSettlementRules
 {
+    public const string EarlyTerminationDepositKind = "EarlyTerminationDeposit";
+
+    public static bool IsTenantEarlyTermination(Guid? tenant, Guid? requester, bool approved,
+        DateOnly? inspectionDate, DateOnly contractualEnd) =>
+        approved && tenant.HasValue && tenant.Value != Guid.Empty && tenant == requester &&
+        inspectionDate.HasValue && inspectionDate.Value < contractualEnd;
+
+    // Retain only the remaining verified security deposit. Previous allocations,
+    // refunds and maintenance deductions must never be charged a second time.
+    public static decimal DepositToRetain(SettlementChargeContext context) =>
+        context.TenantEarlyTermination && !context.View.Receivables.Any(r => r.Charge.Kind == EarlyTerminationDepositKind)
+            ? context.View.AvailableDeposit : 0;
+
     public static bool MatchesCurrentRefundBalance(SettlementChargeContext context, decimal expectedAmount) =>
-        expectedAmount > 0 && !context.HasLegacyDeductions &&
+        expectedAmount > 0 && !context.HasLegacyDeductions && !context.TenantEarlyTermination &&
         context.View.AvailableDeposit == expectedAmount &&
         context.View.Receivables.All(r => r.Outstanding == 0) &&
         context.View.Invoices?.All(i => i.Outstanding == 0) != false;
@@ -25,7 +38,7 @@ public sealed partial class SettlementReceivablesService
     private sealed record AutomaticChargePlan(MoveOutAutomaticCharge Line,
         UtilityType? Type = null, FinalUtilityPreview? Utility = null, FinalFixedChargePreview? Fixed = null);
 
-    private async Task<AutomaticChargePlan[]> AutomaticChargePlansAsync(Guid id, CancellationToken token)
+    private async Task<AutomaticChargePlan[]> AutomaticChargePlansAsync(Guid id, SettlementChargeContext context, CancellationToken token)
     {
         var result = new List<AutomaticChargePlan>();
         foreach (var type in new[] { UtilityType.Electricity, UtilityType.Water })
@@ -45,6 +58,20 @@ public sealed partial class SettlementReceivablesService
                 preview.MissingInputs, preview.ExistingReceivableId);
             result.Add(new(line, Fixed: preview));
         }
+        if (context.TenantEarlyTermination)
+        {
+            var existing = context.View.Receivables.SingleOrDefault(r => r.Charge.Kind == MoveOutProposalSettlementRules.EarlyTerminationDepositKind);
+            var retained = MoveOutProposalSettlementRules.DepositToRetain(context);
+            // Zero deposit is not a receivable. Preserve an existing source in
+            // subsequent previews without pricing it again.
+            if (retained > 0 || existing is not null)
+            {
+                var kind = MoveOutProposalSettlementRules.EarlyTerminationDepositKind;
+                result.Add(new(new MoveOutAutomaticCharge(kind, kind, "Giữ cọc do khách thuê trả phòng trước hạn",
+                    retained, ProposalFingerprint(id, new { kind, retained, context.View.Reference }),
+                    [], existing?.Charge.Id)));
+            }
+        }
         return result.ToArray();
     }
 
@@ -52,7 +79,7 @@ public sealed partial class SettlementReceivablesService
     {
         var source = await repository.ProposalSourceAsync(id, token);
         if (!source.StaffInspectionReady || source.Forced) return source;
-        var lines = (await AutomaticChargePlansAsync(id, token)).Select(plan => plan.Line).ToArray();
+        var lines = (await AutomaticChargePlansAsync(id, source.Context, token)).Select(plan => plan.Line).ToArray();
         return source with
         {
             AutomaticCharges = lines,
@@ -80,7 +107,7 @@ public sealed partial class SettlementReceivablesService
             return NeedsReview("existing_obligations_require_owner_review");
         // The automatic charges are part of the approved quote, not mutable
         // client-entered fees. Revalidate before creating any financial record.
-        var automaticPlans = await AutomaticChargePlansAsync(id, token);
+        var automaticPlans = await AutomaticChargePlansAsync(id, context, token);
         var automaticLines = automaticPlans.Select(plan => plan.Line).ToArray();
         if (proposal.AutomaticCharges is null ||
             ProposalFingerprint(id, proposal.AutomaticCharges) != ProposalFingerprint(id, automaticLines) ||
@@ -119,7 +146,9 @@ public sealed partial class SettlementReceivablesService
         {
             var key = SettlementFinancialCloseRules.ChildKey(proposal.OperationKey, proposal.Id, "automatic:" + plan.Line.Kind + ":" + plan.Line.Code);
             var fingerprint = ProposalFingerprint(id, new { proposal.Id, plan.Line });
-            var charge = plan.Utility is { } utility && plan.Type is { } type
+            var charge = plan.Line.Kind == MoveOutProposalSettlementRules.EarlyTerminationDepositKind
+                ? await BuildEarlyTerminationDepositChargeAsync(id, context, proposal, plan.Line, key, fingerprint, channel, token)
+                : plan.Utility is { } utility && plan.Type is { } type
                 ? await BuildFinalUtilityChargeAsync(id, type, utility, proposal.OwnerUserId, key, fingerprint, channel, token)
                 : await BuildFinalFixedChargeAsync(id, plan.Fixed!, proposal.OwnerUserId, key, fingerprint, channel, token);
             created.Add(charge);
@@ -142,7 +171,8 @@ public sealed partial class SettlementReceivablesService
         foreach (var record in created) await repository.SaveChargeAsync(record, token);
 
         var offsets = new List<Guid>();
-        foreach (var charge in created.OrderBy(c => c.Amount).ThenBy(c => c.Id))
+        foreach (var charge in created.OrderByDescending(c => c.Kind == MoveOutProposalSettlementRules.EarlyTerminationDepositKind)
+                     .ThenBy(c => c.Amount).ThenBy(c => c.Id))
         {
             var current = await repository.ContextAsync(id, token);
             var outstanding = current.View.Receivables.Single(r => r.Charge.Id == charge.Id).Outstanding;
@@ -167,7 +197,9 @@ public sealed partial class SettlementReceivablesService
 
         var result = await repository.ContextAsync(id, token);
         var remaining = result.View.Receivables.Where(r => r.Outstanding > 0).ToArray();
-        if (result.View.Invoices?.Any(i => i.Outstanding > 0) == true)
+        if (result.View.Invoices?.Any(i => i.Outstanding > 0) == true ||
+            context.TenantEarlyTermination && (result.View.AvailableDeposit != 0 ||
+                remaining.Any(row => row.Charge.Kind == MoveOutProposalSettlementRules.EarlyTerminationDepositKind)))
             throw ContractException.Conflict("move_out_net_settlement_integrity_failed");
         var payables = remaining.OrderBy(r => r.Charge.Id).Select(r =>
             new MoveOutPayableReceivable(r.Charge.Id, r.Outstanding, r.Charge.Description)).ToArray();
@@ -175,5 +207,27 @@ public sealed partial class SettlementReceivablesService
             payables.Sum(row => row.Amount), payables.Length == 0 ? result.View.AvailableDeposit : 0,
             payables.Length == 1 ? payables[0].Id : null, created.Select(c => c.Id).ToArray(), offsets.ToArray(),
             PayableReceivables: payables);
+    }
+
+    private async Task<SettlementReceivable> BuildEarlyTerminationDepositChargeAsync(Guid id,
+        SettlementChargeContext context, MoveOutChargeProposal proposal, MoveOutAutomaticCharge line,
+        Guid key, string fingerprint, string? channel, CancellationToken token)
+    {
+        var amount = MoveOutProposalSettlementRules.DepositToRetain(context);
+        if (amount <= 0 || line.Amount != amount || line.ExistingReceivableId is not null)
+            throw ContractException.Conflict("move_out_automatic_charge_inputs_changed");
+        var proofs = await SettlementInspectionEvidence.CaptureAsync(evidence, id, context.EvidenceIds, token);
+        return new(Guid.NewGuid(), id, context.View.RoomId, MoveOutProposalSettlementRules.EarlyTerminationDepositKind,
+            $"early-termination-deposit:{id:N}", context.InspectionId, context.InspectionVersion, null, amount,
+            line.Name, JsonSerializer.Serialize(new
+            {
+                kind = "TenantEarlyTerminationDeposit/v1",
+                proposal.Id,
+                context.DepositContractId,
+                AvailableDeposit = amount,
+                proposal.SourceReference
+            }),
+            proofs, context.RecipientUserIds.Order().ToArray(), proposal.OwnerUserId, clock.GetUtcNow(),
+            key, fingerprint, channel is null ? context.IsDevelopmentDemo : channel == "Test", PaymentMode: channel);
     }
 }
