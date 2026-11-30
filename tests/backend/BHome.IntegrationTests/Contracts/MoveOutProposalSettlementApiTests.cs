@@ -147,7 +147,12 @@ public sealed partial class ContractLifecycleApiTests
         Assert.Equal(30000m, Assert.Single(automatic, row => row.Code == "CLEANING").Amount);
         var retainedDeposit = earlyTermination ? 3000000m : 0m;
         if (earlyTermination)
+        {
             Assert.Equal(retainedDeposit, Assert.Single(automatic, row => row.Kind == MoveOutProposalSettlementRules.EarlyTerminationDepositKind).Amount);
+            var review = await Success<SettlementChargeReviewPreview>(await w.Owner.Client.GetAsync(
+                Path(contractId, "move-out/receivables/charge-review")));
+            Assert.Contains("early_termination_deposit_requires_proposal", review.MissingInputs);
+        }
         else
             Assert.DoesNotContain(automatic, row => row.Kind == MoveOutProposalSettlementRules.EarlyTerminationDepositKind);
         var manualFee = proposedFee + retainedDeposit - automatic.Sum(row => row.Amount!.Value);
