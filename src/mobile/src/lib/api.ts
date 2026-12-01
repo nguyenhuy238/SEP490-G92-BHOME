@@ -11,6 +11,7 @@ import { QueryCache } from './queryCache';
 import { mutationTags } from './queryPolicies';
 import type { TokenSession } from '../../../../packages/client-core/src/jwtSession';
 import { mobileRequestUrl } from './mobileRequestUrl';
+import { isAllowedLocalHttp, localHttpEnabled } from './localHttp';
 export { mobileRequestUrl };
 
 export interface Session extends TokenSession {
@@ -91,6 +92,7 @@ export async function mobileResponse<T>(
   decode: (response: Response) => Promise<T>,
   timeoutMilliseconds = 15000,
 ): Promise<T> {
+  base = apiBaseUrl(base);
   const controller = new AbortController();
   const cancel = () => controller.abort();
   const caller = init.signal;
@@ -104,6 +106,7 @@ export async function mobileResponse<T>(
   try {
     const response = await transport(mobileRequestUrl(base, path), {
       ...init,
+      ...(base.startsWith('http://') ? { redirect: 'error' as const } : {}),
       signal: controller.signal,
       credentials: 'omit',
       cache: 'no-store',
@@ -175,7 +178,7 @@ export async function checkApiConnection(input: string, transport: typeof fetch 
     await checkPublic();
   }
 }
-export function apiBaseUrl(input: string): string {
+export function apiBaseUrl(input: string, allowLocalHttp = true): string {
   let url: URL;
   try {
     url = new URL(input.trim());
@@ -183,7 +186,7 @@ export function apiBaseUrl(input: string): string {
     throw new Error('Cần địa chỉ gốc HTTPS của BHOME API.');
   }
   if (
-    url.protocol !== 'https:' ||
+    (url.protocol !== 'https:' && !(allowLocalHttp && isAllowedLocalHttp(url))) ||
     url.username ||
     url.password ||
     url.search ||
@@ -278,7 +281,9 @@ export function errorMessage(error: unknown): string {
     ((error.code && messages[error.code]) ||
       (
         {
-          0: 'Kết nối tới máy chủ đang gián đoạn. Hãy kiểm tra mạng rồi thử lại. API nội bộ cần cùng mạng với máy chủ và chứng chỉ HTTPS được tin cậy; dùng API HTTPS công khai để kết nối qua mạng khác hoặc 4G/5G.',
+          0: localHttpEnabled()
+            ? 'Kết nối tới máy chủ đang gián đoạn. Hãy kiểm tra cùng mạng Wi-Fi, địa chỉ API và cổng local. Nếu dùng HTTPS, chứng chỉ phải được tin cậy.'
+            : 'Kết nối tới máy chủ đang gián đoạn. Hãy kiểm tra mạng rồi thử lại. API nội bộ cần cùng mạng với máy chủ và chứng chỉ HTTPS được tin cậy; dùng API HTTPS công khai để kết nối qua mạng khác hoặc 4G/5G.',
           400: 'Dữ liệu chưa hợp lệ. Hãy kiểm tra các trường rồi thử lại.',
           401: 'Phiên đăng nhập hết hạn. Hãy đăng nhập lại.',
           403: 'Tài khoản không được phép thực hiện thao tác này.',

@@ -10,7 +10,15 @@ import { IdentityCaptureTooLargeError, prepareCapture } from '../lib/prepareCapt
 import { LiveCaptureCamera } from './LiveCaptureCamera';
 import { DocumentCameraGuide, DocumentCameraView } from './DocumentCameraView';
 import { MeterCameraView } from './MeterCameraView';
-import { meterProfiles, type MeterProfile, type MeterRoi } from '../lib/meterRoi';
+import {
+  meterGuideFrame,
+  meterProfiles,
+  validImageSize,
+  type MeterGuideSource,
+  type MeterProfile,
+  type MeterRoi,
+  type Size,
+} from '../lib/meterRoi';
 import { TaskEvidenceCameraView } from './TaskEvidenceCameraView';
 import { useFocusEffect } from 'expo-router';
 import {
@@ -44,9 +52,12 @@ export function CameraCapture({
   onManual,
   onPhotoCaptured,
   onPhotoCleared,
+  onMeterRoiChange,
   meterStep = 1,
   meterCompact = false,
   meterProfile,
+  requireMeterRoi = false,
+  meterGuideOnly = false,
   allowGallery = false,
   autoOpen = false,
   captureInstruction,
@@ -68,12 +79,15 @@ export function CameraCapture({
   meterStep?: number;
   meterCompact?: boolean;
   meterProfile?: MeterProfile;
+  requireMeterRoi?: boolean;
+  meterGuideOnly?: boolean;
   allowGallery?: boolean;
   autoOpen?: boolean;
   captureInstruction?: string;
   onManual?: () => void;
   onPhotoCaptured?: () => void;
   onPhotoCleared?: () => void;
+  onMeterRoiChange?: () => void;
 } & (
   | {
       presentation: 'meter';
@@ -94,6 +108,16 @@ export function CameraCapture({
   const [working, setWorking] = useState(false);
   const [preview, setPreview] = useState('');
   const [roi, setRoi] = useState<MeterRoi>();
+  const [liveSize, setLiveSize] = useState<Size>();
+  const liveSizeRef = useRef<Size | undefined>(undefined);
+  const [guidePhoto, setGuidePhoto] = useState<{
+    uri: string;
+    generation: number;
+    source: MeterGuideSource;
+  }>();
+  const guideRoiRef = useRef<{ photo: NonNullable<typeof guidePhoto>; roi: MeterRoi } | undefined>(
+    undefined,
+  );
   const [error, setError] = useFeedbackState();
   const [cameraPermissionBlocked, setCameraPermissionBlocked] = useState(false);
   const files = useRef(new Set<string>());
@@ -127,9 +151,38 @@ export function CameraCapture({
     for (const uri of files.current) remove(uri);
     files.current.clear();
     pending.current = '';
+    liveSizeRef.current = undefined;
+    setLiveSize(undefined);
+    guideRoiRef.current = undefined;
+    setGuidePhoto(undefined);
     setRoi(undefined);
     clearCallback.current?.();
   }, []);
+  const onFixedGuide = useCallback(
+    (next?: MeterRoi) => {
+      if (
+        !guidePhoto ||
+        !alive.current ||
+        guidePhoto.generation !== generation.current ||
+        guidePhoto.uri !== pending.current
+      )
+        return;
+      const previous = guideRoiRef.current;
+      if (
+        previous?.photo === guidePhoto &&
+        next &&
+        previous.roi.x === next.x &&
+        previous.roi.y === next.y &&
+        previous.roi.width === next.width &&
+        previous.roi.height === next.height
+      )
+        return;
+      guideRoiRef.current = next ? { photo: guidePhoto, roi: next } : undefined;
+      setRoi(next);
+      onMeterRoiChange?.();
+    },
+    [guidePhoto, onMeterRoiChange],
+  );
   useFocusEffect(
     useCallback(
       () => () => {
@@ -233,6 +286,12 @@ export function CameraCapture({
   }, [presentation, openCamera, autoOpen, localMeterDemo]);
   const take = async () => {
     if (!camera.current || workingLock.current || disabled || !readyAccess.current) return;
+    const measured = liveSizeRef.current;
+    if (meterGuideOnly && (!meterProfile || !validImageSize(measured))) {
+      setError('Chưa xác định được khung camera. Hãy thử lại.');
+      return;
+    }
+    const snapshot = measured ? { ...measured } : undefined;
     workingLock.current = true;
     setWorking(true);
     setError('');
@@ -271,8 +330,15 @@ export function CameraCapture({
         else if ('release' in picture) picture.release();
       }
       if (epoch !== generation.current || !alive.current) return;
-      if (reviewBeforeSubmit || presentation === 'evidence') {
+      if (reviewBeforeSubmit || presentation === 'evidence' || meterGuideOnly) {
         pending.current = saved;
+        if (meterGuideOnly && snapshot) {
+          setGuidePhoto({
+            uri: saved,
+            generation: epoch,
+            source: { kind: 'camera', viewport: snapshot },
+          });
+        }
         setPreview(saved);
         setOpen(false);
         onPhotoCaptured?.();
@@ -316,6 +382,22 @@ export function CameraCapture({
   };
   const submitPending = async () => {
     if (!pending.current || workingLock.current || disabled) return;
+    const selected = meterGuideOnly
+      ? guidePhoto &&
+        guideRoiRef.current?.photo === guidePhoto &&
+        guidePhoto.generation === generation.current &&
+        guidePhoto.uri === pending.current
+        ? guideRoiRef.current.roi
+        : undefined
+      : roi;
+    if (presentation === 'meter' && (requireMeterRoi || meterGuideOnly) && !selected) {
+      setError(
+        meterGuideOnly
+          ? 'Chưa xác định được khung chỉ số. Hãy chụp lại.'
+          : 'Hãy khoanh vùng chỉ số trước khi thử OCR.',
+      );
+      return;
+    }
     workingLock.current = true;
     const uri = pending.current;
     const epoch = generation.current;
@@ -330,8 +412,8 @@ export function CameraCapture({
           : await new File(uri).bytes();
       try {
         if (alive.current && epoch === generation.current) {
-          const result = await (roi && presentation === 'meter'
-            ? onCapture(bytes, roi)
+          const result = await (selected && presentation === 'meter'
+            ? onCapture(bytes, selected)
             : onCapture(bytes));
           confirmed = result !== false;
         }
@@ -367,6 +449,9 @@ export function CameraCapture({
       workingLock.current = false;
     }
   };
+  const frame = meterProfile
+    ? meterGuideFrame(meterProfile, meterGuideOnly ? liveSize : undefined)
+    : undefined;
   const liveCamera =
     open && !preview ? (
       <LiveCaptureCamera
@@ -378,6 +463,15 @@ export function CameraCapture({
         previewHeight={presentation === 'meter' ? (meterCompact ? 300 : 460) : undefined}
         preserveIdentityDetail={presentation === 'document' || !!documentSide}
         lensPreferenceRef={lensPreferenceRef ?? localLensPreferenceRef}
+        onPreviewLayout={
+          meterGuideOnly
+            ? (size) => {
+                if (!alive.current || generation.current !== session) return;
+                liveSizeRef.current = validImageSize(size) ? { ...size } : undefined;
+                setLiveSize(liveSizeRef.current);
+              }
+            : undefined
+        }
         onReady={(value) => {
           if (!alive.current || generation.current !== session) return;
           readyAccess.current = value;
@@ -390,15 +484,15 @@ export function CameraCapture({
         }}
       >
         {presentation === 'document' && <DocumentCameraGuide />}
-        {presentation === 'meter' && meterProfile && (
+        {presentation === 'meter' && meterProfile && frame && (
           <View
             pointerEvents="none"
             style={{
               position: 'absolute',
-              top: `${(100 - meterProfiles[meterProfile].height) / 2}%`,
-              left: '8%',
-              right: '8%',
-              height: `${meterProfiles[meterProfile].height}%`,
+              top: `${frame.y * 100}%`,
+              left: `${frame.x * 100}%`,
+              width: `${frame.width * 100}%`,
+              height: `${frame.height * 100}%`,
               borderColor: '#45e6ad',
               borderWidth: 2,
               borderRadius: 8,
@@ -416,6 +510,8 @@ export function CameraCapture({
     generation.current++;
     pendingOpen.current = null;
     readyAccess.current = false;
+    liveSizeRef.current = undefined;
+    setLiveSize(undefined);
     setReady(false);
     setOpen(false);
   };
@@ -444,6 +540,8 @@ export function CameraCapture({
       const uri = createMeterDemoJpeg();
       resetCapture();
       pending.current = uri;
+      if (meterGuideOnly)
+        setGuidePhoto({ uri, generation: generation.current, source: { kind: 'demo' } });
       setPreview(uri);
       onPhotoCaptured?.();
     } catch {
@@ -474,6 +572,8 @@ export function CameraCapture({
       clearFiles();
       files.current.add(saved);
       pending.current = saved;
+      if (meterGuideOnly)
+        setGuidePhoto({ uri: saved, generation: epoch, source: { kind: 'gallery' } });
       setPreview(saved);
       setOpen(false);
       onPhotoCaptured?.();
@@ -534,15 +634,31 @@ export function CameraCapture({
         step={meterStep}
         compact={meterCompact}
         captureInstruction={
-          meterProfile ? meterProfiles[meterProfile].instruction : captureInstruction
+          meterGuideOnly && meterProfile === 'mechanical-electricity'
+            ? 'Căn đủ 6 bánh số vào khung xanh, giữ máy thẳng. Tránh lấy hàng hệ số nhỏ, chói sáng hoặc bánh số đang chuyển.'
+            : meterProfile
+              ? meterProfiles[meterProfile].instruction
+              : captureInstruction
         }
         roiEnabled={!!meterProfile}
+        roiRequired={requireMeterRoi}
+        guideOnly={meterGuideOnly}
+        guideProfile={meterProfile}
+        guideSource={guidePhoto?.source}
+        guideReviewKey={guidePhoto?.generation}
         roi={roi}
-        onRoiChange={setRoi}
+        onRoiChange={
+          meterGuideOnly
+            ? onFixedGuide
+            : (next) => {
+                setRoi(next);
+                onMeterRoiChange?.();
+              }
+        }
         preview={preview}
         disabled={disabled}
         working={working}
-        ready={ready}
+        ready={ready && (!meterGuideOnly || validImageSize(liveSize))}
         requestingPermission={requestingPermission}
         error={error}
         onOpen={() => void openCamera()}

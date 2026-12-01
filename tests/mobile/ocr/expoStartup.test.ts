@@ -22,6 +22,7 @@ describe.each([
   it('uses the selected HTTPS API, ignores local API settings and bypasses the local supervisor', async () => {
     vi.stubEnv('EXPO_PUBLIC_API_BASE_URL', 'https://localhost:7240');
     vi.stubEnv('EXPO_PUBLIC_DEV_API_BASE_URL', 'https://192.168.2.102:7240');
+    vi.stubEnv('EXPO_PUBLIC_DEV_LOCAL_HTTP', 'true');
     vi.stubEnv('EXPO_PUBLIC_STAGING_WEB_PROXY', '1');
     vi.stubEnv('EXPO_PUBLIC_PRODUCT_WEB_PROXY', '1');
     vi.stubEnv('EXPO_PUBLIC_PRODUCTION_WEB_PROXY', '1');
@@ -34,6 +35,7 @@ describe.each([
       await expect(startMobile(['--port', '8082'], launch)).resolves.toBe(0);
       expect(process.env.EXPO_PUBLIC_API_BASE_URL).toBe(apiUrl);
       expect(process.env.EXPO_PUBLIC_DEV_API_BASE_URL).toBeUndefined();
+      expect(process.env.EXPO_PUBLIC_DEV_LOCAL_HTTP).toBe('false');
       expect(process.env.EXPO_PUBLIC_DEV_SERVER_ID).toBeUndefined();
       expect(process.env[proxyFlag]).toBe('1');
       expect(
@@ -68,6 +70,7 @@ describe('Production mobile launch', () => {
     const previous = {
       EXPO_PUBLIC_API_BASE_URL: 'https://api-staging.103.146.23.157.sslip.io',
       EXPO_PUBLIC_DEV_API_BASE_URL: 'https://192.168.2.102:7240',
+      EXPO_PUBLIC_DEV_LOCAL_HTTP: 'true',
       EXPO_PUBLIC_DEV_SERVER_ID: 'old-local-server',
       EXPO_PUBLIC_STAGING_WEB_PROXY: '1',
       EXPO_PUBLIC_PRODUCTION_WEB_PROXY: '0',
@@ -84,6 +87,7 @@ describe('Production mobile launch', () => {
       expect(PRODUCTION_API_URL).toBe('https://api.103.146.23.157.sslip.io');
       expect(process.env.EXPO_PUBLIC_API_BASE_URL).toBe(PRODUCTION_API_URL);
       expect(process.env.EXPO_PUBLIC_DEV_API_BASE_URL).toBeUndefined();
+      expect(process.env.EXPO_PUBLIC_DEV_LOCAL_HTTP).toBe('false');
       expect(process.env.EXPO_PUBLIC_DEV_SERVER_ID).toBe('bhome-production');
       expect(process.env.EXPO_PUBLIC_STAGING_WEB_PROXY).toBe('0');
       expect(process.env.EXPO_PUBLIC_PRODUCTION_WEB_PROXY).toBe('1');

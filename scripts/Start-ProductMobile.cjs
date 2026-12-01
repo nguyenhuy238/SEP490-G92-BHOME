@@ -6,6 +6,7 @@ async function startProductMobile(args = process.argv.slice(2), launch = main) {
   // Keep production independent of workstation dotenv and staging/demo settings.
   process.env.EXPO_PUBLIC_API_BASE_URL = PRODUCT_API_URL;
   delete process.env.EXPO_PUBLIC_DEV_API_BASE_URL;
+  process.env.EXPO_PUBLIC_DEV_LOCAL_HTTP = 'false';
   delete process.env.EXPO_PUBLIC_DEV_SERVER_ID;
   delete process.env.EXPO_PUBLIC_STAGING_WEB_PROXY;
   delete process.env.EXPO_PUBLIC_PRODUCTION_WEB_PROXY;

@@ -84,7 +84,7 @@ of production readiness or latency <2s is made until those gates are measured.
 ## Framed capture and pre-login local lab
 
 Mobile now has a separate guide for each electricity/water and mechanical/digital profile.
-The camera overlay is a visual guide, not live meter detection. On the actual prepared photo,
+For Staff/business OCR the camera overlay is a visual guide, not live meter detection. On the actual prepared photo,
 tap two opposite corners to select the reading region; the image-fit mapping excludes letterbox
 space. Select all displayed digits and the unit. The server crops before resizing and hashes the
 full original upload. If a verified oriented display lies wholly inside the frame, it may be
@@ -92,7 +92,7 @@ rectified using the existing detector. A manually selected frame is not authorit
 of the meter/register, and model disagreements still require manual review.
 
 The local Development login screen has a separate **Thử OCR công tơ (local)** entry, with
-profile and decimal-place selection, camera/gallery, ROI review, raw and safety-gated proposals,
+profile selection, camera/gallery, ROI review, raw and safety-gated proposals,
 confidence, warnings and backend elapsed time. It is unavailable to staging/production builds
 or public API origins. The lab is intentionally anonymous and opt-in; never expose it over a
 public tunnel. It performs no business resource lookup, confirmation or persistence.
@@ -116,3 +116,200 @@ crop (`digit_geometry_uncertain`). The contained oriented display correction rec
 expected `004314.69` (1166 ms offline, no false proposal). Report:
 `.tools/ocr-typed-20261201/worker2/positive-control/framed-aligned-safe-mobile1600.json`.
 This single public sample is a smoke test, not an independent accuracy or live-camera benchmark.
+
+## Interactive local training lab
+
+The optional training area is separate from normal anonymous OCR inference. It requires the four
+existing lab switches, `Ocr:LabTraining:Enabled`, a private/loopback connection (no forwarded
+headers). No login or pairing key is required. All are Development-only. The shared default is off.
+Devices on the permitted local network can submit samples and initiate training when enabled.
+Do not expose the lab through a public tunnel or send personal/identity documents. HTTP local
+mode is unencrypted; use synthetic meter data on a trusted LAN, not real tenant records.
+
+From the repository root, use an already prepared Python runtime containing PyTorch, NumPy,
+Pillow, OpenCV, ONNX and ONNX Runtime:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Enable-OcrLabTraining.ps1
+# If needed: pass -PythonExecutable <absolute-path-to-prepared-python.exe>
+```
+
+This writes local user-secrets only and does not install packages or start services.
+Restart/rebuild your existing Development API and restart `npm.cmd run mobile:dev` yourself.
+
+1. Open **Thử OCR công tơ (local)** from login; enable training to load statistics automatically.
+2. Select the real meter profile, align all visible reading digits (including the decimal
+   position) inside the existing green system guide and take a photo. The local lab maps that
+   fixed guide to the prepared JPEG and displays the resulting read-only region before OCR;
+   there is no two-corner selection or manual box adjustment. Gallery images have no camera
+   viewport, so the same profile's centered guide is applied to the actual image. Retake or
+   choose another photo if any digit falls outside the displayed box. Native still capture and
+   live preview may have different fields of view; the region shown on the prepared JPEG is
+   authoritative, and physical-device alignment still requires verification. In this local lab a
+   valid ROI is mandatory: the engine crops before inference and skips full-scene classification
+   and meter localization. It never falls back to reading the whole photo. Staff/business OCR
+   retains its existing full-scene verification and safety rules. Confirm/correct the
+   numeric string, including leading zeros. The mechanical-electricity lab profile fixes the
+   final wheel as the tenths digit; other profiles derive precision from the confirmed string.
+   There is no decimal-place selector in the lab. Do not enter personal names or
+   real room identifiers.
+3. Confirm the photo is a permitted meter-only training image by pressing **Xác nhận và lưu mẫu**.
+   No anonymous meter group, serial number or other manual identifier is required. Each new photo
+   receives a server-derived split key (`photo-` followed by its SHA-256), and any obsolete client
+   group header is ignored. The original reviewed bytes and
+   immutable metadata are saved by SHA-256 under `.tools/ocr-training/dataset/<hash>/`; duplicates
+   return the same ID. Conflicting labels/frames for the same bytes are rejected, not overwritten.
+4. Each confirmed sample is saved immediately. The API automatically starts training for that
+   profile after at least 12 unique images (minimum technical smoke threshold, not enough to
+   establish model quality). Existing legacy group assignments are retained; the trainer still
+   needs at least six distinct internal split keys to populate three splits. A subsequent batch of 12
+   new images automatically fine-tunes the latest compatible candidate. Training parameters are
+   chosen internally (20 passes initially, 10 for follow-up); there is no manual training setup in
+   the Mobile UI. Only one local training process runs at a time; eligible batches saved during
+   a run are processed afterward. Duplicate uploads do not start another run. A failed training
+   attempt leaves the dataset intact and is not repeatedly retried without new data. The API starts
+   one fixed local Python command with bounded arguments. It does not execute caller paths or shell
+   commands, and does not forward application secrets. Status is polled from an atomic run file.
+5. The trainer preserves photo-disjoint train/validation/test splits and any legacy groups, selects on validation,
+   exports an independent numeric CNN/CTC ONNX candidate and checks native/ONNX parity and held-out
+   exact matches. Fine-tuning verifies the parent's checkpoint and manifest and freezes its split
+   assignments; a reused test group is not a new independent acceptance test. Different photos
+   can now depict the same physical meter, so exact-byte deduplication and distinct photo splits
+   do not guarantee independent meter-level evaluation. The recorded baseline
+   is the client-observed safe OCR output at labeling time, not a rerun of the original model.
+6. The app automatically compares the latest completed candidate for the matching profile on
+   each subsequent reviewed capture, using exactly the same region as the baseline OCR, without
+   using the corrected human label for inference. The previous candidate and original pinned OCR remain intact. The
+   candidate has a separate input/output contract and is **never** loaded by Staff/business OCR.
+
+Artifacts live under `.tools/ocr-training/runs/<id>/` (`best.pt`, `recognition.onnx`, `manifest.json`,
+`report.json`, `status.json`, `request.json`). Each candidate is immutable and checksum-verified for comparison.
+The first run trains a separate numeric reader from scratch, not the pinned PP-OCR recognizer;
+subsequent runs automatically fine-tune a compatible candidate when enough new samples exist. No automatic deployment or quality
+claim is made. Accuracy target remains ≥90% on independent, representative real images per profile,
+with false proposals/fallbacks assessed and original business safety gates unchanged.
+
+Local export, without any runtime secrets:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Export-OcrLabDataset.ps1
+```
+
+Review training labels before training. Changing existing parent metadata or reassigning its meter
+groups invalidates warm-start eligibility; start a new candidate instead. Use the dataset and model
+directories only on the local machine, keep exports private, and do not commit them. To disable,
+set the local user-secret `Ocr:LabTraining:Enabled` to `false` and restart the Development API.
+
+## Mechanical wheel diagnostic follow-up
+
+The previous lab label "raw OCR" referred to the parsed `rawProposal`, not the recognizer's
+observed text. The Development-only extract response now includes `diagnostic` with bounded
+actual text observations and recognition scores, deduplicated parser/safety warnings, and a
+stage (`reading_extracted`, `reading_not_extracted`, `no_text`, `needs_confirmation`, or
+`unavailable`). The Mobile lab distinguishes these observations, the extracted reading and the
+safety-gated proposal. Raw diagnostic strings and candidate predictions never become training
+labels automatically. Scores are model scores, not calibrated probabilities of correctness.
+Diagnostics are excluded from business proposal serialization and are not logged or persisted.
+
+The mechanical-electricity lab reader searches for a dominant coherent digit row inside the
+fixed guide crop, then compares full-row and individual digit recognition using the existing
+pinned PP recognizer with grayscale, local contrast enhancement, threshold/polarity and resizing.
+It rejects conflicting, incomplete or insufficiently corroborated readings, does not infer a
+decimal from wheel color and retains observed leading zeros. This is a specialized recognition
+pipeline, not a newly trained pretrained mechanical-digit model. The Staff and identity paths
+are unchanged, and the water-specific pinned model and fusion veto remain separate.
+
+Training uses paired original and photometrically augmented tensors (`paired-photometric-v1`):
+bounded gain/brightness, mild blur and noise on the training split only. Validation/test inputs,
+ROI geometry, labels, model architecture and native/.NET ONNX preprocessing remain unchanged.
+Augmentation is generated in memory; no additional photos are written to the dataset. The
+report and manifest identify this training strategy. Python verification: 10/10 tests passed,
+including deterministic bounded augmentation, initial/fine-tune synthetic training, and native/ONNX
+parity. The one-epoch synthetic candidate scored 0/4 exact in both runs (recorded baseline 4/4),
+so this proves the pipeline works, not recognition quality or an improvement in accuracy.
+
+The local dataset inspection at this historical checkpoint found two confirmed mechanical-electricity
+samples and no completed training runs. The original physical-group requirement was subsequently
+replaced by automatic per-photo keys; existing user data does not require migration.
+
+Initial pinned-model checks: the clean synthetic wheel row `001234` was recovered, a comparable
+second row was rejected, and the existing rectified water positive control `00431469` retained
+its Stage2/PP agreement. On a public electrical display crop annotated `011049`, the baseline
+produced `0049` and the new reader abstained; a separate transitioning-wheel crop was also
+rejected. The user's screenshot-derived 240x78 JPEG was tested offline: the recognizer showed
+zero/letter confusions, and the new reader did not accept a partial five-zero reading. This is
+not the original camera JPEG and its last digit does not have verified ground truth. These
+observations establish conservative rejection, not an increase in real-image exact accuracy.
+
+Final Release evidence: 157/157 selected Backend tests passed, including real pinned ONNX,
+Lab API diagnostics, water regression, and actual Python training/fine-tuning after augmentation.
+The deliberately unavailable database probe and an older fixture-dependent HTTP scenario were
+not selected. The combined TRX is git-ignored at
+`.tools/ocr-typed-20261201/mechanical-lab-review/worker1-final/wheel-final.trx`.
+The final screenshot-derived row variants were `00000E`, `Q0000`, and `00000N`; the
+baseline also read the small scale markings. The new reader abstained (`unclear_digit`).
+Two confirmed local electrical samples were checked with their original hashes and saved ROIs,
+read-only; both the baseline and new reader failed to recover the full confirmed reading (0/2
+for the new reader). One returned ambiguous geometry, the other inconsistent cell readings.
+Neither sample's bytes or metadata changed. Offline screenshot crop timing increased from
+1337 to 4400 ms; the two saved samples' timings were 1021 to 1247 ms and 965 to 3775 ms.
+These are direct offline recognizer timings, not HTTP latency comparisons. The additional
+row/cell passes trade processing time for diagnostic evidence and conservative rejection.
+No new electricity-specific pretrained model is available; the user-specific CTC model still
+requires more confirmed samples. The final Mobile checks passed 31/31, typecheck, lint and
+targeted Prettier. Physical-device verification of the final build is not yet established.
+
+## Fixed six-wheel electrical lab profile
+
+The local mechanical-electricity profile now explicitly represents the user's six-wheel register:
+five whole kWh digits followed by one tenths digit. For example, visible `001234` is interpreted
+as `00123.4`; the whole-kWh portion is `00123`. This is a profile constraint for the local lab,
+not a general statement about every electrical meter or a change to billing. It does not depend
+on inferring decimal placement from wheel color. The lab opens with this profile selected and
+no manual decimal-count selector. Other profiles remain available with automatic precision.
+
+The extract and candidate endpoints accept an omitted precision or explicit 1 for this profile;
+inconsistent precision is rejected. A selected reading must contain exactly six digits or five
+digits followed by a dot and one digit. Invalid lengths do not become a proposal or training
+prefill; raw recognizer observations remain diagnostic. Training saves require the exact canonical
+five-plus-one label, preserve leading zeros, and never pad/truncate an incomplete reading.
+Existing compatible saved photos/metadata are unchanged. The CTC training target uses six
+visible digits rather than teaching the model an artificial dot; the report preserves the raw
+candidate output and compares its canonical reading with the confirmed label. Tensor shape,
+alphabet, original image hash, ROI, group split and other profiles' targets remain unchanged.
+
+The electricity-only Lab camera frame uses a centered 4.5:1 physical aspect ratio, subject to
+normalized ROI bounds, with the same live/still/gallery mapping. This is a capture design choice
+to exclude the small scale markings while keeping all six wheels visible. The normal Staff guide
+is unchanged. Focused camera, frame geometry and Lab UI tests: 80/80 passed, plus typecheck,
+lint and targeted Prettier. Physical device alignment still needs an actual capture.
+
+An independent offline synthetic-font template experiment was rejected: 16/30 exact stable
+synthetic rows, 14 fallbacks, all 20 synthetic transition and 10 blank-sixth controls rejected;
+none of the five held-out local electrical ROIs yielded a complete reading. Two yielded only a
+partial five-digit diagnostic. No template model or experimental code was promoted to the runtime.
+Ignored evidence: `.tools/ocr-typed-20261201/worker2/synthetic-wheel-{validation,heldout}.json`.
+
+The runtime electrical reader now localizes six slots using coherent pitch, local background
+suppression, bounded area resampling for moire and optional red-last-wheel geometry as a
+localization tie-break only. It constrains the pinned PP CTC alphabet to digits and blank, retains
+the original model probabilities (not renormalized confidence), and requires independent cell
+agreement across preprocessing variants. Six corroborated observed digits may form an extracted
+Lab reading even if full-row OCR is incomplete; full-row disagreement and uncertain cells are
+still rejected. The existing water checkpoint can contribute optional experimental diagnostic
+text only when enabled, within the time budget; it cannot select or prefill an electricity
+reading. Staff/business and water recognition remain unchanged.
+
+Final combined Release: 169/169 selected Backend tests passed (no selected skips), including
+fixed-format HTTP API, actual synthetic six-visible-digit Python training/.NET candidate parity,
+existing water positive control, and the five confirmed original electrical photos with saved
+ROIs checked read-only. On these five, baseline recovered 0/5 complete readings; the new PP
+six-cell pipeline recovered `000012` on two of three stable `00001.2` samples (minimum observed
+scores .850/.848) and abstained on the remaining stable image and both transitioning `00000.1`
+images. No wrong complete electrical reading was emitted in this small set. The two recovered
+readings took 6331/5384 ms offline, versus 1059/810 ms for baseline. The screenshot derivative
+and public transition control still abstained. This is a small development cohort, not an
+independent accuracy claim or live-phone/API timing measurement. Evidence:
+`.tools/ocr-typed-20261201/mechanical-lab-review/worker1-fixed-six/fixed-six-final.trx`.
+The separate Python suite passed 12/12. The user dataset remains unchanged by the tests;
+five confirmed samples existed at this point and no actual user-specific candidate was trained.

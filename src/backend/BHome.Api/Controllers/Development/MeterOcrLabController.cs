@@ -34,12 +34,17 @@ public sealed class MeterOcrLabController(IWebHostEnvironment environment, IConf
             "digital-electricity" => OcrDocumentKind.DigitalElectricity,
             _ => throw new OcrInputException("unsupported_profile")
         };
-        var precision = MeterOcrQuery.ReadPrecision(Request.Query);
-        var region = MeterOcrQuery.ReadRegion(Request.Query);
+        var precision = MeterLabElectricityFormat.Precision(profile, Request.Query);
+        var region = MeterOcrQuery.ReadRegion(Request.Query) ?? throw new OcrInputException("meter_roi_required");
         var elapsed = Stopwatch.StartNew();
-        var raw = region is null ? await ocr.ExtractAsync(Request.Body, kind, token) :
-            await ocr.ExtractFramedMeterAsync(Request.Body, kind, region, token);
+        var raw = await ocr.ExtractMeterLabRegionAsync(Request.Body, kind, region, token);
+        if (kind == OcrDocumentKind.MechanicalElectricity) raw = MeterLabElectricityFormat.Apply(raw);
         var proposal = MeterProposalSafety.Apply(MeterReadingPrecision.Apply(raw, precision), precision);
-        return Ok(new { proposal, rawProposal = raw, elapsedMilliseconds = elapsed.ElapsedMilliseconds });
+        var diagnostic = raw.LabDiagnostic is { } details ? details with
+        {
+            Warnings = details.Warnings.Concat(raw.Warnings).Concat(proposal.Warnings).Distinct().ToArray(),
+            Stage = details.Stage == "reading_extracted" && !proposal.ProposedFields.ContainsKey("reading") ? "needs_confirmation" : details.Stage
+        } : null;
+        return Ok(new { proposal, rawProposal = raw, diagnostic, elapsedMilliseconds = elapsed.ElapsedMilliseconds });
     }
 }

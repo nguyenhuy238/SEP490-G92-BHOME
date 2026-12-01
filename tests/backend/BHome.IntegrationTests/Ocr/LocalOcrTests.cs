@@ -50,6 +50,51 @@ public sealed class LocalOcrTests
         Assert.Equal(0d, Cv2.Norm(source, decoded, NormTypes.INF));
     }
 
+    [LocalMeterModelsFact]
+    public async Task MeterLabRealModelsIgnoreEverythingOutsideSelectedRegion()
+    {
+        var root = Environment.GetEnvironmentVariable("BHOME_OCR_LOCAL_EVALUATION_ROOT")!;
+        var options = new OcrOptions { ModelDirectory = Path.Combine(root, ".tools/ocr-models") };
+        options.MeterDetector.Enabled = true;
+        options.VisualClassifier.Enabled = true;
+        var processor = new LabOnlyPreprocessor(options);
+        var scene = new ForbiddenSceneInference();
+        using var engine = new OnnxOcrEngine(options, processor, scene, scene);
+        var frame = new MeterOcrRegion(.25, .25, .5, .5);
+        using var first = new Mat(200, 640, MatType.CV_8UC3, Scalar.White);
+        using var second = new Mat(200, 640, MatType.CV_8UC3, Scalar.Black);
+        using var reading = new Mat(100, 320, MatType.CV_8UC3, Scalar.White);
+        Cv2.PutText(reading, "00123.45", new Point(10, 65), HersheyFonts.HersheySimplex, 1.6, Scalar.Black, 3);
+        using (var selected = new Mat(first, new Rect(160, 50, 320, 100))) reading.CopyTo(selected);
+        using (var selected = new Mat(second, new Rect(160, 50, 320, 100))) reading.CopyTo(selected);
+        Cv2.PutText(second, "999999", new Point(10, 35), HersheyFonts.HersheySimplex, 1, Scalar.White, 2);
+        var one = await engine.RecognizeMeterLabRegionAsync(first.ImEncode(".png"), OcrDocumentKind.DigitalElectricity, frame, default);
+        var two = await engine.RecognizeMeterLabRegionAsync(second.ImEncode(".png"), OcrDocumentKind.DigitalElectricity, frame, default);
+        Assert.Equal(2, processor.Calls);
+        Assert.NotEmpty(one.Lines);
+        Assert.Equal(one.Lines.Select(line => line.Text), two.Lines.Select(line => line.Text));
+        Assert.Equal(one.Warnings, two.Warnings);
+        Assert.Contains("lab_region_only", one.Warnings);
+        Assert.DoesNotContain("framed_region_detector_agree", one.Warnings);
+    }
+
+    private sealed class LabOnlyPreprocessor(OcrOptions options) : IImagePreprocessor
+    {
+        public int Calls { get; private set; }
+        public PreparedImage Prepare(ReadOnlyMemory<byte> bytes, OcrDocumentKind kind) => throw new InvalidOperationException("Lab must not preprocess the full image.");
+        public PreparedImage PrepareFramedMeter(ReadOnlyMemory<byte> bytes, OcrDocumentKind kind, MeterOcrRegion region)
+        {
+            Calls++;
+            return new ImagePreprocessor(options).PrepareFramedMeter(bytes, kind, region);
+        }
+    }
+
+    private sealed class ForbiddenSceneInference : IMeterSceneDetector, IImageCategoryClassifier
+    {
+        public MeterScene Detect(Mat image, CancellationToken token) => throw new InvalidOperationException("Lab must not run scene detection.");
+        public OcrCategoryDecision? Classify(Mat image, CancellationToken token) => throw new InvalidOperationException("Lab must not classify the full meter.");
+    }
+
     [Theory]
     [InlineData(-.01, 0, .5, .5)]
     [InlineData(0, -.01, .5, .5)]

@@ -3,6 +3,8 @@ import {
   containedImage,
   imagePoint,
   meterProfile,
+  meterGuideFrame,
+  meterGuideRegion,
   meterRoiQuery,
   selectedRegion,
 } from '../../../src/mobile/src/lib/meterRoi';
@@ -11,6 +13,86 @@ import { meterService } from '../../../src/mobile/src/services/meterService';
 import { MobileApi } from '../../../src/mobile/src/lib/api';
 
 describe('meter OCR region', () => {
+  it.each([
+    'mechanical-water',
+    'digital-water',
+    'mechanical-electricity',
+    'digital-electricity',
+  ] as const)('preserves the live guide on an already cropped still (%s)', (profile) => {
+    const frame = meterGuideFrame(profile, { width: 400, height: 600 });
+    const roi = meterGuideRegion(
+      profile,
+      { width: 800, height: 1200 },
+      { kind: 'camera', viewport: { width: 400, height: 600 } },
+    )!;
+    for (const key of ['x', 'y', 'width', 'height'] as const)
+      expect(roi[key]).toBeCloseTo(frame[key]);
+    expect(meterGuideRegion(profile, { width: 1200, height: 800 }, { kind: 'gallery' })).toEqual(
+      meterGuideFrame(profile, { width: 1200, height: 800 }),
+    );
+    expect(meterGuideRegion(profile, { width: 1200, height: 800 }, { kind: 'demo' })).toEqual(
+      meterGuideFrame(profile, { width: 1200, height: 800 }),
+    );
+  });
+  it('fits a six-wheel electrical Lab register while retaining the Staff guide', () => {
+    const profile = 'mechanical-electricity';
+    const viewport = { width: 400, height: 460 };
+    const guide = meterGuideFrame(profile, viewport);
+    expect((guide.width * viewport.width) / (guide.height * viewport.height)).toBeCloseTo(4.5);
+    expect(guide.height).toBeLessThan(meterGuideFrame(profile).height);
+    expect(meterGuideFrame(profile).height).toBe(0.22);
+    const image = { width: 1200, height: 600 };
+    const region = meterGuideRegion(profile, image, { kind: 'camera', viewport })!;
+    expect((region.width * image.width) / (region.height * image.height)).toBeCloseTo(4.5);
+    expect(region.x + region.width / 2).toBeCloseTo(0.5);
+    expect(region.y + region.height / 2).toBeCloseTo(0.5);
+  });
+  it('projects center-cropped portrait and landscape previews into the actual still', () => {
+    const portrait = meterGuideRegion(
+      'digital-water',
+      { width: 1200, height: 800 },
+      { kind: 'camera', viewport: { width: 400, height: 600 } },
+    )!;
+    expect(portrait.x).toBeCloseTo(0.3133333333);
+    expect(portrait.width).toBeCloseTo(0.3733333333);
+    expect(portrait.y).toBeCloseTo(0.32);
+    expect(portrait.height).toBeCloseTo(0.36);
+    const landscape = meterGuideRegion(
+      'digital-water',
+      { width: 800, height: 1200 },
+      { kind: 'camera', viewport: { width: 600, height: 400 } },
+    )!;
+    expect(landscape.x).toBeCloseTo(0.08);
+    expect(landscape.width).toBeCloseTo(0.84);
+    expect(landscape.y).toBeCloseTo(0.42);
+    expect(landscape.height).toBeCloseTo(0.16);
+  });
+  it('fails closed for missing, invalid or unusably narrow image geometry', () => {
+    expect(
+      meterGuideRegion('digital-water', { width: 0, height: 600 }, { kind: 'gallery' }),
+    ).toBeUndefined();
+    expect(
+      meterGuideRegion(
+        'digital-water',
+        { width: 1200, height: 600 },
+        { kind: 'camera', viewport: { width: NaN, height: 500 } },
+      ),
+    ).toBeUndefined();
+    expect(
+      meterGuideRegion(
+        'digital-water',
+        { width: 1200, height: 600 },
+        { kind: 'camera', viewport: { width: 0, height: 500 } },
+      ),
+    ).toBeUndefined();
+    expect(
+      meterGuideRegion(
+        'digital-water',
+        { width: 12000, height: 60 },
+        { kind: 'camera', viewport: { width: 400, height: 500 } },
+      ),
+    ).toBeUndefined();
+  });
   it('maps all four task configurations', () => {
     expect([
       meterProfile(0, 0),

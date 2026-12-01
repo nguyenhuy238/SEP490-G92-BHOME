@@ -2,8 +2,8 @@ import React from 'react';
 import { Image, View } from 'react-native';
 import { Button, Icon, Text } from 'react-native-paper';
 import { colors as c } from '../theme/theme';
-import { MeterRoiReview } from './MeterRoiReview';
-import type { MeterRoi } from '../lib/meterRoi';
+import { MeterGuideReview, MeterRoiReview } from './MeterRoiReview';
+import type { MeterGuideSource, MeterProfile, MeterRoi } from '../lib/meterRoi';
 
 // Presentation only: permissions, capture, temporary files and upload stay in CameraCapture.
 export function MeterCameraView({
@@ -26,6 +26,11 @@ export function MeterCameraView({
   onUseDemo,
   onGallery,
   roiEnabled,
+  roiRequired = false,
+  guideOnly = false,
+  guideProfile,
+  guideSource,
+  guideReviewKey,
   roi,
   onRoiChange,
 }: {
@@ -48,6 +53,11 @@ export function MeterCameraView({
   onUseDemo?: () => void;
   onGallery?: () => void;
   roiEnabled?: boolean;
+  roiRequired?: boolean;
+  guideOnly?: boolean;
+  guideProfile?: MeterProfile;
+  guideSource?: MeterGuideSource;
+  guideReviewKey?: number;
   roi?: MeterRoi;
   onRoiChange?: (roi?: MeterRoi) => void;
 }) {
@@ -84,13 +94,23 @@ export function MeterCameraView({
         </>
       ) : preview ? (
         <>
-          {step === 1 && roiEnabled && onRoiChange ? (
+          {step === 1 && guideOnly && guideProfile && guideSource && onRoiChange ? (
+            <MeterGuideReview
+              key={guideReviewKey}
+              uri={preview}
+              height={compact ? 210 : 260}
+              profile={guideProfile}
+              source={guideSource}
+              onChange={onRoiChange}
+            />
+          ) : step === 1 && !guideOnly && roiEnabled && onRoiChange ? (
             <MeterRoiReview
               key={preview}
               uri={preview}
               height={compact ? 210 : 260}
               disabled={blocked}
               roi={roi}
+              required={roiRequired}
               onChange={onRoiChange}
             />
           ) : (
@@ -111,10 +131,14 @@ export function MeterCameraView({
               <Button
                 mode="contained"
                 contentStyle={{ minHeight: 48 }}
-                disabled={blocked}
+                disabled={blocked || ((guideOnly || roiRequired) && !roi)}
                 onPress={onUse}
               >
-                Dùng ảnh này
+                {guideOnly
+                  ? 'OCR vùng trong khung'
+                  : roiRequired
+                    ? 'OCR vùng đã chọn'
+                    : 'Dùng ảnh này'}
               </Button>
               <Button
                 mode="outlined"
