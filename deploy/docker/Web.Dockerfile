@@ -5,7 +5,17 @@ COPY packages/client-core/package.json packages/client-core/package.json
 COPY src/owner-web/package.json src/owner-web/package.json
 COPY src/public-web/package.json src/public-web/package.json
 COPY src/mobile/package.json src/mobile/package.json
-RUN npm ci --no-fund --no-audit
+# npm occasionally omits the platform-specific optional Rolldown binding while
+# reporting a successful clean install. Recover only the exact version already
+# pinned by the lockfile; never update the lock or accept a newer native binary.
+RUN npm ci --no-fund --no-audit \
+    && binding="@rolldown/binding-linux-$(node -p 'process.arch')-musl" \
+    && if ! node -e "require(process.argv[1])" "$binding" >/dev/null 2>&1; then \
+         version="$(node -p "require('./package-lock.json').packages['node_modules/' + process.argv[1]].version" "$binding")" \
+         && test -n "$version" \
+         && npm install --no-save --no-package-lock --no-fund --no-audit "$binding@$version"; \
+       fi \
+    && node -e "const name=process.argv[1]; const expected=require('./package-lock.json').packages['node_modules/'+name]; const actual=require('./node_modules/'+name+'/package.json'); if(!expected || expected.version!==actual.version) process.exit(1); require(name)" "$binding"
 ARG APP=owner-web
 COPY tsconfig.base.json ./
 COPY packages/client-core/ packages/client-core/

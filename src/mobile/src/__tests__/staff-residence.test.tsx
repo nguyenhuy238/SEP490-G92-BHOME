@@ -1,15 +1,22 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { StaffResidenceScreen } from '../screens/StaffResidenceScreen';
 
-const state = vi.hoisted(() => ({ roles: ['Staff'], query: vi.fn(), header: vi.fn() }));
+const state = vi.hoisted(() => ({
+  roles: ['Staff'],
+  query: vi.fn(),
+  header: vi.fn(),
+  location: 'location-synthetic',
+  businessDate: null as string | null,
+  error: '',
+}));
 vi.mock('../lib/SessionProvider', () => ({
   useSession: () => ({ session: { roles: state.roles } }),
 }));
 vi.mock('../features/workspace/WorkspaceProvider', () => ({
-  useWorkspace: () => ({ staffLocationId: 'location-synthetic' }),
+  useWorkspace: () => ({ staffLocationId: state.location }),
 }));
 vi.mock('../components/WorkspaceHeaderContext', () => ({
   useWorkspaceHeaderRefresh: (...args: unknown[]) => state.header(...args),
@@ -19,35 +26,37 @@ vi.mock('../features/workspace/useWorkspaceQuery', () => ({
     state.query(path);
     return {
       loading: false,
-      error: '',
+      error: state.error,
       reload: vi.fn(),
-      data: path
-        ? {
-            items: [
-              {
-                contractId: 'contract',
-                residentId: 'resident',
-                locationId: 'location-synthetic',
-                roomNumber: 'SYN-01',
-                residentLabel: 'Thành viên kiểm thử',
-                residentRole: 'CoOccupant',
-                actualResidenceFrom: '2026-11-01',
-                status: 'InProgress',
-                registrationRequired: true,
-                registrationDeadline: '2026-11-30',
-                registrationExpiresOn: '2027-11-30',
-                resultAt: null,
-                ownerConfirmed: false,
-                ownerConfirmedAt: null,
-              },
-            ],
-            page: 1,
-            pageSize: 20,
-            totalCount: 1,
-            loadedCount: 1,
-            stats: { totalResidents: 1, notStarted: 1, completed: 0, overdue: 0 },
-          }
-        : null,
+      data:
+        path && !state.error
+          ? {
+              items: [
+                {
+                  contractId: 'contract',
+                  residentId: 'resident',
+                  locationId: 'location-synthetic',
+                  roomNumber: 'SYN-01',
+                  residentLabel: 'Thành viên kiểm thử',
+                  residentRole: 'CoOccupant',
+                  actualResidenceFrom: '2026-11-01',
+                  status: 'InProgress',
+                  registrationRequired: true,
+                  registrationDeadline: '2026-11-30',
+                  registrationExpiresOn: '2027-11-30',
+                  resultAt: null,
+                  ownerConfirmed: false,
+                  ownerConfirmedAt: null,
+                },
+              ],
+              page: 1,
+              pageSize: 20,
+              totalCount: 1,
+              loadedCount: 1,
+              businessDate: state.businessDate,
+              stats: { totalResidents: 1, notStarted: 1, completed: 0, overdue: 0 },
+            }
+          : null,
     };
   },
 }));
@@ -129,11 +138,20 @@ vi.mock('../../../../packages/client-core/src/localization', () => ({
   formatInstant: (date: string) => date,
 }));
 
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-15T05:00:00Z'));
+});
+
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   state.query.mockClear();
   state.header.mockClear();
   state.roles = ['Staff'];
+  state.location = 'location-synthetic';
+  state.businessDate = null;
+  state.error = '';
 });
 
 it('shows scoped statistics, list and safe details from the staff tracking endpoint', () => {
@@ -165,4 +183,24 @@ it('does not request Staff tracking under a Tenant session', () => {
   render(<StaffResidenceScreen />);
   expect(state.query).toHaveBeenCalledWith(null);
   expect(screen.queryByText(/SYN-01/)).toBeNull();
+});
+
+it('uses the backend business date for the deadline instead of the device clock', () => {
+  state.businessDate = '2026-12-03';
+  render(<StaffResidenceScreen />);
+  expect(screen.getByText('Quá hạn 3 ngày · Hạn 2026-11-30')).toBeTruthy();
+  expect(screen.queryByText('Đang thực hiện')).toBeNull();
+});
+
+it('closes the previous location detail when switching scope and hides data on a failed refresh', () => {
+  const view = render(<StaffResidenceScreen />);
+  fireEvent.click(screen.getByRole('button', { name: /Chi tiết/ }));
+  expect(screen.getByText('Ngày bắt đầu cư trú: 2026-11-01')).toBeTruthy();
+  state.location = 'location-second';
+  state.error = 'Không tải được danh sách';
+  view.rerender(<StaffResidenceScreen />);
+  expect(state.query).toHaveBeenCalledWith(expect.stringContaining('locationId=location-second'));
+  expect(screen.queryByText('Ngày bắt đầu cư trú: 2026-11-01')).toBeNull();
+  expect(screen.queryByText(/SYN-01/)).toBeNull();
+  expect(screen.getByText(state.error)).toBeTruthy();
 });

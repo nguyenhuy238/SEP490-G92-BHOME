@@ -88,9 +88,16 @@ public sealed partial class PaymentLedgerTests
         Assert.Equal(HttpStatusCode.BadRequest,
             (await owner.PostAsJsonAsync("/api/v1/billing-automation/manual-meter-tasks",
                 initial with { Purpose = ReadingPurpose.Final })).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest,
-            (await owner.PostAsJsonAsync("/api/v1/billing-automation/manual-meter-tasks",
-                initial with { Purpose = ReadingPurpose.Periodic, ReadingDate = CurrentPeriod().AddDays(1) })).StatusCode);
+        var wrongDate = await owner.PostAsJsonAsync("/api/v1/billing-automation/manual-meter-tasks",
+            initial with { Purpose = ReadingPurpose.Periodic, ReadingDate = CurrentPeriod().AddDays(-1) });
+        Assert.Equal(HttpStatusCode.BadRequest, wrongDate.StatusCode);
+        Assert.Contains("periodic_reading_date_must_match_schedule", await wrongDate.Content.ReadAsStringAsync());
+        // The actual business date plus one day is always unreached, including
+        // month boundaries; test the 409 separately from wrong-schedule 400.
+        var notReached = await owner.PostAsJsonAsync("/api/v1/billing-automation/manual-meter-tasks",
+            initial with { Purpose = ReadingPurpose.Periodic, ReadingDate = preview.BusinessDate.AddDays(1) });
+        Assert.Equal(HttpStatusCode.Conflict, notReached.StatusCode);
+        Assert.Contains("meter_reading_date_not_reached", await notReached.Content.ReadAsStringAsync());
         var first = await owner.PostAsJsonAsync("/api/v1/billing-automation/manual-meter-tasks", initial); first.EnsureSuccessStatusCode();
         var firstId = (await first.Content.ReadFromJsonAsync<IdResult>())!.Id;
         var periodic = await owner.PostAsJsonAsync("/api/v1/billing-automation/manual-meter-tasks",

@@ -22,6 +22,7 @@ import { colors, staffColors } from '../theme/theme';
 import { residenceStatus } from '../../../../packages/client-core/src/residence';
 import { formatInstant } from '../../../../packages/client-core/src/localization';
 import { displayContractDate } from '../../../../packages/client-core/src/contracts';
+import { demoBusinessDate } from '../../../../packages/client-core/src/demoClock';
 
 const PAGE_SIZE = 20;
 type Filter = 'All' | 'Pending' | 'AwaitingReview' | 'Completed' | 'Overdue';
@@ -47,6 +48,7 @@ interface TrackingResponse {
   pageSize: number;
   totalCount: number;
   loadedCount: number;
+  businessDate?: string | null;
   stats: { totalResidents: number; notStarted: number; completed: number; overdue: number };
 }
 const filters: { id: Filter; label: string }[] = [
@@ -58,20 +60,20 @@ const filters: { id: Filter; label: string }[] = [
 ];
 
 function localToday() {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
+  return demoBusinessDate() ?? new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
 }
-function daysFromToday(date: string) {
-  const from = new Date(`${localToday()}T00:00:00+07:00`).getTime();
+function daysFromToday(date: string, businessDate: string) {
+  const from = new Date(`${businessDate}T00:00:00+07:00`).getTime();
   const to = new Date(`${date}T00:00:00+07:00`).getTime();
   return Math.round((to - from) / 86_400_000);
 }
-function itemStatus(item: TrackingSummary) {
+function itemStatus(item: TrackingSummary, businessDate: string) {
   if (!item.registrationRequired)
     return { label: 'Không thuộc diện đăng ký', tone: 'neutral' as const };
   if (item.status === 'Completed' && item.ownerConfirmed)
     return { label: 'Đã xác nhận', tone: 'green' as const };
   if (item.status === 'Completed') return { label: 'Chờ chủ nhà xem xét', tone: 'amber' as const };
-  if (item.registrationDeadline && daysFromToday(item.registrationDeadline) < 0)
+  if (item.registrationDeadline && daysFromToday(item.registrationDeadline, businessDate) < 0)
     return { label: 'Quá hạn cập nhật', tone: 'red' as const };
   if (item.status === 'InProgress')
     return { label: residenceStatus.InProgress, tone: 'blue' as const };
@@ -85,6 +87,22 @@ export function StaffResidenceScreen() {
   const { session } = useSession();
   const { staffLocationId } = useWorkspace();
   const allowed = session?.roles.includes('Staff') ?? false;
+  return (
+    <StaffResidenceTracking
+      key={`${session?.userId ?? ''}:${staffLocationId}:${allowed}`}
+      allowed={allowed}
+      staffLocationId={staffLocationId}
+    />
+  );
+}
+
+function StaffResidenceTracking({
+  allowed,
+  staffLocationId,
+}: {
+  allowed: boolean;
+  staffLocationId: string;
+}) {
   const [page, setPage] = useState(1);
   const [filter, setFilter] = useState<Filter>('All');
   const [searchInput, setSearchInput] = useState('');
@@ -96,6 +114,8 @@ export function StaffResidenceScreen() {
     const timer = setTimeout(() => {
       setPage(1);
       setSearch(searchInput.trim());
+      setLoadedResponses({});
+      setSelected(null);
     }, 250);
     return () => clearTimeout(timer);
   }, [searchInput]);
@@ -113,22 +133,28 @@ export function StaffResidenceScreen() {
   }, [reloadQuery, refreshRevision]);
   const scope = `${staffLocationId ?? ''}:${filter}:${search}`;
   const pageKey = `${scope}:${page}`;
-  const response = queryData ?? loadedResponses[pageKey] ?? loadedResponses[`${scope}:1`];
-  const visibleItems = [
-    ...new Map(
-      Array.from(
-        { length: page },
-        (_, index) => loadedResponses[`${scope}:${index + 1}`]?.items ?? [],
-      )
-        .flat()
-        .concat(queryData?.items ?? [])
-        .map((item) => [`${item.contractId}/${item.residentId}`, item]),
-    ).values(),
-  ];
+  const response = queryError
+    ? null
+    : (queryData ?? loadedResponses[pageKey] ?? loadedResponses[`${scope}:1`]);
+  const businessDate = response?.businessDate ?? localToday();
+  const visibleItems = queryError
+    ? []
+    : [
+        ...new Map(
+          Array.from(
+            { length: page },
+            (_, index) => loadedResponses[`${scope}:${index + 1}`]?.items ?? [],
+          )
+            .flat()
+            .concat(queryData?.items ?? [])
+            .map((item) => [`${item.contractId}/${item.residentId}`, item]),
+        ).values(),
+      ];
   const current = queryData;
   const reload = useCallback(() => {
     setLoadedResponses({});
     setPage(1);
+    setSelected(null);
     setRefreshRevision((value) => value + 1);
   }, []);
   useWorkspaceHeaderRefresh(reload, queryLoading, { title: 'Theo dõi tạm trú' });
@@ -136,6 +162,8 @@ export function StaffResidenceScreen() {
   const applyFilter = (value: Filter) => {
     setPage(1);
     setFilter(value);
+    setLoadedResponses({});
+    setSelected(null);
   };
   if (!allowed) return <Text>Chỉ nhân viên được phân công mới xem được danh sách này.</Text>;
   const stats = response?.stats;
@@ -263,10 +291,10 @@ export function StaffResidenceScreen() {
         </View>
       ) : null}
       {visibleItems.map((item) => {
-        const status = itemStatus(item);
+        const status = itemStatus(item, businessDate);
         const dueIn =
           item.registrationRequired && item.registrationDeadline
-            ? daysFromToday(item.registrationDeadline)
+            ? daysFromToday(item.registrationDeadline, businessDate)
             : null;
         return (
           <TouchableRipple
@@ -375,7 +403,7 @@ export function StaffResidenceScreen() {
 
       <Portal>
         <Modal
-          visible={!!selected}
+          visible={!!selected && !queryError}
           onDismiss={() => setSelected(null)}
           contentContainerStyle={styles.modal}
         >
@@ -402,7 +430,7 @@ export function StaffResidenceScreen() {
               <Text variant="labelLarge" style={styles.modalSection}>
                 Tình trạng trên BHome
               </Text>
-              <Text variant="bodyMedium">{itemStatus(selected).label}</Text>
+              <Text variant="bodyMedium">{itemStatus(selected, businessDate).label}</Text>
               <Text variant="bodySmall" style={styles.modalDetail}>
                 Ngày bắt đầu cư trú:{' '}
                 {selected.actualResidenceFrom

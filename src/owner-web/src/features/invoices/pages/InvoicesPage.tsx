@@ -641,6 +641,37 @@ export function LiveInvoicesPage() {
     }
   }
   const invoice = detail.data;
+  const locationReady =
+    locations.isSuccess &&
+    locations.fetchStatus === 'idle' &&
+    locations.data.some((location) => location.id === locationId);
+  const roomsReady = locationReady && rooms.isSuccess && rooms.fetchStatus === 'idle';
+  const selectedRoom = roomsReady && rooms.data.some((room) => room.id === roomId) ? roomId : '';
+  const canDraft = !busy && !!selectedRoom && /^\d{4}-\d{2}$/.test(period);
+  function createDraft() {
+    if (!canDraft) return;
+    const currentLocations = cache.getQueryState<{ id: string; label: string }[]>([
+      'invoice-locations',
+      actor,
+    ]);
+    const currentRooms = cache.getQueryState<{ id: string; label: string }[]>([
+      'invoice-rooms',
+      actor,
+      locationId,
+    ]);
+    if (
+      currentLocations?.status !== 'success' ||
+      currentLocations.fetchStatus !== 'idle' ||
+      currentLocations.isInvalidated ||
+      !currentLocations.data?.some((location) => location.id === locationId) ||
+      currentRooms?.status !== 'success' ||
+      currentRooms.fetchStatus !== 'idle' ||
+      currentRooms.isInvalidated ||
+      !currentRooms.data?.some((room) => room.id === selectedRoom)
+    )
+      return;
+    void mutate(() => api.draft(selectedRoom, period + '-01'));
+  }
   return (
     <>
       <PageHeader
@@ -651,8 +682,15 @@ export function LiveInvoicesPage() {
             <Button
               variant="contained"
               onClick={() => {
-                if (filterLocation) setLocationId(filterLocation);
-                if (filterRoom) setRoomId(filterRoom);
+                setLocationId(filterLocation);
+                setRoomId(
+                  filterLocation &&
+                    filterRooms.isSuccess &&
+                    filterRooms.fetchStatus === 'idle' &&
+                    filterRooms.data.some((room) => room.id === filterRoom)
+                    ? filterRoom
+                    : '',
+                );
                 if (filterPeriod) setPeriod(filterPeriod);
                 setCreating(true);
               }}
@@ -777,7 +815,10 @@ export function LiveInvoicesPage() {
                 <TextField
                   select
                   label="Cơ sở"
-                  value={locationId}
+                  value={
+                    locations.data?.some((location) => location.id === locationId) ? locationId : ''
+                  }
+                  disabled={busy || !locations.isSuccess || locations.fetchStatus !== 'idle'}
                   onChange={(e) => {
                     setLocationId(e.target.value);
                     setRoomId('');
@@ -793,19 +834,28 @@ export function LiveInvoicesPage() {
                 <TextField
                   select
                   label="Phòng"
-                  value={roomId}
-                  disabled={!locationId}
-                  helperText={!locationId ? 'Chọn cơ sở trước khi chọn phòng' : undefined}
+                  value={selectedRoom}
+                  disabled={busy || !roomsReady}
+                  helperText={
+                    !locationId
+                      ? 'Chọn cơ sở trước khi chọn phòng'
+                      : !roomsReady
+                        ? 'Chờ xác minh danh sách phòng'
+                        : roomId && !selectedRoom
+                          ? 'Phòng không còn trong danh sách. Chọn lại phòng.'
+                          : undefined
+                  }
                   onChange={(e) => {
                     setRoomId(e.target.value);
                   }}
                 >
                   <MenuItem value="">Chọn phòng</MenuItem>
-                  {rooms.data?.map((r) => (
-                    <MenuItem value={r.id} key={r.id}>
-                      {r.label}
-                    </MenuItem>
-                  ))}
+                  {roomsReady &&
+                    rooms.data.map((r) => (
+                      <MenuItem value={r.id} key={r.id}>
+                        {r.label}
+                      </MenuItem>
+                    ))}
                 </TextField>
                 <TextField
                   label="Kỳ hóa đơn"
@@ -818,20 +868,31 @@ export function LiveInvoicesPage() {
                 />
               </Stack>
               {(locations.error || rooms.error) && (
-                <Alert severity="error">{invoiceError(locations.error || rooms.error)}</Alert>
+                <Alert
+                  severity="error"
+                  action={
+                    <Button
+                      disabled={busy}
+                      onClick={() => {
+                        void locations.refetch();
+                        if (locationId) void rooms.refetch();
+                      }}
+                    >
+                      Thử lại danh sách phòng
+                    </Button>
+                  }
+                >
+                  {invoiceError(locations.error || rooms.error)}
+                </Alert>
               )}
-              {(locations.isPending || (!!locationId && rooms.isPending)) && <LinearProgress />}
+              {(locations.isFetching || (!!locationId && rooms.isFetching)) && <LinearProgress />}
             </Stack>
           </DialogContent>
           <DialogActions sx={{ flexWrap: 'wrap' }}>
             <Button disabled={busy} onClick={() => setCreating(false)}>
               Hủy
             </Button>
-            <Button
-              variant="contained"
-              disabled={busy || !roomId || !/^\d{4}-\d{2}$/.test(period)}
-              onClick={() => void mutate(() => api.draft(roomId, period + '-01'))}
-            >
+            <Button variant="contained" disabled={!canDraft} onClick={createDraft}>
               Tạo / mở bản nháp
             </Button>
           </DialogActions>

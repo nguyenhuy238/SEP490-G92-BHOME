@@ -722,11 +722,13 @@ describe('Tenant Invoice, VietQR Payment & Notification Flow', () => {
     mocks.settlementContractId = contractId;
     mocks.settlementChargeId = chargeId;
     let bankPaid = false;
+    let failBalanceRefresh = false;
     const qr =
       'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
     const fetcher = vi.fn<Transport>().mockImplementation(async (url) => {
       const path = String(url);
-      if (path.endsWith(`/contracts/${contractId}/move-out/receivables`))
+      if (path.endsWith(`/contracts/${contractId}/move-out/receivables`)) {
+        if (failBalanceRefresh) return json({ code: 'temporarily_unavailable' }, 503);
         return json({
           contractId,
           roomId,
@@ -758,6 +760,7 @@ describe('Tenant Invoice, VietQR Payment & Notification Flow', () => {
             },
           ],
         });
+      }
       if (
         path.endsWith(
           `/contracts/${contractId}/move-out/receivables/${chargeId}/transfer-instructions`,
@@ -786,7 +789,15 @@ describe('Tenant Invoice, VietQR Payment & Notification Flow', () => {
       false,
     );
 
+    // A transient failed refresh must not leave a cached Unpaid QR actionable.
+    failBalanceRefresh = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Cập nhật trạng thái thanh toán' }));
+    expect(await screen.findByText(/Chưa xác minh được số dư mới nhất/)).toBeTruthy();
+    expect(screen.queryByAltText('Mã chuyển khoản khoản phải thu')).toBeNull();
+    expect(screen.queryByText(/Còn phải thanh toán: 120.000/)).toBeNull();
+
     // The bank webhook updates the authoritative receivable balance on the server.
+    failBalanceRefresh = false;
     bankPaid = true;
     fireEvent.click(screen.getByRole('button', { name: 'Cập nhật trạng thái thanh toán' }));
     expect(
