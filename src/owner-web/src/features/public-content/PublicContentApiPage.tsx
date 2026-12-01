@@ -317,8 +317,7 @@ function ContentEditor({
     [price, setPrice] = useState(
       savedDraft?.price ?? (data.indicativePrice == null ? '' : String(data.indicativePrice)),
     );
-  const [amenityInput, setAmenityInput] = useState(''),
-    [confirm, setConfirm] = useState(''),
+  const [confirm, setConfirm] = useState(''),
     [photoIndex, setPhotoIndex] = useState(-1),
     [preview, setPreview] = useState(false);
   const [photoOrder, setPhotoOrder] = useState(
@@ -669,7 +668,6 @@ function ContentEditor({
           {data.address ||
             `Tầng ${data.floor ?? '—'} · Sức chứa ${data.capacity} · ${vacancyText(data.vacancy ?? '')}`}
         </Typography>
-        <Typography variant="h6">{room ? 'Thông tin phòng' : 'Thông tin cơ sở'}</Typography>
         {room && roomSuggestion && (
           <Paper variant="outlined" sx={{ p: 1.5 }}>
             <Stack spacing={1}>
@@ -753,63 +751,6 @@ function ContentEditor({
           onChange={(e) => setAmenities(e.target.value)}
           disabled={action.busy}
         />
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
-          {[
-            ...new Set(
-              amenities
-                .split('\n')
-                .map((item) => item.trim())
-                .filter(Boolean),
-            ),
-          ].map((item) => (
-            <Chip
-              key={item}
-              label={item}
-              disabled={action.busy}
-              onDelete={() =>
-                setAmenities(
-                  amenities
-                    .split('\n')
-                    .filter((value) => value.trim() !== item)
-                    .join('\n'),
-                )
-              }
-            />
-          ))}
-        </Box>
-        <Stack direction="row" spacing={1}>
-          <TextField
-            size="small"
-            label="Thêm tiện nghi"
-            value={amenityInput}
-            onChange={(e) => setAmenityInput(e.target.value)}
-            disabled={action.busy}
-          />
-          <Button
-            disabled={
-              action.busy ||
-              !amenityInput.trim() ||
-              amenityInput.trim().length > 100 ||
-              amenities.split('\n').filter(Boolean).length >= 50
-            }
-            onClick={() => {
-              setAmenities(
-                [
-                  ...new Set([
-                    ...amenities
-                      .split('\n')
-                      .map((value) => value.trim())
-                      .filter(Boolean),
-                    amenityInput.trim(),
-                  ]),
-                ].join('\n'),
-              );
-              setAmenityInput('');
-            }}
-          >
-            Thêm
-          </Button>
-        </Stack>
         {room ? (
           <MoneyField
             label="Giá tham khảo (VND)"
@@ -839,7 +780,6 @@ function ContentEditor({
             />
           </>
         )}
-        <Typography variant="h6">Xuất bản</Typography>
         <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
           <Button
             disabled={
@@ -868,17 +808,19 @@ function ContentEditor({
           >
             Đăng lên website
           </Button>
-          <Button
-            disabled={action.busy || reloadFailed || conflict || !data.published}
-            onClick={() => setConfirm('unpublish')}
-          >
-            Ẩn khỏi website
-          </Button>
+          {data.published && (
+            <Button
+              disabled={action.busy || reloadFailed || conflict || !data.published}
+              onClick={() => setConfirm('unpublish')}
+            >
+              Ẩn khỏi website
+            </Button>
+          )}
         </Stack>
         {needsSave && (
-          <Alert severity="info">
-            Bản nháp sẽ tự lưu. Khi xuất bản, hệ thống lưu nội dung trước khi đăng lên website.
-          </Alert>
+          <Typography variant="caption" color="text.secondary">
+            Bản nháp tự lưu, chưa xuất bản.
+          </Typography>
         )}
         {preview && (
           <Paper
@@ -937,62 +879,89 @@ function ContentEditor({
           </Paper>
         )}
         <Typography variant="h6">{room ? 'Ảnh phòng' : 'Ảnh cơ sở'}</Typography>
-        {photoOrder.map((index, position) => {
-          const photo = data.photos.find((p) => p.index === index);
-          return photo ? (
-            <Stack
-              key={photo.index}
-              spacing={1}
-              sx={{ borderBottom: 1, borderColor: 'divider', pb: 2 }}
-            >
-              <Typography>{position === 0 ? 'Ảnh đại diện' : `Vị trí ${position + 1}`}</Typography>
-              <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', gap: 1 }}>
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: {
+              xs: '1fr',
+              sm: 'repeat(2, minmax(0, 1fr))',
+              lg: room ? 'repeat(2, minmax(0, 1fr))' : 'repeat(3, minmax(0, 1fr))',
+            },
+            gap: 1.5,
+          }}
+        >
+          {photoOrder.map((index, position) => {
+            const photo = data.photos.find((p) => p.index === index);
+            return photo ? (
+              <Stack
+                key={photo.index}
+                spacing={1}
+                sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 1, minWidth: 0 }}
+              >
+                <Typography>
+                  {position === 0 ? 'Ảnh đại diện' : `Vị trí ${position + 1}`}
+                </Typography>
+                <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', gap: 1 }}>
+                  {position > 1 && (
+                    <Button
+                      size="small"
+                      aria-label={`Đặt làm ảnh đại diện ${photo.index + 1}`}
+                      disabled={action.busy}
+                      onClick={() =>
+                        setPhotoOrder([index, ...photoOrder.filter((i) => i !== index)])
+                      }
+                    >
+                      Đặt đại diện
+                    </Button>
+                  )}
+                  {position > 0 && (
+                    <Button
+                      size="small"
+                      aria-label={`Đưa ảnh ${photo.index + 1} lên trước`}
+                      disabled={action.busy}
+                      onClick={() => {
+                        const next = [...photoOrder];
+                        [next[position - 1], next[position]] = [next[position], next[position - 1]];
+                        setPhotoOrder(next);
+                      }}
+                    >
+                      {position === 1 ? 'Đặt đại diện' : 'Lên trước'}
+                    </Button>
+                  )}
+                  {position < photoOrder.length - 1 && (
+                    <Button
+                      size="small"
+                      aria-label={`Đưa ảnh ${photo.index + 1} xuống sau`}
+                      disabled={action.busy}
+                      onClick={() => {
+                        const next = [...photoOrder];
+                        [next[position], next[position + 1]] = [next[position + 1], next[position]];
+                        setPhotoOrder(next);
+                      }}
+                    >
+                      Xuống sau
+                    </Button>
+                  )}
+                </Stack>
+                <PrivatePhoto
+                  path={`${path}/photos/${photo.index}`}
+                  revision={photo.url + photo.length}
+                />
                 <Button
-                  disabled={action.busy || position === 0}
-                  onClick={() => setPhotoOrder([index, ...photoOrder.filter((i) => i !== index)])}
-                >
-                  Đặt làm ảnh đại diện {photo.index + 1}
-                </Button>
-                <Button
-                  disabled={action.busy || position === 0}
+                  size="small"
+                  aria-label={`Xóa ảnh ${photo.index + 1}`}
+                  disabled={action.busy || reloadFailed || conflict || invalid || !!phoneError}
                   onClick={() => {
-                    const next = [...photoOrder];
-                    [next[position - 1], next[position]] = [next[position], next[position - 1]];
-                    setPhotoOrder(next);
+                    setPhotoIndex(photo.index);
+                    setConfirm('delete');
                   }}
                 >
-                  Đưa ảnh {photo.index + 1} lên trước
-                </Button>
-                <Button
-                  disabled={action.busy || position === photoOrder.length - 1}
-                  onClick={() => {
-                    const next = [...photoOrder];
-                    [next[position], next[position + 1]] = [next[position + 1], next[position]];
-                    setPhotoOrder(next);
-                  }}
-                >
-                  Đưa ảnh {photo.index + 1} xuống sau
+                  Xóa ảnh
                 </Button>
               </Stack>
-              <PrivatePhoto
-                path={`${path}/photos/${photo.index}`}
-                revision={photo.url + photo.length}
-              />
-              <Typography>
-                Ảnh {photo.index + 1} · {photo.contentType} · {photo.length} byte
-              </Typography>
-              <Button
-                disabled={action.busy || reloadFailed || conflict || invalid || !!phoneError}
-                onClick={() => {
-                  setPhotoIndex(photo.index);
-                  setConfirm('delete');
-                }}
-              >
-                Xóa ảnh {photo.index + 1}
-              </Button>
-            </Stack>
-          ) : null;
-        })}
+            ) : null;
+          })}
+        </Box>
         {room && !!suggestions.data?.rooms?.some((item) => item.roomId !== data.roomId) && (
           <Paper variant="outlined" sx={{ p: 1.5 }}>
             <Stack spacing={1}>
@@ -1106,8 +1075,8 @@ function ContentEditor({
           <Button disabled={action.busy} onClick={() => fileInput.current?.click()}>
             Chọn ảnh công khai
           </Button>
-          <Typography variant="body2">
-            {uploads.filter((item) => item.status === 'pending').length} ảnh chờ tải
+          <Typography variant="caption" color="text.secondary">
+            PNG/JPEG · 5 MB/ảnh · tối đa 20 ảnh
           </Typography>
         </Stack>
         {uploads.some((entry) => entry.status === 'uncertain') && (
@@ -1115,61 +1084,62 @@ function ContentEditor({
             Có ảnh chưa được máy chủ xác nhận. Kiểm tra album và thử lại đúng ảnh chưa hoàn tất.
           </Alert>
         )}
-        {uploads.map((entry) => (
-          <Stack key={entry.id} direction="row" sx={{ alignItems: 'center' }} spacing={1}>
-            <Typography variant="body2" sx={{ flex: 1, overflowWrap: 'anywhere' }}>
-              {entry.file.name} ·{' '}
-              {
+        {uploads
+          .filter((entry) => entry.status !== 'done')
+          .map((entry) => (
+            <Stack key={entry.id} direction="row" sx={{ alignItems: 'center' }} spacing={1}>
+              <Typography variant="body2" sx={{ flex: 1, overflowWrap: 'anywhere' }}>
+                {entry.file.name} ·{' '}
                 {
-                  pending: 'Chờ tải',
-                  uploading: 'Đang tải',
-                  done: 'Đã tải',
-                  failed: 'Lỗi',
-                  uncertain: 'Cần kiểm tra album',
-                }[entry.status]
-              }
-              {entry.error ? ` · ${entry.error}` : ''}
-            </Typography>
-            {entry.status === 'uncertain' && (
-              <Button
-                disabled={action.busy || reloadFailed || conflict || invalid || !!phoneError}
-                onClick={() => {
-                  setConfirm('upload');
-                }}
-              >
-                Thử lại ảnh {entry.file.name}
-              </Button>
-            )}
-            {entry.status !== 'uploading' && (
-              <Button
-                disabled={action.busy}
-                onClick={() =>
-                  setUploads((current) => current.filter((item) => item.id !== entry.id))
+                  {
+                    pending: 'Chờ tải',
+                    uploading: 'Đang tải',
+                    done: 'Đã tải',
+                    failed: 'Lỗi',
+                    uncertain: 'Cần kiểm tra album',
+                  }[entry.status]
                 }
-              >
-                Bỏ ảnh
-              </Button>
-            )}
-          </Stack>
-        ))}
-        <Button
-          disabled={
-            !uploads.some((item) => item.status === 'pending' || item.status === 'uncertain') ||
-            action.busy ||
-            reloadFailed ||
-            conflict ||
-            invalid ||
-            !!phoneError
-          }
-          onClick={() => setConfirm('upload')}
-        >
-          Tải ảnh được phép công khai
-        </Button>
-        <Alert severity="info">
-          PNG/JPEG, tối đa 5 MB mỗi ảnh và 20 ảnh. Lưu bản nháp trước khi tải/xóa ảnh. Ảnh đầu là
-          ảnh đại diện; lưu thứ tự và xuất bản để áp dụng. Kiểm tra danh sách ảnh sau lỗi mạng trước
-          khi tải lại. Xuất bản phòng còn phụ thuộc trạng thái xuất bản cơ sở theo kiểm tra máy chủ.
-        </Alert>
+                {entry.error ? ` · ${entry.error}` : ''}
+              </Typography>
+              {entry.status === 'uncertain' && (
+                <Button
+                  size="small"
+                  aria-label={`Thử lại ảnh ${entry.file.name}`}
+                  disabled={action.busy || reloadFailed || conflict || invalid || !!phoneError}
+                  onClick={() => {
+                    setConfirm('upload');
+                  }}
+                >
+                  Thử lại
+                </Button>
+              )}
+              {entry.status !== 'uploading' && (
+                <Button
+                  disabled={action.busy}
+                  onClick={() =>
+                    setUploads((current) => current.filter((item) => item.id !== entry.id))
+                  }
+                >
+                  Bỏ ảnh
+                </Button>
+              )}
+            </Stack>
+          ))}
+        {uploads.some((item) => item.status === 'pending') && (
+          <Button
+            disabled={
+              !uploads.some((item) => item.status === 'pending' || item.status === 'uncertain') ||
+              action.busy ||
+              reloadFailed ||
+              conflict ||
+              invalid ||
+              !!phoneError
+            }
+            onClick={() => setConfirm('upload')}
+          >
+            Tải ảnh được phép công khai
+          </Button>
+        )}
         <ConfirmDialog
           open={!!confirm}
           title={
@@ -1191,7 +1161,9 @@ function ContentEditor({
         >
           {confirm === 'publish' || confirm === 'upload' || confirm === 'reuse'
             ? 'Xác nhận nội dung/ảnh chỉ chứa thông tin được phép cho khách xem, không có giấy tờ định danh hoặc dữ liệu Tenant.'
-            : 'Thay đổi được lưu trên máy chủ. Lưu bản nháp và xóa ảnh khỏi bản nháp không thay đổi phiên bản khách đang xem. Xuất bản lại để cập nhật website; gỡ xuất bản vẫn giữ nội dung đã nhập.'}
+            : confirm === 'unpublish'
+              ? 'Ẩn nội dung khỏi website; giữ nguyên bản nháp.'
+              : 'Chỉ cập nhật bản nháp. Xuất bản lại để cập nhật website.'}
         </ConfirmDialog>
       </Stack>
     </Paper>
