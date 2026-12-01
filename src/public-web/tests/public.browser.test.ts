@@ -212,10 +212,15 @@ for (const width of [1920, 1366, 768, 390, 360])
           path: resolve(artifactDir, `fe09-home-${width}.png`),
           fullPage: true,
         });
+        await page
+          .getByRole('heading', { name: 'Cơ sở', exact: true })
+          .locator('..')
+          .getByRole('link', { name: 'Xem tất cả' })
+          .click();
         await page.getByLabel('Tìm tên cơ sở hoặc địa chỉ').fill('không có');
         await page.getByText(/Không có cơ sở phù hợp/).waitFor();
         await page.getByLabel('Tìm tên cơ sở hoặc địa chỉ').fill('tổng hợp');
-        await page.getByRole('link', { name: 'Xem cơ sở và phòng' }).click();
+        await page.getByRole('link', { name: location.name, exact: true }).click();
         const occupiedRoom = page.getByRole('link', { name: 'Phòng B2', exact: true });
         const availableRoom = page.getByRole('link', { name: 'Phòng A1', exact: true });
         await occupiedRoom.waitFor();
@@ -267,7 +272,7 @@ test('Guest home, navigation, unknown URL and mobile layout', () =>
     async (page) => {
       await fixture(page, []);
       await page.goto(base);
-      await page.getByRole('heading', { name: 'Chào mừng đến với BHome' }).waitFor();
+      await page.getByRole('heading', { name: 'Tìm phòng phù hợp' }).waitFor();
       await page.getByRole('navigation', { name: 'Điều hướng chính' }).waitFor();
       await page.keyboard.press('Tab');
       await page.keyboard.press('Tab');
@@ -285,10 +290,19 @@ test('Guest home, navigation, unknown URL and mobile layout', () =>
           .locator('form,textarea,input[type=password],input[type=email],input[type=tel]')
           .count(),
       ).toBe(0);
-      await page.getByRole('link', { name: 'Khám phá cơ sở', exact: true }).click();
+      await page
+        .getByRole('heading', { name: 'Cơ sở', exact: true })
+        .locator('..')
+        .getByRole('link', { name: 'Xem tất cả' })
+        .click();
       await page.getByText(/Hiện chưa có cơ sở được công bố/).waitFor();
       await page.getByRole('link', { name: 'Trang chủ', exact: true }).click();
-      await page.getByRole('heading', { name: 'Chào mừng đến với BHome' }).waitFor();
+      await page.getByRole('heading', { name: 'Tìm phòng phù hợp' }).waitFor();
+      await page.getByLabel('Bạn muốn sống ở đâu?').fill('Cầu Giấy');
+      await page.getByRole('button', { name: 'Tìm phòng còn trống' }).click();
+      await expect.poll(() => new URL(page.url()).pathname).toBe('/rooms');
+      expect(new URL(page.url()).searchParams.get('q')).toBe('Cầu Giấy');
+      expect(new URL(page.url()).searchParams.get('vacancy')).toBe('Available');
       await page.getByRole('navigation').getByRole('link', { name: 'Cơ sở', exact: true }).click();
       await page.getByRole('heading', { name: 'Khám phá cơ sở' }).waitFor();
       await page.goto(base + '/unknown-page');
@@ -324,7 +338,7 @@ test('Guest can navigate published list, location, room and back', () =>
       });
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(base + '/locations');
-      await page.getByRole('link', { name: 'Xem cơ sở và phòng' }).click();
+      await page.getByRole('link', { name: longName, exact: true }).click();
       await page.getByRole('heading', { name: longName, exact: true }).waitFor();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,

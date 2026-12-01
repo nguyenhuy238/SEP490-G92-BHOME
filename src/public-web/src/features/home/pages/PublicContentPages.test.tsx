@@ -176,7 +176,8 @@ describe('Guest public feedback', () => {
     expect(screen.queryByRole('link', { name: 'Phòng B3' })).not.toBeInTheDocument();
     expect(screen.queryByText('Mô tả dài dành cho trang chi tiết')).not.toBeInTheDocument();
     expect(screen.getByText('Tìm thấy 1 phòng')).toBeVisible();
-    expect(screen.getByText('Wifi')).toBeVisible();
+    expect(screen.getByText('2.000.000 ₫ / tháng (tham khảo)')).toBeVisible();
+    expect(screen.queryByText('Wifi')).not.toBeInTheDocument();
     expect(screen.queryByText('Thang máy')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Chỉ xem phòng còn trống' })).toHaveAttribute(
       'aria-pressed',
@@ -305,10 +306,11 @@ describe('Guest public feedback', () => {
   });
 
   it('shows only backend-published price/vacancy and passes cancellation to public reads', async () => {
-    const fetch = vi.fn().mockResolvedValue(json(room));
+    const fetch = vi.fn().mockResolvedValue(json({ ...room, amenities: ['Wifi'] }));
     vi.stubGlobal('fetch', fetch);
     show(`/rooms/${id}`);
     expect(await screen.findByText('Liên hệ để biết giá')).toBeVisible();
+    expect(screen.getByText('Wifi')).toBeVisible();
     expect(screen.getByText(/Chưa công bố tình trạng/)).toBeVisible();
     await waitFor(() => expect(fetch.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal));
     expect(document.querySelector('form, input, textarea')).toBeNull();
@@ -397,7 +399,7 @@ describe('Guest public feedback', () => {
       ),
     );
     show(`/rooms/${id}`);
-    fireEvent.click(await screen.findByRole('button', { name: 'Xem 2 ảnh' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Mở ảnh 1' }));
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('1/2');
     fireEvent.keyDown(dialog, { key: 'ArrowRight' });

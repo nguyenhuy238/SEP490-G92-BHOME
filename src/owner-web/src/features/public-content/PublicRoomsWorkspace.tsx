@@ -179,7 +179,7 @@ function TypeTemplateForm({
   }, [dirty, action.busy]);
   return (
     <Stack spacing={1} sx={{ mt: 2 }}>
-      <Typography variant="subtitle2">Mẫu nội dung công khai tùy chỉnh</Typography>
+      <Typography variant="subtitle2">Mẫu công khai</Typography>
       <OwnerFeedback busy={action.busy} error={action.error} notice={action.notice} />
       {(!!action.error || reloadFailed) && (
         <Button disabled={action.busy || bulkBusy} onClick={reload}>
@@ -226,7 +226,7 @@ function TypeTemplateForm({
         value={price}
         disabled={action.busy || bulkBusy}
         onChange={(event) => setForm((current) => ({ ...current, price: event.target.value }))}
-        helperText="Để trống để lấy chính sách giá có hiệu lực của từng phòng khi áp dụng mẫu."
+        helperText="Để trống: dùng giá thuê có hiệu lực của từng phòng."
       />
       <Button
         variant="outlined"
@@ -491,18 +491,9 @@ export function PublicRoomsWorkspace({
           Tải lại loại phòng
         </Button>
       )}
-      {action.busy && (
-        <Alert severity="info">
-          Đang xử lý hàng loạt. Chờ kết quả trước khi thay đổi lựa chọn, chỉnh sửa mẫu hoặc chuyển
-          cơ sở.
-        </Alert>
-      )}
+      {action.busy && <Alert severity="info">Đang xử lý hàng loạt. Vui lòng chờ.</Alert>}
       <Paper variant="outlined" sx={{ p: 2 }}>
-        <Typography variant="h6">Chuẩn bị nội dung theo loại phòng</Typography>
-        <Typography variant="body2" color="text.secondary">
-          Dùng mẫu loại phòng đã lưu tại cơ sở. Mặc định chỉ điền trường còn trống, giữ nội dung
-          riêng từng phòng và không tự xuất bản.
-        </Typography>
+        <Typography variant="h6">Mẫu theo loại phòng</Typography>
         {suggestions.isError && (
           <Alert
             severity="warning"
@@ -546,48 +537,43 @@ export function PublicRoomsWorkspace({
               </MenuItem>
             ))}
           </TextField>
-          <Button
-            sx={{ flexShrink: 0, alignSelf: { xs: 'stretch', md: 'center' } }}
-            disabled={
-              roomsUnavailable ||
-              typeUnavailable ||
-              defaultsUnavailable ||
-              !typeFilter ||
-              !visibleRooms.length ||
-              action.busy ||
-              templateDirty
-            }
-            onClick={() => {
-              setMode('RoomDefaults');
-              setSourceId(typeFilter);
-              setFillEmpty(true);
-              setChosenFields(['description', 'amenities', 'indicativePrice']);
-              setSelected(visibleRooms.slice(0, MAX_BULK_ROOMS).map((item) => item.roomId));
-              resetPreview();
-              bulkPanel.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
-            }}
-          >
-            Chuẩn bị áp dụng mẫu cho phòng cùng loại
-          </Button>
+          {typeFilter && (
+            <Button
+              aria-label="Chuẩn bị áp dụng mẫu cho phòng cùng loại"
+              sx={{ flexShrink: 0, alignSelf: { xs: 'stretch', md: 'center' } }}
+              disabled={
+                roomsUnavailable ||
+                typeUnavailable ||
+                defaultsUnavailable ||
+                !typeFilter ||
+                !visibleRooms.length ||
+                action.busy ||
+                templateDirty
+              }
+              onClick={() => {
+                setMode('RoomDefaults');
+                setSourceId(typeFilter);
+                setFillEmpty(true);
+                setChosenFields(['description', 'amenities', 'indicativePrice']);
+                setSelected(visibleRooms.slice(0, MAX_BULK_ROOMS).map((item) => item.roomId));
+                resetPreview();
+                bulkPanel.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+              }}
+            >
+              Áp dụng mẫu
+            </Button>
+          )}
         </Stack>
         {roomDefaults
           .filter((item) => item.id === typeFilter)
           .map((item) => (
             <Box key={item.id} sx={{ mt: 1 }}>
-              <Typography variant="subtitle2">{item.data.name}</Typography>
-              <Typography variant="body2">{item.data.description}</Typography>
-              <Typography variant="body2">{item.data.defaults.amenities?.join(' · ')}</Typography>
-              <Typography variant="body2">
-                Giá thuê hiện hành được xác định riêng cho từng phòng từ chính sách giá.
-                {item.data.defaults.referenceRent != null
-                  ? ' Giá cấu hình loại phòng không được tự động coi là giá thuê hiện hành.'
-                  : ''}
+              <Typography variant="caption" color="text.secondary">
+                Mặc định chỉ điền trường trống; không tự xuất bản.
               </Typography>
             </Box>
           ))}
-      </Paper>
-      {typeFilter && (
-        <Paper variant="outlined" sx={{ p: 2 }}>
+        {typeFilter && (
           <TypeTemplateEditor
             key={typeFilter}
             location={location}
@@ -596,8 +582,8 @@ export function PublicRoomsWorkspace({
             onDirty={setTemplateDirty}
             bulkBusy={action.busy}
           />
-        </Paper>
-      )}
+        )}
+      </Paper>
       <Box
         sx={{
           display: 'grid',
@@ -647,16 +633,18 @@ export function PublicRoomsWorkspace({
           <MenuItem value="hidden">Đã ẩn</MenuItem>
           <MenuItem value="incomplete">Thiếu mô tả</MenuItem>
         </TextField>
-        <Button
-          sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}
-          disabled={!selected.length || action.busy}
-          onClick={() => {
-            setSelected([]);
-            resetPreview();
-          }}
-        >
-          Bỏ chọn tất cả
-        </Button>
+        {selected.length > 0 && (
+          <Button
+            sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}
+            disabled={!selected.length || action.busy}
+            onClick={() => {
+              setSelected([]);
+              resetPreview();
+            }}
+          >
+            Bỏ chọn tất cả
+          </Button>
+        )}
       </Stack>
       <Stack
         direction="row"
@@ -694,16 +682,18 @@ export function PublicRoomsWorkspace({
               </Typography>
             )}
           </Box>
-          <Button
-            variant="contained"
-            size="small"
-            disabled={bulkUnavailable || !selectedRooms.length || action.busy}
-            onClick={() =>
-              bulkPanel.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
-            }
-          >
-            Thao tác hàng loạt
-          </Button>
+          {selectedRooms.length > 0 && (
+            <Button
+              variant="contained"
+              size="small"
+              disabled={bulkUnavailable || !selectedRooms.length || action.busy}
+              onClick={() =>
+                bulkPanel.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+              }
+            >
+              Thao tác hàng loạt
+            </Button>
+          )}
         </Stack>
       </Paper>
       <TableContainer
@@ -813,11 +803,10 @@ export function PublicRoomsWorkspace({
         sx={{ p: { xs: 1.5, md: 2 }, scrollMarginTop: '80px' }}
       >
         <Stack spacing={2}>
-          <Typography variant="h6">Thao tác với {selectedRooms.length} phòng đã chọn</Typography>
+          <Typography variant="h6">Thao tác hàng loạt</Typography>
           {rooms.length > MAX_BULK_ROOMS && (
             <Typography variant="body2" color="text.secondary">
-              Mỗi lượt xử lý tối đa {MAX_BULK_ROOMS} phòng. Bạn có thể bỏ chọn và chọn tiếp các
-              phòng còn lại.
+              Tối đa {MAX_BULK_ROOMS} phòng mỗi lượt.
             </Typography>
           )}
           <TextField
@@ -850,9 +839,7 @@ export function PublicRoomsWorkspace({
                 resetPreview();
               }}
               helperText={
-                mode === 'RoomDefaults'
-                  ? 'Chỉ đề xuất cho phòng đã gắn loại này.'
-                  : 'Sao chép nội dung và tiện nghi; ảnh vẫn thuộc từng phòng.'
+                mode === 'RoomDefaults' ? 'Chỉ áp dụng cho phòng cùng loại.' : 'Không sao chép ảnh.'
               }
             >
               <MenuItem value="">Chọn nguồn</MenuItem>

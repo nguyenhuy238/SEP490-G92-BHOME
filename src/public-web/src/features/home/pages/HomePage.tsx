@@ -36,44 +36,30 @@ export default function HomePage() {
     navigate('/rooms?' + params.toString());
   }
   return (
-    <Stack spacing={{ xs: 4, md: 7 }}>
+    <Stack spacing={{ xs: 4, md: 6 }}>
       <Box
         sx={{
-          p: { xs: 2.5, md: 5 },
+          p: { xs: 2.5, md: 4 },
           bgcolor: '#eaf2fa',
           borderRadius: 4,
           display: 'grid',
           gridTemplateColumns: { xs: '1fr', md: 'minmax(0,1.1fr) minmax(0,1fr)' },
-          gap: 4,
+          gap: 3,
           alignItems: 'center',
         }}
       >
         <Box>
-          <Typography variant="overline" color="secondary.main" sx={{ fontWeight: 700 }}>
-            KHÔNG GIAN SỐNG CÙNG BHOME
-          </Typography>
           <Typography
             variant="h2"
             component="h1"
             sx={{
               fontWeight: 700,
-              fontSize: { xs: '2.4rem', md: '4rem' },
+              fontSize: { xs: '2.2rem', md: '3.5rem' },
               lineHeight: 1.12,
-              mb: 3,
+              mb: 2.5,
             }}
           >
-            Chào mừng đến với BHome
-          </Typography>
-          <Typography
-            sx={{
-              maxWidth: '60ch',
-              fontSize: { xs: '1rem', md: '1.125rem' },
-              mb: 3,
-              color: 'text.secondary',
-            }}
-          >
-            Khám phá phòng cho thuê, xem giá và tiện nghi. Tìm không gian phù hợp rồi liên hệ trực
-            tiếp với cơ sở.
+            Tìm phòng phù hợp
           </Typography>
           <Stack sx={{ gap: 1.5, p: 2, bgcolor: 'background.paper', borderRadius: 3 }}>
             <TextField
@@ -127,29 +113,10 @@ export default function HomePage() {
               Tìm phòng còn trống
             </Button>
           </Stack>
-          <Button component={Link} to="/locations" sx={{ mt: 1 }}>
-            Khám phá cơ sở
-          </Button>
         </Box>
         {hero && photo ? (
           <Box sx={{ position: 'relative', minWidth: 0, display: { xs: 'none', md: 'block' } }}>
             <Photo photo={photo} name={hero.name} variant="preview" ratio="4/3" />
-            <Box
-              sx={{
-                position: 'absolute',
-                bottom: 16,
-                left: 16,
-                bgcolor: 'background.paper',
-                borderRadius: 2,
-                p: 1.5,
-                maxWidth: '90%',
-              }}
-            >
-              <Typography sx={{ fontWeight: 600 }}>{hero.name}</Typography>
-              <Typography variant="caption" color="text.secondary">
-                {hero.address}
-              </Typography>
-            </Box>
           </Box>
         ) : (
           <Box
@@ -205,9 +172,7 @@ export default function HomePage() {
             <Typography color="text.secondary">Chưa có phòng còn trống được công bố.</Typography>
           ))}
       </Box>
-      <Box>
-        <LocationsPage home />
-      </Box>
+      <LocationsPage home />
     </Stack>
   );
 }

@@ -2,7 +2,6 @@ import {
   Alert,
   Box,
   Button,
-  Chip,
   MenuItem,
   Pagination,
   Stack,
@@ -136,14 +135,9 @@ export default function RoomSearchPage() {
   );
   return (
     <Stack spacing={3}>
-      <Box>
-        <Typography component="h1" variant="h3" sx={{ fontSize: { xs: '2rem', md: '3rem' } }}>
-          Tìm không gian sống phù hợp
-        </Typography>
-        <Typography color="text.secondary" sx={{ mt: 1 }}>
-          Khám phá các phòng cho thuê được công bố tại BHome.
-        </Typography>
-      </Box>
+      <Typography component="h1" variant="h3" sx={{ fontSize: { xs: '2rem', md: '3rem' } }}>
+        Tìm phòng
+      </Typography>
       <Box
         sx={{
           p: { xs: 2, md: 3 },
@@ -190,6 +184,26 @@ export default function RoomSearchPage() {
             <MenuItem value="Occupied">Đã có người ở</MenuItem>
             <MenuItem value="Unavailable">Tạm ngừng cho thuê</MenuItem>
           </TextField>
+          {locations.data && locations.data.length > 0 && (
+            <TextField
+              select
+              size="small"
+              label="Cơ sở"
+              value={locationId}
+              onChange={(event) => change('locationId', event.target.value)}
+            >
+              <MenuItem value="">Tất cả cơ sở</MenuItem>
+              {locationId &&
+                !locations.data.some((location) => location.locationId === locationId) && (
+                  <MenuItem value={locationId}>Cơ sở không còn công khai</MenuItem>
+                )}
+              {locations.data.map((location) => (
+                <MenuItem key={location.locationId} value={location.locationId}>
+                  {location.name}
+                </MenuItem>
+              ))}
+            </TextField>
+          )}
           {advanced && (
             <>
               <TextField
@@ -209,49 +223,11 @@ export default function RoomSearchPage() {
             </>
           )}
         </Box>
-        {locations.data && locations.data.length > 0 && (
-          <TextField
-            select
-            fullWidth
-            size="small"
-            label="Cơ sở"
-            value={locationId}
-            onChange={(event) => change('locationId', event.target.value)}
-            sx={{ mt: 2 }}
-          >
-            <MenuItem value="">Tất cả cơ sở</MenuItem>
-            {locationId &&
-              !locations.data.some((location) => location.locationId === locationId) && (
-                <MenuItem value={locationId}>Cơ sở không còn công khai</MenuItem>
-              )}
-            {locations.data.map((location) => (
-              <MenuItem key={location.locationId} value={location.locationId}>
-                {location.name}
-              </MenuItem>
-            ))}
-          </TextField>
-        )}
         <Stack direction="row" sx={{ justifyContent: 'space-between', mt: 1.5 }}>
           <Button onClick={() => setAdvanced((value) => !value)} aria-expanded={advanced}>
             {advanced ? 'Thu gọn bộ lọc' : 'Bộ lọc thêm'}
           </Button>
-          <Button onClick={clear}>Xóa bộ lọc</Button>
-        </Stack>
-        <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', gap: 1 }}>
-          {(['roomType', 'amenity', 'minArea', 'maxArea'] as const).map((key) =>
-            params.get(key) ? (
-              <Chip
-                key={key}
-                label={`${{ roomType: 'Loại phòng', amenity: 'Tiện nghi', minArea: 'Diện tích từ', maxArea: 'Diện tích đến' }[key]}: ${params.get(key)}${key.endsWith('Area') ? ' m²' : ''}`}
-                onDelete={() => change(key, '')}
-                sx={{
-                  maxWidth: '100%',
-                  height: 'auto',
-                  '& .MuiChip-label': { whiteSpace: 'normal', py: 0.5 },
-                }}
-              />
-            ) : null,
-          )}
+          {keys.some((key) => params.has(key)) && <Button onClick={clear}>Xóa bộ lọc</Button>}
         </Stack>
       </Box>
       {invalid ? (
@@ -302,9 +278,7 @@ export default function RoomSearchPage() {
           {!loading && !rooms.error && data && (
             <>
               {data.total === 0 && (
-                <Alert severity="info" action={<Button onClick={clear}>Xóa bộ lọc</Button>}>
-                  Không có phòng phù hợp. Thử mở rộng phạm vi tìm kiếm.
-                </Alert>
+                <Alert severity="info">Không có phòng phù hợp. Thử mở rộng phạm vi tìm kiếm.</Alert>
               )}
               <Box
                 sx={{

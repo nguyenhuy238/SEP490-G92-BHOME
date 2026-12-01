@@ -8,7 +8,6 @@ import {
   Menu,
   MenuItem,
   IconButton,
-  Stack,
 } from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
 import { useEffect, useState } from 'react';
@@ -161,32 +160,14 @@ export default function PublicLayout() {
         component="footer"
         sx={{
           py: 4,
-          pb: { xs: 12, sm: 4 },
+          pb: 4,
           bgcolor: '#eef4fa',
           borderTop: '1px solid',
           borderColor: 'divider',
         }}
       >
         <Container maxWidth="lg">
-          <Stack
-            direction={{ xs: 'column', sm: 'row' }}
-            sx={{ justifyContent: 'space-between', gap: 2 }}
-          >
-            <Box>
-              <Typography variant="h6" color="primary.main" sx={{ fontWeight: 700 }}>
-                BHome
-              </Typography>
-              <Typography color="text.secondary" variant="body2">
-                Khám phá cơ sở và phòng cho thuê.
-              </Typography>
-            </Box>
-            <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 2 }}>
-              <Link to="/locations">Danh sách cơ sở</Link>
-              <Link to="/rooms">Danh sách phòng</Link>
-              <Link to="/contact">Thông tin liên hệ</Link>
-            </Stack>
-          </Stack>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 3 }}>
+          <Typography variant="body2" color="text.secondary">
             © BHome · Giá và tình trạng phòng mang tính tham khảo. Liên hệ trực tiếp cơ sở để xác
             nhận.
           </Typography>
