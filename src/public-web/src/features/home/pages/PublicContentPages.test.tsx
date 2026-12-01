@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LocationPage, LocationsPage, RoomPage } from './PublicContentPages';
+import RoomSearchPage from './RoomSearchPage';
 
 const id = '00000000-0000-0000-0000-000000000001';
 const location = {
@@ -47,6 +48,7 @@ function show(path = '/locations') {
         <Routes>
           <Route path="/locations" element={<LocationsPage />} />
           <Route path="/locations/:id" element={<LocationPage />} />
+          <Route path="/rooms" element={<RoomSearchPage />} />
           <Route path="/rooms/:id" element={<RoomPage />} />
         </Routes>
       </MemoryRouter>
@@ -174,7 +176,8 @@ describe('Guest public feedback', () => {
     expect(screen.queryByRole('link', { name: 'Phòng B3' })).not.toBeInTheDocument();
     expect(screen.queryByText('Mô tả dài dành cho trang chi tiết')).not.toBeInTheDocument();
     expect(screen.getByText('Tìm thấy 1 phòng')).toBeVisible();
-    expect(screen.getByText('Wifi')).toBeVisible();
+    expect(screen.getByText('2.000.000 ₫ / tháng (tham khảo)')).toBeVisible();
+    expect(screen.queryByText('Wifi')).not.toBeInTheDocument();
     expect(screen.queryByText('Thang máy')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Chỉ xem phòng còn trống' })).toHaveAttribute(
       'aria-pressed',
@@ -303,13 +306,109 @@ describe('Guest public feedback', () => {
   });
 
   it('shows only backend-published price/vacancy and passes cancellation to public reads', async () => {
-    const fetch = vi.fn().mockResolvedValue(json(room));
+    const fetch = vi.fn().mockResolvedValue(json({ ...room, amenities: ['Wifi'] }));
     vi.stubGlobal('fetch', fetch);
     show(`/rooms/${id}`);
     expect(await screen.findByText('Liên hệ để biết giá')).toBeVisible();
+    expect(screen.getByText('Wifi')).toBeVisible();
     expect(screen.getByText(/Chưa công bố tình trạng/)).toBeVisible();
     await waitFor(() => expect(fetch.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal));
     expect(document.querySelector('form, input, textarea')).toBeNull();
+  });
+
+  it('sends cross-location filters and pagination to the server, preserving the shareable URL', async () => {
+    const requests: URL[] = [];
+    const fetch = vi.fn().mockImplementation((path: string) => {
+      const url = new URL(path, 'http://localhost');
+      requests.push(url);
+      if (url.pathname.endsWith('/locations')) return Promise.resolve(json([location]));
+      const page = Number(url.searchParams.get('page'));
+      return Promise.resolve(
+        json({
+          items: [
+            {
+              ...room,
+              roomId: 'room-' + page,
+              roomNumber: 'Trang ' + page,
+              areaM2: 25,
+              roomType: 'Studio',
+              locationName: location.name,
+              indicativePrice: 2500000,
+              vacancy: 'Available',
+            },
+          ],
+          total: 25,
+          page,
+          pageSize: 12,
+        }),
+      );
+    });
+    vi.stubGlobal('fetch', fetch);
+    show(
+      '/rooms?q=Cầu+Giấy&minPrice=2000000&maxPrice=3000000&roomType=Studio&minArea=20&capacity=2&amenity=Wifi&vacancy=Available&sort=priceAsc',
+    );
+    expect(await screen.findByRole('link', { name: 'Phòng Trang 1' })).toBeVisible();
+    const request = requests.find((url) => url.pathname.endsWith('/rooms'))!;
+    expect(Object.fromEntries(request.searchParams)).toMatchObject({
+      q: 'Cầu Giấy',
+      minPrice: '2000000',
+      maxPrice: '3000000',
+      roomType: 'Studio',
+      minArea: '20',
+      capacity: '2',
+      amenity: 'Wifi',
+      vacancy: 'Available',
+      sort: 'priceAsc',
+      page: '1',
+      pageSize: '12',
+    });
+    expect(screen.getByText('Tìm thấy 25 phòng')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Đến trang 2' }));
+    expect(await screen.findByRole('link', { name: 'Phòng Trang 2' })).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Phòng Trang 1' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('query-url')).toHaveTextContent('page=2');
+    expect(
+      requests.some(
+        (url) =>
+          url.searchParams.get('page') === '2' && url.searchParams.get('roomType') === 'Studio',
+      ),
+    ).toBe(true);
+    fireEvent.change(screen.getByLabelText('Giá đến (đ/tháng)'), { target: { value: '1000000' } });
+    expect(screen.getByText(/tối thiểu không được lớn hơn tối đa/)).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Phòng Trang 2' })).not.toBeInTheDocument();
+  });
+
+  it('opens only approved gallery photos and supports next, previous and escape', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((path: string) =>
+        Promise.resolve(
+          json(
+            path.includes('/public/rooms/')
+              ? {
+                  ...room,
+                  photos: [
+                    { index: 0, url: `/api/v1/public/rooms/${id}/photos/0` },
+                    { index: 1, url: `/api/v1/public/rooms/${id}/photos/1` },
+                    { index: 2, url: 'https://private.example.invalid/secret.png' },
+                  ],
+                }
+              : location,
+          ),
+        ),
+      ),
+    );
+    show(`/rooms/${id}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Mở ảnh 1' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('1/2');
+    fireEvent.keyDown(dialog, { key: 'ArrowRight' });
+    expect(dialog).toHaveTextContent('2/2');
+    fireEvent.click(screen.getByRole('button', { name: 'Ảnh trước' }));
+    expect(dialog).toHaveTextContent('1/2');
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng bộ ảnh' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(document.querySelector('img[src*="private.example.invalid"]')).toBeNull();
   });
 });
 import '@testing-library/jest-dom/vitest';

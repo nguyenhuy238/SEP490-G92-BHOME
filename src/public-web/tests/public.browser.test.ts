@@ -114,7 +114,11 @@ function fixture(page: Page, body: unknown, status = 200) {
       status,
       contentType: 'application/json',
       headers: { 'access-control-allow-origin': '*' },
-      body: JSON.stringify(body),
+      body: JSON.stringify(
+        new URL(route.request().url()).pathname === '/api/v1/public/rooms' && Array.isArray(body)
+          ? { items: body, total: body.length, page: 1, pageSize: 12 }
+          : body,
+      ),
     }),
   );
 }
@@ -168,7 +172,7 @@ test('Guest approved photos load only through the anonymous proxy', () =>
     },
   ));
 
-for (const width of [1440, 768, 390])
+for (const width of [1920, 1366, 768, 390, 360])
   test(`Published catalogue search, room filters and layout at ${width}px`, () =>
     run(
       `catalogue-${width}`,
@@ -182,22 +186,24 @@ for (const width of [1440, 768, 390])
           const body =
             path === '/api/v1/public/locations'
               ? [location]
-              : path.endsWith('/rooms')
-                ? [
-                    room,
-                    {
-                      ...room,
-                      roomId: '00000000-0000-0000-0000-000000000002',
-                      roomNumber: 'B2',
-                      vacancy: 'Occupied',
-                      capacity: 4,
-                      indicativePrice: null,
-                      amenities: ['Parking'],
-                    },
-                  ]
-                : path.includes('/public/rooms/')
-                  ? room
-                  : location;
+              : path === '/api/v1/public/rooms'
+                ? { items: [room], total: 1, page: 1, pageSize: 3 }
+                : path.endsWith('/rooms')
+                  ? [
+                      room,
+                      {
+                        ...room,
+                        roomId: '00000000-0000-0000-0000-000000000002',
+                        roomNumber: 'B2',
+                        vacancy: 'Occupied',
+                        capacity: 4,
+                        indicativePrice: null,
+                        amenities: ['Parking'],
+                      },
+                    ]
+                  : path.includes('/public/rooms/')
+                    ? room
+                    : location;
           return route.fulfill({ json: body, headers: { 'access-control-allow-origin': '*' } });
         });
         await page.goto(base);
@@ -206,10 +212,15 @@ for (const width of [1440, 768, 390])
           path: resolve(artifactDir, `fe09-home-${width}.png`),
           fullPage: true,
         });
+        await page
+          .getByRole('heading', { name: 'Cơ sở', exact: true })
+          .locator('..')
+          .getByRole('link', { name: 'Xem tất cả' })
+          .click();
         await page.getByLabel('Tìm tên cơ sở hoặc địa chỉ').fill('không có');
         await page.getByText(/Không có cơ sở phù hợp/).waitFor();
         await page.getByLabel('Tìm tên cơ sở hoặc địa chỉ').fill('tổng hợp');
-        await page.getByRole('link', { name: 'Xem cơ sở và phòng' }).click();
+        await page.getByRole('link', { name: location.name, exact: true }).click();
         const occupiedRoom = page.getByRole('link', { name: 'Phòng B2', exact: true });
         const availableRoom = page.getByRole('link', { name: 'Phòng A1', exact: true });
         await occupiedRoom.waitFor();
@@ -261,24 +272,37 @@ test('Guest home, navigation, unknown URL and mobile layout', () =>
     async (page) => {
       await fixture(page, []);
       await page.goto(base);
-      await page.getByRole('heading', { name: 'Chào mừng đến với BHome' }).waitFor();
+      await page.getByRole('heading', { name: 'Tìm phòng phù hợp' }).waitFor();
       await page.getByRole('navigation', { name: 'Điều hướng chính' }).waitFor();
+      await page.keyboard.press('Tab');
       await page.keyboard.press('Tab');
       expect(
         await page
           .getByRole('link', { name: 'Trang chủ', exact: true })
-          .evaluate((link) => getComputedStyle(link).outlineColor),
-      ).toBe('rgb(255, 255, 255)');
+          .evaluate(
+            (link) =>
+              document.activeElement === link && getComputedStyle(link).outlineStyle !== 'none',
+          ),
+      ).toBe(true);
       await page.screenshot({ path: resolve(artifactDir, 'fe09-nav-focus.png'), fullPage: true });
       expect(
         await page
           .locator('form,textarea,input[type=password],input[type=email],input[type=tel]')
           .count(),
       ).toBe(0);
-      await page.getByRole('link', { name: 'Khám phá cơ sở', exact: true }).click();
+      await page
+        .getByRole('heading', { name: 'Cơ sở', exact: true })
+        .locator('..')
+        .getByRole('link', { name: 'Xem tất cả' })
+        .click();
       await page.getByText(/Hiện chưa có cơ sở được công bố/).waitFor();
       await page.getByRole('link', { name: 'Trang chủ', exact: true }).click();
-      await page.getByRole('heading', { name: 'Chào mừng đến với BHome' }).waitFor();
+      await page.getByRole('heading', { name: 'Tìm phòng phù hợp' }).waitFor();
+      await page.getByLabel('Bạn muốn sống ở đâu?').fill('Cầu Giấy');
+      await page.getByRole('button', { name: 'Tìm phòng còn trống' }).click();
+      await expect.poll(() => new URL(page.url()).pathname).toBe('/rooms');
+      expect(new URL(page.url()).searchParams.get('q')).toBe('Cầu Giấy');
+      expect(new URL(page.url()).searchParams.get('vacancy')).toBe('Available');
       await page.getByRole('navigation').getByRole('link', { name: 'Cơ sở', exact: true }).click();
       await page.getByRole('heading', { name: 'Khám phá cơ sở' }).waitFor();
       await page.goto(base + '/unknown-page');
@@ -314,7 +338,7 @@ test('Guest can navigate published list, location, room and back', () =>
       });
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(base + '/locations');
-      await page.getByRole('link', { name: 'Xem cơ sở và phòng' }).click();
+      await page.getByRole('link', { name: longName, exact: true }).click();
       await page.getByRole('heading', { name: longName, exact: true }).waitFor();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
@@ -324,6 +348,69 @@ test('Guest can navigate published list, location, room and back', () =>
       await page.getByRole('link', { name: 'Xem cơ sở', exact: true }).click();
       await page.getByRole('link', { name: 'Tất cả cơ sở' }).click();
       await page.getByRole('heading', { name: 'Khám phá cơ sở' }).waitFor();
+    },
+  ));
+
+test('Guest global room search sends filters to the API and paginates', () =>
+  run(
+    'global-room-search',
+    'Global filters, sort, server-side page, shared URL, mobile overflow and empty feedback.',
+    async (page) => {
+      const requests: URL[] = [];
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.route('**/api/v1/public/**', (route) => {
+        const url = new URL(route.request().url());
+        requests.push(url);
+        const pageNumber = Number(url.searchParams.get('page') ?? 1);
+        const empty = url.searchParams.get('q') === 'no match';
+        const result =
+          url.pathname === '/api/v1/public/locations'
+            ? [location]
+            : {
+                items: empty
+                  ? []
+                  : [
+                      {
+                        ...room,
+                        roomNumber: 'A' + pageNumber,
+                        areaM2: 25,
+                        roomType: 'Studio',
+                        locationName: location.name,
+                      },
+                    ],
+                total: empty ? 0 : 25,
+                page: pageNumber,
+                pageSize: 12,
+              };
+        return route.fulfill({ json: result, headers: { 'access-control-allow-origin': '*' } });
+      });
+      await page.goto(
+        base +
+          '/rooms?roomType=Studio&minPrice=2000000&maxPrice=3000000&minArea=20&vacancy=Available&sort=priceAsc',
+      );
+      await page.getByRole('link', { name: 'Phòng A1', exact: true }).waitFor();
+      expect(
+        requests.find((url) => url.pathname.endsWith('/rooms'))?.searchParams.get('roomType'),
+      ).toBe('Studio');
+      await page.getByRole('button', { name: 'Đến trang 2', exact: true }).click();
+      await page.getByRole('link', { name: 'Phòng A2', exact: true }).waitFor();
+      expect(new URL(page.url()).searchParams.get('page')).toBe('2');
+      expect(
+        requests.some(
+          (url) =>
+            url.searchParams.get('page') === '2' && url.searchParams.get('maxPrice') === '3000000',
+        ),
+      ).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      );
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.screenshot({ path: resolve(artifactDir, 'fe09-search-390.png'), fullPage: true });
+      await page.setViewportSize({ width: 1366, height: 900 });
+      await page.screenshot({ path: resolve(artifactDir, 'fe09-search-1366.png'), fullPage: true });
+      await page.getByLabel('Tên cơ sở, địa chỉ hoặc mã phòng').fill('no match');
+      await page.getByText('Không có phòng phù hợp. Thử mở rộng phạm vi tìm kiếm.').waitFor();
+      expect(new URL(page.url()).searchParams.has('page')).toBe(false);
     },
   ));
 
@@ -451,8 +538,11 @@ test('Guest published room, price, vacancy and broken image recovery', () =>
       const methods: string[] = [];
       await page.route('**/api/v1/public/**', async (route) => {
         methods.push(route.request().method());
-        const photo = new URL(route.request().url()).pathname.endsWith('/photos/0');
+        const pathname = new URL(route.request().url()).pathname;
+        const photo = pathname.endsWith('/photos/0');
         if (photo) await route.fulfill({ status: 503, body: '' });
+        else if (pathname.includes('/public/locations/'))
+          await route.fulfill({ json: location, headers: { 'access-control-allow-origin': '*' } });
         else
           await route.fulfill({
             json: {
@@ -468,7 +558,8 @@ test('Guest published room, price, vacancy and broken image recovery', () =>
       await page.goto(base + `/rooms/${id}`);
       await page.getByRole('heading', { name: 'Phòng A1', exact: true, level: 1 }).waitFor();
       await page.getByText('2.500.000 ₫ / tháng (tham khảo)').waitFor();
-      await page.getByText('2 người · Còn trống').waitFor();
+      await page.getByText('2 người', { exact: true }).waitFor();
+      await page.getByText('Còn trống', { exact: true }).waitFor();
       const retry = page.getByRole('button', { name: 'Thử tải lại ảnh 1' });
       await retry.waitFor();
       await retry.click();

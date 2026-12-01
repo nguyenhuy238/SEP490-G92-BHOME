@@ -101,6 +101,16 @@ export function ownerError(error: unknown) {
       public_room_incomplete: 'Cần mô tả phòng trước khi xuất bản.',
       public_location_not_published: 'Cần xuất bản cơ sở trước khi xuất bản phòng.',
       public_location_inactive: 'Cơ sở đã ngừng hoạt động. Chỉ xuất bản cơ sở đang hoạt động.',
+      stale_public_content_version:
+        'Nội dung đã được cập nhật ở phiên bản khác. Tải lại, đối chiếu và xác nhận trước khi lưu tiếp.',
+      public_photo_idempotency_revoked:
+        'Ảnh của yêu cầu trước đã được gỡ. Chọn lại ảnh nếu muốn tạo một yêu cầu mới.',
+      public_photo_idempotency_mismatch:
+        'Yêu cầu ảnh đã được dùng cho nội dung khác. Kiểm tra album trước khi thử lại.',
+      public_photo_source_invalid:
+        'Ảnh nguồn không còn khả dụng hoặc không thuộc nội dung công khai được phép dùng lại.',
+      public_photo_already_added: 'Ảnh này đã có trong album bản nháp của phòng.',
+      public_photo_limit: 'Album đã đủ 20 ảnh. Gỡ bớt ảnh trong bản nháp trước khi thêm.',
       invalid_public_photo_order:
         'Danh sách ảnh đã thay đổi. Tải lại danh sách ảnh rồi sắp xếp lại.',
       announcement_idempotency_conflict:

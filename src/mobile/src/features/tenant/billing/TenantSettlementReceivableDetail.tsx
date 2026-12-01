@@ -45,8 +45,11 @@ export function TenantSettlementReceivableDetail({
       : null,
     { notifyError: false, cache: receivableCache },
   );
+  // A cached balance is not payment authority while its refresh has failed or
+  // is still pending. Never display an old transfer QR after a failed read.
+  const balanceAvailable = !query.error && !query.fetching;
   const row =
-    query.data?.contractId === contractId
+    balanceAvailable && query.data?.contractId === contractId
       ? query.data.receivables.find((item) => item.charge.id === chargeId)
       : undefined;
   const paid = row?.status === 'Paid';
@@ -80,7 +83,13 @@ export function TenantSettlementReceivableDetail({
       {allowed && !valid && <Text style={ui.red}>Liên kết khoản phải thu không hợp lệ.</Text>}
       {query.loading && <Text>Đang tải chi tiết khoản phải thu…</Text>}
       {!!query.error && <Text style={ui.red}>{query.error}</Text>}
-      {query.data && !row && (
+      {!!query.error && (
+        <Text style={ui.red}>
+          Chưa xác minh được số dư mới nhất. Thông tin chuyển khoản và mã QR tạm ẩn; hãy cập nhật
+          trạng thái thanh toán từ máy chủ.
+        </Text>
+      )}
+      {query.data && !row && balanceAvailable && (
         <Text style={ui.red}>Không tìm thấy khoản phải thu thuộc hợp đồng này.</Text>
       )}
       {row && (

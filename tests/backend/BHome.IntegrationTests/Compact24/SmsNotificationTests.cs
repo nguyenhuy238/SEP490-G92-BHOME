@@ -43,6 +43,8 @@ public sealed partial class Compact24NotificationMvpTests
     }
     private async Task<Invoice> SmsInvoice(Workspace w, int offset = 0, decimal total = 100000, int dueOffset = -1)
     {
+        var period = new DateOnly(Today.Year, Today.Month, 1).AddMonths(offset);
+        var dueDate = Today.AddDays(dueOffset);
         var invoice = new Invoice
         {
             RoomId = w.Room,
@@ -51,12 +53,12 @@ public sealed partial class Compact24NotificationMvpTests
             LocationName = "Synthetic notification location",
             RepresentativeContractId = w.Contracts[0],
             RepresentativeTenantUserId = w.Tenants[0].Id,
-            BillingPeriod = new DateOnly(Today.Year, Today.Month, 1).AddMonths(offset),
+            BillingPeriod = period,
             Status = InvoiceStatus.Draft,
-            DueDate = Today.AddDays(dueOffset),
+            DueDate = dueDate,
             CreatedByUserId = w.Owner.Id,
             ScheduleSnapshot = "{}",
-            ScheduledFinalDate = new DateOnly(Today.Year, Today.Month, 1).AddMonths(offset),
+            ScheduledFinalDate = period <= dueDate ? period : dueDate,
             Total = total,
             Recipients = [new() { TenantUserId = w.Tenants[0].Id }, new() { TenantUserId = w.Tenants[1].Id }],
             Lines = [new() { Category = BHome.Domain.PropertyManagement.ChargeCategory.Rent, ChargeCode = "RENT", Name = "Synthetic rent", Amount = total, Rate = total, Quantity = 1, RateDate = Today, OccupiedDays = 30, PeriodDays = 30 }]

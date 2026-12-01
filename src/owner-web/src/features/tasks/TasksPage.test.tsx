@@ -591,40 +591,62 @@ it.each(['coordinate', 'cancel', 'assign'])(
 
 it('retains note on a conflict and requires loading new data before retry', async () => {
   const base = mocks.request.getMockImplementation()!;
-  let version = 3;
+  let current = { ...task };
+  let attempts = 0;
+  const endpoint = '/api/v1/operational-tasks/task/rework';
+  const posts = () =>
+    mocks.request.mock.calls.filter(([path, init]) => path === endpoint && init?.method === 'POST');
   mocks.request.mockImplementation((path: string, init?: RequestInit) => {
-    if (init?.method === 'POST') {
-      version = 8;
-      return Promise.reject(new ApiError(409, { code: 'stale_version' }));
+    if (path === endpoint && init?.method === 'POST') {
+      if (++attempts === 1) {
+        current = { ...current, version: 8 };
+        return Promise.reject(new ApiError(409, { code: 'stale_version' }));
+      }
+      expect(JSON.parse(String(init.body))).toEqual({ version: 8, note: 'Cần bổ sung' });
+      current = { ...current, version: 9, status: 'InProgress' };
+      return Promise.resolve(current);
     }
-    if (path === '/api/v1/operational-tasks/task') return Promise.resolve({ ...task, version });
+    if (path === '/api/v1/operational-tasks/task') return Promise.resolve(current);
     return base(path, init);
   });
   mount('/tasks?taskId=task');
-  fireEvent.click(
-    await screen.findByRole('button', { name: 'Yêu cầu làm lại' }, { timeout: 10000 }),
+  const drawer = await screen.findByRole('dialog', { name: 'Chi tiết công việc' });
+  const open = await within(drawer).findByRole(
+    'button',
+    { name: 'Yêu cầu làm lại' },
+    { timeout: 10000 },
   );
-  fireEvent.change(await screen.findByLabelText(/Lý do yêu cầu làm lại/, {}, { timeout: 5000 }), {
-    target: { value: 'Cần bổ sung' },
-  });
-  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
-  const reload = await screen.findByRole('button', { name: 'Tải dữ liệu mới' }, { timeout: 5000 });
-  expect(screen.getByRole('button', { name: 'Xác nhận' })).toBeDisabled();
-  expect(screen.getByLabelText(/Lý do yêu cầu làm lại/)).toHaveValue('Cần bổ sung');
+  await waitFor(() => expect(open).toBeEnabled());
+  fireEvent.click(open);
+  const dialog = await screen.findByRole('dialog', { name: 'Yêu cầu làm lại' });
+  const action = within(dialog);
+  const note = action.getByLabelText(/Lý do yêu cầu làm lại/);
+  const confirm = action.getByRole('button', { name: 'Xác nhận' });
+  fireEvent.change(note, { target: { value: 'Cần bổ sung' } });
+  await waitFor(() => expect(confirm).toBeEnabled(), { timeout: 5000 });
+  fireEvent.click(confirm);
+  const reload = await action.findByRole('button', { name: 'Tải dữ liệu mới' }, { timeout: 5000 });
+  expect(confirm).toBeDisabled();
+  expect(note).toHaveValue('Cần bổ sung');
+  expect(posts()).toHaveLength(1);
+  expect(JSON.parse(posts()[0][1].body)).toEqual({ version: 3, note: 'Cần bổ sung' });
+  fireEvent.click(confirm);
+  expect(posts()).toHaveLength(1);
+  expect(screen.queryByText('Đã xử lý công việc.')).not.toBeInTheDocument();
   fireEvent.click(reload);
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Xác nhận' })).not.toBeDisabled(), {
-    timeout: 5000,
-  });
-  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
-  await waitFor(
-    () =>
-      expect(mocks.request.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(
-        2,
-      ),
-    { timeout: 5000 },
-  );
-  const posts = mocks.request.mock.calls.filter(([, init]) => init?.method === 'POST');
-  expect(JSON.parse(posts[1][1].body).version).toBe(8);
+  await waitFor(() => expect(confirm).toBeEnabled(), { timeout: 5000 });
+  expect(note).toHaveValue('Cần bổ sung');
+  expect(posts()).toHaveLength(1);
+  fireEvent.click(confirm);
+  await waitFor(() => expect(posts()).toHaveLength(2), { timeout: 5000 });
+  const [first, second] = posts();
+  expect(JSON.parse(second[1].body)).toEqual({ version: 8, note: 'Cần bổ sung' });
+  expect(first[1].headers['Idempotency-Key']).toMatch(/^[0-9a-f-]{36}$/i);
+  expect(second[1].headers['Idempotency-Key']).toMatch(/^[0-9a-f-]{36}$/i);
+  expect(second[1].headers['Idempotency-Key']).not.toBe(first[1].headers['Idempotency-Key']);
+  await waitFor(() => expect(dialog).not.toBeInTheDocument(), { timeout: 5000 });
+  expect(await screen.findByText('Đã xử lý công việc.')).toBeInTheDocument();
+  expect(posts()).toHaveLength(2);
 }, 30000);
 
 it('shows unknown current staff explicitly and does not substitute recorded staff', async () => {
