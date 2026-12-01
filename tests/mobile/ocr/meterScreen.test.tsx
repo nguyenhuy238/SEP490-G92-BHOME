@@ -119,13 +119,16 @@ vi.mock('../../../src/mobile/src/components/CameraCapture', () => ({
     onCapture,
     onPhotoCleared,
     disabled,
+    captureInstruction,
   }: {
     onCapture: (bytes: Uint8Array) => Promise<void>;
     onPhotoCleared: () => void;
     disabled?: boolean;
+    captureInstruction?: string;
   }) => (
     <button
       disabled={disabled}
+      data-guidance={captureInstruction}
       onClick={() => {
         onPhotoCleared();
         void onCapture(new Uint8Array([1, 2, 3]));
@@ -196,6 +199,150 @@ it('requires a manual reading and human review after the server stores evidence'
   expect(screen.getByLabelText(valueLabel)).toHaveValue('125');
   expect(screen.getByText(saveLabel)).toBeDisabled();
   expect(mocks.json).not.toHaveBeenCalled();
+});
+
+const availablePath = '/api/v1/ocr/meter-availability';
+const ocrPath = '/api/v1/ocr/meter-tasks/synthetic-task';
+const evidencePath = '/api/v1/capture/meter-tasks/synthetic-task/evidence';
+function configureOcr(capability: unknown = { available: true }) {
+  const task = mocks.request.getMockImplementation()!;
+  mocks.request.mockImplementation((path: string, ...args: unknown[]) =>
+    path === availablePath
+      ? capability instanceof Error
+        ? Promise.reject(capability)
+        : Promise.resolve(capability)
+      : task(path, ...args),
+  );
+}
+const suggestion = (reading: string, isFallback = false) => ({
+  proposedFields: { reading },
+  warnings: [],
+  missingFields: [],
+  confidence: { reading: 0.95 },
+  isFallback,
+  requiresConfirmation: true,
+});
+
+it('allows skipping OCR after upload, ignores a late proposal and keeps the uploaded evidence', async () => {
+  configureOcr();
+  let release!: (value: unknown) => void;
+  mocks.image.mockResolvedValueOnce({ id: 'evidence' }).mockReturnValueOnce(
+    new Promise((resolve) => {
+      release = resolve;
+    }),
+  );
+  render(<MeterScreen />);
+  await capture();
+  const skip = await screen.findByText('Bỏ qua OCR, nhập tay');
+  expect(screen.queryByLabelText(valueLabel)).toBeNull();
+  fireEvent.click(skip);
+  expect(mocks.image.mock.calls[1][2].aborted).toBe(true);
+  await act(async () => release(suggestion('999')));
+  const field = await screen.findByLabelText(valueLabel);
+  expect(field).toHaveValue('');
+  expect(screen.getByText(/Đã dừng OCR/)).toBeTruthy();
+  fireEvent.change(field, { target: { value: '126' } });
+  fireEvent.click(screen.getByLabelText(confirmLabel));
+  mocks.json.mockResolvedValue({ id: 'reading', confirmedValue: '126' });
+  fireEvent.click(screen.getByText(saveLabel));
+  await waitFor(() => expect(mocks.json).toHaveBeenCalledTimes(1));
+  expect(mocks.json.mock.calls[0][1]).toEqual({
+    humanConfirmed: true,
+    confirmedValue: '126',
+    evidenceId: 'evidence',
+  });
+  expect(mocks.image.mock.calls.map(([path]) => path)).toEqual([evidencePath, ocrPath]);
+});
+
+it('uses the server task profile and same image for a suggestion, then requires human confirmation', async () => {
+  configureOcr();
+  mocks.image.mockResolvedValueOnce({ id: 'evidence' }).mockResolvedValueOnce({
+    ...suggestion('125.0'),
+    warnings: ['billing_register_unverified'],
+  });
+  render(<MeterScreen />);
+  await capture();
+  const field = await screen.findByLabelText(valueLabel);
+  expect(field).toHaveValue('125');
+  expect(mocks.image.mock.calls.map(([path]) => path)).toEqual([evidencePath, ocrPath]);
+  expect(mocks.image.mock.calls[0][1]).toBe(mocks.image.mock.calls[1][1]);
+  expect(mocks.image.mock.calls[0][3]).toBe('PUT');
+  expect(screen.getByText(/Chỉ số OCR đề xuất/)).toBeTruthy();
+  expect(screen.getByText(/tổng chỉ số dùng tính tiền/)).toBeTruthy();
+  expect(screen.getByLabelText(confirmLabel)).not.toBeChecked();
+  expect(screen.getByText(saveLabel)).toBeDisabled();
+  expect(mocks.json).not.toHaveBeenCalled();
+  fireEvent.change(field, { target: { value: '126' } });
+  fireEvent.click(screen.getByLabelText(confirmLabel));
+  mocks.json.mockResolvedValue({ id: 'reading', confirmedValue: '126' });
+  fireEvent.click(screen.getByText(saveLabel));
+  await waitFor(() => expect(mocks.json).toHaveBeenCalledTimes(1));
+  expect(mocks.json.mock.calls[0][1]).toEqual({
+    humanConfirmed: true,
+    confirmedValue: '126',
+    evidenceId: 'evidence',
+  });
+});
+
+it.each(['fallback', 'fraction', 'error'] as const)(
+  'preserves the uploaded evidence on OCR %s',
+  async (mode) => {
+    configureOcr();
+    mocks.image.mockResolvedValueOnce({ id: 'evidence' });
+    if (mode === 'error') mocks.image.mockRejectedValueOnce(new Error('OCR unavailable'));
+    else
+      mocks.image.mockResolvedValueOnce(
+        suggestion(mode === 'fraction' ? '125.5' : '125', mode === 'fallback'),
+      );
+    render(<MeterScreen />);
+    await capture();
+    const field = await screen.findByLabelText(valueLabel);
+    expect(field).toHaveValue('');
+    expect(screen.getByText(/OCR chưa đọc được/)).toBeTruthy();
+    if (mode === 'fraction') expect(screen.getByText(/Không tự làm tròn/)).toBeTruthy();
+    fireEvent.change(field, { target: { value: '126' } });
+    fireEvent.click(screen.getByLabelText(confirmLabel));
+    mocks.json.mockResolvedValue({ id: 'reading', confirmedValue: '126' });
+    fireEvent.click(screen.getByText(saveLabel));
+    await waitFor(() => expect(mocks.json).toHaveBeenCalledTimes(1));
+    expect(mocks.json.mock.calls[0][1]).toEqual({
+      humanConfirmed: true,
+      confirmedValue: '126',
+      evidenceId: 'evidence',
+    });
+    expect(mocks.image.mock.calls.map(([path]) => path)).toEqual([evidencePath, ocrPath]);
+  },
+);
+
+it.each([{ available: false }, { available: 'true' }, new Error('404')])(
+  'does not send OCR bytes when server capability is absent or invalid: %j',
+  async (capability) => {
+    configureOcr(capability);
+    mocks.image.mockResolvedValueOnce({ id: 'evidence' });
+    render(<MeterScreen />);
+    await capture();
+    expect(await screen.findByLabelText(valueLabel)).toHaveValue('');
+    expect(mocks.request.mock.calls.filter(([path]) => path === availablePath)).toHaveLength(1);
+    expect(mocks.image.mock.calls.map(([path]) => path)).toEqual([evidencePath]);
+    expect(screen.getByText(saveLabel)).toBeDisabled();
+  },
+);
+
+it.each([
+  [0, 'dãy bánh số công tơ cơ'],
+  [1, 'màn hình điện tử'],
+] as const)('uses camera guidance from task display %s', async (display, guidance) => {
+  const task = mocks.request.getMockImplementation()!;
+  mocks.request.mockImplementation(async (...args: unknown[]) => ({
+    ...(await task(...args)),
+    display,
+  }));
+  render(<MeterScreen />);
+  fireEvent.click(await screen.findByText('Chọn đồng hồ'));
+  expect(await screen.findByText('Chụp ảnh thử')).toHaveAttribute(
+    'data-guidance',
+    expect.stringContaining(guidance),
+  );
 });
 
 it('shows upload progress and saves only one explicitly confirmed integer reading', async () => {

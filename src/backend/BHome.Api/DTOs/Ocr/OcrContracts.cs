@@ -29,6 +29,8 @@ public sealed record IdentityFieldObservation(string Field, string Value, float 
 public interface IOcrEngine
 {
     Task<OcrText> RecognizeAsync(ReadOnlyMemory<byte> image, OcrDocumentKind kind, CancellationToken cancellationToken);
+    Task<OcrText> RecognizeFramedMeterAsync(ReadOnlyMemory<byte> image, OcrDocumentKind kind, MeterOcrRegion region, CancellationToken cancellationToken)
+        => throw new OcrInputException("meter_roi_unsupported");
 }
 
 public sealed class OcrInputException(string code) : Exception("Ảnh OCR không hợp lệ.")

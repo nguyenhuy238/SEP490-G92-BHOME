@@ -109,6 +109,22 @@ if (args.Length == 4 && args[0] == "--auto-evaluate")
     using var autoService = new LocalOcrService(autoOptions, new Lazy<IOcrEngine>(() => autoEngine), NullLogger<LocalOcrService>.Instance);
     return await AutomaticOcrEvaluation.RunAsync(autoService, args[2], args[3]);
 }
+if (args.Length is 4 or 5 && args[0] == "--typed-safe-evaluate")
+{
+    var typedOptions = new OcrOptions { Enabled = true, ModelDirectory = args[1] };
+    if (args.Length == 5)
+    {
+        typedOptions.MeterDetector.Enabled = true;
+        typedOptions.MeterDetector.WaterDigitsEnabled = true;
+        typedOptions.MeterDetector.ModelDirectory = args[4];
+        typedOptions.MeterDetectionMinConfidence = .7f;
+    }
+    using var typedDetector = new YoloMeterSceneDetector(typedOptions);
+    using var typedDigits = new YoloWaterDigitRecognizer(typedOptions);
+    using var typedEngine = new OnnxOcrEngine(typedOptions, new ImagePreprocessor(typedOptions), typedDetector, waterDigits: typedDigits);
+    using var typedService = new LocalOcrService(typedOptions, new Lazy<IOcrEngine>(() => typedEngine), NullLogger<LocalOcrService>.Instance);
+    return await OcrEvaluation.RunAsync(typedService, args[2], args[3], applyMeterSafety: true);
+}
 if (args.Length == 3 && args[0] == "--meter-scene-smoke")
     return await MeterSceneSmoke.RunAsync(args[1], args[2]);
 var generation = args.Length == 3 && args[0] == "--generate-evaluation";

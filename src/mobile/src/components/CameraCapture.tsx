@@ -3,12 +3,14 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Image, Linking, Platform, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { File, Paths } from 'expo-file-system';
+import { launchImageLibraryAsync } from 'expo-image-picker';
 import { Button, Text } from 'react-native-paper';
 import { styles } from './Controls';
 import { IdentityCaptureTooLargeError, prepareCapture } from '../lib/prepareCapture';
 import { LiveCaptureCamera } from './LiveCaptureCamera';
 import { DocumentCameraGuide, DocumentCameraView } from './DocumentCameraView';
 import { MeterCameraView } from './MeterCameraView';
+import { meterProfiles, type MeterProfile, type MeterRoi } from '../lib/meterRoi';
 import { TaskEvidenceCameraView } from './TaskEvidenceCameraView';
 import { useFocusEffect } from 'expo-router';
 import {
@@ -19,6 +21,10 @@ import {
 
 // Only URIs created by this component in the application's cache are accepted for deletion.
 function remove(uri: string) {
+  if (Platform.OS === 'web') {
+    if (uri.startsWith('blob:')) URL.revokeObjectURL(uri);
+    return;
+  }
   if (uri.startsWith(Paths.cache.uri)) {
     const f = new File(uri);
     if (f.exists) f.delete();
@@ -40,6 +46,8 @@ export function CameraCapture({
   onPhotoCleared,
   meterStep = 1,
   meterCompact = false,
+  meterProfile,
+  allowGallery = false,
   autoOpen = false,
   captureInstruction,
   retryOnly = false,
@@ -49,24 +57,33 @@ export function CameraCapture({
   label: string;
   buttonMode?: 'outlined' | 'contained';
   disabled: boolean;
-  onCapture: (bytes: Uint8Array<ArrayBuffer>) => Promise<void | boolean>;
   retainPreview?: boolean;
   reviewBeforeSubmit?: boolean;
   reviewActionLabel?: string;
   reviewNotice?: string;
   documentSide?: 'front' | 'back';
-  presentation?: 'inline' | 'document' | 'meter' | 'evidence';
   retryOnly?: boolean;
   uploadError?: string;
   lensPreferenceRef?: { current: string };
   meterStep?: number;
   meterCompact?: boolean;
+  meterProfile?: MeterProfile;
+  allowGallery?: boolean;
   autoOpen?: boolean;
   captureInstruction?: string;
   onManual?: () => void;
   onPhotoCaptured?: () => void;
   onPhotoCleared?: () => void;
-}) {
+} & (
+  | {
+      presentation: 'meter';
+      onCapture: (bytes: Uint8Array<ArrayBuffer>, roi?: MeterRoi) => Promise<void | boolean>;
+    }
+  | {
+      presentation?: 'inline' | 'document' | 'evidence';
+      onCapture: (bytes: Uint8Array<ArrayBuffer>) => Promise<void | boolean>;
+    }
+)) {
   const [permission, requestPermission] = useCameraPermissions();
   const camera = useRef<CameraView>(null);
   const localLensPreferenceRef = useRef('');
@@ -76,6 +93,7 @@ export function CameraCapture({
   const [ready, setReady] = useState(false);
   const [working, setWorking] = useState(false);
   const [preview, setPreview] = useState('');
+  const [roi, setRoi] = useState<MeterRoi>();
   const [error, setError] = useFeedbackState();
   const [cameraPermissionBlocked, setCameraPermissionBlocked] = useState(false);
   const files = useRef(new Set<string>());
@@ -84,6 +102,7 @@ export function CameraCapture({
   const generation = useRef(0);
   const workingLock = useRef(false);
   const permissionLock = useRef(false);
+  const galleryLock = useRef(false);
   const readyAccess = useRef(false);
   const active = useRef(true);
   const pendingOpen = useRef<number | null>(null);
@@ -108,6 +127,7 @@ export function CameraCapture({
     for (const uri of files.current) remove(uri);
     files.current.clear();
     pending.current = '';
+    setRoi(undefined);
     clearCallback.current?.();
   }, []);
   useFocusEffect(
@@ -176,7 +196,12 @@ export function CameraCapture({
         setOpen(true);
       }
       // Permission dialogs can inactivate the app before a camera has opened.
-      if (state === 'background' || (state !== 'active' && !permissionLock.current)) {
+      // Android's system photo picker is a separate Activity. The previous photo
+      // has already been cleared; let the picker return without invalidating it.
+      if (
+        !galleryLock.current &&
+        (state === 'background' || (state !== 'active' && !permissionLock.current))
+      ) {
         generation.current++;
         pendingOpen.current = null;
         readyAccess.current = false;
@@ -215,27 +240,37 @@ export function CameraCapture({
     let saved = '';
     try {
       // Native image reference avoids saving an original full-resolution identity photo to disk.
-      const picture = await camera.current.takePictureAsync(
-        presentation === 'document' || documentSide
-          ? { pictureRef: true, quality: 1 }
-          : { pictureRef: true },
-      );
+      const picture = await (presentation === 'meter' && meterProfile && Platform.OS !== 'ios'
+        ? camera.current.takePictureAsync({ quality: 1 })
+        : camera.current.takePictureAsync(
+            presentation === 'document' || documentSide
+              ? { pictureRef: true, quality: 1 }
+              : { pictureRef: true },
+          ));
+      const fromUri =
+        presentation === 'meter' &&
+        meterProfile &&
+        'uri' in picture &&
+        typeof picture.uri === 'string';
       try {
         saved = await prepareCapture(
-          picture,
+          fromUri
+            ? { sourceUri: picture.uri, width: picture.width, height: picture.height }
+            : (picture as import('expo-camera').PictureRef),
           () => alive.current && epoch === generation.current,
           presentation === 'evidence' || presentation === 'meter'
             ? 'evidence'
             : presentation === 'document' || documentSide
               ? 'identity'
               : 'ocr',
+          presentation === 'meter' && !!meterProfile && Platform.OS === 'web',
         );
         files.current.add(saved);
       } finally {
-        picture.release();
+        if (fromUri) remove(picture.uri);
+        else if ('release' in picture) picture.release();
       }
       if (epoch !== generation.current || !alive.current) return;
-      const file = new File(saved);
       if (reviewBeforeSubmit || presentation === 'evidence') {
         pending.current = saved;
         setPreview(saved);
@@ -243,7 +278,10 @@ export function CameraCapture({
         onPhotoCaptured?.();
         return;
       }
-      const bytes = await file.bytes();
+      const bytes =
+        Platform.OS === 'web' && saved.startsWith('blob:')
+          ? new Uint8Array(await (await fetch(saved)).arrayBuffer())
+          : await new File(saved).bytes();
       try {
         if (!alive.current || epoch !== generation.current) return;
         setOpen(false);
@@ -287,10 +325,14 @@ export function CameraCapture({
     try {
       const bytes = uri.startsWith('data:image/jpeg;base64,')
         ? meterDemoJpegBytes(uri)
-        : await new File(uri).bytes();
+        : Platform.OS === 'web' && uri.startsWith('blob:')
+          ? new Uint8Array(await (await fetch(uri)).arrayBuffer())
+          : await new File(uri).bytes();
       try {
         if (alive.current && epoch === generation.current) {
-          const result = await onCapture(bytes);
+          const result = await (roi && presentation === 'meter'
+            ? onCapture(bytes, roi)
+            : onCapture(bytes));
           confirmed = result !== false;
         }
       } finally {
@@ -348,6 +390,26 @@ export function CameraCapture({
         }}
       >
         {presentation === 'document' && <DocumentCameraGuide />}
+        {presentation === 'meter' && meterProfile && (
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              top: `${(100 - meterProfiles[meterProfile].height) / 2}%`,
+              left: '8%',
+              right: '8%',
+              height: `${meterProfiles[meterProfile].height}%`,
+              borderColor: '#45e6ad',
+              borderWidth: 2,
+              borderRadius: 8,
+              justifyContent: 'flex-end',
+            }}
+          >
+            <Text style={{ backgroundColor: '#172b4d', color: 'white', padding: 4 }}>
+              {meterProfiles[meterProfile].label} · Căn vùng chỉ số
+            </Text>
+          </View>
+        )}
       </LiveCaptureCamera>
     ) : null;
   const closeCamera = () => {
@@ -364,7 +426,10 @@ export function CameraCapture({
     setError('');
   };
   const retake = () => {
-    if (pending.current.startsWith('data:image/jpeg;base64,')) {
+    if (
+      pending.current.startsWith('data:image/jpeg;base64,') ||
+      !permissionAccess.current.permission?.granted
+    ) {
       resetCapture();
       void openCamera();
       return;
@@ -383,6 +448,44 @@ export function CameraCapture({
       onPhotoCaptured?.();
     } catch {
       setError('Không tạo được ảnh mẫu. Hãy thử lại.');
+    }
+  };
+  const chooseGallery = async () => {
+    if (!allowGallery || disabled || workingLock.current || permissionLock.current) return;
+    workingLock.current = true;
+    galleryLock.current = true;
+    setWorking(true);
+    resetCapture();
+    const epoch = generation.current;
+    let saved = '';
+    try {
+      const result = await launchImageLibraryAsync({ mediaTypes: ['images'], exif: false });
+      galleryLock.current = false;
+      if (result.canceled || !alive.current || epoch !== generation.current) return;
+      const asset = result.assets[0];
+      if (!asset) return;
+      saved = await prepareCapture(
+        { sourceUri: asset.uri, width: asset.width, height: asset.height },
+        () => alive.current && epoch === generation.current,
+        'evidence',
+        Platform.OS === 'web',
+      );
+      if (!alive.current || epoch !== generation.current) return;
+      clearFiles();
+      files.current.add(saved);
+      pending.current = saved;
+      setPreview(saved);
+      setOpen(false);
+      onPhotoCaptured?.();
+      saved = '';
+    } catch {
+      if (alive.current && epoch === generation.current)
+        setError('Không đọc được ảnh đã chọn. Hãy thử lại.');
+    } finally {
+      galleryLock.current = false;
+      if (saved) remove(saved);
+      workingLock.current = false;
+      if (alive.current) setWorking(false);
     }
   };
   if (presentation === 'evidence') {
@@ -430,6 +533,12 @@ export function CameraCapture({
         label={label}
         step={meterStep}
         compact={meterCompact}
+        captureInstruction={
+          meterProfile ? meterProfiles[meterProfile].instruction : captureInstruction
+        }
+        roiEnabled={!!meterProfile}
+        roi={roi}
+        onRoiChange={setRoi}
         preview={preview}
         disabled={disabled}
         working={working}
@@ -442,6 +551,7 @@ export function CameraCapture({
         onUse={() => void submitPending()}
         onRetake={retake}
         onUseDemo={localMeterDemo && !preview ? selectDemoMeterPhoto : undefined}
+        onGallery={allowGallery ? () => void chooseGallery() : undefined}
       />
     );
   if (presentation === 'document')

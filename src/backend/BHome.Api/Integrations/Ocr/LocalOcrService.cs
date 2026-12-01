@@ -29,13 +29,24 @@ public sealed class LocalOcrService : IOcrService, IAutomaticOcrService, IExperi
         }, cancellationToken);
 
     public Task<OcrProposal> ExtractAsync(Stream temporaryInput, OcrDocumentKind kind, CancellationToken cancellationToken)
+        => ExtractCoreAsync(temporaryInput, kind, null, cancellationToken);
+
+    public Task<OcrProposal> ExtractFramedMeterAsync(Stream temporaryInput, OcrDocumentKind kind, MeterOcrRegion region, CancellationToken cancellationToken)
+    {
+        if (kind is not (OcrDocumentKind.MechanicalElectricity or OcrDocumentKind.DigitalElectricity or
+            OcrDocumentKind.MechanicalWater or OcrDocumentKind.DigitalWater)) throw new OcrInputException("unsupported_profile");
+        return ExtractCoreAsync(temporaryInput, kind, region, cancellationToken);
+    }
+
+    private Task<OcrProposal> ExtractCoreAsync(Stream temporaryInput, OcrDocumentKind kind, MeterOcrRegion? region, CancellationToken cancellationToken)
     {
         if (!Enum.IsDefined(kind)) throw new OcrInputException("unsupported_profile");
         var identity = kind is OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack;
         var clock = Stopwatch.StartNew();
         return ExecuteAsync(temporaryInput, async (readyEngine, bytes, token) =>
         {
-            var text = await readyEngine.RecognizeAsync(bytes, kind, token);
+            var text = region is null ? await readyEngine.RecognizeAsync(bytes, kind, token) :
+                await readyEngine.RecognizeFramedMeterAsync(bytes, kind, region, token);
             token.ThrowIfCancellationRequested();
             var proposal = OcrFieldParser.Parse(text, kind);
             if (identity)

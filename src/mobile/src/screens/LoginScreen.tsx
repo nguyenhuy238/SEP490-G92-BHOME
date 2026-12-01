@@ -9,6 +9,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Box, ui } from '../components/WorkspaceKit';
 import { useSession } from '../lib/SessionProvider';
 import { checkApiConnection, errorMessage } from '../lib/api';
+import { canUseMeterLab } from '../services/meterLab';
 import { colors as c } from '../theme/theme';
 import {
   loginIdentifierError,
@@ -176,6 +177,11 @@ export function LoginScreen() {
               Đăng nhập
             </Button>
           </Box>
+          {canUseMeterLab(typeof __DEV__ !== 'undefined' && __DEV__, baseUrl) && (
+            <Button mode="outlined" disabled={busy} onPress={() => router.push('/meter-ocr-test')}>
+              Thử OCR công tơ (local)
+            </Button>
+          )}
           <View style={styles.footer}>
             <Icon source="shield-check-outline" size={22} color={c.green} />
             <Text variant="bodySmall" style={ui.muted}>

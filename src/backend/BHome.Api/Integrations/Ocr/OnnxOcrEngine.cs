@@ -70,6 +70,9 @@ public sealed class OnnxOcrEngine : IOcrEngine, IOcrAnalysisEngine, IExperimenta
     public Task<OcrText> RecognizeAsync(ReadOnlyMemory<byte> image, OcrDocumentKind kind, CancellationToken cancellationToken)
         => Task.Run(() => Recognize(image, kind, cancellationToken), cancellationToken);
 
+    public Task<OcrText> RecognizeFramedMeterAsync(ReadOnlyMemory<byte> image, OcrDocumentKind kind, MeterOcrRegion region, CancellationToken cancellationToken)
+        => Task.Run(() => Recognize(image, kind, cancellationToken, region), cancellationToken);
+
     public Task<OcrImageAnalysis> AnalyzeAsync(ReadOnlyMemory<byte> image, CancellationToken token) =>
         Task.Run(() => Analyze(image, token), token);
 
@@ -230,14 +233,14 @@ public sealed class OnnxOcrEngine : IOcrEngine, IOcrAnalysisEngine, IExperimenta
         finally { CryptographicOperations.ZeroMemory(encoded); preview.SetTo(Scalar.All(0)); }
     }
 
-    private OcrText Recognize(ReadOnlyMemory<byte> image, OcrDocumentKind kind, CancellationToken token)
+    private OcrText Recognize(ReadOnlyMemory<byte> image, OcrDocumentKind kind, CancellationToken token, MeterOcrRegion? frame = null)
     {
         token.ThrowIfCancellationRequested();
         var timeoutMilliseconds = options.TimeoutFor(kind);
         // Preprocessing consumes the same request deadline as recognition. Do
         // not let a late decorative line discard identity fields already read.
         var clock = Stopwatch.StartNew();
-        using var prepared = preprocessor.Prepare(image, kind);
+        using var prepared = frame is null ? preprocessor.Prepare(image, kind) : preprocessor.PrepareFramedMeter(image, kind, frame);
         using var run = new RunOptions { LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_FATAL };
         using var registration = token.Register(() => run.Terminate = true);
         try
@@ -249,15 +252,49 @@ public sealed class OnnxOcrEngine : IOcrEngine, IOcrAnalysisEngine, IExperimenta
             IReadOnlyList<string> localizationWarnings = [];
             if (kind is not (OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack))
             {
-                var check = MeterCategoryValidation.Check(categoryClassifier?.Classify(source, token), kind,
+                // An explicit crop is a user hint, never proof of meter identity.
+                // Check optional visual contradictions on the original image, since
+                // a classifier trained on full meters cannot reliably classify a crop.
+                using var full = frame is not null && (options.VisualClassifier.Enabled ||
+                    (options.MeterDetector.Enabled && meterDetector?.Supports(kind) == true))
+                    ? preprocessor.Prepare(image, kind) : null;
+                var check = MeterCategoryValidation.Check(categoryClassifier?.Classify(full?.Image ?? source, token), kind,
                     options.AutomaticClassificationMinConfidence);
                 if (!check.CanRecognize) return new([], Version, [.. prepared.Warnings, .. check.Warnings]);
-                var selection = MeterSceneSelection.Select(meterDetector is not null && meterDetector.Supports(kind) ? meterDetector.Detect(source, token) : null, source.Size(),
+                var sceneSource = full?.Image ?? source;
+                var selection = MeterSceneSelection.Select(meterDetector is not null && meterDetector.Supports(kind) ? meterDetector.Detect(sceneSource, token) : null, sceneSource.Size(),
                     kind, options.MeterDetectionMinConfidence);
                 localizationWarnings = [.. check.Warnings, .. selection.Warnings];
-                if (!selection.CanRecognize)
+                if (frame is not null)
+                {
+                    // A user-selected region may recover an undetected display but
+                    // must not bypass a detected contradiction or unclear digit.
+                    if (!selection.CanRecognize && selection.Warnings.Any(w => w is "multiple_meters" or "ambiguous_reading" or "meter_type_mismatch" or "unclear_digit" or "meter_region_invalid"))
+                        return new OcrText([], Version, [.. prepared.Warnings, .. localizationWarnings]);
+                    // A detected display entirely inside the selected frame may be
+                    // rectified without expanding the user's region. Never silently
+                    // replace the selected frame with a different display.
+                    var corroborated = full is not null && selection.CanRecognize &&
+                        options.Profiles[kind].ClockwiseQuarterTurns == 0 &&
+                        selection.OrientedCrop is { } pose && FrameContains(frame, pose, sceneSource.Size());
+                    if (corroborated)
+                    {
+                        using var aligned = Crop(sceneSource, selection.OrientedCrop!.Value);
+                        aligned.CopyTo(localized);
+                        source = localized;
+                    }
+                    localizationWarnings = [.. localizationWarnings, "user_selected_reading_region",
+                        corroborated ? "framed_region_detector_agree" : "reading_region_unverified"];
+                    if (kind == OcrDocumentKind.MechanicalWater && options.MeterDetector.WaterDigitsEnabled && waterDigits is not null)
+                    {
+                        var cropped = ReadPage(source, Detect(source, run, token), null, run, token);
+                        cropped = cropped with { Warnings = [.. prepared.Warnings, .. localizationWarnings, .. cropped.Warnings] };
+                        return MeterRecognitionFusion.Combine(cropped, waterDigits.Recognize(source, token));
+                    }
+                }
+                else if (!selection.CanRecognize)
                     return new OcrText([], Version, [.. prepared.Warnings, .. localizationWarnings]);
-                if (selection.Crop is { } rect)
+                if (frame is null && selection.Crop is { } rect)
                 {
                     if (selection.OrientedCrop is { } oriented) { using var crop = Crop(source, oriented); crop.CopyTo(localized); }
                     else { using var roi = new Mat(source, rect); roi.CopyTo(localized); }
@@ -553,9 +590,12 @@ public sealed class OnnxOcrEngine : IOcrEngine, IOcrAnalysisEngine, IExperimenta
                 var number = ReadLine(preparedNumber, run);
                 var unit = ReadLine(preparedUnit, run);
                 var combined = new OcrText([new($"{number.Text} {unit.Text}", Math.Min(number.Confidence, unit.Confidence))], Version, []);
-                if (MeterOcrLayout.IsCorrectUnit(unit.Text, profile) &&
-                    OcrFieldParser.Parse(combined, profile).ProposedFields.ContainsKey("reading"))
-                    line = combined.Lines[0];
+                if (MeterOcrLayout.IsCorrectUnit(unit.Text, profile))
+                {
+                    var selected = OcrNumericRefinement.SelectSplit(line, combined.Lines[0], profile);
+                    line = selected.Line;
+                    if (selected.Conflicting) warnings.Add("conflicting_reading");
+                }
             }
             if (line.Text.Length > 0)
             {
@@ -638,6 +678,10 @@ public sealed class OnnxOcrEngine : IOcrEngine, IOcrAnalysisEngine, IExperimenta
         }
         return boxes.OrderBy(b => Math.Round(b.Center.Y / 12)).ThenBy(b => b.Center.X).ToList();
     }
+
+    internal static bool FrameContains(MeterOcrRegion frame, RotatedRect region, Size image) =>
+        region.Points().All(point => point.X >= frame.X * image.Width && point.Y >= frame.Y * image.Height &&
+            point.X <= (frame.X + frame.Width) * image.Width && point.Y <= (frame.Y + frame.Height) * image.Height);
 
     internal static Mat Crop(Mat source, RotatedRect region, int? recognitionHeight = null)
     {

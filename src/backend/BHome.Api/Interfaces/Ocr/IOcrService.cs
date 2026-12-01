@@ -20,4 +20,6 @@ public interface IOcrService
     // Implementations must not retain identity images, write them to object storage, or log extracted fields.
     Task<OcrProposal> ExtractAsync(Stream temporaryInput, OcrInputKind kind, CancellationToken cancellationToken);
     Task<OcrProposal> ExtractAsync(Stream temporaryInput, OcrDocumentKind kind, CancellationToken cancellationToken);
+    Task<OcrProposal> ExtractFramedMeterAsync(Stream temporaryInput, OcrDocumentKind kind, MeterOcrRegion region, CancellationToken cancellationToken)
+        => throw new OcrInputException("meter_roi_unsupported");
 }
