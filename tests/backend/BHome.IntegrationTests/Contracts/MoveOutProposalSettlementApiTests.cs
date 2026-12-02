@@ -31,7 +31,15 @@ public sealed partial class ContractLifecycleApiTests
     [InlineData(2800000, "RefundEligible", 200000)]
     [InlineData(3000000, "Settled", 0)]
     [InlineData(655000, "Payable", 655000, false, true)]
-    public async Task TenantAcceptedVerifiedMoveOutQuotePostsOnlyNetMoneyAndSePaySettlesOnce(
+    public Task TenantAcceptedVerifiedMoveOutQuotePostsOnlyNetMoneyAndSePaySettlesOnce(
+        int proposedFee, string expectedStatus, int expectedAmount, bool recoverPreviousConsent = false, bool earlyTermination = false,
+        bool verifiedInitialRent = false, bool sharedDeposit = false, bool revisedUnavailable = false) =>
+        ExerciseVerifiedMoveOutQuoteAsync(proposedFee, expectedStatus, expectedAmount, recoverPreviousConsent, earlyTermination,
+            verifiedInitialRent, sharedDeposit, revisedUnavailable);
+
+    // Keep the decorated theory signature stable: its measured xUnit identities are retained by CI.
+    // Extend the shared scenario here, not the theory entry point, when adding optional scenario flags.
+    internal async Task ExerciseVerifiedMoveOutQuoteAsync(
         int proposedFee, string expectedStatus, int expectedAmount, bool recoverPreviousConsent = false, bool earlyTermination = false,
         bool verifiedInitialRent = false, bool sharedDeposit = false, bool revisedUnavailable = false)
     {

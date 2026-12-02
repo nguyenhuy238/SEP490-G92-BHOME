@@ -15,18 +15,19 @@ class BackendTrxTests(unittest.TestCase):
         project = 'BHome.IntegrationTests'
         cls = project + '.Contracts.ContractLifecycleApiTests'
         method = 'TenantAcceptedVerifiedMoveOutQuotePostsOnlyNetMoneyAndSePaySettlesOnce'
-        # Measured in CI #462 after the earlyTermination parameter was added.
+        # Measured in PR #216, CI run 46816671389, after three scenario flags were added.
         rows = [
-            (3500000, 'Payable', 500000, False, '32f51b6e-3186-ad38-5e73-b8903fd0f204'),
-            (2800000, 'RefundEligible', 200000, False, '3c41133a-1a68-3fae-69ee-74502fec700e'),
-            (3000000, 'Settled', 0, False, '2bffefbf-675c-114b-8a77-cb556edac9ac'),
-            (655000, 'Payable', 655000, True, '1c1c8ece-f938-2bdc-7d24-fffe3d0d56ae'),
+            (3500000, 'Payable', 500000, False, 'c1bfb857-3217-a02b-e40f-5e4dca08baea'),
+            (2800000, 'RefundEligible', 200000, False, '231374ac-3e48-b778-83f3-12489ba92fb9'),
+            (3000000, 'Settled', 0, False, '4ed41a5c-5cfe-3e8f-23c7-81834e9f7441'),
+            (655000, 'Payable', 655000, True, '0a0c285d-97ea-f168-e071-d574969a0680'),
         ]
         actual = {}
         for fee, status, amount, early, test_id in rows:
             display = (f'{cls}.{method}(proposedFee: {fee}, expectedStatus: "{status}", '
                        f'expectedAmount: {amount}, recoverPreviousConsent: False, '
-                       f'earlyTermination: {early})')
+                       f'earlyTermination: {early}, verifiedInitialRent: False, '
+                       f'sharedDeposit: False, revisedUnavailable: False)')
             actual[guard.identity_key(cls, method, display)] = [test_id]
         path = Path(__file__).resolve().parents[1] / 'backend/ci-test-inventory.json'
         committed = json.loads(path.read_text(encoding='utf-8'))[project]['cases']

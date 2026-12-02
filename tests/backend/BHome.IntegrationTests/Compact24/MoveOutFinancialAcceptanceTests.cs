@@ -47,7 +47,7 @@ namespace BHome.IntegrationTests.Compact24
                 await using var fixture = new ContractFixture(runtime.Workflow.Capture, realSettlement: true);
                 await fixture.InitializeAsync();
                 await new ContractLifecycleApiTests(fixture)
-                    .TenantAcceptedVerifiedMoveOutQuotePostsOnlyNetMoneyAndSePaySettlesOnce(
+                    .ExerciseVerifiedMoveOutQuoteAsync(
                         charges, status, balance, earlyTermination: earlyTermination, verifiedInitialRent: verifiedInitialRent,
                         sharedDeposit: sharedDeposit, revisedUnavailable: revisedUnavailable);
             }
