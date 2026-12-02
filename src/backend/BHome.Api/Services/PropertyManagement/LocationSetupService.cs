@@ -398,7 +398,7 @@ public sealed class LocationSetupService(ISharedConfigurationStore shared, ISetu
                 {
                     var fallback = (await local.ListAsync(location, "AssetTemplate", t)).Where(AssetInventoryService.IsLocationDefault)
                         .OrderByDescending(d => d.RecordedAt).ThenBy(d => d.Id).FirstOrDefault();
-                    if (fallback is not null) await assets.AssignRequirementsAsync(location, roomId, fallback, inventory.AssignmentVersion, t);
+                    if (fallback is not null) await assets.AssignRequirementsAsync(location, roomId, fallback, inventory.AssignmentVersion, reason, t);
                 }
             }
             if (prior is not null || typeId is not null || area is not null || input.Amenities is not null)
@@ -415,7 +415,7 @@ public sealed class LocationSetupService(ISharedConfigurationStore shared, ISetu
                 if (inventory.AssignmentVersion != input.Assets.ExpectedAssignmentVersion)
                     throw new PropertyException(409, "stale_version");
                 var template = await assets.CreateRequirementsAsync(location, $"Room {saved.RoomNumber} assets", input.Assets.Items, roomId, t);
-                await assets.AssignRequirementsAsync(location, roomId, template, input.Assets.ExpectedAssignmentVersion, t);
+                await assets.AssignRequirementsAsync(location, roomId, template, input.Assets.ExpectedAssignmentVersion, reason, t);
             }
             return await RoomConfigurationAsync(location, roomId, t);
         }, t);
@@ -460,7 +460,7 @@ public sealed class LocationSetupService(ISharedConfigurationStore shared, ISetu
                     }
                     var inventory = await assets.InventoryAsync(provenance.RoomId, t);
                     if (inventory.AssignedTemplateId != template?.Id || template is not null && inventory.CurrentDesiredId is null || template is null && inventory.CurrentDesiredId is not null)
-                        await assets.AssignRequirementsAsync(location, provenance.RoomId, template, inventory.AssignmentVersion, t);
+                        await assets.AssignRequirementsAsync(location, provenance.RoomId, template, inventory.AssignmentVersion, reason, t);
                     results.Add(new(provenance.RoomId, "Applied"));
                 }
             }

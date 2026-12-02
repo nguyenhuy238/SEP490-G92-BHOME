@@ -31,7 +31,18 @@ public sealed partial class Compact24OwnerSetupTests
         var later = new Contract { RoomId = w.Room, StartDate = Today.AddDays(2), Terms = "Later" };
         await workflow.BindDraftAsync(earlier, default); await workflow.BindDraftAsync(later, default);
         Assert.Contains("Original terms", earlier.Terms); Assert.DoesNotContain("New terms", earlier.Terms);
+        Assert.Contains("NỘI QUY CƠ SỞ ĐƯỢC THỎA THUẬN", later.Terms);
+        Assert.Contains("Synthetic ready policy", later.Terms);
         Assert.Contains("New terms", later.Terms);
+        Assert.DoesNotContain(v1.Id.ToString(), later.Terms);
+        Assert.DoesNotContain("SHA256", later.Terms);
+        Assert.DoesNotContain("phiên bản", later.Terms, StringComparison.OrdinalIgnoreCase);
+        using (var policySnapshot = System.Text.Json.JsonDocument.Parse(later.OperatingPolicySnapshot))
+        {
+            Assert.Equal(v2.Id, policySnapshot.RootElement.GetProperty("policyId").GetGuid());
+            Assert.Equal(v2.Version, policySnapshot.RootElement.GetProperty("version").GetInt32());
+            Assert.Equal(64, policySnapshot.RootElement.GetProperty("contentHash").GetString()!.Length);
+        }
         var frozen = earlier.OperatingPolicySnapshot;
         await workflow.BindDraftAsync(earlier, default); Assert.Equal(frozen, earlier.OperatingPolicySnapshot);
     }

@@ -383,6 +383,8 @@ export function propertySetupClient(request: SetupRequest) {
         input,
         id ? 'PUT' : 'POST',
       ),
+    restoreAsset: (id: string, input: { expectedVersion: number; reason: string }) =>
+      write<PhysicalAsset>(`/api/v1/assets/${encodeURIComponent(id)}/restore`, input),
     templates: (locationId: string, signal?: AbortSignal) =>
       documents<LocalAssetTemplate>('asset-templates', locationId, signal),
     saveTemplate: (id: string | null, input: LocalAssetTemplate) =>

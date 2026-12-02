@@ -106,6 +106,30 @@ public sealed class ContractPdfRendererTests
     }
 
     [Fact]
+    public async Task LegacyPolicyBindingMetadataIsRenderedAsPolicyContentNotTechnicalIdentifiers()
+    {
+        using var backend = Backend();
+        using var scope = backend.CreateScope();
+        var policyId = Guid.NewGuid();
+        var policyHash = new string('C', 64);
+        var input = Seal(Snapshot() with
+        {
+            Terms = $"Điều khoản bổ sung.\nNỘI QUY ĐƯỢC THỎA THUẬN {policyId:D} / phiên bản 2 / SHA256 {policyHash}\n" +
+                "NQ-02 – Quy định sử dụng tiện ích\nKhông tự ý di chuyển tài sản khu vực chung."
+        });
+        var bytes = await scope.ServiceProvider.GetRequiredService<IContractDocumentRenderer>().RenderAsync(input, default);
+        using var pdf = new PdfDocument(new PdfReader(new MemoryStream(bytes)));
+        var text = Text(pdf);
+
+        Assert.Contains("NỘI QUY CƠ SỞ ĐƯỢC THỎA THUẬN", text);
+        Assert.Contains("NQ-02 – Quy định sử dụng tiện ích", text);
+        Assert.Contains("Không tự ý di chuyển tài sản khu vực chung.", text);
+        Assert.DoesNotContain(policyId.ToString(), text);
+        Assert.DoesNotContain(policyHash, text);
+        Assert.DoesNotContain("phiên bản 2", text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task PDF05_VietnameseTextSurvivesExtractionAndFontIsEmbedded()
     {
         using var backend = Backend();

@@ -327,6 +327,125 @@ internal sealed class SetupWorkspaceStore(Compact24DbContext db, CompactNotifica
     public Task<bool> HasOpenAssetWorkAsync(Guid id, CancellationToken t) =>
         db.Set<BHome.Domain.Billing.OperationalTask>().AsNoTracking().AnyAsync(w => w.TaskType == "WORK_ORDER" && w.AssetId == id &&
             w.Status != "Verified" && w.Status != "Cancelled", t);
+    public async Task<IReadOnlySet<Guid>> AssetsWithOpenWorkflowsAsync(Guid locationId, Guid[] assetIds, CancellationToken t)
+    {
+        var ids = assetIds.Where(id => id != Guid.Empty).ToHashSet();
+        var blocked = new HashSet<Guid>();
+        if (ids.Count == 0) return blocked;
+
+        var workOrders = await db.Set<BHome.Domain.Billing.OperationalTask>().AsNoTracking()
+            .Where(task => task.TaskType == "WORK_ORDER" && task.AssetId != null && ids.Contains(task.AssetId.Value) &&
+                task.Status != "Verified" && task.Status != "Cancelled")
+            .Select(task => task.AssetId!.Value).ToArrayAsync(t);
+        blocked.UnionWith(workOrders);
+
+        var incidents = await db.Set<BHome.Domain.IncidentMaintenance.IncidentReport>().AsNoTracking()
+            .Where(report => report.AssetId != null && ids.Contains(report.AssetId.Value) &&
+                (report.Status == BHome.Domain.IncidentMaintenance.IncidentStatus.Submitted ||
+                 report.Status == BHome.Domain.IncidentMaintenance.IncidentStatus.InProgress))
+            .Select(report => report.AssetId!.Value).ToArrayAsync(t);
+        blocked.UnionWith(incidents);
+
+        // Equipment inspections are setup documents rather than direct task.asset_id links.
+        // Draft/submitted inspections, and verified failures with no remediation order, still
+        // own the asset lifecycle. A linked open Work Order is covered by the query above.
+        var inspections = await db.Database.SqlQuery<Guid>($"""
+            SELECT DISTINCT (task_data->'document'->'data'->>'assetId')::uuid AS "Value"
+            FROM operational_tasks
+            WHERE task_type='SYSTEM_JOB' AND location_id={locationId}
+              AND task_data->>'recordType'='SetupEquipmentInspection'
+              AND (
+                status IN ('Draft','Submitted') OR
+                (status='Verified' AND task_data->'document'->'data'->>'outcome'='Failed'
+                    AND task_data->'document'->'data'->>'remediationWorkOrderId' IS NULL)
+              )
+              AND (task_data->'document'->'data'->>'assetId')::uuid=ANY({ids.ToArray()})
+            """).ToArrayAsync(t);
+        blocked.UnionWith(inspections);
+
+        // GENERAL tasks persist their frozen inventory snapshots inside task_data.state.
+        // An open location handover or move-in checklist owns the asset until it is completed;
+        // completed move-in tasks still own assets with outstanding reinspection item IDs.
+        var taskRows = await db.Set<BHome.Domain.Billing.OperationalTask>().AsNoTracking()
+            .Where(task => task.TaskType == "GENERAL" && task.LocationId == locationId)
+            .Select(task => new { task.Status, task.TaskData }).ToArrayAsync(t);
+        foreach (var task in taskRows)
+        {
+            if (!TryGetJsonProperty(task.TaskData, "state", out var state) ||
+                !TryGetJsonProperty(state, "kind", out var kind) || !kind.TryGetInt32(out var taskKind))
+                continue;
+
+            var terminal = task.Status is "2" or "3";
+            if (taskKind == (int)BHome.Domain.StaffOperations.OperationalTaskKind.LocationAssetHandover)
+            {
+                if (!terminal) AddSnapshotAssets(state, "locationAssetInventoryJson", ids, blocked);
+                continue;
+            }
+
+            if (taskKind != (int)BHome.Domain.StaffOperations.OperationalTaskKind.MoveInInventory) continue;
+            if (!terminal)
+            {
+                AddSnapshotAssets(state, "moveInInventoryJson", ids, blocked);
+                continue;
+            }
+            if (task.Status == "2") AddSnapshotAssets(state, "moveInInventoryJson", ids, blocked, pendingReinspectionOnly: true);
+        }
+
+        return blocked;
+    }
+
+    private static void AddSnapshotAssets(JsonElement state, string propertyName, IReadOnlySet<Guid> candidates,
+        ISet<Guid> blocked, bool pendingReinspectionOnly = false)
+    {
+        if (!TryGetJsonProperty(state, propertyName, out var snapshotValue) || snapshotValue.ValueKind != JsonValueKind.String ||
+            string.IsNullOrWhiteSpace(snapshotValue.GetString()))
+        {
+            if (!pendingReinspectionOnly) throw new PropertyException(409, "asset_workflow_state_unavailable");
+            return;
+        }
+
+        try
+        {
+            using var snapshot = JsonDocument.Parse(snapshotValue.GetString()!);
+            if (!TryGetJsonProperty(snapshot.RootElement, "items", out var items) || items.ValueKind != JsonValueKind.Array)
+                throw new PropertyException(409, "asset_workflow_state_unavailable");
+            var pendingItems = pendingReinspectionOnly
+                ? AssetInventoryRules.PendingReinspectionItemIds(snapshot.RootElement).ToHashSet()
+                : [];
+            if (pendingReinspectionOnly && pendingItems.Count == 0) return;
+
+            foreach (var item in items.EnumerateArray())
+            {
+                if (!TryGetJsonProperty(item, "assetId", out var assetValue) || !assetValue.TryGetGuid(out var assetId) ||
+                    !candidates.Contains(assetId)) continue;
+                if (pendingReinspectionOnly &&
+                    (!TryGetJsonProperty(item, "id", out var itemValue) || !itemValue.TryGetGuid(out var itemId) ||
+                     !pendingItems.Contains(itemId))) continue;
+                blocked.Add(assetId);
+            }
+        }
+        catch (JsonException)
+        {
+            throw new PropertyException(409, "asset_workflow_state_unavailable");
+        }
+        catch (InvalidOperationException)
+        {
+            throw new PropertyException(409, "asset_workflow_state_unavailable");
+        }
+    }
+
+    private static bool TryGetJsonProperty(JsonElement value, string name, out JsonElement property)
+    {
+        property = default;
+        if (value.ValueKind != JsonValueKind.Object) return false;
+        foreach (var candidate in value.EnumerateObject())
+            if (string.Equals(candidate.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                property = candidate.Value;
+                return true;
+            }
+        return false;
+    }
     public async Task<IReadOnlyList<AssetHistoryEntry>> AssetHistoryAsync(Guid assetId, CancellationToken t)
     {
         var changes = await db.Database.SqlQuery<AssetHistoryEntry>($"""
@@ -358,9 +477,14 @@ internal sealed class SetupWorkspaceStore(Compact24DbContext db, CompactNotifica
         return changes.Concat(repairs).OrderByDescending(entry => entry.OccurredAt).ThenBy(entry => entry.Id)
             .Take(1000).ToArray();
     }
-    public async Task<IReadOnlyList<Asset>> AssetsAsync(Guid roomId, CancellationToken t) =>
-        (await db.Set<BHome.Domain.PropertyManagement.Asset>().AsNoTracking().Where(a => a.RoomId == roomId).OrderBy(a => a.Id).Take(1000).ToArrayAsync(t))
-        .Select(NativeAssetPersistence.Read).ToArray();
+    public async Task<IReadOnlyList<Asset>> AssetsAsync(Guid roomId, CancellationToken t)
+    {
+        var assets = (await db.Set<BHome.Domain.PropertyManagement.Asset>().AsNoTracking()
+            .Where(a => a.RoomId == roomId).OrderBy(a => a.Id).Take(1000).ToArrayAsync(t))
+            .Select(NativeAssetPersistence.Read).ToArray();
+        foreach (var asset in assets) assetVersions[asset] = asset.Version;
+        return assets;
+    }
     public async Task SaveAssetMetadataAsync(Guid assetId, AssetMetadata metadata, CancellationToken t)
     {
         var unitCount = await sql.Scalar<long>("""

@@ -5,11 +5,11 @@ public sealed class MainWholeExcessRegressionTests
     private static async Task Run(bool external)
     {
         var fixture = new Compact24WorkflowFixture(); await fixture.InitializeAsync();
-        try { await new PaymentLedgerTests(fixture.Capture).MainWholeExcessRemainsRefundableWhileClosureIsBlocked(external); }
+        try { await new PaymentLedgerTests(fixture.Capture).MainWholeExcessRemainsRefundableAfterPhysicalRelease(external); }
         finally { await fixture.DisposeAsync(); }
     }
-    [CompactPostgresFact] public Task MainDepositWholeExcessReturnsToResidentBeforeClosure() => Run(false);
-    [CompactPostgresFact] public Task MainDepositWholeExcessReturnsToExternalPayerBeforeClosure() => Run(true);
+    [CompactPostgresFact] public Task MainDepositWholeExcessReturnsToResidentAfterRelease() => Run(false);
+    [CompactPostgresFact] public Task MainDepositWholeExcessReturnsToExternalPayerAfterRelease() => Run(true);
     [CompactPostgresFact]
     public async Task CancelledMainCanReturnAnAccidentalReceiptBeforeAnyAccountExists()
     {

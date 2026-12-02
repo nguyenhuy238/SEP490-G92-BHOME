@@ -106,9 +106,17 @@ internal sealed partial class SettlementReceivablesRepository
         var acceptedInspectionReference = move?.Status is MoveOutStatus.PendingSettlement or MoveOutStatus.Settled or MoveOutStatus.Completed
             ? "PHYSICAL-" + Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
             {
-                physical.Id, physical.Version, physical.OwnerDecision, physical.NoAdditionalCharges,
-                Status = (MoveOutStatus?)MoveOutStatus.Inspected, physical.InspectedAt, physical.InspectedByUserId,
-                physical.OpeningHandoverVersion, physical.OpeningHandoverSnapshot, physical.BaselineSnapshot, physical.ObservedSnapshot
+                physical.Id,
+                physical.Version,
+                physical.OwnerDecision,
+                physical.NoAdditionalCharges,
+                Status = (MoveOutStatus?)MoveOutStatus.Inspected,
+                physical.InspectedAt,
+                physical.InspectedByUserId,
+                physical.OpeningHandoverVersion,
+                physical.OpeningHandoverSnapshot,
+                physical.BaselineSnapshot,
+                physical.ObservedSnapshot
             }))) : physicalReference;
         // Keep the historical proposal reference stable for offers already sent
         // before an automated settlement was introduced.

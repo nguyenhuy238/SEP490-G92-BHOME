@@ -233,9 +233,12 @@ public sealed class PropertyService(IPropertyRepository repository, ICurrentUser
                 if (x.Status == AssetStatus.UnderRepair && (x.Condition != Text(input.Condition) || x.Status != input.Status) ||
                     x.Status == AssetStatus.Retired && input.Status != AssetStatus.Retired)
                     throw Error(409, "asset_workflow_controlled");
-                if ((x.Condition != Text(input.Condition) || x.Status != input.Status) &&
-                    await repository.HasOpenAssetWorkAsync(x.Id, t))
-                    throw Error(409, "asset_workflow_controlled");
+                if (x.Condition != Text(input.Condition) || x.Status != input.Status)
+                {
+                    if (await repository.HasOpenAssetWorkAsync(x.Id, t) ||
+                        setup is not null && (await setup.AssetsWithOpenWorkflowsAsync(x.LocationId, [x.Id], t)).Contains(x.Id))
+                        throw Error(409, "asset_workflow_controlled");
+                }
                 x.Version++;
             }
             x.RoomId = input.RoomId; x.CommonArea = Optional(input.CommonArea); x.Code = Optional(input.Code);

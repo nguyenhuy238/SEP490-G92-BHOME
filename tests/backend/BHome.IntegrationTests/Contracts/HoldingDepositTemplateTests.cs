@@ -55,6 +55,11 @@ public sealed class HoldingDepositTemplateTests
             ["MainDraft:LibreOfficeContainerImage"] = "bhome/contract-converter:local"
         }).Build();
         var contract = Draft();
+        var policyId = Guid.NewGuid();
+        var policyHash = new string('D', 64);
+        contract.Terms += $"\nNỘI QUY ĐƯỢC THỎA THUẬN {policyId:D} / phiên bản 1 / SHA256 {policyHash}\n" +
+            "NQ-01 – Nội quy sinh hoạt chung\n" +
+            "Giữ vệ sinh phòng và khu vực chung.\nHạn chế tiếng ồn từ 22h đến 6h.";
         var docx = HoldingDepositRenderer.Docx(contract, Owner, Tenant, "0911111111");
         using (var archive = new ZipArchive(new MemoryStream(docx)))
         {
@@ -94,6 +99,14 @@ public sealed class HoldingDepositTemplateTests
         Assert.Contains("cấn trừ vào tiền đặt cọc", text);
         Assert.Contains("Bên A vi phạm cam kết sẽ phải trả lại", text);
         Assert.Contains("Bên B vi phạm cam kết sẽ bị mất toàn bộ số tiền", text);
+        Assert.Contains("NỘI QUY CƠ SỞ ĐƯỢC THỎA THUẬN", text);
+        Assert.Contains("NQ-01 – Nội quy sinh hoạt chung", text);
+        Assert.Contains("Giữ vệ sinh phòng và khu vực chung", text);
+        Assert.Contains("Hạn chế tiếng ồn từ 22h đến 6h", text);
+        Assert.DoesNotContain(policyId.ToString(), text);
+        Assert.DoesNotContain(policyHash, text);
+        Assert.DoesNotContain("SHA256", text);
+        Assert.DoesNotContain("phiên bản", text, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("Bên A đã nhận đủ", text);
         Assert.DoesNotContain("Tp. Hồ Chí Minh", text);
         var owner = Assert.IsType<SignaturePlacementInput>(ContractSignatureSlots.Read(bytes, true));
@@ -101,5 +114,29 @@ public sealed class HoldingDepositTemplateTests
         Assert.Equal(owner.Page, tenant.Page);
         Assert.True(owner.X + owner.Width < tenant.X);
         Assert.True(owner.Y < .85);
+    }
+
+    [Fact]
+    public void LegacyPolicyBindingMetadataIsReplacedByReadablePolicyHeadingAndContentIsKept()
+    {
+        var contract = Draft();
+        var policyId = Guid.NewGuid();
+        var hash = new string('A', 64);
+        contract.Terms = $"Điều khoản giữ chỗ.\nNỘI QUY ĐƯỢC THỎA THUẬN {policyId:D} / phiên bản 1 / SHA256 {hash}\nNQ-01 – Nội quy sinh hoạt chung\nGiữ vệ sinh phòng và khu vực chung.\nHạn chế tiếng ồn từ 22h đến 6h.";
+
+        var docx = HoldingDepositRenderer.Docx(contract, Owner, Tenant, "0911111111");
+        using var archive = new ZipArchive(new MemoryStream(docx));
+        using var stream = archive.GetEntry("word/document.xml")!.Open();
+        XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        var text = string.Concat(XDocument.Load(stream).Descendants(w + "t").Select(node => node.Value));
+
+        Assert.Contains("NỘI QUY CƠ SỞ ĐƯỢC THỎA THUẬN", text);
+        Assert.Contains("NQ-01 – Nội quy sinh hoạt chung", text);
+        Assert.Contains("Giữ vệ sinh phòng và khu vực chung.", text);
+        Assert.Contains("Hạn chế tiếng ồn từ 22h đến 6h.", text);
+        Assert.DoesNotContain(policyId.ToString(), text);
+        Assert.DoesNotContain(hash, text);
+        Assert.DoesNotContain("phiên bản", text, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Điều khoản giữ chỗ.", text);
     }
 }

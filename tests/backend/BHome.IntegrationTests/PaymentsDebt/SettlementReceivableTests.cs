@@ -198,10 +198,9 @@ public sealed partial class PaymentLedgerTests
         Assert.Equal(0, view.AvailableDeposit); Assert.Equal(200000, Assert.Single(view.Receivables).Outstanding);
         Assert.Equal("PartiallyPaid", view.Receivables[0].Status); Assert.Equal(2, view.Offsets.Count);
         Assert.Equal(originalInvoice, await owner.GetStringAsync($"/api/v1/invoices/{w.Invoice}"));
-        // Unpaid damage remains visible, and the new completion command must
-        // not vacate the contract while the debt is outstanding.
+        // Physical closure preserves the debt and historical access, independently of its payment.
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, "Asia/Ho_Chi_Minh").DateTime);
-        Assert.Equal(HttpStatusCode.Conflict, (await Post(owner, root + "/move-out/complete", new CompletionInput(today, "Available"))).StatusCode);
+        await RefundValue<ContractView>(await Post(owner, root + "/move-out/complete", new CompletionInput(today, "Available")));
         var historical = await RefundValue<SettlementReceivablesView>(await tenant.GetAsync(route));
         Assert.Equal(200000, historical.Receivables[0].Outstanding);
         await using var finalScope = fixture.Factory.Services.CreateAsyncScope();

@@ -777,7 +777,7 @@ public sealed partial class Compact24OwnerSetupTests
     [InlineData(false, 4, 0, 1)]
     [InlineData(false, 0, 0, 0)]
     [InlineData(false, 4, 1, 0)]
-    public async Task OwnerConfirmedMoveOutSynchronizesPhysicalQuantityPreservesTemplateButRequiresResolvedFinance(bool sharedRoom, int observed, int worn, int damaged)
+    public async Task OwnerConfirmedMoveOutSynchronizesPhysicalQuantityPreservesTemplateAndCompletesWithUnresolvedFinance(bool sharedRoom, int observed, int worn, int damaged)
     {
         BeginNoticePeriod();
         var w = await Seed(); var second = await Seed(); using var host = Host(); var seeded = await SeedAssetHandover(w, host.Services, 1, 1);
@@ -897,14 +897,12 @@ public sealed partial class Compact24OwnerSetupTests
             Assert.Equal(observed == 0 ? AssetStatus.Retired : AssetStatus.Active, (await store.AssetAsync(source.PhysicalAssets![0].Id, default))!.Status);
             var desired = Assert.Single(await store.ListAsync(w.Location, "DesiredAssets", default)); Assert.Equal(4, desired.Data.GetProperty("items")[0].GetProperty("quantity").GetInt32());
         }
-        var blocked = await HandoverPost(owner, id, "move-out/complete", new CompletionInput(BusinessDate, "Unavailable"));
-        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
-        Assert.Contains("move_out_settlement_not_resolved", await blocked.Content.ReadAsStringAsync());
-        Assert.Equal("Active", (await Read<ContractView>(await tenant.GetAsync(route))).Status);
+        var result = await Read<ContractView>(await HandoverPost(owner, id, "move-out/complete", new CompletionInput(BusinessDate, "Unavailable")));
+        Assert.Equal("Terminated", result.Status);
         var documents = (await tenant.GetFromJsonAsync<ContractDocumentView[]>(route + "/handover/documents"))!;
         Assert.DoesNotContain(documents, document => document.Kind == "MoveOutReport");
         await using var verify = host.Services.CreateAsyncScope(); var finalDb = verify.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
-        Assert.Equal(RoomStatus.Occupied, (await finalDb.Set<Room>().SingleAsync(r => r.Id == w.Room)).Status);
+        Assert.Equal(sharedRoom ? RoomStatus.Occupied : RoomStatus.Unavailable, (await finalDb.Set<Room>().SingleAsync(r => r.Id == w.Room)).Status);
         if (secondId is { } otherId) Assert.Equal(ContractStatus.Active, (await finalDb.Set<Contract>().SingleAsync(c => c.Id == otherId)).Status);
         Assert.Null((await finalDb.Set<ContractMoveOut>().SingleAsync(m => m.ContractId == id)).SettlementApprovedAt);
         Assert.Empty((await verify.ServiceProvider.GetRequiredService<ISettlementReceivablesRepository>().ContextAsync(id, default)).View.Receivables);

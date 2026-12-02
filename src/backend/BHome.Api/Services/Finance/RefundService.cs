@@ -141,8 +141,10 @@ public sealed class RefundService(IRefundRepository repository, IObjectStorage s
         row.DecidedAt, row.ExecutedAt, row.ExternalReference, row.IsDevelopmentDemo, row.State.Events,
         row.State.Upload is { } u && row.Status != "COMPLETED" ? new(u.Key, u.ContentType, u.Length, u.Sha256, u.ExecutedAt, u.ExternalReference, u.Reason) : null, row.SourceDepositContractId,
         row.BeneficiaryKind, row.ExternalPayerAttestationId)
-        { VerifiedSettlementContractId = row.Status == "COMPLETED" && row.State.Classification == "SecurityDepositRefundV1" ? row.State.SettlementContractId : null,
-            MoveOutPetition = row.State.MoveOutPetition };
+    {
+        VerifiedSettlementContractId = row.Status == "COMPLETED" && row.State.Classification == "SecurityDepositRefundV1" ? row.State.SettlementContractId : null,
+        MoveOutPetition = row.State.MoveOutPetition
+    };
     private static decimal Reserved(RefundSourceData source) => source.Requests.Where(r => r.Status is "REQUESTED" or "APPROVED" or "COMPLETED").Sum(r => r.Amount);
     public async Task<RefundSource> SourceAsync(Guid id, CancellationToken t)
         => await ReadSourceAsync(id, false, t);
