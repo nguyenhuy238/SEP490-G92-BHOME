@@ -88,7 +88,7 @@ internal sealed class ContractPdfRenderer(IOptions<ContractPdfOptions> options)
             }
             layout.Add(new Paragraph(template.Fields.Single(f => f.Key == nameof(ContractDocument.Terms)).Label));
             // Plain text, never HTML. Preserve the stored terms; no legal clauses or client PDF are substituted.
-            layout.Add(new Paragraph(snapshot.Terms));
+            layout.Add(new Paragraph(ContractTermsPresentation.ForDocument(snapshot.Terms)));
             if (!snapshot.IsTestOnlyDownload) AddSignatureBlock(pdf, layout, info);
         }
         t.ThrowIfCancellationRequested();

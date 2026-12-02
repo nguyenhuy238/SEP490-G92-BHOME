@@ -11,7 +11,9 @@ namespace BHome.Infrastructure.Contracts;
 internal sealed class HoldingDepositRenderer(IConfiguration configuration)
 {
     internal const string TemplateId = "holding-deposit-v1";
-    internal const int DocumentVersion = 3;
+    // Bumped because the rendered policy section now contains human-readable terms,
+    // not internal policy identifiers and integrity hashes.
+    internal const int DocumentVersion = 4;
     private const string OwnerHeading = "BÊN NHẬN TIỀN ĐẶT CỌC (BÊN A)";
     private const string TenantHeading = "BÊN GIAO TIỀN ĐẶT CỌC (BÊN B)";
     private static readonly XNamespace W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -76,10 +78,11 @@ internal sealed class HoldingDepositRenderer(IConfiguration configuration)
             };
             foreach (var (position, value) in fields)
                 MainDraftRenderer.Text(paragraphs[position], value);
-            if (!string.IsNullOrWhiteSpace(contract.Terms))
+            var terms = ContractTermsPresentation.ForDocument(contract.Terms);
+            if (!string.IsNullOrWhiteSpace(terms))
             {
                 var additional = new XElement(paragraphs[51]);
-                MainDraftRenderer.Text(additional, "Thỏa thuận bổ sung: " + contract.Terms);
+                MainDraftRenderer.Text(additional, "Thỏa thuận bổ sung:\n" + terms);
                 paragraphs[54].AddAfterSelf(additional);
             }
             paragraphs[57].ReplaceWith(ContractDocxLayout.SignatureTable(OwnerHeading, TenantHeading));

@@ -3,10 +3,19 @@ import { Alert, Button } from '@mui/material';
 import { ApiError } from '../../../../../../packages/client-core/src/api';
 import { invoiceError } from '../../../../../../packages/client-core/src/invoices';
 
-export function ConflictReload({ error, reload }: { error: unknown; reload: () => Promise<void> }) {
+export function ConflictReload({
+  error,
+  reload,
+  reloadableCodes,
+}: {
+  error: unknown;
+  reload: () => Promise<void>;
+  reloadableCodes?: readonly string[];
+}) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
   if (!(error instanceof ApiError) || error.status !== 409) return null;
+  if (reloadableCodes && !reloadableCodes.includes(error.problem?.code ?? '')) return null;
   return (
     <Alert
       severity="warning"

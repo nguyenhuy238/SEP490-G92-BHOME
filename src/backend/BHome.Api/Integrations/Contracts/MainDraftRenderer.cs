@@ -80,8 +80,7 @@ internal sealed class MainDraftRenderer(IConfiguration configuration, TimeProvid
                 {
                     var extra = charges.Where(c => c.ChargeCode is not ("RENT" or "ELECTRICITY" or "WATER")).Select(c => $"{c.Name}: {Money(c.Rate)} đ/{(c.Method == BHome.Domain.PropertyManagement.ChargingMethod.FixedPerPersonPerMonth ? "người/tháng (tính theo sức chứa phòng)" : "phòng/tháng")}.");
                     var occupants = data.Occupants is { Length: > 0 } ? "Thành viên cùng ở: " + string.Join(", ", data.Occupants) : "";
-                    var terms = System.Text.RegularExpressions.Regex.Replace(data.Contract.Terms,
-                        @"(?m)^NỘI QUY ĐƯỢC THỎA THUẬN [0-9a-fA-F-]{36} / phiên bản [0-9]+ / SHA256 [a-fA-F0-9]{64}\r?\n", "");
+                    var terms = ContractTermsPresentation.ForDocument(data.Contract.Terms);
                     var text = string.Join("\n", extra.Append(occupants).Append(terms).Where(x => !string.IsNullOrWhiteSpace(x)));
                     if (text.Length > 0)
                     {

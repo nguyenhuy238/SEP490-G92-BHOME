@@ -374,6 +374,143 @@ it('groups Owner asset edit and retirement actions in an accessible overflow men
   expect(screen.getByRole('menuitem', { name: 'Ngừng sử dụng' })).toBeVisible();
 });
 
+it('restores a retired asset with the loaded version and an explicit reason', async () => {
+  let submitted: Record<string, unknown> | null = null;
+  const retired = {
+    id: 'asset',
+    locationId: 'location',
+    roomId: null,
+    commonArea: 'Hall',
+    code: 'CHAIR-01',
+    name: 'Synthetic chair',
+    category: 'Furniture',
+    condition: 'Good',
+    status: 3,
+    version: 2,
+  };
+  state.request.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path === '/api/v1/capture/locations')
+      return [{ id: 'location', label: 'Synthetic Location' }];
+    if (path.startsWith('/api/v1/operational-tasks/targets/common-areas?')) return ['Hall'];
+    if (path.endsWith('/common-asset-requirements')) return null;
+    if (path.endsWith('/rooms')) return [];
+    if (path === '/api/v1/assets/asset/restore' && init?.method === 'POST') {
+      submitted = JSON.parse(String(init.body));
+      return { ...retired, status: 0, version: 3 };
+    }
+    if (path.startsWith('/api/v1/assets?')) return { items: [retired], totalCount: 1 };
+    throw new Error(`Unexpected request: ${path}`);
+  });
+
+  mount('assets');
+  await chooseLocation();
+  fireEvent.click(screen.getByRole('button', { name: 'Tài sản khu vực chung' }));
+  await screen.findByText('Synthetic chair');
+  fireEvent.click(screen.getByRole('button', { name: 'Thao tác tài sản Synthetic chair' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Khôi phục sử dụng' }));
+  fireEvent.change(within(await screen.findByRole('dialog')).getByRole('textbox'), {
+    target: { value: 'Đã cấu hình lại nhóm tài sản' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Khôi phục sử dụng' }));
+
+  await screen.findByText('Đã khôi phục tài sản. Lịch sử ngừng sử dụng vẫn được giữ nguyên.');
+  expect(submitted).toEqual({ expectedVersion: 2, reason: 'Đã cấu hình lại nhóm tài sản' });
+});
+
+it('does not overwrite a stale retired-asset snapshot and explains a version conflict', async () => {
+  const retired = {
+    id: 'asset',
+    locationId: 'location',
+    roomId: null,
+    commonArea: 'Hall',
+    code: 'CHAIR-01',
+    name: 'Synthetic chair',
+    category: 'Furniture',
+    condition: 'Good',
+    status: 3,
+    version: 2,
+  };
+  state.request.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path === '/api/v1/capture/locations')
+      return [{ id: 'location', label: 'Synthetic Location' }];
+    if (path.startsWith('/api/v1/operational-tasks/targets/common-areas?')) return ['Hall'];
+    if (path.endsWith('/common-asset-requirements')) return null;
+    if (path.endsWith('/rooms')) return [];
+    if (path === '/api/v1/assets/asset/restore' && init?.method === 'POST')
+      throw new ApiError(409, { status: 409, code: 'stale_version' });
+    if (path.startsWith('/api/v1/assets?')) return { items: [retired], totalCount: 1 };
+    throw new Error(`Unexpected request: ${path}`);
+  });
+
+  mount('assets');
+  await chooseLocation();
+  fireEvent.click(screen.getByRole('button', { name: 'Tài sản khu vực chung' }));
+  await screen.findByText('Synthetic chair');
+  fireEvent.click(screen.getByRole('button', { name: 'Thao tác tài sản Synthetic chair' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Khôi phục sử dụng' }));
+  fireEvent.change(within(await screen.findByRole('dialog')).getByRole('textbox'), {
+    target: { value: 'Kiểm tra version' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Khôi phục sử dụng' }));
+
+  expect(await screen.findByText(/đã được cập nhật bởi thao tác khác/)).toBeVisible();
+  const restoreCallsBeforeReload = state.request.mock.calls.filter(
+    ([path, init]) => path === '/api/v1/assets/asset/restore' && init?.method === 'POST',
+  ).length;
+  fireEvent.click(screen.getByRole('button', { name: 'Tải lại dữ liệu mới' }));
+  await waitFor(() =>
+    expect(
+      state.request.mock.calls.filter(
+        ([path, init]) => path === '/api/v1/assets/asset/restore' && init?.method === 'POST',
+      ),
+    ).toHaveLength(restoreCallsBeforeReload),
+  );
+  expect(state.request).toHaveBeenCalledWith(
+    expect.stringMatching(/^\/api\/v1\/assets\?/),
+    expect.anything(),
+  );
+});
+
+it('explains an active workflow conflict without treating it as a stale-version reload', async () => {
+  const retired = {
+    id: 'asset',
+    locationId: 'location',
+    roomId: null,
+    commonArea: 'Hall',
+    code: 'CHAIR-01',
+    name: 'Synthetic chair',
+    category: 'Furniture',
+    condition: 'Good',
+    status: 3,
+    version: 2,
+  };
+  state.request.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path === '/api/v1/capture/locations')
+      return [{ id: 'location', label: 'Synthetic Location' }];
+    if (path.startsWith('/api/v1/operational-tasks/targets/common-areas?')) return ['Hall'];
+    if (path.endsWith('/common-asset-requirements')) return null;
+    if (path.endsWith('/rooms')) return [];
+    if (path === '/api/v1/assets/asset/restore' && init?.method === 'POST')
+      throw new ApiError(409, { status: 409, code: 'asset_workflow_controlled' });
+    if (path.startsWith('/api/v1/assets?')) return { items: [retired], totalCount: 1 };
+    throw new Error(`Unexpected request: ${path}`);
+  });
+
+  mount('assets');
+  await chooseLocation();
+  fireEvent.click(screen.getByRole('button', { name: 'Tài sản khu vực chung' }));
+  await screen.findByText('Synthetic chair');
+  fireEvent.click(screen.getByRole('button', { name: 'Thao tác tài sản Synthetic chair' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Khôi phục sử dụng' }));
+  fireEvent.change(within(await screen.findByRole('dialog')).getByRole('textbox'), {
+    target: { value: 'Khôi phục sau khi kiểm tra' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Khôi phục sử dụng' }));
+
+  expect(await screen.findByText(/đang được sự cố, công việc sửa chữa hoặc kiểm kê\/bàn giao kiểm soát/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Tải lại dữ liệu mới' })).toBeNull();
+});
+
 it('offers persisted common areas and saves a new area with the first physical asset', async () => {
   let submitted: Record<string, unknown> | null = null;
   state.request.mockImplementation(async (path: string, init?: RequestInit) => {

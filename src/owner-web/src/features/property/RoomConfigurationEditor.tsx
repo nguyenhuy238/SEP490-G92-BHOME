@@ -430,8 +430,8 @@ function RoomConfigurationForm({
               Tài sản được cấu hình cho phòng
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              Thay đổi chỉ áp dụng cho phòng này. Tài sản thực tế đã ghi nhận (
-              {initial.inventory.physical.length} bản ghi) được giữ nguyên để kiểm kê.
+              Thay đổi chỉ áp dụng cho phòng này. Tài sản thuộc nhóm bị loại khỏi cấu hình sẽ ngừng sử dụng;
+              bản ghi và lịch sử kiểm kê, bàn giao, sự cố vẫn được giữ nguyên.
             </Typography>
           </Stack>
           <AssetRequirementFields items={items} onChange={setItems} disabled={disabled} />
@@ -443,7 +443,14 @@ function RoomConfigurationForm({
               {initial.inventory.physical.map((asset) => (
                 <Typography key={asset.id} variant="body2" color="text.secondary">
                   {asset.name} · {initial.inventory.metadata?.[asset.id]?.quantity ?? '—'}{' '}
-                  {initial.inventory.metadata?.[asset.id]?.unit ?? ''} · {asset.condition}
+                  {initial.inventory.metadata?.[asset.id]?.unit ?? ''} · {asset.condition} ·{' '}
+                  {asset.status === 3
+                    ? 'Đã ngừng sử dụng'
+                    : asset.status === 2
+                      ? 'Đang sửa chữa'
+                      : asset.status === 1
+                        ? 'Cần sửa chữa'
+                        : 'Đang sử dụng'}
                 </Typography>
               ))}
             </Box>
@@ -460,7 +467,11 @@ function RoomConfigurationForm({
             onChange={(e) => setReason(e.target.value)}
           />
           {mutation.error && <Alert severity="error">{invoiceError(mutation.error)}</Alert>}
-          <ConflictReload error={mutation.error} reload={reload} />
+          <ConflictReload
+            error={mutation.error}
+            reload={reload}
+            reloadableCodes={['stale_version', 'stale_room_defaults']}
+          />
         </Stack>
       </DialogContent>
       <DialogActions>

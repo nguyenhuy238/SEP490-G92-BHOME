@@ -149,6 +149,7 @@ it('shows physical asset names and condition without exposing asset codes', asyn
             name: 'Giường thực tế',
             code: 'INV-private-id',
             condition: 'Hoạt động tốt',
+            status: 3,
           },
         ],
         metadata: { 'physical-bed': { quantity: 1, unit: 'Cái' } },
@@ -156,7 +157,9 @@ it('shows physical asset names and condition without exposing asset codes', asyn
     };
   });
   mount();
-  expect(await screen.findByText(/Giường thực tế ·/)).toHaveTextContent('1 Cái · Hoạt động tốt');
+  expect(await screen.findByText(/Giường thực tế ·/)).toHaveTextContent(
+    '1 Cái · Hoạt động tốt · Đã ngừng sử dụng',
+  );
   expect(screen.queryByText(/INV-private-id/)).not.toBeInTheDocument();
 });
 
@@ -286,6 +289,28 @@ it('keeps edits on a stale response until the Owner explicitly reloads', async (
   expect(saved).not.toHaveBeenCalled();
   fireEvent.click(reload);
   await waitFor(() => expect(screen.getByLabelText(/Số phòng/)).toHaveValue('A103'));
+});
+
+it('keeps room edits and explains a workflow business conflict without offering a stale reload', async () => {
+  state.request.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/room-defaults')) return defaults;
+    if (init?.method === 'PUT')
+      throw new ApiError(409, { code: 'asset_workflow_controlled' });
+    return view;
+  });
+  mount();
+  const roomNumber = await screen.findByLabelText(/Số phòng/);
+  fireEvent.change(roomNumber, { target: { value: 'A102' } });
+  fireEvent.change(screen.getByLabelText(/Lý do thay đổi/), {
+    target: { value: 'Loại bỏ nhóm tài sản' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình' }));
+
+  expect(
+    await screen.findByText(/Tài sản đang được sự cố, lệnh sửa chữa, kiểm kê hoặc bàn giao kiểm soát/),
+  ).toBeVisible();
+  expect(roomNumber).toHaveValue('A102');
+  expect(screen.queryByRole('button', { name: 'Bỏ bản nhập & tải bản mới' })).toBeNull();
 });
 
 it('maps nested rent errors to the money/date fields and keeps the edited amount', async () => {

@@ -881,6 +881,7 @@ export function RoomInventoryReviewPanel({
                   setRawError(null);
                   setError('');
                 }}
+                reloadableCodes={['inventory_review_state_changed']}
               />
             </Stack>
           </DialogContent>

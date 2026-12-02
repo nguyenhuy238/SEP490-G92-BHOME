@@ -1,4 +1,4 @@
-import { UserFeedbackError } from '../../../../../packages/client-core/src/api';
+import { ApiError, UserFeedbackError } from '../../../../../packages/client-core/src/api';
 import { TextField, ValidatedForm } from '../../components/common/ValidatedForm';
 import { MoneyField } from '../../components/common/MoneyField';
 import { useEffect, useRef, useState } from 'react';
@@ -68,6 +68,41 @@ const titles: Record<Kind, string> = {
 };
 const roomLabels = ['Trống khai thác', 'Đang giữ chỗ', 'Đang có khách thuê', 'Ngừng khai thác'];
 const assetLabels = ['Đang sử dụng', 'Cần sửa chữa', 'Đang sửa chữa', 'Đã ngừng sử dụng'];
+
+function assetRestoreError(error: unknown) {
+  if (error instanceof ApiError && error.status === 409) {
+    switch (error.problem?.code) {
+      case 'stale_version':
+        return 'Tài sản đã được cập nhật bởi thao tác khác. Tải lại dữ liệu mới trước khi thử lại.';
+      case 'asset_workflow_controlled':
+        return 'Tài sản đang được sự cố, công việc sửa chữa hoặc kiểm kê/bàn giao kiểm soát. Hãy hoàn tất nghiệp vụ đó trước.';
+      case 'asset_restore_not_configured':
+        return 'Nhóm tài sản chưa được cấu hình lại tại vị trí hiện tại. Hãy cấu hình nhóm trước khi khôi phục.';
+      case 'asset_restore_configuration_mismatch':
+        return 'Tên, loại, số lượng hoặc đơn vị của tài sản không còn khớp cấu hình hiện tại.';
+      case 'asset_restore_configuration_ambiguous':
+        return 'Tài sản đang liên kết với nhiều nhóm cấu hình. Cần xử lý liên kết trước khi khôi phục.';
+      case 'asset_restore_scope_conflict':
+      case 'asset_mapping_scope_conflict':
+        return 'Vị trí hoặc liên kết lịch sử của tài sản đã thay đổi. Tải lại dữ liệu và đối soát trước khi khôi phục.';
+      case 'asset_metadata_missing':
+        return 'Chưa có đủ thông tin quản lý tài sản để khôi phục. Cần kiểm tra lại metadata.';
+      case 'asset_workflow_state_unavailable':
+        return 'Không thể xác minh đầy đủ trạng thái công việc liên quan. Hãy thử lại sau khi tải mới dữ liệu.';
+      case 'asset_not_retired':
+        return 'Tài sản không còn ở trạng thái ngừng sử dụng. Hãy tải lại danh sách.';
+      case 'room_configuration_locked_by_contract':
+        return 'Phòng đang có hợp đồng nên không thể khôi phục cấu hình tài sản.';
+      case 'room_has_obligations':
+        return 'Phòng đang có nghĩa vụ nghiệp vụ chưa hoàn tất nên chưa thể khôi phục tài sản.';
+      case 'location_inactive':
+        return 'Cơ sở đang ngừng hoạt động nên chưa thể khôi phục tài sản.';
+      default:
+        break;
+    }
+  }
+  return invoiceError(error);
+}
 
 export function PropertyApiPage({
   kind,
@@ -144,6 +179,8 @@ export function PropertyApiPage({
   } | null>(null);
   const [retiringAsset, setRetiringAsset] = useState<PhysicalAsset | null>(null);
   const [retirementReason, setRetirementReason] = useState('');
+  const [restoringAsset, setRestoringAsset] = useState<PhysicalAsset | null>(null);
+  const [restoreReason, setRestoreReason] = useState('');
   const [editing, setEditing] = useState<Row | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -388,6 +425,21 @@ export function PropertyApiPage({
       await cache.invalidateQueries({ queryKey: ['property-setup'] });
       setRetiringAsset(null);
       setNotice('Đã ngừng sử dụng tài sản. Lịch sử được giữ nguyên.');
+    },
+  });
+  const restore = useMutation({
+    mutationFn: async () => {
+      if (!canManage || !restoringAsset || !restoreReason.trim())
+        throw new UserFeedbackError('Nhập lý do khôi phục tài sản.');
+      return api.restoreAsset(restoringAsset.id, {
+        expectedVersion: restoringAsset.version,
+        reason: restoreReason.trim(),
+      });
+    },
+    onSuccess: async () => {
+      await cache.invalidateQueries({ queryKey: ['property-setup'] });
+      setRestoringAsset(null);
+      setNotice('Đã khôi phục tài sản. Lịch sử ngừng sử dụng vẫn được giữ nguyên.');
     },
   });
   const edit = (row: Row | null) => {
@@ -949,6 +1001,18 @@ export function PropertyApiPage({
                                       Ngừng sử dụng
                                     </MenuItem>
                                   )}
+                                  {row.status === 3 && (
+                                    <MenuItem
+                                      onClick={() => {
+                                        setRestoringAsset(row);
+                                        setRestoreReason('');
+                                        setAssetMenu(null);
+                                        restore.reset();
+                                      }}
+                                    >
+                                      Khôi phục sử dụng
+                                    </MenuItem>
+                                  )}
                                 </Menu>
                               </>
                             )}
@@ -1356,7 +1420,7 @@ export function PropertyApiPage({
                     ) : undefined
                   }
                 >
-                  {invoiceError(save.error)}
+                  {kind === 'assets' ? assetRestoreError(save.error) : invoiceError(save.error)}
                 </Alert>
               )}
               {editing && (
@@ -1368,6 +1432,7 @@ export function PropertyApiPage({
                     );
                     edit(latest);
                   }}
+                  reloadableCodes={kind === 'assets' ? ['stale_version'] : undefined}
                 />
               )}
             </Stack>
@@ -1464,6 +1529,57 @@ export function PropertyApiPage({
               onClick={() => retire.mutate()}
             >
               Ngừng sử dụng
+            </Button>
+          </DialogActions>
+        </Dialog>
+      )}
+      {restoringAsset && (
+        <Dialog
+          open
+          fullWidth
+          maxWidth="sm"
+          onClose={restore.isPending ? undefined : () => setRestoringAsset(null)}
+          aria-labelledby="restore-asset-title"
+        >
+          <DialogTitle id="restore-asset-title">Khôi phục {restoringAsset.name}?</DialogTitle>
+          <DialogContent>
+            <Stack spacing={2} sx={{ pt: 0.5 }}>
+              <Typography variant="body2">
+                Chỉ khôi phục khi nhóm tài sản đã được cấu hình lại và không còn sự cố, công việc hoặc
+                kiểm kê/bàn giao đang xử lý. Lịch sử ngừng sử dụng và các hồ sơ trước đây vẫn được giữ nguyên.
+              </Typography>
+              <TextField
+                required
+                label="Lý do khôi phục"
+                value={restoreReason}
+                disabled={restore.isPending}
+                onChange={(event) => setRestoreReason(event.target.value)}
+              />
+              {restore.error && <Alert severity="error">{assetRestoreError(restore.error)}</Alert>}
+              {restore.error instanceof ApiError && restore.error.status === 409 &&
+                restore.error.problem?.code === 'stale_version' && (
+                  <Button
+                    onClick={() => {
+                      setRestoringAsset(null);
+                      restore.reset();
+                      void query.refetch();
+                    }}
+                  >
+                    Tải lại dữ liệu mới
+                  </Button>
+                )}
+            </Stack>
+          </DialogContent>
+          <DialogActions>
+            <Button disabled={restore.isPending} onClick={() => setRestoringAsset(null)}>
+              Hủy
+            </Button>
+            <Button
+              variant="contained"
+              disabled={restore.isPending || !restoreReason.trim()}
+              onClick={() => restore.mutate()}
+            >
+              Khôi phục sử dụng
             </Button>
           </DialogActions>
         </Dialog>

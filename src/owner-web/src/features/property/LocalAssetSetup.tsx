@@ -590,7 +590,7 @@ function RoomTypeAssetEditor({
           disabled={action.busy}
         />
         {action.error && <Alert severity="error">{action.error}</Alert>}
-        <ConflictReload error={action.rawError} reload={reload} />
+        <ConflictReload error={action.rawError} reload={reload} reloadableCodes={['stale_version']} />
         <Stack direction="row" sx={{ justifyContent: 'flex-end', gap: 1, flexWrap: 'wrap' }}>
           <Button disabled={action.busy} onClick={onClose}>
             Hủy

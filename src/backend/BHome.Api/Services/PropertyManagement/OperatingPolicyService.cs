@@ -117,7 +117,9 @@ public sealed class OperatingPolicyService(ISetupWorkspaceStore store, ICurrentU
             .OrderByDescending(d => Read<OperatingPolicyWrite>(d).EffectiveFrom).FirstOrDefault();
         if (doc is null) return;
         var binding = Binding(doc); contract.OperatingPolicySnapshot = JsonSerializer.Serialize(binding, Json);
-        contract.Terms += $"\nNỘI QUY ĐƯỢC THỎA THUẬN {binding.PolicyId} / phiên bản {binding.Version} / SHA256 {binding.ContentHash}\n{binding.Title}\n{binding.Content}";
+        // Contract.Terms is legal, human-readable content. Keep policy identity/version/hash
+        // in the immutable OperatingPolicySnapshot, never in the contract's visible clauses.
+        contract.Terms += $"\nNỘI QUY CƠ SỞ ĐƯỢC THỎA THUẬN\n{binding.Title}\n{binding.Content}";
         if (contract.Terms.Length > 12000) throw new PropertyException(400, "contract_and_policy_terms_too_long");
     }
     private async Task<Contract> ContractScope(Guid id, CancellationToken t)
@@ -136,7 +138,9 @@ public sealed class OperatingPolicyService(ISetupWorkspaceStore store, ICurrentU
         if (accepted is not null) return new(contractId, "Accepted", accepted.Data.GetProperty("policy").Deserialize<OperatingPolicyBinding>(Json), accepted.Data.GetProperty("amendmentId").GetGuid());
         if (c.OperatingPolicySnapshot.Length == 0) return new(contractId, "NotRecorded", null, null);
         var binding = JsonSerializer.Deserialize<OperatingPolicyBinding>(c.OperatingPolicySnapshot, Json);
-        if (binding is null || !c.Terms.Contains(binding.ContentHash, StringComparison.Ordinal) || !c.Terms.Contains(binding.Content, StringComparison.Ordinal))
+        if (binding is null || string.IsNullOrWhiteSpace(binding.ContentHash) ||
+            string.IsNullOrWhiteSpace(binding.Title) || string.IsNullOrWhiteSpace(binding.Content) ||
+            !c.Terms.Contains(binding.Title, StringComparison.Ordinal) || !c.Terms.Contains(binding.Content, StringComparison.Ordinal))
             return new(contractId, "NeedsReview", null, null);
         var signed = new[] { c.OwnerSignerId, c.TenantUserId }.All(id => c.Signatures.Any(s => s.SignerUserId == id && s.SnapshotHash == c.SnapshotHashOrEmpty &&
             s.SignedAt != null && (s.Status == SignatureStatus.Signed || c.IsDevelopmentDemo && s.Status == SignatureStatus.Simulated)));
@@ -183,7 +187,7 @@ public sealed class OperatingPolicyService(ISetupWorkspaceStore store, ICurrentU
                 RequiredDeposit = 0,
                 IsDevelopmentDemo = c.IsDevelopmentDemo,
                 OperatingPolicySnapshot = JsonSerializer.Serialize(binding, Json),
-                Terms = $"PHỤ LỤC THAY ĐỔI NỘI QUY CỦA HỢP ĐỒNG {c.Id}\nNgày hiệu lực: {input.EffectiveFrom:yyyy-MM-dd}\nLý do: {input.Reason.Trim()}\nNội quy {binding.PolicyId} phiên bản {binding.Version} SHA256 {binding.ContentHash}\n{binding.Title}\n{binding.Content}\nPhụ lục này chỉ thay đổi nội quy nêu trên; các điều khoản khác của hợp đồng gốc được giữ nguyên.",
+                Terms = $"PHỤ LỤC THAY ĐỔI NỘI QUY CỦA HỢP ĐỒNG {c.Id}\nNgày hiệu lực: {input.EffectiveFrom:dd/MM/yyyy}\nLý do: {input.Reason.Trim()}\nNỘI QUY CƠ SỞ ĐƯỢC THỎA THUẬN\n{binding.Title}\n{binding.Content}\nPhụ lục này chỉ thay đổi nội quy nêu trên; các điều khoản khác của hợp đồng gốc được giữ nguyên.",
                 Residents = c.Residents.Select(r => new ContractResident { ResidentId = r.ResidentId, Role = r.Role, ResidenceFrom = input.EffectiveFrom }).ToList()
             };
             amendment.SnapshotHashOrEmpty = ContractDocumentSnapshot.Hash(new(amendment.Id, amendment.RoomId, amendment.OwnerSignerId, amendment.TenantUserId!.Value,
