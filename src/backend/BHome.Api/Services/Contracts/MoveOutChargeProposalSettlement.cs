@@ -8,6 +8,48 @@ public static class MoveOutProposalSettlementRules
 {
     public const string EarlyTerminationDepositKind = "EarlyTerminationDeposit";
 
+    // The immutable accepted quote can substitute for the older separate
+    // charge review only when the entire materialized ledger still matches.
+    // This is approval provenance, not confirmation of payment or refund.
+    public static bool MatchesApprovedLedger(MoveOutChargeProposal proposal,
+        MoveOutChargeProposalFeedback? feedback, MoveOutChargeProposalSource source)
+    {
+        if (source.Forced || source.Context.HasLegacyDeductions || source.Context.View.ContractId != proposal.ContractId ||
+            proposal.ExistingOutstanding != 0 || proposal.AvailableDeposit < 0 || proposal.TotalCharges < 0 ||
+            proposal.SignedBalance != proposal.AvailableDeposit - proposal.TotalCharges || feedback?.Confirmed != true ||
+            feedback.ContractId != proposal.ContractId || feedback.ProposalId != proposal.Id ||
+            !proposal.RecipientUserIds.Contains(feedback.TenantUserId) ||
+            feedback.Settlement is not { Status: "Payable" or "RefundEligible" or "Settled" } settlement ||
+            proposal.InspectionId != source.Context.InspectionId || proposal.InspectionVersion != source.Context.InspectionVersion ||
+            proposal.AutomaticCharges is null || proposal.AutomaticCharges.Any(line => line.Amount is null || line.MissingInputs.Count > 0) ||
+            !new[] { "Electricity", "Water" }.All(code => proposal.AutomaticCharges.Count(line => line.Kind == "FinalUtility" && line.Code == code) == 1)) return false;
+        var pinned = string.IsNullOrWhiteSpace(proposal.PhysicalReference) ? feedback.VerifiedPhysicalReference : proposal.PhysicalReference;
+        if (string.IsNullOrWhiteSpace(pinned) || (pinned != source.PhysicalReference && pinned != source.AcceptedInspectionReference)) return false;
+        if (settlement.PayableAmount != Math.Max(0, -proposal.SignedBalance) || settlement.RefundAmount != Math.Max(0, proposal.SignedBalance) ||
+            settlement.Status != (proposal.SignedBalance < 0 ? "Payable" : proposal.SignedBalance > 0 ? "RefundEligible" : "Settled")) return false;
+        var created = settlement.CreatedReceivableIds.ToHashSet();
+        var approved = created.Concat(proposal.AutomaticCharges.Where(line => line.ExistingReceivableId.HasValue)
+            .Select(line => line.ExistingReceivableId!.Value)).ToHashSet();
+        var charges = source.Context.View.Receivables.Select(row => row.Charge).ToArray();
+        if (!approved.SetEquals(charges.Select(charge => charge.Id)) || created.Count != settlement.CreatedReceivableIds.Length ||
+            charges.Where(charge => created.Contains(charge.Id)).Any(charge => charge.ContractId != proposal.ContractId ||
+                charge.InspectionId != proposal.InspectionId || charge.InspectionVersion != proposal.InspectionVersion || charge.ApprovedByUserId != proposal.OwnerUserId) ||
+            charges.Where(charge => created.Contains(charge.Id)).Sum(charge => charge.Amount) != proposal.TotalCharges) return false;
+        var offsets = source.Context.View.Offsets.Where(offset => settlement.DepositOffsetIds.Contains(offset.Id)).ToArray();
+        if (source.Context.View.Offsets.Any(offset => !settlement.DepositOffsetIds.Contains(offset.Id) &&
+            (offset.ApprovedAt > proposal.SentAt || offset.ReceivableId is { } id && created.Contains(id)))) return false;
+        if (source.Context.TenantEarlyTermination)
+        {
+            var retained = charges.Where(charge => charge.Kind == EarlyTerminationDepositKind).ToArray();
+            if (settlement.RefundAmount != 0 || retained.Sum(charge => charge.Amount) != proposal.AvailableDeposit ||
+                offsets.Any(offset => !retained.Any(charge => charge.Id == offset.ReceivableId))) return false;
+        }
+        return offsets.Length == settlement.DepositOffsetIds.Length && offsets.All(offset => offset.ContractId == proposal.ContractId &&
+            offset.SourceDepositContractId == source.Context.DepositContractId && offset.ReceivableId is { } charge && created.Contains(charge) &&
+            offset.ApprovedByUserId == proposal.OwnerUserId && offset.Amount > 0) &&
+            offsets.Sum(offset => offset.Amount) == Math.Min(proposal.AvailableDeposit, proposal.TotalCharges);
+    }
+
     public static bool IsTenantEarlyTermination(Guid? tenant, Guid? requester, bool approved,
         DateOnly? inspectionDate, DateOnly contractualEnd) =>
         approved && tenant.HasValue && tenant.Value != Guid.Empty && tenant == requester &&

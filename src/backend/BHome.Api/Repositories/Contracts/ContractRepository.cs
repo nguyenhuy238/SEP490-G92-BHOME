@@ -663,9 +663,10 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
     }
     public Task<bool> HasOtherActiveContractsAsync(Guid roomId, Guid exceptId, CancellationToken t) =>
         db is Compact24DbContext
-        ? NativeContracts().AnyAsync(c => c.RoomId == roomId && c.Id != exceptId && c.ContractType == BHome.Domain.TenantContracts.ContractKind.Main &&
+        ? NativeContracts().AnyAsync(c => c.RoomId == roomId && c.Id != exceptId &&
+            (c.ContractType == BHome.Domain.TenantContracts.ContractKind.Main || c.ContractType == BHome.Domain.TenantContracts.ContractKind.Renewal) &&
             (c.Status == ContractStatus.Active || c.Status == ContractStatus.Expired), t)
-        : db.Set<Contract>().AnyAsync(c => c.RoomId == roomId && c.Id != exceptId && c.Kind == ContractKind.Main &&
+        : db.Set<Contract>().AnyAsync(c => c.RoomId == roomId && c.Id != exceptId && (c.Kind == ContractKind.Main || c.Kind == ContractKind.Renewal) &&
             (c.Status == ContractStatus.Active || c.Status == ContractStatus.Expired), t);
     public Task<bool> OpenRenewalAsync(Guid contractId, CancellationToken t) => db is Compact24DbContext
         ? NativeContracts().AnyAsync(c => c.PreviousContractId == contractId &&

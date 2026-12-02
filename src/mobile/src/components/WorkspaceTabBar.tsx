@@ -19,12 +19,11 @@ export function WorkspaceTabBar({
 }) {
   const insets = useSafeAreaInsets();
   const visibleTabs = tabs[role];
-  const lightWorkspace = role === 'Staff' || role === 'Tenant';
   return (
     <View
       style={[
         styles.tabs,
-        lightWorkspace && styles.staffTabs,
+        styles.staffTabs,
         { paddingBottom: insets.bottom, minHeight: 60 + insets.bottom },
       ]}
     >
@@ -41,7 +40,7 @@ export function WorkspaceTabBar({
             <View
               style={[
                 styles.indicator,
-                lightWorkspace && styles.staffIndicator,
+                styles.staffIndicator,
                 active === tab.screen && { backgroundColor: s.blueSoft },
               ]}
             >

@@ -292,6 +292,46 @@ it('only exposes local demo meter photos and disables the action while busy', as
   );
   expect(screen.getByRole('button', { name: 'Tạo ảnh mẫu' })).toHaveProperty('disabled', true);
 });
+it.each([
+  ['meter', 'Chụp ảnh', 'Ảnh công tơ đã chụp', 'Dùng ảnh này'],
+  ['evidence', 'Chụp ảnh minh chứng', 'Ảnh minh chứng vừa chụp', 'Dùng ảnh'],
+] as const)(
+  'reviews a Web %s camera JPEG without native image references or filesystem',
+  async (presentation, shutter, preview, confirm) => {
+    native.platform = 'web';
+    const uri = 'data:image/jpeg;base64,/9j/AAECAw==';
+    native.take.mockResolvedValue({ uri, width: 640, height: 480, format: 'jpg' });
+    const captured: number[][] = [];
+    const upload = vi.fn(async (bytes: Uint8Array) => {
+      captured.push([...bytes]);
+      return true;
+    });
+    render(
+      <CameraCapture
+        label="Mở camera"
+        disabled={false}
+        presentation={presentation}
+        reviewBeforeSubmit
+        onCapture={upload}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Mở camera' }));
+    await screen.findByTestId('native-camera');
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: shutter })).toHaveProperty('disabled', false),
+    );
+    fireEvent.click(screen.getByRole('button', { name: shutter }));
+    expect((await screen.findByAltText(preview)).getAttribute('src')).toBe(uri);
+    expect(native.take).toHaveBeenCalledWith({ imageType: 'jpg', quality: 0.85 });
+    expect(native.render).not.toHaveBeenCalled();
+    expect(native.release).not.toHaveBeenCalled();
+    expect(upload).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: confirm }));
+    await waitFor(() => expect(upload).toHaveBeenCalledOnce());
+    expect(captured).toEqual([[0xff, 0xd8, 0xff, 0, 1, 2, 3]]);
+    expect(native.files.size).toBe(0);
+  },
+);
 it('shares camera controls with meters and keeps a compact preview during review', async () => {
   const capture = vi.fn().mockResolvedValue(undefined);
   const clear = vi.fn();
