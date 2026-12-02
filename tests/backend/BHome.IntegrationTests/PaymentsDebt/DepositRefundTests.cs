@@ -84,8 +84,7 @@ public sealed partial class PaymentLedgerTests
         await RefundValue<MoveOutView>(await Post(owner, contract + "/move-out/settlement", new SettlementInput("Still awaiting bank", pending.Reference)));
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, "Asia/Ho_Chi_Minh").DateTime);
         var completionKey = Guid.NewGuid();
-        Assert.Equal(HttpStatusCode.Conflict, (await Post(owner, contract + "/move-out/complete",
-            new CompletionInput(today, "Available"), completionKey)).StatusCode);
+        (await Post(owner, contract + "/move-out/complete", new CompletionInput(today, "Available"), completionKey)).EnsureSuccessStatusCode();
         using var mat = new Mat(40, 100, MatType.CV_8UC3, Scalar.White); var bytes = mat.ImEncode(".png");
         var at = DateTimeOffset.UtcNow; var executionKey = Guid.NewGuid();
         if (interruptedUpload)

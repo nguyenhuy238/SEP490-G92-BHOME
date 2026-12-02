@@ -80,7 +80,7 @@ public sealed partial class ContractService
             var summary = ledger is IContractSettlementDetails details ? await details.SummaryAsync(contractId, token) : null;
             if (summary?.AcceptedMoveOutProposalId != proposal.Id || !summary.Resolved ||
                 await ledger.ReadAsync(contractId, move.ElectricityReadingId.Value, move.WaterReadingId.Value, token) is not
-                    { AllObligationsResolved: true, DepositResolved: true, TransfersVerified: true }) return false;
+                { AllObligationsResolved: true, DepositResolved: true, TransfersVerified: true }) return false;
 
             var inspection = (await repository.FinalInspectionsAsync(contractId, token)).FirstOrDefault();
             if (inspection is null || inspection.Id != proposal.InspectionId ||

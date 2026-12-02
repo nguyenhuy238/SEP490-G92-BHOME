@@ -64,7 +64,7 @@ public sealed partial class ContractLifecycleApiTests
         var earlyMeters = verifiedInitialRent && earlyTermination ? await InstallHandoverMeters(w) : [];
         var contractId = verifiedInitialRent
             ? (await Success<ContractId>(await Post(w.Staff, "/api/v1/contracts", Input(w) with
-                { StartDate = Today, EndDate = earlyTermination ? Today.AddDays(90) : sharedDeposit ? Today.AddDays(10) : returnDate }))).Id
+            { StartDate = Today, EndDate = earlyTermination ? Today.AddDays(90) : sharedDeposit ? Today.AddDays(10) : returnDate }))).Id
             : await Active(w, earlyTermination ? null : returnDate);
         // A testing bank account and a marked synthetic contract keep every
         // test webhook out of the real/Live SePay payment environment.
@@ -129,7 +129,8 @@ public sealed partial class ContractLifecycleApiTests
             var secondTenant = await User(BHome.Domain.IdentityAccess.Roles.Tenant);
             var secondResident = new Resident
             {
-                RoomId = w.Room, OwnerUserId = w.Owner.Id,
+                RoomId = w.Room,
+                OwnerUserId = w.Owner.Id,
                 DisplayLabel = "Synthetic second occupant",
                 VerificationStatus = IdentityVerificationStatus.Verified
             };
@@ -220,7 +221,7 @@ public sealed partial class ContractLifecycleApiTests
                 Assert.Equal(0m, (await Success<InvoicePaymentView>(await tenant.GetAsync($"/api/v1/invoices/{invoice.Id}/payment"))).OutstandingAmount);
             }
             else
-            await ApproveDueMoveOut(w, contractId);
+                await ApproveDueMoveOut(w, contractId);
         }
         else
         {
@@ -812,11 +813,18 @@ public sealed partial class ContractLifecycleApiTests
     {
         var content = JsonSerializer.Serialize(new
         {
-            id = Guid.NewGuid().ToString(), gateway = "ACB",
+            id = Guid.NewGuid().ToString(),
+            gateway = "ACB",
             transactionDate = DateTimeOffset.UtcNow.AddSeconds(-5).ToOffset(TimeSpan.FromHours(7)).ToString("yyyy-MM-dd HH:mm:ss"),
-            accountNumber = account, subAccount = "", code, content = "Synthetic " + code,
-            transferType = "in", transferAmount = amount, referenceCode = "SYN-" + Guid.NewGuid(),
-            description = "Synthetic Test receipt", accumulated = amount
+            accountNumber = account,
+            subAccount = "",
+            code,
+            content = "Synthetic " + code,
+            transferType = "in",
+            transferAmount = amount,
+            referenceCode = "SYN-" + Guid.NewGuid(),
+            description = "Synthetic Test receipt",
+            accumulated = amount
         });
         for (var attempt = 0; attempt < 2; attempt++)
         {
@@ -824,7 +832,7 @@ public sealed partial class ContractLifecycleApiTests
             var signature = "sha256=" + Convert.ToHexString(HMACSHA256.HashData(
                 Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes(timestamp + "." + content)));
             using var request = new HttpRequestMessage(HttpMethod.Post, SePayOptions.WebhookRoute)
-                { Content = new StringContent(content, Encoding.UTF8, "application/json") };
+            { Content = new StringContent(content, Encoding.UTF8, "application/json") };
             request.Headers.Add("X-SePay-Timestamp", timestamp);
             request.Headers.Add("X-SePay-Signature", signature);
             using var response = await webhook.SendAsync(request);

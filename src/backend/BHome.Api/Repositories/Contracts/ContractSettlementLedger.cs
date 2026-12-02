@@ -427,7 +427,7 @@ internal sealed class ContractSettlementLedger(BHomePersistenceContext db, ICont
             invoices, blockers.Distinct().Order().ToArray(), other, resolved, "",
             returned ? position!.Refunded > 0 ? "VerifiedManual" : "NotRequired" : deposit == 0 && holdingCredit == 0 ? "NotRequired" : "PendingReview",
             calculation, financialReference, plan, obligationReference, chargeBalances, reviewedCharges ? review : null, canonicalOffsets, maintenanceDeductions)
-            { AcceptedMoveOutProposalId = accepted?.Id, AcceptedMoveOutRefundAmount = accepted is null ? null : Math.Max(0, accepted.SignedBalance) };
+        { AcceptedMoveOutProposalId = accepted?.Id, AcceptedMoveOutRefundAmount = accepted is null ? null : Math.Max(0, accepted.SignedBalance) };
         if (charges.Length > 0) value = value with { ApprovedFinalCharges = charges.Sum(charge => charge.Amount) };
         // Snapshot identity includes sources and their revisions, no user supplied financial totals.
         var fingerprint = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { value, Root = root.Id, root.RequiredDeposit, deposits, Inspection = inspection is null ? null : new { inspection.Id, inspection.Version, inspection.OwnerDecision, inspection.NoAdditionalCharges }, Readings = m is null ? null : new { m.ElectricityReadingId, m.WaterReadingId } })));

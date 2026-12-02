@@ -352,15 +352,15 @@ public sealed partial class ContractService
         // completion route to bypass consent or outstanding money/refunds.
         if (inspection is null || (proposal is null && inspection.OwnerDecision != "Confirmed"))
             throw ContractException.Conflict("owner_confirmed_inspection_required");
-        var verifiedSummary = ledger is IContractSettlementDetails details ? await details.SummaryAsync(id, t) : null;
-        // New completion commands (including archived clients) cannot close
-        // occupancy while any financial obligation remains. Previously closed
-        // historical contracts may still be reviewed via the settlement APIs.
-        if ((proposal is not null && verifiedSummary?.AcceptedMoveOutProposalId != proposal.Id) ||
-            (verifiedSummary is not null && !verifiedSummary.Resolved) ||
-            m.ElectricityReadingId is null || m.WaterReadingId is null ||
-            await ledger.ReadAsync(id, m.ElectricityReadingId.Value, m.WaterReadingId.Value, t) is not
-                { AllObligationsResolved: true, DepositResolved: true, TransfersVerified: true })
+        // BR-23 keeps legacy physical handover separate from financial settlement.
+        // Contracts requiring initial payment (including renewals) already require a proposal above.
+        var verifiedSummary = proposal is not null && ledger is IContractSettlementDetails details
+            ? await details.SummaryAsync(id, t) : null;
+        if (proposal is not null &&
+            (verifiedSummary?.AcceptedMoveOutProposalId != proposal.Id || !verifiedSummary.Resolved ||
+             m.ElectricityReadingId is null || m.WaterReadingId is null ||
+             await ledger.ReadAsync(id, m.ElectricityReadingId.Value, m.WaterReadingId.Value, t) is not
+             { AllObligationsResolved: true, DepositResolved: true, TransfersVerified: true }))
             throw ContractException.Conflict("move_out_settlement_not_resolved");
         var observed = JsonSerializer.Deserialize<HandoverSnapshot>(inspection.ObservedSnapshot) ?? throw ContractException.Conflict("inspection_snapshot_invalid");
         if (observed.Date != x.ActualEndDate || observed.Electricity.Id != m.ElectricityReadingId || observed.Water.Id != m.WaterReadingId)
@@ -382,10 +382,10 @@ public sealed partial class ContractService
         // document. The authoritative evidence is the persisted final-inspection
         // JSON, private linked photos, confirmed meter readings and Owner review.
         // Do not generate a PDF or attach Owner/Tenant signers to this workflow.
-        if (verifiedSummary is not null)
+        if (proposal is not null && verifiedSummary is not null)
         {
-            m.SettlementDecision = proposal is null ? "OwnerVerifiedSettlement" : "OwnerApprovedTenantAcceptedVerifiedSettlement";
-            m.SettlementApprovedByUserId = proposal?.OwnerUserId ?? Actor;
+            m.SettlementDecision = "OwnerApprovedTenantAcceptedVerifiedSettlement";
+            m.SettlementApprovedByUserId = proposal.OwnerUserId;
             m.SettlementApprovedAt = clock.GetUtcNow();
             m.SettlementLedgerReference = verifiedSummary.Reference;
             m.PendingReason = "";
