@@ -254,6 +254,7 @@ export function TenantPaymentPanel({
                   <Image
                     source={{ uri: transfer.qrImageDataUri }}
                     style={styles.qr}
+                    resizeMode="contain"
                     accessibilityLabel="QR chuyển khoản hóa đơn"
                   />
                 </View>
@@ -440,7 +441,9 @@ const styles = StyleSheet.create({
   body: { color: c.ink, fontSize: 14, lineHeight: 21 },
   copy: { margin: 0, minWidth: 44, minHeight: 44 },
   quietZone: { alignItems: 'center', padding: 16, backgroundColor: c.white },
-  qr: { width: '100%', maxWidth: 224, aspectRatio: 1 },
+  // Explicit dimensions avoid native aspectRatio/maxWidth layout mismatches.
+  // contain preserves the entire QR, including its quiet zone on narrow screens.
+  qr: { width: 224, height: 224, maxWidth: '100%' },
   warning: {
     color: c.red,
     backgroundColor: c.redSoft,

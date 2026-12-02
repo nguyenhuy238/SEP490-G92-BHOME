@@ -114,10 +114,23 @@ vi.mock('react-native', () => ({
   Image: ({
     source,
     accessibilityLabel,
+    resizeMode,
+    style,
   }: {
     source?: { uri?: string };
     accessibilityLabel?: string;
-  }) => <img alt={accessibilityLabel ?? 'Ảnh kết quả'} src={source?.uri} />,
+    resizeMode?: string;
+    style?: { width?: number | string; height?: number | string; maxWidth?: number | string };
+  }) => (
+    <img
+      alt={accessibilityLabel ?? 'Ảnh kết quả'}
+      src={source?.uri}
+      data-resize-mode={resizeMode}
+      data-frame-width={style?.width}
+      data-frame-height={style?.height}
+      data-frame-max-width={style?.maxWidth}
+    />
+  ),
   FlatList: ({
     data,
     renderItem,
@@ -676,6 +689,11 @@ describe('Tenant Invoice, VietQR Payment & Notification Flow', () => {
     expect(screen.getByRole('dialog')).toBeTruthy();
     const qrImg = await screen.findByAltText('QR chuyển khoản hóa đơn');
     expect(qrImg.getAttribute('src')).toBe(qrDataUri);
+    // The native Image must never crop finder patterns when the modal is narrow.
+    expect(qrImg.getAttribute('data-resize-mode')).toBe('contain');
+    expect(qrImg.getAttribute('data-frame-width')).toBe('224');
+    expect(qrImg.getAttribute('data-frame-height')).toBe('224');
+    expect(qrImg.getAttribute('data-frame-max-width')).toBe('100%');
     expect(screen.getByText('Ngân hàng')).toBeTruthy();
     expect(screen.getByText('MBBank')).toBeTruthy();
     expect(screen.queryByText('970422')).toBeNull();
@@ -704,11 +722,13 @@ describe('Tenant Invoice, VietQR Payment & Notification Flow', () => {
     mocks.settlementContractId = contractId;
     mocks.settlementChargeId = chargeId;
     let bankPaid = false;
+    let failBalanceRefresh = false;
     const qr =
       'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
     const fetcher = vi.fn<Transport>().mockImplementation(async (url) => {
       const path = String(url);
-      if (path.endsWith(`/contracts/${contractId}/move-out/receivables`))
+      if (path.endsWith(`/contracts/${contractId}/move-out/receivables`)) {
+        if (failBalanceRefresh) return json({ code: 'temporarily_unavailable' }, 503);
         return json({
           contractId,
           roomId,
@@ -740,6 +760,7 @@ describe('Tenant Invoice, VietQR Payment & Notification Flow', () => {
             },
           ],
         });
+      }
       if (
         path.endsWith(
           `/contracts/${contractId}/move-out/receivables/${chargeId}/transfer-instructions`,
@@ -768,7 +789,15 @@ describe('Tenant Invoice, VietQR Payment & Notification Flow', () => {
       false,
     );
 
+    // A transient failed refresh must not leave a cached Unpaid QR actionable.
+    failBalanceRefresh = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Cập nhật trạng thái thanh toán' }));
+    expect(await screen.findByText(/Chưa xác minh được số dư mới nhất/)).toBeTruthy();
+    expect(screen.queryByAltText('Mã chuyển khoản khoản phải thu')).toBeNull();
+    expect(screen.queryByText(/Còn phải thanh toán: 120.000/)).toBeNull();
+
     // The bank webhook updates the authoritative receivable balance on the server.
+    failBalanceRefresh = false;
     bankPaid = true;
     fireEvent.click(screen.getByRole('button', { name: 'Cập nhật trạng thái thanh toán' }));
     expect(

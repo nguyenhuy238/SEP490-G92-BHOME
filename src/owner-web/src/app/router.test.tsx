@@ -9,6 +9,10 @@ import { AppRouter } from './router';
 import { portalRoutes } from './routePaths';
 import { demoAuth, DEMO_USER, DEMO_PASSWORD } from '../services/demoAuth';
 import { theme } from '../theme/theme';
+// Keep module evaluation outside the route-render deadline. The /debts lazy
+// import previously remained at the root Suspense fallback under full-suite
+// load. AppRouter still has to resolve its own lazy route and render the page.
+import '../features/debts/pages/DebtsPage';
 vi.mock('../services/config', () => ({ isMockMode: true, apiBaseUrl: '' }));
 // jsdom has no physical chart/grid layout; behavioral smoke tests do not assert pixels.
 vi.mock('recharts', async () => {
@@ -88,27 +92,33 @@ it.each(portalRoutes)(
   async (path) => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
-    render(
-      <ThemeProvider theme={theme}>
-        <AuthProvider>
-          <PortalProvider>
-            <MemoryRouter initialEntries={[path]}>
-              <AppRouter />
-            </MemoryRouter>
-          </PortalProvider>
-        </AuthProvider>
-      </ThemeProvider>,
-    );
-    // Wait for the lazy page's real heading without scanning every cell in the
-    // mock property/finance tables on each polling iteration.
-    await waitFor(() => expect(document.querySelector('h1')).toBeVisible(), {
-      timeout: 20000,
-    });
-    expect(document.querySelectorAll('h1')).toHaveLength(1);
-    expect(document.querySelector('h1')).toHaveRole('heading');
-    expect(screen.getByRole('navigation', { name: 'Điều hướng chính' })).toBeInTheDocument();
-    expect(fetchMock).not.toHaveBeenCalled();
-    vi.unstubAllGlobals();
+    try {
+      render(
+        <ThemeProvider theme={theme}>
+          <AuthProvider>
+            <PortalProvider>
+              <MemoryRouter initialEntries={[path]}>
+                <AppRouter />
+              </MemoryRouter>
+            </PortalProvider>
+          </AuthProvider>
+        </ThemeProvider>,
+      );
+      // Wait for the lazy page's real heading without scanning every cell in the
+      // mock property/finance tables on each polling iteration.
+      await waitFor(() => expect(document.querySelector('h1')).toBeVisible(), {
+        timeout: 20000,
+      });
+      expect(document.querySelectorAll('h1')).toHaveLength(1);
+      expect(document.querySelector('h1')).toHaveRole('heading');
+      if (path === '/debts') {
+        expect(document.querySelector('h1')).toHaveTextContent('Công nợ phòng');
+      }
+      expect(screen.getByRole('navigation', { name: 'Điều hướng chính' })).toBeInTheDocument();
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   },
   30000,
 );

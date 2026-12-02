@@ -3,17 +3,41 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using BHome.Application.Operations;
+using Microsoft.EntityFrameworkCore;
 
 namespace BHome.Infrastructure.Modules.Operations;
 
 internal sealed partial class CompactOperationsRepository
 {
+    // Room type and floor area are read from assigned, recorded RoomDefaults at the
+    // moment of publication. Later setup edits cannot alter Guest-visible metadata.
+    private const string RoomPublicationMetadataSql = """
+        COALESCE((
+          SELECT jsonb_build_object(
+              'roomType', defaults.task_data->'document'->'data'->>'name',
+              'areaM2', defaults.task_data->'document'->'data'->'defaults'->'area')
+          FROM operational_tasks provenance
+          JOIN operational_tasks defaults
+            ON defaults.id=(provenance.task_data->'document'->'data'->>'roomDefaultsId')::uuid
+           AND defaults.location_id=r.location_id
+           AND defaults.task_type='SYSTEM_JOB'
+           AND defaults.task_data->>'recordType'='SetupRoomDefaults'
+           AND defaults.task_data->'document'->>'status'='Recorded'
+          WHERE provenance.location_id=r.location_id
+            AND provenance.task_type='SYSTEM_JOB'
+            AND provenance.task_data->>'recordType'='SetupRoomProvenance'
+            AND provenance.task_data->'document'->'data'->>'roomId'=r.id::text
+          ORDER BY provenance.id DESC LIMIT 1
+        ),'{}'::jsonb)
+        """;
     private sealed record BulkRoom(Guid Id, string Number, int Version, bool Published,
         bool NeedsRepublish, RoomProfile Profile);
     private sealed record BulkSource(string Description, string[] Amenities, decimal? Price);
     private sealed record BulkSnapshot(
         Dictionary<Guid, BulkRoom> Rooms, bool LocationActive, bool LocationPublished,
-        BulkSource? Source, string? SourceIssue, Dictionary<Guid, Guid> DefaultsByRoom);
+        BulkSource? Source, string? SourceIssue, Dictionary<Guid, Guid> DefaultsByRoom,
+        Dictionary<Guid, string> PublicationMetadataByRoom,
+        Dictionary<Guid, decimal?> EffectiveRentsByRoom);
 
     public async Task<IReadOnlyList<RoomPublicContent>> ManagedRoomsAsync(Guid locationId, CancellationToken t)
     {
@@ -31,12 +55,14 @@ internal sealed partial class CompactOperationsRepository
         return result;
     }
 
-    private async Task<BulkSnapshot> LoadBulkSnapshot(Guid locationId, PublicRoomBulkRequest input, bool locked, CancellationToken t)
+    private async Task<BulkSnapshot> LoadBulkSnapshot(Guid locationId, PublicRoomBulkRequest input,
+        bool locked, DateOnly effectiveOn, CancellationToken t)
     {
         await Open(t);
         bool active;
         bool published;
-        await using (var parent = Command("SELECT is_active,published_at IS NOT NULL FROM locations WHERE id=@location" +
+        IReadOnlyDictionary<Guid, PublicRoomTypeOverride> overrides;
+        await using (var parent = Command("SELECT is_active,published_at IS NOT NULL,public_profile::text FROM locations WHERE id=@location" +
                                          (locked ? " FOR UPDATE" : "")))
         {
             parent.Parameters.AddWithValue("location", locationId);
@@ -44,14 +70,18 @@ internal sealed partial class CompactOperationsRepository
             if (!await reader.ReadAsync(t)) throw OperationsException.Missing();
             active = reader.GetBoolean(0);
             published = reader.GetBoolean(1);
+            overrides = JsonSerializer.Deserialize<LocationProfile>(reader.GetString(2), Json)
+                ?.RoomTypeOverrides ?? new Dictionary<Guid, PublicRoomTypeOverride>();
         }
 
         var rooms = new Dictionary<Guid, BulkRoom>();
         await using (var command = Command("""
-            SELECT id,room_number,version,published_at IS NOT NULL,public_profile::text,
-                   (public_profile->'published') IS DISTINCT FROM (public_profile-'published')
-            FROM rooms WHERE location_id=@location ORDER BY id
-            """ + (locked ? " FOR UPDATE" : "")))
+            SELECT r.id,r.room_number,r.version,r.published_at IS NOT NULL,r.public_profile::text,
+                   (r.public_profile->'published') IS DISTINCT FROM
+                     ((r.public_profile-'published') || __ROOM_METADATA__)
+            FROM rooms r WHERE r.location_id=@location ORDER BY r.id
+            """.Replace("__ROOM_METADATA__", RoomPublicationMetadataSql) +
+            (locked ? " FOR UPDATE OF r" : "")))
         {
             command.Parameters.AddWithValue("location", locationId);
             await using var reader = await command.ExecuteReaderAsync(t);
@@ -98,12 +128,14 @@ internal sealed partial class CompactOperationsRepository
                     {
                         var data = root.GetProperty("data");
                         var defaults = data.GetProperty("defaults");
+                        overrides.TryGetValue(input.SourceId.Value, out var publicOverride);
                         source = new(
-                            data.TryGetProperty("description", out var desc) && desc.ValueKind == JsonValueKind.String ? desc.GetString() ?? "" : "",
-                            defaults.TryGetProperty("amenities", out var amenities) && amenities.ValueKind == JsonValueKind.Array
-                                ? amenities.EnumerateArray().Select(x => x.GetString() ?? "").ToArray() : [],
-                            defaults.TryGetProperty("referenceRent", out var price) && price.ValueKind is JsonValueKind.Number or JsonValueKind.String
-                                ? decimal.Parse(price.ToString(), CultureInfo.InvariantCulture) : null);
+                            publicOverride?.Description ?? (data.TryGetProperty("description", out var desc) &&
+                                desc.ValueKind == JsonValueKind.String ? desc.GetString() ?? "" : ""),
+                            publicOverride?.Amenities.ToArray() ?? (defaults.TryGetProperty("amenities", out var amenities) &&
+                                amenities.ValueKind == JsonValueKind.Array
+                                ? amenities.EnumerateArray().Select(x => x.GetString() ?? "").ToArray() : []),
+                            publicOverride?.IndicativePrice);
                     }
                 }
             }
@@ -125,7 +157,24 @@ internal sealed partial class CompactOperationsRepository
         }
         if (input.Mode == "Manual")
             source = new(input.Description ?? "", input.Amenities ?? [], input.IndicativePrice);
-        return new(rooms, active, published, source, sourceIssue, provenance);
+        var publicationMetadata = new Dictionary<Guid, string>();
+        if (input.Mode == "Publish")
+        {
+            // Include the exact values proposed for Guest in the confirmation hash. Apply
+            // uses these captured values, so a concurrent RoomDefaults edit cannot alter
+            // the metadata between preview validation and the UPDATE.
+            await using var command = Command("SELECT r.id,(" + RoomPublicationMetadataSql +
+                ")::text FROM rooms r WHERE r.location_id=@location ORDER BY r.id");
+            command.Parameters.AddWithValue("location", locationId);
+            await using var reader = await command.ExecuteReaderAsync(t);
+            while (await reader.ReadAsync(t))
+                publicationMetadata[reader.GetGuid(0)] = reader.GetString(1);
+        }
+        var effectiveRents = input.Mode == "RoomDefaults" && sourceIssue is null
+            ? await EffectiveRoomRentsAsync(locationId, effectiveOn, t)
+            : new Dictionary<Guid, decimal?>();
+        return new(rooms, active, published, source, sourceIssue, provenance, publicationMetadata,
+            effectiveRents);
     }
 
     private static string Value(string field, BulkSource value) => field switch
@@ -182,8 +231,11 @@ internal sealed partial class CompactOperationsRepository
                 if (issue is null && input.Mode == "RoomDefaults" &&
                     (!snapshot.DefaultsByRoom.TryGetValue(room.Id, out var defaultsId) || defaultsId != input.SourceId))
                     issue = "room_defaults_not_assigned";
-                if (issue is null && snapshot.Source is { } source)
+                if (issue is null && snapshot.Source is { } baseSource)
                 {
+                    var source = input.Mode == "RoomDefaults" && baseSource.Price is null
+                        ? baseSource with { Price = snapshot.EffectiveRentsByRoom.GetValueOrDefault(room.Id) }
+                        : baseSource;
                     var current = Source(room.Profile);
                     foreach (var field in input.Fields)
                     {
@@ -215,20 +267,29 @@ internal sealed partial class CompactOperationsRepository
             snapshot.LocationPublished,
             snapshot.Source,
             snapshot.SourceIssue,
-            DefaultsByRoom = snapshot.DefaultsByRoom.OrderBy(item => item.Key).ToArray()
+            DefaultsByRoom = snapshot.DefaultsByRoom.OrderBy(item => item.Key).ToArray(),
+            PublicationMetadataByRoom = snapshot.PublicationMetadataByRoom.OrderBy(item => item.Key).ToArray(),
+            EffectiveRentsByRoom = snapshot.EffectiveRentsByRoom.OrderBy(item => item.Key).ToArray()
         }, Json);
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
         return new(hash, result);
     }
 
-    public async Task<PublicRoomBulkPreview> PreviewPublicRoomBulkAsync(Guid locationId, PublicRoomBulkRequest input, CancellationToken t) =>
-        BuildBulkPreview(locationId, input, await LoadBulkSnapshot(locationId, input, false, t));
+    public async Task<PublicRoomBulkPreview> PreviewPublicRoomBulkAsync(Guid locationId,
+        PublicRoomBulkRequest input, DateOnly effectiveOn, CancellationToken t) =>
+        BuildBulkPreview(locationId, input,
+            await LoadBulkSnapshot(locationId, input, false, effectiveOn, t));
 
     public async Task<PublicRoomBulkResult> ApplyPublicRoomBulkAsync(Guid actorId, Guid locationId, PublicRoomBulkRequest input,
-        DateTimeOffset now, CancellationToken t)
+        DateTimeOffset now, DateOnly effectiveOn, CancellationToken t)
     {
         await using var tx = await db.Database.BeginTransactionAsync(t);
-        var snapshot = await LoadBulkSnapshot(locationId, input, true, t);
+        // Pricing and RoomDefaults writers take the Location advisory lock before
+        // modifying effective policy data. Hold the same lock while validating the
+        // approved preview and recording its prices, so a price edit cannot race Apply.
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({locationId.ToString()},0))", t);
+        var snapshot = await LoadBulkSnapshot(locationId, input, true, effectiveOn, t);
         var preview = BuildBulkPreview(locationId, input, snapshot);
         if (!string.Equals(input.PreviewHash, preview.PreviewHash, StringComparison.OrdinalIgnoreCase))
             throw OperationsException.Conflict("public_bulk_preview_changed");
@@ -240,14 +301,23 @@ internal sealed partial class CompactOperationsRepository
             {
                 id = row.RoomId,
                 version = row.CurrentVersion,
-                profile = ChangeProfile(before.Profile, snapshot.Source ?? Source(before.Profile), row.Changes)
+                profile = ChangeProfile(before.Profile, input.Mode == "RoomDefaults" &&
+                    snapshot.Source?.Price is null && snapshot.Source is { } source
+                        ? source with { Price = snapshot.EffectiveRentsByRoom.GetValueOrDefault(row.RoomId) }
+                        : snapshot.Source ?? Source(before.Profile), row.Changes),
+                metadata = JsonSerializer.Deserialize<JsonElement>(
+                    snapshot.PublicationMetadataByRoom.GetValueOrDefault(row.RoomId, "{}"))
             };
         }).ToArray();
         if (writes.Length > 0)
         {
+            if (input.Mode == "Publish")
+                await QueuePublicPhotoCleanupAsync(locationId,
+                    await PublishedPhotoKeysAsync("rooms", writes.Select(x => x.id).ToArray(), t), t);
             await using var command = Command("""
                 UPDATE rooms r SET
-                  public_profile=CASE WHEN @mode='Publish' THEN jsonb_set(r.public_profile,'{published}',r.public_profile-'published')
+                  public_profile=CASE WHEN @mode='Publish' THEN jsonb_set(r.public_profile,'{published}',
+                        (r.public_profile-'published') || updates.metadata)
                       WHEN @mode='Unpublish' THEN r.public_profile
                       ELSE updates.profile || CASE WHEN r.public_profile ? 'published'
                           THEN jsonb_build_object('published',r.public_profile->'published') ELSE '{}'::jsonb END END,
@@ -255,7 +325,7 @@ internal sealed partial class CompactOperationsRepository
                   published_by_user_id=CASE WHEN @mode='Publish' THEN @actor WHEN @mode='Unpublish' THEN NULL ELSE r.published_by_user_id END,
                   version=r.version+1,
                   history=r.history||jsonb_build_array(jsonb_build_object('action',@action,'actorId',@actor,'occurredAt',@now))
-                FROM jsonb_to_recordset(CAST(@rows AS jsonb)) AS updates(id uuid,version integer,profile jsonb)
+                FROM jsonb_to_recordset(CAST(@rows AS jsonb)) AS updates(id uuid,version integer,profile jsonb,metadata jsonb)
                 WHERE r.id=updates.id AND r.location_id=@location AND r.version=updates.version
                 """);
             command.Parameters.AddWithValue("mode", input.Mode);

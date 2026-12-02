@@ -417,6 +417,7 @@
   "settlement_charge_not_ready": "Cần biên bản đã được Owner duyệt và nhóm người thuê đủ điều kiện trước khi ghi nhận khoản phải thu.",
   "settlement_charge_review_required": "Owner cần xác nhận toàn bộ khoản thu cuối kỳ theo phiên bản mới nhất trước khi chốt.",
   "settlement_charge_sources_incomplete": "Còn nguồn khoản thu chưa xác nhận hoặc khoản phải thu chưa thanh toán.",
+  "early_termination_deposit_requires_proposal": "Khách thuê trả phòng trước hạn. Cần xử lý khoản giữ cọc qua đề xuất quyết toán trước.",
   "settlement_deposit_allocation_incomplete": "Cọc khả dụng chưa được cấn trừ hết cho khoản bồi thường đủ điều kiện. Hãy tải lại số dư.",
   "settlement_evidence_integrity_failed": "Ảnh nguồn không còn khớp với bản đã duyệt. Cần đối chiếu lại trước khi ghi giảm nợ.",
   "settlement_financial_already_closed": "Quyết toán đã được Owner chốt. Hãy tải lại kết quả, không lập yêu cầu chốt mới.",

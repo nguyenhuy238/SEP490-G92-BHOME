@@ -158,8 +158,13 @@ public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFi
     }
     private static async Task Deposit(Workspace w, Guid id, decimal amount = 3000000) =>
         await Success<ContractId>(await Post(w.Owner, Path(id, "deposit-verifications"), new DepositInput("SYNTHETIC-" + Guid.NewGuid(), amount, "Verified synthetic bank statement")));
-    private async Task<Guid> Active(Workspace w)
-    { var id = await Draft(w); await Signed(w, id); await Deposit(w, id); await Success<ContractView>(await Post(w.Owner, Path(id, "activate"))); return id; }
+    private async Task<Guid> Active(Workspace w, DateOnly? endDate = null)
+    {
+        var id = endDate is { } end
+            ? (await Success<ContractId>(await Post(w.Staff, "/api/v1/contracts", Input(w) with { EndDate = end }))).Id
+            : await Draft(w);
+        await Signed(w, id); await Deposit(w, id); await Success<ContractView>(await Post(w.Owner, Path(id, "activate"))); return id;
+    }
 
     [Fact]
     public async Task OwnerInitiatesMoveOutBeforeExpiryAndCreatesOneStaffTask()
@@ -1474,9 +1479,9 @@ public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFi
                     proposalPath + "/tenant-feedback", new MoveOutChargeProposalFeedbackInput(
                         revision.Id, revisedPreview.Reference, true), Guid.NewGuid()));
                 Assert.True(accepted.Confirmed);
-                Assert.Equal("RefundEligible", accepted.Settlement?.Status);
-                Assert.Equal(revision.SignedBalance, accepted.Settlement!.RefundAmount);
-                Assert.Equal(0m, accepted.Settlement.PayableAmount);
+                Assert.Equal("Payable", accepted.Settlement?.Status);
+                Assert.Equal(0m, accepted.Settlement!.RefundAmount);
+                Assert.Equal(-revision.SignedBalance, accepted.Settlement.PayableAmount);
                 Assert.Null(accepted.Settlement?.PayableReceivableId);
                 Assert.Equal("Accepted", (await Success<MoveOutChargeProposalPreview>(
                     await w.Tenant.Client.GetAsync(proposalPath))).Status);
@@ -1487,7 +1492,11 @@ public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFi
                 Assert.Equal(90000m, damage.Charge.Amount);
                 Assert.Equal("cleanliness", damage.Charge.RoomCheckCode);
                 Assert.NotEmpty(damage.Charge.Evidence);
-                Assert.All(posted.Receivables, row => Assert.Equal(0m, row.Outstanding));
+                var retained = Assert.Single(posted.Receivables, row => row.Charge.Kind == MoveOutProposalSettlementRules.EarlyTerminationDepositKind);
+                Assert.Equal(3000000m, retained.Charge.Amount);
+                Assert.Equal(0m, retained.Outstanding);
+                Assert.Equal(0m, posted.AvailableDeposit);
+                Assert.Equal(accepted.Settlement!.PayableAmount, posted.Receivables.Sum(row => row.Outstanding));
             }
             else
             {

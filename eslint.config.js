@@ -22,6 +22,11 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
+    // Playwright scripts run in Node and evaluate callbacks inside Chromium.
+    files: ['scripts/Test-PublicContentWorkflow.mjs'],
+    languageOptions: { globals: { ...globals.node, ...globals.browser } },
+  },
+  {
     files: [
       'scripts/**/*.cjs',
       'tests/**/*.cjs',

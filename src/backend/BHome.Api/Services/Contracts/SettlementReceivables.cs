@@ -43,7 +43,7 @@ public sealed record SettlementChargeContext(SettlementReceivablesView View, Gui
     Guid[] AssetIds, Guid[] EvidenceIds, Guid[] RecipientUserIds, bool HasLegacyDeductions, bool IsDevelopmentDemo = false,
     IReadOnlyDictionary<Guid, Guid[]>? IssueAssetEvidence = null,
     IReadOnlyDictionary<string, Guid[]>? IssueRoomCheckEvidence = null,
-    bool HasStructuredRoomChecks = false, decimal VerifiedDeposit = 0);
+    bool HasStructuredRoomChecks = false, decimal VerifiedDeposit = 0, bool TenantEarlyTermination = false);
 public interface ISettlementReceivablesRepository
 {
     Task<T> TransactionAsync<T>(Guid contractId, Func<Task<T>> work, CancellationToken token);
@@ -220,6 +220,8 @@ public sealed partial class SettlementReceivablesService(ISettlementReceivablesR
             if (context.View.Reference != input.ExpectedReference) throw ContractException.Conflict("settlement_review_changed");
             if (!context.InspectionConfirmed || context.HasLegacyDeductions || input.Amount > context.View.AvailableDeposit)
                 throw ContractException.Conflict("deposit_offset_not_available");
+            if (context.TenantEarlyTermination)
+                throw ContractException.Conflict("early_termination_deposit_requires_proposal");
             decimal? outstanding = input.ReceivableId is { } chargeId
                 ? context.View.Receivables.SingleOrDefault(r => r.Charge.Id == chargeId)?.Outstanding
                 : await repository.InvoiceOutstandingAsync(id, input.InvoiceId!.Value, token);

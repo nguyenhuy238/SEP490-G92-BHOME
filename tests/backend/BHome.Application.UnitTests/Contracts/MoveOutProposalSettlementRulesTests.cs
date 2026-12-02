@@ -4,6 +4,35 @@ namespace BHome.Application.UnitTests.Contracts;
 
 public sealed class MoveOutProposalSettlementRulesTests
 {
+    [Theory]
+    [InlineData(true, true, -1, true)]
+    [InlineData(true, true, 0, false)]
+    [InlineData(true, true, 1, false)]
+    [InlineData(false, true, -1, false)]
+    [InlineData(true, false, -1, false)]
+    public void OnlyApprovedTenantInitiatedEarlyReturnRetainsDeposit(bool tenantRequested, bool approved,
+        int daysFromEnd, bool expected)
+    {
+        var tenant = Guid.NewGuid();
+        var end = new DateOnly(2027, 11, 30);
+        Assert.Equal(expected, MoveOutProposalSettlementRules.IsTenantEarlyTermination(
+            tenant, tenantRequested ? tenant : Guid.NewGuid(), approved, end.AddDays(daysFromEnd), end));
+        Assert.False(MoveOutProposalSettlementRules.IsTenantEarlyTermination(tenant, tenant, true, null, end));
+    }
+
+    [Fact]
+    public void EarlyReturnRetainsOnlyAvailableVerifiedDepositAndCannotRequestRefund()
+    {
+        var view = new SettlementReceivablesView(Guid.NewGuid(), Guid.NewGuid(), "verified-ref", 4_000_000, [], []);
+        var context = new SettlementChargeContext(view, Guid.NewGuid(), Guid.NewGuid(), 1,
+            true, false, [], [], [], false, VerifiedDeposit: 5_000_000, TenantEarlyTermination: true);
+        Assert.Equal(4_000_000m, MoveOutProposalSettlementRules.DepositToRetain(context));
+        Assert.Equal(-255_500m, view.AvailableDeposit - MoveOutProposalSettlementRules.DepositToRetain(context) - 255_500m);
+        Assert.False(MoveOutProposalSettlementRules.MatchesCurrentRefundBalance(context, 4_000_000));
+        Assert.Equal(0m, MoveOutProposalSettlementRules.DepositToRetain(context with { TenantEarlyTermination = false }));
+        Assert.Equal(0m, MoveOutProposalSettlementRules.DepositToRetain(context with { View = view with { AvailableDeposit = 0 } }));
+    }
+
     [Fact]
     public void VerifiedCompletionAcceptsEachQuotedPayableButNeverAnUnrelatedReceivable()
     {

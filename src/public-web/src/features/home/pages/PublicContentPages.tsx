@@ -1,4 +1,4 @@
-import { paginationLabel, vacancyLabel } from './publicPresentation';
+import { paginationLabel, usePublicMeta, vacancyLabel } from './publicPresentation';
 import {
   Alert,
   Box,
@@ -7,7 +7,11 @@ import {
   Card,
   CardContent,
   Chip,
+  Dialog,
+  DialogContent,
+  DialogTitle,
   Divider,
+  IconButton,
   MenuItem,
   Pagination,
   Skeleton,
@@ -15,31 +19,23 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import ApartmentOutlined from '@mui/icons-material/ApartmentOutlined';
+import ArrowBackIosNew from '@mui/icons-material/ArrowBackIosNew';
+import ArrowForwardIos from '@mui/icons-material/ArrowForwardIos';
+import CheckCircleOutline from '@mui/icons-material/CheckCircle';
+import Close from '@mui/icons-material/Close';
+import EmailOutlined from '@mui/icons-material/EmailOutlined';
+import LocationOnOutlined from '@mui/icons-material/LocationOnOutlined';
+import PeopleOutline from '@mui/icons-material/People';
+import PhoneOutlined from '@mui/icons-material/PhoneOutlined';
+import SquareFootOutlined from '@mui/icons-material/SquareFootOutlined';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { ApiError } from '../../../../../../packages/client-core/src/api';
 import { publicInformation, publicPhotoUrl } from '../../../services/publicInformation';
 import type { PublicLocation, PublicPhoto, PublicRoom } from '../../../services/publicInformation';
 
-function usePublicMeta(title: string, description: string) {
-  useEffect(() => {
-    document.title = `${title} | BHome`;
-    let meta = document.querySelector<HTMLMetaElement>('meta[name="description"]');
-    if (!meta) {
-      meta = document.createElement('meta');
-      meta.name = 'description';
-      document.head.append(meta);
-    }
-    meta.content = description.slice(0, 160);
-    const socialTitle = document.querySelector<HTMLMetaElement>('meta[property="og:title"]');
-    const socialDescription = document.querySelector<HTMLMetaElement>(
-      'meta[property="og:description"]',
-    );
-    if (socialTitle) socialTitle.content = document.title;
-    if (socialDescription) socialDescription.content = meta.content;
-  }, [title, description]);
-}
 export function Status({
   loading,
   fetching,
@@ -86,28 +82,43 @@ export function Status({
     );
   return null;
 }
-function Photo({
+export function Photo({
   photo,
   name,
   variant,
+  ratio = '16/10',
+  fit = 'cover',
+  onOpen,
 }: {
   photo: PublicPhoto;
   name: string;
   variant: 'thumbnail' | 'preview';
+  ratio?: string;
+  fit?: 'contain' | 'cover';
+  onOpen?: () => void;
 }) {
   const [failed, setFailed] = useState(false);
   const url = publicPhotoUrl(photo, variant);
   if (!url) return null;
   if (failed)
     return (
-      <Box sx={{ p: 3, bgcolor: 'action.hover', borderRadius: 2 }}>
+      <Box
+        sx={{
+          p: 2,
+          bgcolor: 'action.hover',
+          borderRadius: 2,
+          minHeight: 120,
+          display: 'grid',
+          alignContent: 'center',
+        }}
+      >
         <Typography role="status">
           Chưa thể tải ảnh {photo.index + 1} của {name}.
         </Typography>
         <Button onClick={() => setFailed(false)}>Thử tải lại ảnh {photo.index + 1}</Button>
       </Box>
     );
-  return (
+  const img = (
     <Box
       component="img"
       src={url}
@@ -117,12 +128,34 @@ function Photo({
       onError={() => setFailed(true)}
       sx={{
         width: '100%',
-        aspectRatio: '16/10',
-        objectFit: 'cover',
+        aspectRatio: ratio,
+        objectFit: fit,
+        maxHeight: fit === 'contain' ? '70vh' : undefined,
         display: 'block',
         borderRadius: 2,
       }}
     />
+  );
+  return onOpen ? (
+    <Box
+      component="button"
+      type="button"
+      aria-label={`Mở ảnh ${photo.index + 1}`}
+      onClick={onOpen}
+      sx={{
+        border: 0,
+        p: 0,
+        width: '100%',
+        cursor: 'zoom-in',
+        display: 'block',
+        bgcolor: 'transparent',
+        borderRadius: 2,
+      }}
+    >
+      {img}
+    </Box>
+  ) : (
+    img
   );
 }
 export function Photos({
@@ -134,51 +167,171 @@ export function Photos({
   name: string;
   variant?: 'thumbnail' | 'preview';
 }) {
-  if (!photos.length)
+  const valid = photos.filter((photo) => publicPhotoUrl(photo));
+  const [active, setActive] = useState<number | null>(null);
+  const current = active === null ? null : valid[active];
+  const move = (delta: number) =>
+    setActive((value) => (value === null ? null : (value + delta + valid.length) % valid.length));
+  if (!valid.length)
     return (
-      <Box sx={{ p: 4, my: 2, bgcolor: 'action.hover', borderRadius: 2 }}>
+      <Box
+        sx={{
+          minHeight: 130,
+          aspectRatio: variant === 'thumbnail' ? '16/10' : undefined,
+          p: 3,
+          bgcolor: '#eef3f8',
+          borderRadius: 2,
+          display: 'grid',
+          placeContent: 'center',
+          textAlign: 'center',
+          gap: 1,
+        }}
+      >
+        <ApartmentOutlined sx={{ mx: 'auto', color: 'text.secondary', fontSize: 38 }} />
         <Typography color="text.secondary">Chưa có ảnh được công bố.</Typography>
       </Box>
     );
+  if (variant === 'thumbnail')
+    return <Photo key={valid[0].url} photo={valid[0]} name={name} variant="thumbnail" />;
   return (
-    <Box
-      sx={{
-        display: 'grid',
-        gridTemplateColumns: {
-          xs: '1fr',
-          sm: photos.length > 1 ? 'repeat(2, minmax(0, 1fr))' : '1fr',
-        },
-        gap: 2,
-        my: 3,
-      }}
-    >
-      {photos.map((photo) => (
-        <Photo key={`${photo.index}-${photo.url}`} photo={photo} name={name} variant={variant} />
-      ))}
-    </Box>
+    <>
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: {
+            xs: '1fr',
+            sm: valid.length > 1 ? 'minmax(0, 2fr) minmax(0, 1fr)' : '1fr',
+          },
+          gap: 1.25,
+          my: 2,
+        }}
+      >
+        <Box sx={{ position: 'relative', minWidth: 0 }}>
+          <Photo
+            key={valid[0].url}
+            photo={valid[0]}
+            name={name}
+            variant="preview"
+            ratio={valid.length > 1 ? '16/10' : '21/9'}
+            onOpen={() => setActive(0)}
+          />
+        </Box>
+        {valid.length > 1 && (
+          <Stack sx={{ gap: 1.25, display: { xs: 'none', sm: 'flex' }, minWidth: 0 }}>
+            {valid.slice(1, 3).map((photo, i) => (
+              <Box key={photo.url} sx={{ position: 'relative' }}>
+                <Photo
+                  photo={photo}
+                  name={name}
+                  variant="thumbnail"
+                  ratio={valid.length === 2 ? '8/10' : '16/10'}
+                  onOpen={() => setActive(i + 1)}
+                />
+              </Box>
+            ))}
+          </Stack>
+        )}
+      </Box>
+      <Dialog
+        fullWidth
+        maxWidth="lg"
+        open={!!current}
+        onClose={() => setActive(null)}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowRight') move(1);
+          if (event.key === 'ArrowLeft') move(-1);
+        }}
+      >
+        <DialogTitle
+          sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}
+        >
+          {name} · {active === null ? 0 : active + 1}/{valid.length}
+          <IconButton aria-label="Đóng bộ ảnh" onClick={() => setActive(null)}>
+            <Close />
+          </IconButton>
+        </DialogTitle>
+        <DialogContent>
+          {current && (
+            <Box
+              sx={{ bgcolor: '#101c2a', borderRadius: 2, display: 'grid', placeItems: 'center' }}
+            >
+              <Photo
+                key={current.url}
+                photo={current}
+                name={name}
+                variant="preview"
+                ratio="16/10"
+                fit="contain"
+              />
+            </Box>
+          )}
+          <Stack direction="row" sx={{ justifyContent: 'space-between', mt: 1 }}>
+            <Button
+              disabled={valid.length < 2}
+              startIcon={<ArrowBackIosNew />}
+              onClick={() => move(-1)}
+            >
+              Ảnh trước
+            </Button>
+            <Button
+              disabled={valid.length < 2}
+              endIcon={<ArrowForwardIos />}
+              onClick={() => move(1)}
+            >
+              Ảnh tiếp
+            </Button>
+          </Stack>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 export function Amenities({ items }: { items: string[] }) {
   return items.length ? (
     <Stack direction="row" useFlexGap sx={{ my: 2, flexWrap: 'wrap', gap: 1 }}>
       {items.map((item, index) => (
-        <Chip key={`${index}-${item}`} label={item} variant="outlined" />
+        <Chip
+          key={`${index}-${item}`}
+          label={item}
+          variant="outlined"
+          sx={{
+            maxWidth: '100%',
+            height: 'auto',
+            '& .MuiChip-label': { whiteSpace: 'normal', py: 0.5, overflowWrap: 'anywhere' },
+          }}
+        />
       ))}
     </Stack>
   ) : null;
 }
 export function Price({ value }: { value: number | null }) {
   return (
-    <Typography sx={{ fontWeight: 700, my: 1 }}>
+    <Typography sx={{ fontWeight: 700, my: 1, color: 'primary.main', fontSize: '1.125rem' }}>
       {value == null
         ? 'Liên hệ để biết giá'
         : `${new Intl.NumberFormat('vi-VN').format(value)} ₫ / tháng (tham khảo)`}
     </Typography>
   );
 }
-function RoomSummary({ room, detail = false }: { room: PublicRoom; detail?: boolean }) {
+export function RoomSummary({ room, detail = false }: { room: PublicRoom; detail?: boolean }) {
   return (
-    <Box component="article" sx={{ py: 2, minWidth: 0 }}>
+    <Box
+      component="article"
+      sx={{
+        minWidth: 0,
+        ...(detail
+          ? {}
+          : {
+              border: '1px solid',
+              borderColor: 'divider',
+              bgcolor: 'background.paper',
+              borderRadius: 3,
+              p: 1.5,
+              display: 'flex',
+              flexDirection: 'column',
+            }),
+      }}
+    >
       {!detail && (
         <>
           <Photos
@@ -186,34 +339,69 @@ function RoomSummary({ room, detail = false }: { room: PublicRoom; detail?: bool
             name={`Phòng ${room.roomNumber}`}
             variant="thumbnail"
           />
-          <Typography variant="h6" component="h3">
-            <Link to={`/rooms/${room.roomId}`}>Phòng {room.roomNumber}</Link>
+          <Typography
+            variant="caption"
+            sx={{
+              color: room.vacancy === 'Available' ? 'secondary.main' : 'text.secondary',
+              fontWeight: 700,
+              mt: 1.5,
+            }}
+          >
+            ● {vacancyLabel(room.vacancy)}
           </Typography>
+          <Typography variant="h6" component="h3" sx={{ fontWeight: 700 }}>
+            <Link style={{ color: 'inherit', textDecoration: 'none' }} to={`/rooms/${room.roomId}`}>
+              Phòng {room.roomNumber}
+            </Link>
+          </Typography>
+          {room.locationName && (
+            <Typography variant="body2" color="text.secondary">
+              {room.locationName}
+            </Typography>
+          )}
         </>
       )}
       <Price value={room.indicativePrice} />
       <Typography>
-        {room.capacity} người · {vacancyLabel(room.vacancy)}
+        {room.capacity} người{detail ? ` · ${vacancyLabel(room.vacancy)}` : ''}
       </Typography>
+      {(room.areaM2 != null || room.roomType || room.floor) && (
+        <Typography variant="body2" color="text.secondary">
+          {[
+            room.areaM2 != null ? `${room.areaM2} m²` : '',
+            room.roomType,
+            room.floor ? `Tầng ${room.floor}` : '',
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </Typography>
+      )}
       {detail ? (
         <>
           <Typography sx={{ mt: 1, whiteSpace: 'pre-wrap' }}>{room.description}</Typography>
-          <Amenities items={room.amenities} />
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: { xs: '1fr', sm: 'repeat(2,minmax(0,1fr))' },
+              gap: 1.5,
+              mt: 2,
+            }}
+          >
+            {room.amenities.map((item, index) => (
+              <Stack key={`${index}-${item}`} direction="row" sx={{ alignItems: 'center', gap: 1 }}>
+                <CheckCircleOutline fontSize="small" color="secondary" />
+                <Typography>{item}</Typography>
+              </Stack>
+            ))}
+          </Box>
         </>
-      ) : (
-        <>
-          <Amenities items={room.amenities.slice(0, 3)} />
-          <Button component={Link} to={`/rooms/${room.roomId}`} variant="outlined">
-            Xem chi tiết
-          </Button>
-        </>
-      )}
+      ) : null}
     </Box>
   );
 }
-function Contact({ location }: { location: PublicLocation }) {
+export function Contact({ location }: { location: PublicLocation }) {
   return (
-    <Box sx={{ my: 3 }}>
+    <Box sx={{ my: 2 }}>
       <Typography variant="h6" component="h2">
         Thông tin liên hệ
       </Typography>
@@ -221,14 +409,29 @@ function Contact({ location }: { location: PublicLocation }) {
         <Typography>Chưa có thông tin liên hệ được công bố.</Typography>
       )}
       {location.contactPhone && (
-        <Typography>
-          <a href={`tel:${location.contactPhone}`}>{location.contactPhone}</a>
-        </Typography>
+        <Button
+          component="a"
+          href={`tel:${location.contactPhone}`}
+          color="secondary"
+          variant="contained"
+          fullWidth
+          startIcon={<PhoneOutlined />}
+          sx={{ mt: 1.5 }}
+        >
+          {location.contactPhone}
+        </Button>
       )}
       {location.contactEmail && (
-        <Typography sx={{ overflowWrap: 'anywhere' }}>
-          <a href={`mailto:${location.contactEmail}`}>{location.contactEmail}</a>
-        </Typography>
+        <Button
+          component="a"
+          href={`mailto:${location.contactEmail}`}
+          variant="outlined"
+          fullWidth
+          startIcon={<EmailOutlined />}
+          sx={{ mt: 1.5, overflowWrap: 'anywhere', whiteSpace: 'normal' }}
+        >
+          {location.contactEmail}
+        </Button>
       )}
     </Box>
   );
@@ -254,51 +457,67 @@ export function LocationsPage({ home = false }: { home?: boolean }) {
     setPage(1);
   };
   const all = query.data ?? [];
-  const filtered = all.filter(
-    (l) =>
-      `${l.name} ${l.address}`
-        .toLocaleLowerCase('vi')
-        .includes(search.trim().toLocaleLowerCase('vi')) &&
-      (!amenity || l.amenities.includes(amenity)),
-  );
+  const filtered = home
+    ? all
+    : all.filter(
+        (l) =>
+          `${l.name} ${l.address}`
+            .toLocaleLowerCase('vi')
+            .includes(search.trim().toLocaleLowerCase('vi')) &&
+          (!amenity || l.amenities.includes(amenity)),
+      );
   const pages = Math.max(1, Math.ceil(filtered.length / 9)),
     current = Math.min(page, pages);
   return (
     <>
-      <Typography
-        variant={home ? 'h4' : 'h3'}
-        component={home ? 'h2' : 'h1'}
-        sx={{ fontSize: { xs: '1.8rem', md: home ? '2rem' : '3rem' }, mb: 2 }}
+      <Stack
+        direction="row"
+        sx={{ justifyContent: 'space-between', alignItems: 'center', gap: 2, mb: 2 }}
       >
-        {home ? 'Cơ sở được công bố' : 'Khám phá cơ sở'}
-      </Typography>
-      <Typography sx={{ mb: 3 }}>
-        Thông tin cơ sở và phòng trọ được công bố bởi chủ cơ sở.
-      </Typography>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 3 }}>
-        <TextField
-          type="search"
-          label="Tìm tên cơ sở hoặc địa chỉ"
-          value={search}
-          onChange={(e) => filter('q', e.target.value)}
-          fullWidth
-          slotProps={{ htmlInput: { maxLength: 200 } }}
-        />
-        <TextField
-          select
-          label="Tiện ích cơ sở"
-          value={amenity}
-          onChange={(e) => filter('amenity', e.target.value)}
-          sx={{ minWidth: { sm: 220 } }}
+        <Typography
+          variant={home ? 'h4' : 'h3'}
+          component={home ? 'h2' : 'h1'}
+          sx={{ fontSize: { xs: '1.6rem', md: home ? '2rem' : '3rem' } }}
         >
-          <MenuItem value="">Tất cả tiện ích</MenuItem>
-          {[...new Set(all.flatMap((l) => l.amenities))].sort().map((a) => (
-            <MenuItem key={a} value={a}>
-              {a}
-            </MenuItem>
-          ))}
-        </TextField>
+          {home ? 'Cơ sở' : 'Khám phá cơ sở'}
+        </Typography>
+        {home && (
+          <Button component={Link} to="/locations">
+            Xem tất cả
+          </Button>
+        )}
       </Stack>
+      {!home && (
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 3 }}>
+          <TextField
+            type="search"
+            label="Tìm tên cơ sở hoặc địa chỉ"
+            value={search}
+            onChange={(e) => filter('q', e.target.value)}
+            fullWidth
+            slotProps={{ htmlInput: { maxLength: 200 } }}
+          />
+          <TextField
+            select
+            label="Tiện ích cơ sở"
+            value={amenity}
+            onChange={(e) => filter('amenity', e.target.value)}
+            sx={{ minWidth: { sm: 220 } }}
+          >
+            <MenuItem value="">Tất cả tiện ích</MenuItem>
+            {[...new Set(all.flatMap((l) => l.amenities))].sort().map((a) => (
+              <MenuItem key={a} value={a}>
+                {a}
+              </MenuItem>
+            ))}
+          </TextField>
+        </Stack>
+      )}
+      {!home && !query.isPending && !query.error && (
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          Tìm thấy {filtered.length} cơ sở
+        </Typography>
+      )}
       <Status
         loading={query.isPending}
         fetching={query.isFetching}
@@ -308,7 +527,7 @@ export function LocationsPage({ home = false }: { home?: boolean }) {
       {!query.error && all.length === 0 && !query.isPending && (
         <Alert severity="info">Hiện chưa có cơ sở được công bố. Vui lòng quay lại sau.</Alert>
       )}
-      {!!all.length && !filtered.length && (
+      {!home && !query.error && !!all.length && !filtered.length && (
         <Alert
           severity="info"
           action={
@@ -337,57 +556,57 @@ export function LocationsPage({ home = false }: { home?: boolean }) {
             gap: 3,
           }}
         >
-          {filtered.slice((current - 1) * 9, current * 9).map((location) => (
-            <Card
-              component="article"
-              variant="outlined"
-              key={location.locationId}
-              sx={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}
-            >
-              <Box sx={{ px: 2 }}>
-                <Photos
-                  photos={location.photos.slice(0, 1)}
-                  name={location.name}
-                  variant="thumbnail"
-                />
-              </Box>
-              <CardContent sx={{ flex: 1, pt: 0 }}>
-                <Typography
-                  variant="h5"
-                  component={home ? 'h3' : 'h2'}
-                  sx={{ overflowWrap: 'anywhere' }}
-                >
-                  <Link to={`/locations/${location.locationId}`}>{location.name}</Link>
-                </Typography>
-                <Typography color="text.secondary" sx={{ my: 1 }}>
-                  {location.address}
-                </Typography>
-                <Typography
-                  sx={{
-                    display: '-webkit-box',
-                    WebkitLineClamp: 3,
-                    WebkitBoxOrient: 'vertical',
-                    overflow: 'hidden',
-                  }}
-                >
-                  {location.summary}
-                </Typography>
-                <Amenities items={location.amenities.slice(0, 3)} />
-              </CardContent>
-              <Box sx={{ p: 2, pt: 0 }}>
-                <Button
-                  component={Link}
-                  to={`/locations/${location.locationId}`}
-                  variant="outlined"
-                >
-                  Xem cơ sở và phòng
-                </Button>
-              </Box>
-            </Card>
-          ))}
+          {(home ? filtered.slice(0, 3) : filtered.slice((current - 1) * 9, current * 9)).map(
+            (location) => (
+              <Card
+                component="article"
+                variant="outlined"
+                key={location.locationId}
+                sx={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}
+              >
+                <Box sx={{ p: 1.5, pb: 0 }}>
+                  <Photos
+                    photos={location.photos.slice(0, 1)}
+                    name={location.name}
+                    variant="thumbnail"
+                  />
+                </Box>
+                <CardContent sx={{ flex: 1, pt: 0 }}>
+                  <Typography
+                    variant="h5"
+                    component={home ? 'h3' : 'h2'}
+                    sx={{ overflowWrap: 'anywhere' }}
+                  >
+                    <Link
+                      style={{ color: 'inherit', textDecoration: 'none' }}
+                      to={`/locations/${location.locationId}`}
+                    >
+                      {location.name}
+                    </Link>
+                  </Typography>
+                  <Stack direction="row" sx={{ alignItems: 'flex-start', gap: 0.5, my: 1 }}>
+                    <LocationOnOutlined fontSize="small" color="action" />
+                    <Typography color="text.secondary" variant="body2">
+                      {location.address}
+                    </Typography>
+                  </Stack>
+                  {location.availableRoomCount != null && (
+                    <Typography color="secondary.main" sx={{ fontWeight: 600 }}>
+                      {location.availableRoomCount} phòng còn trống
+                    </Typography>
+                  )}
+                  {location.minPrice != null && (
+                    <Typography color="primary.main" sx={{ fontWeight: 700 }}>
+                      Từ {new Intl.NumberFormat('vi-VN').format(location.minPrice)} ₫/tháng
+                    </Typography>
+                  )}
+                </CardContent>
+              </Card>
+            ),
+          )}
         </Box>
       )}
-      {pages > 1 && (
+      {!home && pages > 1 && (
         <Pagination
           getItemAriaLabel={paginationLabel}
           aria-label="Trang cơ sở"
@@ -571,6 +790,7 @@ export function LocationPage() {
   usePublicMeta(
     location?.name ?? 'Thông tin cơ sở',
     location?.summary ?? 'Thông tin cơ sở được công bố trên BHome.',
+    !!location && !query.error,
   );
   return (
     <>
@@ -594,23 +814,49 @@ export function LocationPage() {
           >
             {location.name}
           </Typography>
-          <Typography sx={{ my: 2 }}>{location.address}</Typography>
+          <Stack direction="row" sx={{ gap: 1, alignItems: 'center', my: 2 }}>
+            <LocationOnOutlined color="action" />
+            <Typography>{location.address}</Typography>
+          </Stack>
           <Photos photos={location.photos} name={location.name} />
-          <Typography sx={{ whiteSpace: 'pre-wrap', maxWidth: '75ch' }}>
-            {location.summary}
-          </Typography>
-          <Amenities items={location.amenities} />
-          <Contact location={location} />
-          {location.address && (
-            <Button
-              component="a"
-              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location.address)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Xem địa chỉ trên bản đồ
-            </Button>
-          )}
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 2fr) minmax(260px, 1fr)' },
+              gap: 4,
+              mt: 3,
+            }}
+          >
+            <Box>
+              <Typography sx={{ whiteSpace: 'pre-wrap', maxWidth: '75ch' }}>
+                {location.summary || 'Chưa có mô tả được công bố.'}
+              </Typography>
+              {!!location.amenities.length && (
+                <>
+                  <Typography variant="h6" component="h2" sx={{ mt: 3 }}>
+                    Tiện ích chung
+                  </Typography>
+                  <Amenities items={location.amenities} />
+                </>
+              )}
+            </Box>
+            <Card variant="outlined" sx={{ alignSelf: 'start', p: 2 }}>
+              <Contact location={location} />
+              {location.address && (
+                <Button
+                  fullWidth
+                  variant="outlined"
+                  component="a"
+                  href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location.address)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  startIcon={<LocationOnOutlined />}
+                >
+                  Xem địa chỉ trên bản đồ
+                </Button>
+              )}
+            </Card>
+          </Box>
           <Divider sx={{ my: 4 }} />
           <Typography variant="h5" component="h2">
             Các phòng cho thuê
@@ -639,9 +885,11 @@ export function RoomPage() {
     queryFn: ({ signal }) => publicInformation.location(room!.locationId, signal),
     enabled: !!room,
   });
+  const contact = location.data && !location.error ? location.data : null;
   usePublicMeta(
     room ? `Phòng ${room.roomNumber}` : 'Thông tin phòng',
     room?.description ?? 'Thông tin phòng được công bố trên BHome.',
+    !!room && !query.error,
   );
   return (
     <>
@@ -661,33 +909,138 @@ export function RoomPage() {
           <Typography variant="h3" component="h1" sx={{ fontSize: { xs: '2rem', md: '3rem' } }}>
             Phòng {room.roomNumber}
           </Typography>
-          {room.floor && <Typography sx={{ mt: 2 }}>Tầng {room.floor}</Typography>}
+          <Stack direction="row" sx={{ flexWrap: 'wrap', alignItems: 'center', gap: 1, mt: 1 }}>
+            <Chip
+              label={vacancyLabel(room.vacancy)}
+              color={room.vacancy === 'Available' ? 'success' : 'default'}
+              variant="outlined"
+            />
+            {contact && (
+              <Stack direction="row" sx={{ alignItems: 'center', gap: 0.5 }}>
+                <LocationOnOutlined color="action" fontSize="small" />
+                <Typography color="text.secondary">
+                  {contact.name} · {contact.address}
+                </Typography>
+              </Stack>
+            )}
+          </Stack>
           <Photos photos={room.photos} name={`Phòng ${room.roomNumber}`} />
-          <RoomSummary room={room} detail />
-          <Status
-            loading={location.isPending}
-            fetching={location.isFetching}
-            error={location.error}
-            retry={() => location.refetch()}
-          />
-          {location.data && !location.error && (
-            <>
-              <Typography>
-                {location.data.name} · {location.data.address}
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 2fr) minmax(280px,1fr)' },
+              gap: { xs: 3, md: 5 },
+              mt: 3,
+              alignItems: 'start',
+            }}
+          >
+            <Box sx={{ minWidth: 0 }}>
+              <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 3, pb: 2 }}>
+                <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
+                  <PeopleOutline color="action" />
+                  <Box>
+                    <Typography sx={{ fontWeight: 600 }}>{room.capacity} người</Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      Sức chứa
+                    </Typography>
+                  </Box>
+                </Stack>
+                {room.areaM2 != null && (
+                  <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
+                    <SquareFootOutlined color="action" />
+                    <Box>
+                      <Typography sx={{ fontWeight: 600 }}>{room.areaM2} m²</Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        Diện tích
+                      </Typography>
+                    </Box>
+                  </Stack>
+                )}
+                {room.floor && (
+                  <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
+                    <ApartmentOutlined color="action" />
+                    <Box>
+                      <Typography sx={{ fontWeight: 600 }}>Tầng {room.floor}</Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        Vị trí
+                      </Typography>
+                    </Box>
+                  </Stack>
+                )}
+                {room.roomType && (
+                  <Box>
+                    <Typography sx={{ fontWeight: 600 }}>{room.roomType}</Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      Loại phòng
+                    </Typography>
+                  </Box>
+                )}
+              </Stack>
+              <Divider sx={{ my: 2 }} />
+              <Typography sx={{ whiteSpace: 'pre-wrap' }}>
+                {room.description || 'Chưa có mô tả được công bố.'}
               </Typography>
-              <Contact location={location.data} />
-            </>
-          )}
-          <Typography color="text.secondary">
-            Giá và tình trạng phòng là thông tin tham khảo. Vui lòng liên hệ cơ sở để biết chi tiết.
-          </Typography>
+              <Divider sx={{ my: 3 }} />
+              <Typography variant="h5" component="h2">
+                Tiện nghi trong phòng
+              </Typography>
+              {room.amenities.length ? (
+                <Box
+                  sx={{
+                    display: 'grid',
+                    gridTemplateColumns: { xs: '1fr', sm: 'repeat(2,minmax(0,1fr))' },
+                    gap: 1.5,
+                    mt: 2,
+                  }}
+                >
+                  {room.amenities.map((item, i) => (
+                    <Stack
+                      key={`${i}-${item}`}
+                      direction="row"
+                      sx={{ alignItems: 'center', gap: 1 }}
+                    >
+                      <CheckCircleOutline fontSize="small" color="secondary" />
+                      <Typography>{item}</Typography>
+                    </Stack>
+                  ))}
+                </Box>
+              ) : (
+                <Typography color="text.secondary" sx={{ mt: 1 }}>
+                  Chưa có tiện nghi được công bố.
+                </Typography>
+              )}
+              {contact && (
+                <>
+                  <Divider sx={{ my: 3 }} />
+                  <Typography variant="h5" component="h2">
+                    Tiện ích cơ sở
+                  </Typography>
+                  <Amenities items={contact.amenities} />
+                </>
+              )}
+            </Box>
+            <Card
+              variant="outlined"
+              sx={{ p: { xs: 2, md: 3 }, position: { md: 'sticky' }, top: 100, minWidth: 0 }}
+            >
+              <Price value={room.indicativePrice} />
+              <Divider sx={{ my: 2 }} />
+              <Status
+                loading={location.isPending}
+                fetching={location.isFetching}
+                error={location.error}
+                retry={() => location.refetch()}
+              />
+              {contact && <Contact location={contact} />}
+            </Card>
+          </Box>
         </>
       )}
     </>
   );
 }
 export function NotFoundPage() {
-  usePublicMeta('Không tìm thấy trang', 'Trang bạn yêu cầu không tồn tại trên BHome.');
+  usePublicMeta('Không tìm thấy trang', 'Trang bạn yêu cầu không tồn tại trên BHome.', false);
   return (
     <>
       <Typography variant="h4" component="h1" sx={{ mb: 2 }}>
@@ -697,5 +1050,58 @@ export function NotFoundPage() {
         Khám phá cơ sở
       </Button>
     </>
+  );
+}
+
+export function ContactPage() {
+  const query = useQuery({
+    queryKey: ['public', 'locations'],
+    queryFn: ({ signal }) => publicInformation.locations(signal),
+  });
+  usePublicMeta('Liên hệ', 'Liên hệ trực tiếp với các cơ sở công khai của BHome.');
+  return (
+    <Stack spacing={3}>
+      <Typography component="h1" variant="h3" sx={{ fontSize: { xs: '2rem', md: '3rem' } }}>
+        Liên hệ cơ sở
+      </Typography>
+      <Typography color="text.secondary">
+        Chọn cơ sở bạn quan tâm để được tư vấn về giá và tình trạng phòng.
+      </Typography>
+      <Status
+        loading={query.isPending}
+        fetching={query.isFetching}
+        error={query.error}
+        retry={() => query.refetch()}
+      />
+      {!query.error && query.data?.length === 0 && (
+        <Alert severity="info">Hiện chưa có cơ sở được công bố. Vui lòng quay lại sau.</Alert>
+      )}
+      {!query.error && (
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: {
+              xs: '1fr',
+              sm: 'repeat(2,minmax(0,1fr))',
+              lg: 'repeat(3,minmax(0,1fr))',
+            },
+            gap: 2,
+          }}
+        >
+          {query.data?.map((location) => (
+            <Card variant="outlined" key={location.locationId} sx={{ p: 2.5 }}>
+              <Typography component="h2" variant="h6">
+                {location.name}
+              </Typography>
+              <Typography color="text.secondary">{location.address}</Typography>
+              <Contact location={location} />
+              <Button component={Link} to={`/locations/${location.locationId}`} fullWidth>
+                Xem cơ sở
+              </Button>
+            </Card>
+          ))}
+        </Box>
+      )}
+    </Stack>
   );
 }

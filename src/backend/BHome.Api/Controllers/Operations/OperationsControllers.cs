@@ -83,6 +83,14 @@ public sealed class RoomOccupancyController(OperationsService service) : Control
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class PublicContentAdministrationController(OperationsService service) : ControllerBase
 {
+    private Guid? PhotoRequestKey()
+    {
+        var header = Request.Headers["Idempotency-Key"].ToString();
+        if (string.IsNullOrWhiteSpace(header)) return null;
+        if (!Guid.TryParse(header, out var key) || key == Guid.Empty)
+            throw OperationsException.Invalid("invalid_public_photo_request_key");
+        return key;
+    }
     [HttpGet("locations/{id:guid}/photos/{index:int}")]
     public Task<IActionResult> LocationPhotoPreview(Guid id, int index, CancellationToken t) => PhotoPreview("location", id, index, t);
     [HttpGet("rooms/{id:guid}/photos/{index:int}")]
@@ -93,29 +101,43 @@ public sealed class PublicContentAdministrationController(OperationsService serv
     }
     [HttpGet("locations/{id:guid}")] public Task<LocationPublicContent> Location(Guid id, CancellationToken t) => service.LocationContentAsync(id, t);
     [HttpPut("locations/{id:guid}")] public Task<LocationPublicContent> UpdateLocation(Guid id, LocationPublicContentWrite input, CancellationToken t) => service.UpdateLocationContentAsync(id, input, t);
-    [HttpPost("locations/{id:guid}/publish")] public Task<LocationPublicContent> PublishLocation(Guid id, CancellationToken t) => service.PublishLocationAsync(id, true, t);
-    [HttpPost("locations/{id:guid}/unpublish")] public Task<LocationPublicContent> UnpublishLocation(Guid id, CancellationToken t) => service.PublishLocationAsync(id, false, t);
+    [HttpPost("locations/{id:guid}/publish")] public Task<LocationPublicContent> PublishLocation(Guid id, CancellationToken t, [FromQuery] int expectedVersion = 0) => service.PublishLocationAsync(id, true, t, expectedVersion);
+    [HttpPost("locations/{id:guid}/unpublish")] public Task<LocationPublicContent> UnpublishLocation(Guid id, CancellationToken t, [FromQuery] int expectedVersion = 0) => service.PublishLocationAsync(id, false, t, expectedVersion);
     [HttpPut("locations/{id:guid}/photos"), Consumes("image/png", "image/jpeg"), RequestSizeLimit(5 * 1024 * 1024)]
-    public Task<LocationPublicContent> LocationPhoto(Guid id, CancellationToken t) => service.UploadLocationPhotoAsync(id, Request.Body, t);
+    public Task<LocationPublicContent> LocationPhoto(Guid id, CancellationToken t) => service.UploadLocationPhotoAsync(id, Request.Body, t, PhotoRequestKey());
     [HttpDelete("locations/{id:guid}/photos/{index:int}")]
-    public async Task<IActionResult> RemoveLocationPhoto(Guid id, int index, CancellationToken t)
-    { await service.RemovePublicPhotoAsync("location", id, index, t); return NoContent(); }
+    public async Task<IActionResult> RemoveLocationPhoto(Guid id, int index, CancellationToken t, [FromQuery] int expectedVersion = 0)
+    { await service.RemovePublicPhotoAsync("location", id, index, t, expectedVersion); return NoContent(); }
 
     [HttpGet("rooms/{id:guid}")] public Task<RoomPublicContent> Room(Guid id, CancellationToken t) => service.RoomContentAsync(id, t);
     [HttpGet("locations/{id:guid}/rooms")]
     public Task<IReadOnlyList<RoomPublicContent>> ManagedRooms(Guid id, CancellationToken t) => service.ManagedRoomsAsync(id, t);
+    [HttpGet("locations/{id:guid}/suggestions")]
+    public Task<PublicContentSuggestions> Suggestions(Guid id, CancellationToken t) => service.PublicSuggestionsAsync(id, t);
+    [HttpGet("locations/{id:guid}/room-types/{typeId:guid}")]
+    public Task<PublicRoomTypeOverrideView> RoomTypeOverride(Guid id, Guid typeId, CancellationToken t) =>
+        service.PublicRoomTypeOverrideAsync(id, typeId, t);
+    [HttpPut("locations/{id:guid}/room-types/{typeId:guid}")]
+    public Task<PublicRoomTypeOverrideView> UpdateRoomTypeOverride(Guid id, Guid typeId,
+        PublicRoomTypeOverrideWrite input, CancellationToken t) => service.UpdatePublicRoomTypeOverrideAsync(id, typeId, input, t);
+    [HttpDelete("locations/{id:guid}/room-types/{typeId:guid}")]
+    public Task<PublicRoomTypeOverrideView> ClearRoomTypeOverride(Guid id, Guid typeId,
+        [FromQuery] int expectedVersion, CancellationToken t) => service.ClearPublicRoomTypeOverrideAsync(id, typeId, expectedVersion, t);
     [HttpPost("locations/{id:guid}/rooms/bulk/preview")]
     public Task<PublicRoomBulkPreview> PreviewRooms(Guid id, PublicRoomBulkRequest input, CancellationToken t) => service.PreviewPublicRoomBulkAsync(id, input, t);
     [HttpPost("locations/{id:guid}/rooms/bulk/apply")]
     public Task<PublicRoomBulkResult> ApplyRooms(Guid id, PublicRoomBulkRequest input, CancellationToken t) => service.ApplyPublicRoomBulkAsync(id, input, t);
     [HttpPut("rooms/{id:guid}")] public Task<RoomPublicContent> UpdateRoom(Guid id, RoomPublicContentWrite input, CancellationToken t) => service.UpdateRoomContentAsync(id, input, t);
-    [HttpPost("rooms/{id:guid}/publish")] public Task<RoomPublicContent> PublishRoom(Guid id, CancellationToken t) => service.PublishRoomAsync(id, true, t);
-    [HttpPost("rooms/{id:guid}/unpublish")] public Task<RoomPublicContent> UnpublishRoom(Guid id, CancellationToken t) => service.PublishRoomAsync(id, false, t);
+    [HttpPost("rooms/{id:guid}/publish")] public Task<RoomPublicContent> PublishRoom(Guid id, CancellationToken t, [FromQuery] int expectedVersion = 0) => service.PublishRoomAsync(id, true, t, expectedVersion);
+    [HttpPost("rooms/{id:guid}/unpublish")] public Task<RoomPublicContent> UnpublishRoom(Guid id, CancellationToken t, [FromQuery] int expectedVersion = 0) => service.PublishRoomAsync(id, false, t, expectedVersion);
     [HttpPut("rooms/{id:guid}/photos"), Consumes("image/png", "image/jpeg"), RequestSizeLimit(5 * 1024 * 1024)]
-    public Task<RoomPublicContent> RoomPhoto(Guid id, CancellationToken t) => service.UploadRoomPhotoAsync(id, Request.Body, t);
+    public Task<RoomPublicContent> RoomPhoto(Guid id, CancellationToken t) => service.UploadRoomPhotoAsync(id, Request.Body, t, PhotoRequestKey());
+    [HttpPost("rooms/{id:guid}/photos/reuse")]
+    public Task<RoomPublicContent> ReuseRoomPhoto(Guid id, PublicRoomPhotoReuse input, CancellationToken t) =>
+        service.ReuseRoomPublicPhotoAsync(id, input, t);
     [HttpDelete("rooms/{id:guid}/photos/{index:int}")]
-    public async Task<IActionResult> RemoveRoomPhoto(Guid id, int index, CancellationToken t)
-    { await service.RemovePublicPhotoAsync("room", id, index, t); return NoContent(); }
+    public async Task<IActionResult> RemoveRoomPhoto(Guid id, int index, CancellationToken t, [FromQuery] int expectedVersion = 0)
+    { await service.RemovePublicPhotoAsync("room", id, index, t, expectedVersion); return NoContent(); }
 }
 
 [ApiController, Route("api/v1/public"), AllowAnonymous]
@@ -125,6 +147,7 @@ public sealed class PublicInformationController(OperationsService service) : Con
     [HttpGet("locations")] public Task<IReadOnlyList<LocationPublicContent>> Locations(CancellationToken t) => service.PublishedLocationsAsync(t);
     [HttpGet("locations/{id:guid}")] public Task<LocationPublicContent> Location(Guid id, CancellationToken t) => service.PublishedLocationAsync(id, t);
     [HttpGet("locations/{id:guid}/rooms")] public Task<IReadOnlyList<RoomPublicContent>> Rooms(Guid id, CancellationToken t) => service.PublishedRoomsAsync(id, t);
+    [HttpGet("rooms")] public Task<PublicRoomSearchPage> SearchRooms([FromQuery] PublicRoomSearchQuery query, CancellationToken t) => service.SearchPublishedRoomsAsync(query, t);
     [HttpGet("rooms/{id:guid}")] public Task<RoomPublicContent> Room(Guid id, CancellationToken t) => service.PublishedRoomAsync(id, t);
     [HttpGet("locations/{id:guid}/photos/{index:int}")] public Task<IActionResult> LocationPhoto(Guid id, int index, CancellationToken t) => Photo("location", id, index, t);
     [HttpGet("rooms/{id:guid}/photos/{index:int}")] public Task<IActionResult> RoomPhoto(Guid id, int index, CancellationToken t) => Photo("room", id, index, t);

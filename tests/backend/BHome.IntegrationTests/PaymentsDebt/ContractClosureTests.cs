@@ -27,6 +27,9 @@ public sealed partial class PaymentLedgerTests
             foreach (var other in await db.Set<Contract>().Where(c => c.RoomId == w.Room && c.Id != w.Contract).ToArrayAsync())
                 other.Status = ContractStatus.Terminated;
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, "Asia/Ho_Chi_Minh").DateTime); var period = new DateOnly(today.Year, today.Month, 1);
+        // Refund/offset scenarios depart at expiry. Tenant-initiated early
+        // termination retains the deposit through the separate proposal flow.
+        contract.EndDate = today;
         var lines = new List<InvoiceItem> { new() { Category = ChargeCategory.Rent, ChargeCode = "RENT", Name = "Synthetic rent", Rate = 100000, Quantity = 1, Amount = 100000, RateDate = period, OccupiedDays = 1, PeriodDays = DateTime.DaysInMonth(period.Year, period.Month) } };
         var readings = new List<HandoverReading>();
         foreach (var type in new[] { UtilityType.Electricity, UtilityType.Water })

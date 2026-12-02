@@ -47,7 +47,7 @@ public sealed partial class InvoiceApiTests(CaptureFixture fixture) : IClassFixt
         Assert.True(response.IsSuccessStatusCode, $"{response.StatusCode}: {await response.Content.ReadAsStringAsync()} {string.Join(Environment.NewLine, BHome.IntegrationTests.Compact24.Compact24WorkflowFixture.Diagnostics.TakeLast(2))}");
         return (await response.Content.ReadFromJsonAsync<T>())!;
     }
-    private async Task<Workspace> Setup(DateTimeOffset? activatedAt = null, bool includeService = false, DateOnly? primaryStart = null, decimal primaryDeposit = 0, bool personFee = false)
+    private async Task<Workspace> Setup(DateTimeOffset? activatedAt = null, bool includeService = false, DateOnly? primaryStart = null, decimal primaryDeposit = 0, bool personFee = false, DateOnly? primaryEnd = null)
     {
         var owner = await User(Roles.Owner); var staff = await User(Roles.Staff);
         var tenant = await User(Roles.Tenant); var other = await User(Roles.Tenant);
@@ -65,7 +65,7 @@ public sealed partial class InvoiceApiTests(CaptureFixture fixture) : IClassFixt
             RepresentativeResidentId = person.Id,
             Status = ContractStatus.Active,
             StartDate = primary ? primaryStart ?? period.AddMonths(-1) : period.AddMonths(-1),
-            EndDate = period.AddMonths(4),
+            EndDate = primary ? primaryEnd ?? period.AddMonths(4) : period.AddMonths(4),
             RentAmount = 3000000,
             RequiredDeposit = primary ? primaryDeposit : 0,
             Terms = "SYNTHETIC TEST",

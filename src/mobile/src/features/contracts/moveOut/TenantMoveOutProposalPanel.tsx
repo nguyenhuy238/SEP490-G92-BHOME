@@ -486,6 +486,11 @@ export function TenantMoveOutProposalPanel({
               <View key={`${charge.kind}:${charge.code}`} style={styles.listRow}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.note}>{charge.name}</Text>
+                  {charge.kind === 'EarlyTerminationDeposit' && (
+                    <Text style={styles.subtle}>
+                      Cọc bị giữ lại; điện, nước và các khoản phí khác thanh toán riêng.
+                    </Text>
+                  )}
                   {charge.previousReading != null && charge.confirmedReading != null && (
                     <Text style={styles.subtle}>
                       Chỉ số: {charge.previousReading} → {charge.confirmedReading}

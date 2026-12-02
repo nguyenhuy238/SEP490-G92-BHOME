@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
@@ -10,6 +11,35 @@ spec.loader.exec_module(guard)
 
 
 class BackendTrxTests(unittest.TestCase):
+    def test_committed_move_out_inventory_requires_each_reviewed_settlement_row(self):
+        project = 'BHome.IntegrationTests'
+        cls = project + '.Contracts.ContractLifecycleApiTests'
+        method = 'TenantAcceptedVerifiedMoveOutQuotePostsOnlyNetMoneyAndSePaySettlesOnce'
+        # Measured in CI #462 after the earlyTermination parameter was added.
+        rows = [
+            (3500000, 'Payable', 500000, False, '32f51b6e-3186-ad38-5e73-b8903fd0f204'),
+            (2800000, 'RefundEligible', 200000, False, '3c41133a-1a68-3fae-69ee-74502fec700e'),
+            (3000000, 'Settled', 0, False, '2bffefbf-675c-114b-8a77-cb556edac9ac'),
+            (655000, 'Payable', 655000, True, '1c1c8ece-f938-2bdc-7d24-fffe3d0d56ae'),
+        ]
+        actual = {}
+        for fee, status, amount, early, test_id in rows:
+            display = (f'{cls}.{method}(proposedFee: {fee}, expectedStatus: "{status}", '
+                       f'expectedAmount: {amount}, recoverPreviousConsent: False, '
+                       f'earlyTermination: {early})')
+            actual[guard.identity_key(cls, method, display)] = [test_id]
+        path = Path(__file__).resolve().parents[1] / 'backend/ci-test-inventory.json'
+        committed = json.loads(path.read_text(encoding='utf-8'))[project]['cases']
+        for key, ids in actual.items():
+            self.assertEqual(committed.get(key), ids)
+        expected = {'count': len(rows), 'cases': {key: committed[key] for key in actual}}
+        guard.require_inventory(project, expected, actual)
+        for key in actual:
+            with self.subTest(missing=key), self.assertRaisesRegex(ValueError, 'missing test identity'):
+                guard.require_inventory(project, expected, {k: v for k, v in actual.items() if k != key})
+            with self.subTest(changed=key), self.assertRaisesRegex(ValueError, 'changed test ID'):
+                guard.require_inventory(project, expected, dict(actual, **{key: ['replacement-id']}))
+
     def test_current_discovery_requires_new_methods_and_static_theory_rows(self):
         project = guard.PROJECTS[0]
         actual = [(project + '.Class', 'Old', project + '.Class.Old')]

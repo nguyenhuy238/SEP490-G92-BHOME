@@ -10,7 +10,7 @@ internal sealed partial class CompactOperationsRepository
     public async Task<ResidenceTrackingPage> ResidenceTrackingAsync(Guid staffId, DateOnly today, ResidenceTrackingQuery query, CancellationToken t)
     {
         if (!await StaffEmploymentEligibility.EligibleIds(db, today).AnyAsync(id => id == staffId, t))
-            return new([], query.Page, query.PageSize, 0, new(0, 0, 0, 0), 0);
+            return new([], query.Page, query.PageSize, 0, new(0, 0, 0, 0), 0, today);
         await Open(t);
         const string baseWhere = "c.status=3 AND c.contract_type IN ('MAIN','RENEWAL') AND cr.actual_residence_from IS NOT NULL AND cr.actual_residence_from<=@today AND cr.actual_move_out_date IS NULL AND (@location IS NULL OR l.id=@location) AND (@search IS NULL OR r.display_label ILIKE @search OR rm.room_number ILIKE @search) AND EXISTS(SELECT 1 FROM jsonb_array_elements(l.staff_assignments) a WHERE (a->>'staffUserId')::uuid=@staff AND (a->>'startDate')::date<=@today AND (a->>'endDate')::date>=@today)";
         const string required = "COALESCE((SELECT (h.value->>'registrationRequired')::boolean FROM jsonb_array_elements(cr.history) WITH ORDINALITY h(value,seq) WHERE h.value->>'action'='TrackingConfigured' ORDER BY h.seq DESC LIMIT 1),true)";
@@ -51,7 +51,7 @@ internal sealed partial class CompactOperationsRepository
                 row.ResidentRole, row.ActualResidenceFrom, row.Status, row.RegistrationRequired, row.RegistrationDeadline, row.RegistrationExpiresOn,
                 row.ResultAt, row.OwnerConfirmed, row.OwnerConfirmedAt));
         }
-        return new(result, query.Page, query.PageSize, total, stats, checked((query.Page - 1) * query.PageSize + result.Count));
+        return new(result, query.Page, query.PageSize, total, stats, checked((query.Page - 1) * query.PageSize + result.Count), today);
     }
 
     private static string EscapeLike(string value) => value.Replace("\\", "\\\\", StringComparison.Ordinal)
