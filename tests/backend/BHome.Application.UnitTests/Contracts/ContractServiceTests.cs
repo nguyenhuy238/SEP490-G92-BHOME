@@ -1232,9 +1232,11 @@ public sealed class ContractServiceTests
         Assert.Equal(ContractStatus.Active, c.Status); Assert.Equal(RoomStatus.Occupied, r.Room.Status);
     }
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task T14_OwnerReviewedHandoverReleasesPhysicalOccupancyWithUnresolvedFinanceAndPreservesHistory(bool otherActive)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task T14_OwnerReviewedHandoverRequiresResolvedFinanceAndPreservesHistory(bool otherActive, bool resolved)
     {
         var r = new Rig(); var c = await r.Ready(); c.Status = ContractStatus.Active; r.Room.Status = RoomStatus.Occupied;
         r.Moves.Add(new()
@@ -1247,7 +1249,7 @@ public sealed class ContractServiceTests
             WaterReadingId = Guid.NewGuid(),
             SettlementLedgerReference = "verified-synthetic-ledger"
         });
-        r.Ledger.ReadAsync(default, default, default, default).ReturnsForAnyArgs(new SettlementLedgerState(false, false, false, ""));
+        r.Ledger.ReadAsync(default, default, default, default).ReturnsForAnyArgs(new SettlementLedgerState(resolved, resolved, resolved, resolved ? "verified-synthetic-ledger" : ""));
         var image = Encoding.UTF8.GetBytes("synthetic private meter image");
         var imageHash = Convert.ToHexString(SHA256.HashData(image));
         var move = r.Moves.Single();
@@ -1258,12 +1260,23 @@ public sealed class ContractServiceTests
         r.Repo.FinalReadingsAsync(c.Id, c.RoomId, Today, default).Returns(new[] { electricity, water });
         r.Storage.CopyToAsync(Arg.Any<string>(), Arg.Any<Stream>(), default).Returns(call => call.Arg<Stream>().WriteAsync(image).AsTask());
         r.Repo.HasOtherActiveContractsAsync(c.RoomId, c.Id, default).Returns(otherActive);
+        if (!resolved)
+        {
+            var error = await Assert.ThrowsAsync<ContractException>(() => r.Service.CompleteAsync(c.Id, new(Today), Guid.NewGuid(), default));
+            Assert.Equal("move_out_settlement_not_resolved", error.Code);
+            Assert.Equal(ContractStatus.Active, c.Status);
+            Assert.Equal(RoomStatus.Occupied, r.Room.Status);
+            Assert.Equal(1, r.Room.Version);
+            r.Repo.DidNotReceive().Add(Arg.Any<PropertyChange>());
+            await r.Repo.DidNotReceiveWithAnyArgs().CloseResidenceAsync(default!, default, default, default, default);
+            return;
+        }
         await r.Service.CompleteAsync(c.Id, new(Today), Guid.NewGuid(), default);
         Assert.Equal(ContractStatus.Terminated, c.Status); Assert.Equal(otherActive ? RoomStatus.Occupied : RoomStatus.Available, r.Room.Status);
         Assert.Equal(otherActive ? 1 : 2, r.Room.Version);
         r.Repo.Received(otherActive ? 0 : 1).Add(Arg.Any<PropertyChange>());
         Assert.Equal(Today, c.Residents.Single().ResidenceTo); Assert.Equal(2, c.Signatures.Count);
-        await r.Ledger.DidNotReceiveWithAnyArgs().ReadAsync(default, default, default, default);
+        await r.Ledger.Received(1).ReadAsync(c.Id, electricity.Id, water.Id, default);
         await r.Repo.Received(1).CloseResidenceAsync(c, Today, r.User.UserId!.Value, Arg.Any<DateTimeOffset>(), default);
     }
     [Fact]

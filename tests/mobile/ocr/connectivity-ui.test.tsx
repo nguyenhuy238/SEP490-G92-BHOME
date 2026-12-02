@@ -86,6 +86,27 @@ vi.mock('../../../src/mobile/src/components/WorkspaceKit', () => ({
   ui: {},
 }));
 vi.mock('../../../src/mobile/src/lib/SessionProvider', () => ({ useSession: () => mocks.session }));
+vi.mock('../../../src/mobile/src/components/WorkflowControls', () => ({
+  ChoiceField: ({
+    label,
+    value,
+    options,
+    onChange,
+  }: {
+    label: string;
+    value: string;
+    options: { id: string; label: string }[];
+    onChange: (value: string) => void;
+  }) => (
+    <select aria-label={label} value={value} onChange={(event) => onChange(event.target.value)}>
+      {options.map((option) => (
+        <option key={option.id} value={option.id}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+  ),
+}));
 vi.mock('../../../src/mobile/src/features/workspace/WorkspaceProvider', () => ({
   useWorkspace: () => ({ go: mocks.go }),
 }));
@@ -211,4 +232,42 @@ it('does not query or display Owner overview balances for Tenant', () => {
   expect(screen.queryByText('Còn phải thu')).toBeNull();
   expect(mocks.session.api.request).not.toHaveBeenCalled();
   expect(mocks.load).not.toHaveBeenCalled();
+});
+
+it('scopes KPI, attention and shortcuts to the selected location', async () => {
+  const locationId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  mocks.load.mockResolvedValue({
+    locations: 1,
+    rooms: 5,
+    occupiedRooms: 2,
+    operationalOccupancyRate: 40,
+  });
+  mocks.session.api.request.mockImplementation(async (path: string) => {
+    if (path.endsWith('/capture/locations')) return [{ id: locationId, label: 'Cơ sở A' }];
+    if (path.includes('/debts/summary'))
+      return { outstandingAmount: '90000', overdueInvoiceCount: 2 };
+    return { items: [], totalCount: 0 };
+  });
+  render(<OwnerOverviewScreen />);
+  await screen.findByText('Cơ sở A');
+  fireEvent.change(screen.getByLabelText('Cơ sở'), { target: { value: locationId } });
+  await waitFor(() =>
+    expect(mocks.load).toHaveBeenCalledWith(expect.anything(), expect.any(AbortSignal), locationId),
+  );
+  await waitFor(() =>
+    expect(
+      mocks.session.api.request.mock.calls.some(
+        ([path]) =>
+          path.includes('severity=Normal&status=Submitted') &&
+          path.includes('locationId=' + locationId),
+      ),
+    ).toBe(true),
+  );
+  expect(
+    mocks.session.api.request.mock.calls.some(
+      ([path]) => path === '/api/v1/debts/summary?locationId=' + locationId,
+    ),
+  ).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Cơ sở & Phòng' }));
+  expect(mocks.go).toHaveBeenCalledWith('owner-rooms', { locationId });
 });

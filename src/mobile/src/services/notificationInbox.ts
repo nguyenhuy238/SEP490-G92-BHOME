@@ -131,7 +131,13 @@ export async function notificationDestination(
   if (target.objectType === 'Contract' && role !== 'Staff')
     return {
       screen: role === 'Tenant' ? 'contract' : 'signing',
-      params: { contractId: target.objectId },
+      params: {
+        contractId: target.objectId,
+        ...(role === 'Owner' &&
+        ['CONTRACT_MOVE_OUT_REQUESTED', 'CONTRACT_EXPIRY_REMINDER'].includes(eventType ?? '')
+          ? { section: 'lifecycle' }
+          : {}),
+      },
     };
   if (target.objectType === 'MeterTask' && role === 'Staff')
     return { meterId: target.objectId, ...staffScope };

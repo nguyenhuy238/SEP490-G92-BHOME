@@ -4,11 +4,13 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../../packages/client-core/src/api';
 import {
+  contractClient,
   mutationKeys,
   type ContractAction,
   type ContractClient,
   type ContractView,
 } from '../../../../packages/client-core/src/contracts';
+import { ownerMoveOutAction } from '../features/contracts/contractSections';
 vi.mock('../features/contracts/signing/SigningSetup', () => ({
   SignatureImageSection: () => null,
   SignaturePlacementField: () => null,
@@ -166,4 +168,113 @@ it('shows a server date error beside the date field and keeps the selected date'
   expect(screen.getByLabelText('Ngày trả phòng')).toHaveProperty('value', '05-11-2099');
   fireEvent.change(screen.getByLabelText('Ngày trả phòng'), { target: { value: '06-11-2099' } });
   expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('opens the actual Owner move-out endpoint with date >= contract end and exactly reason/date', async () => {
+  const c = { ...contract, endDate: '2099-12-31', kind: 'Main', status: 'Active' } as ContractView;
+  const action = ownerMoveOutAction(c, null, 'Owner')!;
+  const transport = vi.fn().mockResolvedValue({ id: c.id, status: 'Approved' });
+  const onSuccess = vi.fn();
+  render(
+    <ContractActionForm
+      api={contractClient(transport)}
+      action={action}
+      contract={c}
+      keys={mutationKeys(() => 'move-out-key')}
+      onSuccess={onSuccess}
+    />,
+  );
+  const date = screen.getByLabelText('Ngày bàn giao trả phòng');
+  const submit = screen.getByRole('button', { name: 'Tạo nhiệm vụ trả phòng' });
+  fireEvent.change(date, { target: { value: '30-12-2099' } });
+  fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: '  Hết kỳ thuê  ' } });
+  expect(submit).toHaveProperty('disabled', true);
+  expect(transport).not.toHaveBeenCalled();
+  fireEvent.change(date, { target: { value: '31-12-2099' } });
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  fireEvent.click(submit);
+  fireEvent.click(submit);
+  await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce());
+  expect(transport).toHaveBeenCalledOnce();
+  expect(transport).toHaveBeenCalledWith('/api/v1/contracts/' + c.id + '/owner-move-out', {
+    method: 'POST',
+    headers: { 'Idempotency-Key': 'move-out-key' },
+    body: JSON.stringify({ proposedDate: '2099-12-31', reason: 'Hết kỳ thuê' }),
+  });
+});
+
+it.each(['approve', 'reject'] as const)(
+  'sends the server review version on Owner termination %s',
+  async (decision) => {
+    const transport = vi.fn().mockResolvedValue({
+      id: contract.id,
+      status: decision === 'approve' ? 'Approved' : 'Rejected',
+    });
+    const onSuccess = vi.fn();
+    const action: ContractAction = {
+      operation: 'move-out/' + decision,
+      label: 'Xét duyệt',
+      warning: '',
+      fields: decision === 'reject' ? [{ name: 'reason', label: 'Lý do', max: 2000 }] : [],
+    };
+    render(
+      <ContractActionForm
+        api={contractClient(transport)}
+        action={action}
+        contract={contract}
+        keys={mutationKeys(() => 'decision-key')}
+        expectedVersion={7}
+        onSuccess={onSuccess}
+      />,
+    );
+    if (decision === 'reject')
+      fireEvent.change(screen.getByLabelText('Lý do'), {
+        target: { value: 'Cần bổ sung thông tin' },
+      });
+    confirm();
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce());
+    expect(transport).toHaveBeenCalledExactlyOnceWith(
+      '/api/v1/contracts/' +
+        contract.id +
+        '/move-out/' +
+        (decision === 'approve' ? 'approve?expectedVersion=7' : 'reject'),
+      {
+        method: 'POST',
+        headers: { 'Idempotency-Key': 'decision-key' },
+        body: JSON.stringify(
+          decision === 'approve' ? {} : { reason: 'Cần bổ sung thông tin', expectedVersion: 7 },
+        ),
+      },
+    );
+  },
+);
+
+it('blocks an unversioned termination decision and requires reloading after a conflict', async () => {
+  const transport = vi
+    .fn()
+    .mockRejectedValue(new ApiError(409, { code: 'move_out_not_pending_approval' }));
+  const onConflict = vi.fn();
+  const action: ContractAction = {
+    operation: 'move-out/approve',
+    label: 'Duyệt',
+    fields: [],
+    warning: '',
+  };
+  const props = {
+    api: contractClient(transport),
+    action,
+    contract,
+    keys: mutationKeys(() => 'key'),
+    onSuccess: vi.fn(),
+    onConflict,
+  };
+  const view = render(<ContractActionForm {...props} />);
+  confirm();
+  expect(transport).not.toHaveBeenCalled();
+  view.rerender(<ContractActionForm {...props} expectedVersion={2} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
+  await waitFor(() => expect(onConflict).toHaveBeenCalledOnce());
+  expect(screen.getByRole('button', { name: 'Xác nhận' })).toHaveProperty('disabled', true);
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
+  expect(transport).toHaveBeenCalledOnce();
 });

@@ -1573,17 +1573,16 @@ public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFi
         Assert.Equal("PendingReview", pending.FinancialReviewStatus);
         Assert.Equal(HttpStatusCode.Forbidden, (await w.Staff.Client.GetAsync(Path(id, "move-out/settlement-history"))).StatusCode);
         var key = Guid.NewGuid(); var replies = await Task.WhenAll(Post(w.Owner, Path(id, "move-out/complete"), new CompletionInput(Today, "Available"), key), Post(w.Owner, Path(id, "move-out/complete"), new CompletionInput(Today, "Available"), key));
-        Assert.All(replies, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
-        fixture.Ledger.Resolved[id] = true; // TEST ONLY: check finance can continue after physical closure.
-        var settledLater = await Success<MoveOutView>(await Post(w.Owner, Path(id, "move-out/settlement"), new SettlementInput("Synthetic verified settlement after handover")));
-        Assert.Equal("Completed", settledLater.Status);
-        Assert.Equal("OwnerReviewed", settledLater.FinancialReviewStatus);
-        Assert.Equal(2, (await w.Owner.Client.GetFromJsonAsync<SettlementReviewView[]>(Path(id, "move-out/settlement-history")))!.Length);
+        // A physical review or a synthetic settlement substitute is not
+        // sufficient to terminate an unresolved tenancy. Positive financial
+        // closure is covered by MoveOutFinancialAcceptanceTests.
+        Assert.All(replies, r => Assert.Equal(HttpStatusCode.Conflict, r.StatusCode));
+        Assert.Single((await w.Owner.Client.GetFromJsonAsync<SettlementReviewView[]>(Path(id, "move-out/settlement-history")))!);
         await using var scope = fixture.Factory.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetFixturePersistence();
-        Assert.Equal(ContractStatus.Terminated, (await db.Set<Contract>().SingleAsync(c => c.Id == id)).Status);
-        Assert.Equal(RoomStatus.Available, (await db.Set<Room>().SingleAsync(r => r.Id == w.Room)).Status);
+        Assert.Equal(ContractStatus.Active, (await db.Set<Contract>().SingleAsync(c => c.Id == id)).Status);
+        Assert.Equal(RoomStatus.Occupied, (await db.Set<Room>().SingleAsync(r => r.Id == w.Room)).Status);
         Assert.Equal(2, await db.Set<MeterReading>().CountAsync(r => r.Id == electricity || r.Id == water));
-        Assert.Equal(1, await db.SecurityAudit.CountAsync(a => a.TargetId == id && a.Event == "ContractTerminationCompleted"));
+        Assert.Equal(0, await db.SecurityAudit.CountAsync(a => a.TargetId == id && a.Event == "ContractTerminationCompleted"));
     }
     [Fact]
     public async Task T15_UnconfiguredRealProviderKeepsDurablePendingAndCannotActivate()
@@ -1973,7 +1972,12 @@ public sealed class ContractFixture : IAsyncLifetime
     public DemoBusinessClock Clock { get; } = new(TimeProvider.System);
     private readonly CaptureFixture infrastructure = new();
     public ContractFixture() { }
-    internal ContractFixture(CaptureFixture supplied) => infrastructure = supplied;
+    internal ContractFixture(CaptureFixture supplied, bool realSettlement = false)
+    {
+        infrastructure = supplied;
+        RealSettlement = realSettlement;
+    }
+    internal bool RealSettlement { get; }
     public WebApplicationFactory<Program> Factory { get; private set; } = null!;
     public TestSettlementLedger Ledger { get; } = new();
     public Type ProductionSigningProviderType { get; private set; } = null!;
@@ -1989,7 +1993,10 @@ public sealed class ContractFixture : IAsyncLifetime
             s.AddSingleton<TimeProvider>(Clock);
             ProductionSigningProviderType = typeof(ContractSigningRouter);
             s.RemoveAll<IContractSigningProvider>(); s.AddSingleton<IContractSigningProvider, TestOnlySigningProvider>();
-            s.RemoveAll<IContractSettlementLedger>(); s.AddSingleton<IContractSettlementLedger>(Ledger);
+            if (!RealSettlement)
+            {
+                s.RemoveAll<IContractSettlementLedger>(); s.AddSingleton<IContractSettlementLedger>(Ledger);
+            }
         });
         });
     }

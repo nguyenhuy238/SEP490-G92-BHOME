@@ -11,14 +11,23 @@ export interface OwnerOverview {
 export async function loadOwnerOverview(
   api: MobileApi,
   signal: AbortSignal,
+  locationId = '',
 ): Promise<OwnerOverview> {
+  const scope = locationId ? '&locationId=' + encodeURIComponent(locationId) : '';
   const paths = [
     '/api/v1/locations?page=1&pageSize=1',
-    '/api/v1/rooms?page=1&pageSize=1',
-    '/api/v1/rooms?page=1&pageSize=1&roomStatus=2',
+    '/api/v1/rooms?page=1&pageSize=1' + scope,
+    '/api/v1/rooms?page=1&pageSize=1&roomStatus=2' + scope,
   ];
   const counts = await Promise.all(
-    paths.map(async (path) => {
+    paths.map(async (path, index) => {
+      if (locationId && index === 0) {
+        const detailPath = '/api/v1/locations/' + encodeURIComponent(locationId);
+        const location = await api.request<{ id: string }>(detailPath, { signal });
+        if (location?.id !== locationId)
+          throw new MobileApiError(502, 'invalid_response', detailPath);
+        return 1;
+      }
       const page = await api.request<{ items: unknown[]; totalCount: number }>(path, { signal });
       if (
         !page ||

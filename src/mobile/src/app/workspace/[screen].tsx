@@ -23,6 +23,7 @@ export default function WorkspaceRoute() {
   return (
     <WorkspaceScreenView
       screen={screen}
+      ownerSection={typeof params.section === 'string' ? params.section : undefined}
       meterLocationId={typeof params.locationId === 'string' ? params.locationId : undefined}
       meterBillingPeriod={
         typeof params.billingPeriod === 'string' ? params.billingPeriod : undefined

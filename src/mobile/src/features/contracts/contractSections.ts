@@ -1,12 +1,38 @@
 import {
   contractActions,
+  type ContractAction,
   type ContractSummary,
 } from '../../../../../packages/client-core/src/contracts';
+
+export function ownerMoveOutAction(
+  contract: Parameters<typeof contractActions>[0],
+  moveOut: Parameters<typeof contractActions>[1],
+  role: string,
+): ContractAction | undefined {
+  if (
+    role !== 'Owner' ||
+    contract.status !== 'Active' ||
+    !['Main', 'Renewal'].includes(contract.kind) ||
+    (moveOut && moveOut.status !== 'Rejected')
+  )
+    return undefined;
+  return {
+    operation: 'owner-move-out',
+    label: 'Trả phòng',
+    fields: [
+      { name: 'proposedDate', label: 'Ngày bàn giao trả phòng', type: 'date' },
+      { name: 'reason', label: 'Lý do', type: 'multiline', max: 2000 },
+    ],
+    warning:
+      'Ngày bàn giao không được trước ngày hết hạn hợp đồng. Máy chủ kiểm tra điều kiện và tạo nhiệm vụ trả phòng; chưa kết thúc hợp đồng.',
+  };
+}
 
 export function mobileContractActions(...args: Parameters<typeof contractActions>) {
   return contractActions(...args).filter(
     (action) =>
       action.operation !== 'move-out/settlement' &&
+      action.operation !== 'move-out/complete' &&
       !(
         args[2] === 'Owner' &&
         ['renewals', 'holding-conversion', 'deposit-verifications'].includes(action.operation)
@@ -53,6 +79,7 @@ export function contractActionSection(operation: string): ContractSection {
       'renewal-cancellation',
       'termination-requests',
       'expiry-move-out',
+      'owner-move-out',
       'forced-move-out',
     ].includes(operation) ||
     operation.startsWith('move-out/')

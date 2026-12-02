@@ -55,6 +55,24 @@ vi.mock('../components/WorkspaceQueryState', () => ({
     <button onClick={() => onChange(2)}>Trang tiếp</button>
   ),
 }));
+vi.mock('../screens/OperationalTaskScreens', () => ({
+  TaskWorkForm: ({
+    initialLocationId,
+    onCancel,
+    onSaved,
+  }: {
+    initialLocationId?: string;
+    onCancel: () => void;
+    onSaved: (task: { id: string }) => void;
+  }) => (
+    <div>
+      <h1>Biểu mẫu tạo công việc</h1>
+      <span>{initialLocationId}</span>
+      <button onClick={onCancel}>Hủy tạo</button>
+      <button onClick={() => onSaved({ id: 'created-task' })}>Lưu công việc</button>
+    </div>
+  ),
+}));
 vi.mock('../components/WorkflowControls', () => ({
   ChoiceField: ({
     label,
@@ -134,7 +152,11 @@ it('filters on the server by Location/status, resets pagination and opens real m
   expect(s.go).toHaveBeenCalledWith('maintenance-detail', { workOrderId: 'record' });
   fireEvent.click(screen.getByText('Công việc'));
   expect(s.paths).toContain('/api/v1/operational-tasks?page=1&pageSize=12&locationId=location');
-  expect(screen.queryByText('Tạo công việc')).toBeNull();
+  fireEvent.click(screen.getByText('Tạo công việc'));
+  expect(screen.getByText('Biểu mẫu tạo công việc')).toBeTruthy();
+  expect(screen.getByText('location')).toBeTruthy();
+  fireEvent.click(screen.getByText('Lưu công việc'));
+  expect(s.go).toHaveBeenCalledWith('task-detail', { taskId: 'created-task' });
   expect(screen.queryByText(/Thiết lập cơ sở/)).toBeNull();
 });
 it('separates emergencies and contract monitoring using the existing APIs', () => {

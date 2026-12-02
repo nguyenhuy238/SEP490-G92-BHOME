@@ -30,7 +30,8 @@ public sealed record TenantRefundPetitionView(Guid Id,
     DateTimeOffset? DecidedAt, string? DecisionReason, DateTimeOffset? ExecutedAt, string? ExternalReference,
     bool HasEvidence, int Version, string? TenantLabel = null, RefundUploadView? ExecutionIntent = null,
     Guid? MoveOutProposalId = null, string? RecipientBankName = null,
-    string? RecipientAccountNumber = null, string? RecipientAccountHolder = null);
+    string? RecipientAccountNumber = null, string? RecipientAccountHolder = null,
+    Guid? ClassifiedRefundId = null, string? ClassifiedRefundStatus = null);
 
 public sealed class TenantRefundPetitionState
 {
@@ -63,6 +64,8 @@ public sealed class TenantRefundPetitionRecord
     public string? ExternalReference { get; set; }
     public string? EvidenceKey { get; set; }
     public string HistoryJson { get; set; } = "[]";
+    public Guid? ClassifiedRefundId { get; set; }
+    public string? ClassifiedRefundStatus { get; set; }
     [System.ComponentModel.DataAnnotations.Schema.NotMapped]
     public TenantRefundPetitionState State { get; set; } = new();
 }
@@ -105,6 +108,10 @@ public sealed class TenantRefundPetitionService(
     }
     private static string Fingerprint(object data) =>
         CommandFingerprint.ForInput(data);
+    private static bool ValidRecipient(string? bank, string? account, string? holder) =>
+        !string.IsNullOrWhiteSpace(bank) && bank.Length <= 150 && !bank.Any(char.IsControl) &&
+        !string.IsNullOrWhiteSpace(holder) && holder.Length <= 150 && !holder.Any(char.IsControl) &&
+        !string.IsNullOrWhiteSpace(account) && account.Length <= 34 && account.All(char.IsAsciiDigit);
     private static void Page(int page, int size)
     {
         if (page < 1 || size is < 1 or > 100 || (long)(page - 1) * size > int.MaxValue)
@@ -119,7 +126,8 @@ public sealed class TenantRefundPetitionService(
                 ? new(intent.Key, intent.ContentType, intent.Length, intent.Sha256, intent.ExecutedAt,
                     intent.ExternalReference, intent.Reason) : null,
             row.State.MoveOutProposalId, row.State.RecipientBankName,
-            row.State.RecipientAccountNumber, row.State.RecipientAccountHolder);
+            row.State.RecipientAccountNumber, row.State.RecipientAccountHolder,
+            row.ClassifiedRefundId, row.ClassifiedRefundStatus);
     /// <summary>Validated move-out petitions are requests only; the classified deposit refund
     /// ledger is the sole authority allowed to execute money. Never trust prefilled form values.</summary>
     public static void ValidateMoveOutRefund(MoveOutChargeProposalPreview preview, Guid contractId,
@@ -183,12 +191,7 @@ public sealed class TenantRefundPetitionService(
             }
             // Keep historical idempotent replays valid, but require complete
             // transfer instructions for every new petition. Do not execute a transfer here.
-            if (string.IsNullOrWhiteSpace(x.RecipientBankName) || x.RecipientBankName.Length > 150 ||
-                x.RecipientBankName.Any(char.IsControl) ||
-                string.IsNullOrWhiteSpace(x.RecipientAccountHolder) || x.RecipientAccountHolder.Length > 150 ||
-                x.RecipientAccountHolder.Any(char.IsControl) ||
-                string.IsNullOrWhiteSpace(x.RecipientAccountNumber) || x.RecipientAccountNumber.Length > 34 ||
-                !x.RecipientAccountNumber.All(char.IsAsciiDigit))
+            if (!ValidRecipient(x.RecipientBankName, x.RecipientAccountNumber, x.RecipientAccountHolder))
                 throw new FinanceException(400, "invalid_refund_recipient_account");
             var resident = await repository.ResidentIdAsync(actor, token)
                 ?? throw new FinanceException(409, "tenant_resident_required");
@@ -249,6 +252,11 @@ public sealed class TenantRefundPetitionService(
                 throw new FinanceException(409, "refund_changed");
             if (x.Approve && row.State.MoveOutProposalId is { } proposalId)
             {
+                // Legacy pending petitions must not enter an approved state from which
+                // the classified refund cannot reserve a valid beneficiary account.
+                if (!ValidRecipient(row.State.RecipientBankName, row.State.RecipientAccountNumber,
+                    row.State.RecipientAccountHolder))
+                    throw new FinanceException(409, "invalid_refund_recipient_account");
                 if (settlements is null || row.State.SourceContractId is not { } contractId)
                     throw new FinanceException(503, "move_out_refund_validation_unavailable");
                 ValidateMoveOutRefund(await settlements.GetProposalAsync(contractId, token),

@@ -127,6 +127,12 @@ const blockers: Record<string, string> = {
   deposit_offset_reconciliation_required:
     'Cần đối chiếu phân bổ cọc với từng quyết định cấn trừ đã duyệt.',
   settlement_receivable_outstanding: 'Còn khoản phải thu chuyển ra chưa thanh toán hết.',
+  move_out_proposal_confirmation_required:
+    'Chờ khách thuê đồng ý với đề xuất quyết toán trả phòng hiện tại.',
+  move_out_refund_petition_approval_required:
+    'Chờ Owner duyệt đơn hoàn cọc của khách thuê theo đề xuất hiện tại.',
+  move_out_refund_proposal_changed:
+    'Đề xuất hoặc số tiền đủ điều kiện hoàn đã thay đổi. Tải lại để đối chiếu.',
   owner_termination_approval_required: 'Chờ Owner duyệt yêu cầu trả phòng.',
   owner_confirmed_inspection_required: 'Chờ Owner xác nhận biên bản kiểm tra.',
   final_charges_and_damage_policy_pending:
@@ -164,7 +170,11 @@ export function settlementBlocker(value: string) {
   if (value.startsWith('unbilled_final_usage_pending:'))
     return 'Chỉ số chốt chưa được bao phủ bởi hóa đơn đã phát hành.';
   if (value.startsWith('final_invoice_coverage_required:'))
-    return 'Thiếu hóa đơn đã phát hành cho kỳ ' + value.split(':')[1];
+    return (
+      'Chưa đủ phạm vi tính tiền thuê và các khoản phí của kỳ ' +
+      value.split(':')[1] +
+      ' theo hóa đơn đã phát hành hoặc quyết toán cuối kỳ.'
+    );
   return (
     blockers[value] ??
     'Còn điều kiện cần đối chiếu. Tải lại dữ liệu hoặc liên hệ người quản lý để kiểm tra.'

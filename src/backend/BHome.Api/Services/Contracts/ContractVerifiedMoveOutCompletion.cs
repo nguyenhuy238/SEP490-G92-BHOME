@@ -29,7 +29,15 @@ public sealed partial class ContractService
     // mandatory. This path never executes for ordinary invoices or deposits.
     // No HTTP user identity is present on a webhook, so the authorizing Owner is
     // taken from that verified proposal, and the system action is audited.
-    public async Task<bool> TryCompleteAfterVerifiedSettlementAsync(Guid contractId, Guid receivableId,
+    public Task<bool> TryCompleteAfterVerifiedSettlementAsync(Guid contractId, Guid receivableId,
+        CancellationToken token) => TryCompleteAcceptedProposalAsync(contractId, receivableId, token);
+
+    // Invoked only after a committed zero-balance acceptance or verified
+    // classified refund. The ledger must independently prove resolution.
+    public Task<bool> TryCompleteAfterVerifiedDepositSettlementAsync(Guid contractId, CancellationToken token) =>
+        TryCompleteAcceptedProposalAsync(contractId, null, token);
+
+    private async Task<bool> TryCompleteAcceptedProposalAsync(Guid contractId, Guid? receivableId,
         CancellationToken token)
     {
         if (settlementRecords is null || contractId == Guid.Empty || receivableId == Guid.Empty)
@@ -49,14 +57,14 @@ public sealed partial class ContractService
                 return true;
             if (contract is null || contract.Status != ContractStatus.Active ||
                 contract.Kind is not (ContractKind.Main or ContractKind.Renewal) ||
-                move?.Status != MoveOutStatus.Inspected || move.InspectedAt is null ||
+                move?.Status is not (MoveOutStatus.Inspected or MoveOutStatus.PendingSettlement or MoveOutStatus.Settled) || move.InspectedAt is null ||
                 move.ApprovedAt is null || move.ElectricityReadingId is null || move.WaterReadingId is null)
                 return false;
 
             var source = await settlementRecords.ProposalSourceAsync(contractId, token);
             var proposal = await settlementRecords.LatestProposalAsync(contractId, token);
             if (proposal is null || proposal.ContractId != contractId ||
-                proposal.OwnerUserId != contract.OwnerSignerId || !source.StaffInspectionReady ||
+                proposal.OwnerUserId != contract.OwnerSignerId ||
                 source.Context.HasLegacyDeductions || source.Context.View.AvailableDeposit != 0 ||
                 source.Context.View.Receivables.Any(r => r.Outstanding != 0) ||
                 source.Context.View.Invoices?.Any(i => i.Outstanding != 0) == true)
@@ -64,14 +72,15 @@ public sealed partial class ContractService
 
             var feedback = await settlementRecords.ProposalFeedbackAsync(contractId, proposal.Id, token);
             var settlement = feedback?.Settlement;
-            var pinnedPhysical = string.IsNullOrWhiteSpace(proposal.PhysicalReference)
-                ? feedback?.VerifiedPhysicalReference : proposal.PhysicalReference;
-            if (feedback?.Confirmed != true || feedback.ContractId != contractId ||
-                !proposal.RecipientUserIds.Contains(feedback.TenantUserId) ||
-                settlement is null || !MoveOutProposalSettlementRules.IsQuotedPayable(settlement, receivableId) ||
-                source.Context.View.Receivables.All(row => row.Charge.Id != receivableId) ||
-                string.IsNullOrWhiteSpace(pinnedPhysical) || pinnedPhysical != source.PhysicalReference)
+            if (!MoveOutProposalSettlementRules.MatchesApprovedLedger(proposal, feedback, source) || settlement is null ||
+                (receivableId is { } paidId ? !MoveOutProposalSettlementRules.IsQuotedPayable(settlement, paidId) :
+                    settlement.Status is not ("Settled" or "RefundEligible")))
                 return false;
+
+            var summary = ledger is IContractSettlementDetails details ? await details.SummaryAsync(contractId, token) : null;
+            if (summary?.AcceptedMoveOutProposalId != proposal.Id || !summary.Resolved ||
+                await ledger.ReadAsync(contractId, move.ElectricityReadingId.Value, move.WaterReadingId.Value, token) is not
+                    { AllObligationsResolved: true, DepositResolved: true, TransfersVerified: true }) return false;
 
             var inspection = (await repository.FinalInspectionsAsync(contractId, token)).FirstOrDefault();
             if (inspection is null || inspection.Id != proposal.InspectionId ||
@@ -106,21 +115,21 @@ public sealed partial class ContractService
             var targetRoomStatus = otherActive ? RoomStatus.Occupied :
                 contract.Room.Status == RoomStatus.Occupied ? RoomStatus.Available : contract.Room.Status;
             ChangeRoomStatus(contract, targetRoomStatus, RoomTransitionSource.ContractTermination,
-                otherActive, proposal.OwnerUserId, "AutomaticMoveOutAfterVerifiedSePaySettlement");
+                otherActive, proposal.OwnerUserId, receivableId.HasValue ? "AutomaticMoveOutAfterVerifiedSePaySettlement" : "AutomaticMoveOutAfterVerifiedDepositSettlement");
             contract.Status = ContractStatus.Terminated;
             contract.ActualEndDate = observed.Date;
             move.Status = MoveOutStatus.Completed;
             move.PendingReason = "";
-            move.SettlementDecision = "OwnerApprovedTenantAcceptedSePayVerified";
+            move.SettlementDecision = receivableId.HasValue ? "OwnerApprovedTenantAcceptedSePayVerified" : "OwnerApprovedTenantAcceptedDepositSettlementVerified";
             move.SettlementApprovedByUserId = proposal.OwnerUserId;
             move.SettlementApprovedAt = clock.GetUtcNow();
-            move.SettlementLedgerReference = source.Context.View.Reference;
+            move.SettlementLedgerReference = summary.Reference;
             move.Version++;
             MoveOutEvent(move, "Completed", authorizedOwner: proposal.OwnerUserId);
             foreach (var resident in contract.Residents) resident.ResidenceTo = observed.Date;
             await repository.CloseResidenceAsync(contract, observed.Date, proposal.OwnerUserId,
                 clock.GetUtcNow(), token);
-            repository.AuditAnonymous("ContractMoveOutAutoCompletedAfterVerifiedPayment", contractId,
+            repository.AuditAnonymous(receivableId.HasValue ? "ContractMoveOutAutoCompletedAfterVerifiedPayment" : "ContractMoveOutAutoCompletedAfterVerifiedDepositSettlement", contractId,
                 clock.GetUtcNow());
             return true;
         }, token);

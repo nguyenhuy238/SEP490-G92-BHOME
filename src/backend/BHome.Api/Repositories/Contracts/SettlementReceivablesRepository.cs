@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using BHome.Application.Contracts;
+using BHome.Application.PaymentsDebt;
 using BHome.Domain.Billing;
 using BHome.Domain.PaymentsDebt;
 using BHome.Domain.TenantContracts;
@@ -33,7 +34,7 @@ internal static class SettlementChargeRecords
 }
 
 internal sealed partial class SettlementReceivablesRepository(BHomePersistenceContext db, IContractRepository contracts,
-    IContractDepositPosition deposits, TimeProvider clock) : ISettlementReceivablesRepository
+    IContractDepositPosition deposits, TimeProvider clock, IMainInitialPaymentLedger? initialPayments = null) : ISettlementReceivablesRepository
 {
     public async Task<T> TransactionAsync<T>(Guid id, Func<Task<T>> work, CancellationToken token)
     {
@@ -111,10 +112,16 @@ internal sealed partial class SettlementReceivablesRepository(BHomePersistenceCo
             if (paid < 0 || paid > c.Amount) throw ContractException.Conflict("settlement_ledger_integrity_failed");
             return new SettlementReceivableBalance(c, paid, c.Amount - paid, paid == c.Amount ? "Paid" : paid == 0 ? "Unpaid" : "PartiallyPaid");
         }).ToArray();
-        var position = await deposits.ReadAsync([chain[^1].Id], token) ?? throw new ContractException(503, "deposit_position_unavailable");
+        // Use the same shared room deposit anchor as the authoritative
+        // settlement ledger. A continuing member must not spend or reserve
+        // another resident's still-shared deposit.
+        var (depositOwner, deferred) = await ContractSettlementLedger.ResolveDepositAsync(db, initialPayments, contract, chain[^1], token);
+        var depositRoot = depositOwner.Id;
+        var depositIds = deferred ? [] : chain.Select(c => c.Id).Append(depositRoot).Distinct().ToArray();
+        var position = await deposits.ReadAsync(depositIds, token) ?? throw new ContractException(503, "deposit_position_unavailable");
         var available = position.Received - position.Allocated - position.Refunded - position.Reserved;
-        var depositRoot = chain[^1].Id;
-        available -= (await NativeSettlementReads.CompensationsAsync(db, depositRoot, token)).Sum(c => c.Amount);
+        if (!deferred)
+            available -= (await NativeSettlementReads.CompensationsAsync(db, depositRoot, token)).Sum(c => c.Amount);
         if (available < 0) throw ContractException.Conflict("deposit_ledger_reconciliation_required");
         var incurred = observed?.Date ?? contract.ActualEndDate ?? contract.EndDate;
         var capturedAt = inspection?.InspectedAt ?? DateTimeOffset.MinValue;
@@ -156,6 +163,9 @@ internal sealed partial class SettlementReceivablesRepository(BHomePersistenceCo
             invoiceBalances,
             Legacy = legacy?.Id
         })));
+        if (depositRoot != chain[^1].Id || deferred)
+            reference = "CHARGE-" + Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+                new { reference, depositRoot, deferred })));
         var baselineAssets = (baseline?.Assets ?? []).ToDictionary(a => a.Id);
         var issueAssets = (observed?.Assets ?? []).Where(a =>
                 HandoverChecklist.NewDamageAgainstBaseline(a, baselineAssets.GetValueOrDefault(a.Id)))
@@ -175,7 +185,7 @@ internal sealed partial class SettlementReceivablesRepository(BHomePersistenceCo
         // ownership from the overall evidence pool.
         var verifiedEvidenceIds = (observed?.EvidenceHashes?.Keys ?? [])
             .Concat(observed?.EvidenceIds ?? []).Distinct().ToArray();
-        return new(new(id, contract.RoomId, reference, available, balances, offsets, contract.Room.RoomNumber, invoiceBalances, payers), chain[^1].Id,
+        return new(new(id, contract.RoomId, reference, available, balances, offsets, contract.Room.RoomNumber, invoiceBalances, payers), depositRoot,
             inspection?.Id ?? Guid.Empty, inspection?.Version ?? 0,
             contract.Kind is ContractKind.Main or ContractKind.Renewal && contract.Status is ContractStatus.Active or ContractStatus.Terminated && move?.ApprovedAt != null && inspection?.OwnerDecision == "Confirmed",
             inspection?.NoAdditionalCharges ?? true, issueAssets.Keys.ToArray(), verifiedEvidenceIds, recipients,

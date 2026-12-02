@@ -11,6 +11,8 @@ import { StaffWorkflowTabs } from '../../components/StaffWorkflowTabs';
 import { ChoiceField } from '../../components/WorkflowControls';
 import { QueryState as SharedQueryState, Pagination } from '../../components/WorkspaceQueryState';
 import { OwnerDataState } from '../../components/OwnerMobileKit';
+import { OwnerWebNotice } from '../../components/OwnerWebNotice';
+import { formatContractMoney } from '../../../../../packages/client-core/src/contracts';
 import { OwnerStaffName } from '../owner/OwnerStaffName';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
 import { useSession } from '../../lib/SessionProvider';
@@ -28,6 +30,7 @@ import {
   type EmergencyAction,
   type IncidentExpense,
   type MaintenanceHistory,
+  type MaintenanceCompensation,
   type IncidentNotification,
   type TenantIncidentProgress,
 } from '../../services/incidents';
@@ -40,7 +43,12 @@ import {
   incidentDate,
   incidentMoney,
 } from './IncidentUi';
-import { IncidentActionPanel } from './IncidentActions';
+import {
+  IncidentActionPanel,
+  ProactiveMaintenanceForm,
+  OwnerFastRepairPolicy,
+  emergencyCostLabel,
+} from './IncidentActions';
 import { colors as c } from '../../theme/theme';
 import { staffUi } from '../../theme/staffLayout';
 
@@ -770,22 +778,17 @@ function IncidentDetail({
                       {emergency.data?.length === 0 && (
                         <Text>Chưa có hành động hoặc chi phí khẩn cấp riêng được trả về.</Text>
                       )}
-                      {emergency.data?.map((entry) => (
+                      {emergency.data?.map((entry, index) => (
                         <Box key={entry.id}>
-                          <Info
-                            label="Chi phí đề nghị"
-                            value={
-                              entry.requestedCost === null
-                                ? null
-                                : incidentMoney(entry.requestedCost)
-                            }
-                          />
+                          <Text>{emergencyCostLabel(entry, index, history.data?.items ?? [])}</Text>
                           <Text>
-                            {entry.costApproved === null
-                              ? 'Chưa có quyết định chi phí được phép xem'
-                              : entry.costApproved
-                                ? 'Đã duyệt chi phí'
-                                : 'Đã từ chối chi phí'}
+                            {entry.requestedCost == null
+                              ? 'Không có khoản cần duyệt'
+                              : entry.costApproved === null
+                                ? 'Chờ quyết định chi phí'
+                                : entry.costApproved
+                                  ? 'Đã duyệt chi phí'
+                                  : 'Đã từ chối chi phí'}
                           </Text>
                         </Box>
                       ))}
@@ -820,6 +823,31 @@ function IncidentDetail({
               report={query.data}
               role={role!}
               emergencyActions={emergency.data ?? []}
+              emergencyHistory={history.data?.items ?? []}
+              ownerContext={
+                role === 'Owner'
+                  ? {
+                      noOpenWork:
+                        !!work.data &&
+                        !work.fetching &&
+                        !work.error &&
+                        !query.data.openWorkOrderStatus &&
+                        work.data.totalCount <= work.data.items.length &&
+                        !work.data.items.some(
+                          (order) => !['Verified', 'Cancelled'].includes(order.status),
+                        ),
+                      hasWork: (work.data?.totalCount ?? 0) > 0,
+                      hasVerifiedWork: !!work.data?.items.some(
+                        (order) => order.status === 'Verified',
+                      ),
+                      emergencyLoaded:
+                        query.data.severity !== 'Emergency' ||
+                        (!!emergency.data && !emergency.fetching && !emergency.error),
+                      evidenceLoaded: !!evidence.data && !evidence.fetching && !evidence.error,
+                      fetching: query.fetching || !!query.error,
+                    }
+                  : undefined
+              }
             />
           )}
           {role !== 'Staff' && role !== 'Tenant' && (
@@ -939,6 +967,7 @@ export function MaintenanceListScreen({
 } = {}) {
   const { role, preview, go, staffLocationId } = useWorkspace();
   const { session } = useSession();
+  const [creating, setCreating] = useState(false);
   const [localPage, setLocalPage] = useState(1),
     [localStatus, setLocalStatus] = useState('');
   const controlled = embedded && role === 'Staff' ? queueState : undefined;
@@ -970,6 +999,13 @@ export function MaintenanceListScreen({
       )}
       {active && (
         <>
+          {role === 'Owner' &&
+            (creating ? (
+              <ProactiveMaintenanceForm close={() => setCreating(false)} />
+            ) : (
+              <Action onPress={() => setCreating(true)}>Tạo bảo trì chủ động</Action>
+            ))}
+          {role === 'Owner' && <OwnerFastRepairPolicy />}
           <ChoiceField
             label={embedded ? 'Trạng thái sửa chữa / bảo trì' : 'Trạng thái lệnh sửa chữa'}
             value={status}
@@ -1064,6 +1100,89 @@ function WorkFact({ label, value }: { label: string; value: string | number | nu
         {value}
       </Text>
     </View>
+  );
+}
+
+const compensationStatuses: Record<string, string> = {
+  InvoiceIssued: 'Đã phát hành hóa đơn riêng',
+  PaymentRecorded: 'Đã ghi nhận thanh toán, xem số dư hóa đơn',
+  DepositPending: 'Chờ khấu trừ khi quyết toán trả phòng',
+  Deducted: 'Đã khấu trừ khi quyết toán',
+  Cancelled: 'Đã hủy quyết định',
+};
+function CompensationFacts({ row }: { row: MaintenanceCompensation }) {
+  return (
+    <>
+      <Text>{compensationStatuses[row.status] ?? row.status}</Text>
+      <Info label="Mức bồi thường" value={formatContractMoney(row.amount)} />
+      <Info label="Chi phí sửa chữa thực tế" value={formatContractMoney(row.actualRepairCost)} />
+      <Info
+        label="Phương thức thu"
+        value={row.collectionMethod === 'Invoice' ? 'Hóa đơn riêng' : 'Khấu trừ cọc khi trả phòng'}
+      />
+      <Info label="Lý do" value={row.reason} />
+      <Info label="Quyết định lúc" value={incidentDate(row.decidedAt)} />
+      <Info label="Phiên bản" value={row.version} />
+    </>
+  );
+}
+export function OwnerCompensationSummary({ work }: { work: WorkOrder }) {
+  const { role, preview } = useWorkspace();
+  const { session } = useSession();
+  const eligible =
+    role === 'Owner' &&
+    !preview &&
+    !!session?.roles.includes('Owner') &&
+    work.status === 'Verified' &&
+    !!work.roomId &&
+    (work.actualCost ?? 0) > 0;
+  const path = workOrderRoot + '/' + work.id + '/compensation';
+  const current = useIncidentQuery<MaintenanceCompensation | null>(eligible ? path : null);
+  const [showHistory, setShowHistory] = useState(false);
+  const row = current.data?.workOrderId === work.id ? current.data : null;
+  const history = useIncidentQuery<MaintenanceCompensation[]>(
+    eligible && showHistory && row ? path + '/history' : null,
+  );
+  if (!eligible) return null;
+  return (
+    <>
+      <Box>
+        <Heading title="Bồi thường thiệt hại phòng" />
+        <QueryState {...current} />
+        {!current.loading &&
+          !current.error &&
+          (row ? (
+            <>
+              <CompensationFacts row={row} />
+              <Action secondary onPress={() => setShowHistory(!showHistory)}>
+                {showHistory
+                  ? 'Ẩn lịch sử quyết định bồi thường'
+                  : 'Xem lịch sử quyết định bồi thường'}
+              </Action>
+              {showHistory && (
+                <>
+                  <QueryState {...history} />
+                  {history.data
+                    ?.filter((entry) => entry.workOrderId === work.id)
+                    .map((entry) => (
+                      <Box key={entry.version}>
+                        <CompensationFacts row={entry} />
+                      </Box>
+                    ))}
+                  {history.data?.length === 0 && <Text>Chưa có lịch sử quyết định.</Text>}
+                </>
+              )}
+            </>
+          ) : current.data ? (
+            <Text accessibilityRole="alert">
+              Dữ liệu bồi thường không khớp lệnh sửa chữa. Hãy tải lại.
+            </Text>
+          ) : (
+            <Text>Chưa lập quyết định bồi thường.</Text>
+          ))}
+      </Box>
+      <OwnerWebNotice task="Lập quyết định bồi thường, phát hành hóa đơn, khấu trừ cọc hoặc hủy quyết định chờ thu" />
+    </>
   );
 }
 
@@ -1390,7 +1509,12 @@ function WorkDetail({
                   >
                     Xem sự cố gốc
                   </Action>
-                  {role !== 'Staff' &&
+                  {role === 'Owner' &&
+                    !query.fetching &&
+                    !query.error &&
+                    !incident.fetching &&
+                    !incident.error &&
+                    incident.data.id === work.incidentId &&
                     ['Submitted', 'InProgress'].includes(incident.data.status) && (
                       <IncidentActionPanel
                         key={`${work.version}:${incident.data.version}`}
@@ -1448,8 +1572,11 @@ function WorkDetail({
               </Action>
             </Box>
           )}
-          {role !== 'Staff' && !work.incidentId && (
+          {role === 'Owner' && !query.fetching && !query.error && !work.incidentId && (
             <IncidentActionPanel key={work.version} work={work} role={role!} />
+          )}
+          {role === 'Owner' && !query.error && (
+            <OwnerCompensationSummary key={work.id} work={work} />
           )}
           {(role !== 'Staff' || staffTab === 'progress') && (
             <>

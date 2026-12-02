@@ -19,6 +19,9 @@ public sealed record DepositRefundInput(RefundInput Refund, string ExpectedFinan
     bool BeneficiaryVerified, bool NoDeductionsConfirmed, Guid? ExpectedDeductionPlanId = null, bool DeductionsConfirmed = false);
 public sealed record RefundExecution(int ExpectedVersion, DateTimeOffset ExecutedAt, string ExternalReference, string Reason, bool HumanConfirmed);
 public sealed record RefundPerson(Guid Id, string Label);
+public sealed record MoveOutRefundPetitionBinding(Guid Id, Guid ProposalId, int Version, Guid BeneficiaryResidentId,
+    string RecipientBankName, string RecipientAccountNumber, string RecipientAccountHolder,
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal Amount);
 public sealed record RefundExternalBeneficiary(Guid AttestationId, string Label);
 public sealed record RefundEvent(string Action, Guid Actor, DateTimeOffset At, string Reason, int Version,
     Guid Key, string Fingerprint);
@@ -64,6 +67,7 @@ public sealed class RefundState
     public bool NoDeductionsConfirmed { get; set; }
     public bool DeductionsConfirmed { get; set; }
     public Guid? DeductionPlanId { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public MoveOutRefundPetitionBinding? MoveOutPetition { get; set; }
     public bool IsDevelopmentDemo { get; set; }
 }
 public sealed record RefundView(Guid Id, Guid? SourcePaymentId, Guid? BeneficiaryResidentId, string BeneficiaryLabel,
@@ -71,7 +75,11 @@ public sealed record RefundView(Guid Id, Guid? SourcePaymentId, Guid? Beneficiar
     int Version, DateTimeOffset RequestedAt, string? DecisionReason, DateTimeOffset? DecidedAt,
     DateTimeOffset? ExecutedAt, string? ExternalReference, bool IsDevelopmentDemo,
     IReadOnlyList<RefundEvent> History, RefundUploadView? ExecutionIntent, Guid? SourceDepositContractId = null,
-    string BeneficiaryKind = "RESIDENT", Guid? ExternalPayerAttestationId = null);
+    string BeneficiaryKind = "RESIDENT", Guid? ExternalPayerAttestationId = null)
+{
+    [JsonIgnore] public Guid? VerifiedSettlementContractId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public MoveOutRefundPetitionBinding? MoveOutPetition { get; init; }
+}
 public sealed record RefundUploadView(Guid Key, string ContentType, long Length, string Sha256,
     DateTimeOffset ExecutedAt, string ExternalReference, string Reason);
 public sealed record RefundSource(Guid? SourcePaymentId,
@@ -86,12 +94,14 @@ public sealed record RefundSource(Guid? SourcePaymentId,
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal ApprovedDepositOffsets = 0,
     RefundExternalBeneficiary? ExternalBeneficiary = null,
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal MaintenanceDeductions = 0,
-    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal? EligibleReceiptRefundAmount = null);
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal? EligibleReceiptRefundAmount = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MoveOutRefundPetitionBinding? MoveOutPetition = null);
 public sealed record RefundSourceData(decimal Excess, bool IsDevelopmentDemo, IReadOnlyList<RefundPerson> Beneficiaries,
     IReadOnlyList<RefundRecord> Requests, Guid? DepositContractId = null, string? FinancialReference = null,
     IReadOnlyList<string>? Blockers = null, decimal? AvailableDeposit = null, decimal? VerifiedDeposit = null,
     DepositDeductionPlan? DepositDeductions = null, decimal ApprovedDepositOffsets = 0, string? DepositClassification = null,
-    Guid? ReceiptExcessDispositionId = null, RefundExternalBeneficiary? ExternalBeneficiary = null, decimal MaintenanceDeductions = 0);
+    Guid? ReceiptExcessDispositionId = null, RefundExternalBeneficiary? ExternalBeneficiary = null, decimal MaintenanceDeductions = 0,
+    MoveOutRefundPetitionBinding? MoveOutPetition = null);
 public interface IRefundRepository
 {
     Task<BHome.Application.PropertyManagement.PagedResult<TenantRefundView>> TenantListAsync(Guid tenant, int page, int pageSize, CancellationToken t);
@@ -130,7 +140,9 @@ public sealed class RefundService(IRefundRepository repository, IObjectStorage s
         row.BeneficiaryLabel, row.Amount, row.Reason, row.Status, row.Version, row.RequestedAt, row.DecisionReason,
         row.DecidedAt, row.ExecutedAt, row.ExternalReference, row.IsDevelopmentDemo, row.State.Events,
         row.State.Upload is { } u && row.Status != "COMPLETED" ? new(u.Key, u.ContentType, u.Length, u.Sha256, u.ExecutedAt, u.ExternalReference, u.Reason) : null, row.SourceDepositContractId,
-        row.BeneficiaryKind, row.ExternalPayerAttestationId);
+        row.BeneficiaryKind, row.ExternalPayerAttestationId)
+        { VerifiedSettlementContractId = row.Status == "COMPLETED" && row.State.Classification == "SecurityDepositRefundV1" ? row.State.SettlementContractId : null,
+            MoveOutPetition = row.State.MoveOutPetition };
     private static decimal Reserved(RefundSourceData source) => source.Requests.Where(r => r.Status is "REQUESTED" or "APPROVED" or "COMPLETED").Sum(r => r.Amount);
     public async Task<RefundSource> SourceAsync(Guid id, CancellationToken t)
         => await ReadSourceAsync(id, false, t);
@@ -153,7 +165,7 @@ public sealed class RefundService(IRefundRepository repository, IObjectStorage s
                 source.IsDevelopmentDemo, source.Beneficiaries, source.Requests.Select(View).ToArray(),
                 source.DepositContractId, source.FinancialReference, source.Blockers,
                 deposit ? source.VerifiedDeposit ?? source.Excess : null, source.DepositDeductions, source.ApprovedDepositOffsets, source.ExternalBeneficiary, source.MaintenanceDeductions,
-                eligible ? available : null);
+                eligible ? available : null, source.MoveOutPetition);
         }, t);
     }
     public Task<RefundView> CreateAsync(Guid sourceId, RefundInput input, Guid key, CancellationToken t)
@@ -217,6 +229,8 @@ public sealed class RefundService(IRefundRepository repository, IObjectStorage s
             if (person is null && external is null) throw new FinanceException(409, "refund_verified_payer_required");
             if (source.Requests.Count >= 100 || x.Amount > source.Excess - Reserved(source))
                 throw new FinanceException(409, "refund_amount_unavailable");
+            if (source.MoveOutPetition is { } petition && (x.Amount != petition.Amount || person?.Id != petition.BeneficiaryResidentId))
+                throw new FinanceException(409, "move_out_refund_proposal_changed");
             var now = Now;
             var row = new RefundRecord
             {
@@ -247,6 +261,7 @@ public sealed class RefundService(IRefundRepository repository, IObjectStorage s
                 NoDeductionsConfirmed = deposit.NoDeductionsConfirmed,
                 DeductionsConfirmed = deposit.DeductionsConfirmed,
                 DeductionPlanId = deposit.ExpectedDeductionPlanId,
+                MoveOutPetition = source.MoveOutPetition,
                 IsDevelopmentDemo = source.IsDevelopmentDemo
             };
             row.State.Events.Add(new("Requested", actor, now, x.Reason, row.Version, key, fingerprint));
@@ -283,6 +298,8 @@ public sealed class RefundService(IRefundRepository repository, IObjectStorage s
             await repository.DepositSourceAsync(row.State.SettlementContractId ?? throw new FinanceException(409, "refund_source_changed"), t);
         if (source.Blockers?.Count > 0 || source.DepositContractId != row.SourceDepositContractId ||
             (row.SourceDepositContractId is not null && source.FinancialReference != row.State.SourceReference) ||
+            row.State.MoveOutPetition != source.MoveOutPetition ||
+            (source.MoveOutPetition is { } petition && (row.Amount != petition.Amount || row.BeneficiaryResidentId != petition.BeneficiaryResidentId)) ||
             !(row.BeneficiaryKind == "RESIDENT" && row.ExternalPayerAttestationId is null && source.Beneficiaries.Any(p => p.Id == row.BeneficiaryResidentId) ||
               row.BeneficiaryKind == "EXTERNAL" && row.BeneficiaryResidentId is null && source.ExternalBeneficiary?.AttestationId == row.ExternalPayerAttestationId &&
               row.State.ExternalPayerAttestationId == row.ExternalPayerAttestationId) || Reserved(source) > source.Excess)

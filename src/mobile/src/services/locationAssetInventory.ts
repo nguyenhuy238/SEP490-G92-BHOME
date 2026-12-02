@@ -43,6 +43,18 @@ export interface LocationAssetInventory {
   canUpdateObservations?: boolean;
 }
 
+export interface LocationAssetInventoryReconcilePreview {
+  taskId: string;
+  version: number;
+  currentCount: number;
+  ownerConfirmedCount: number;
+  removedCount: number;
+  addedCount: number;
+  preservedChecks: number;
+  canApply: boolean;
+  blockedReason: string | null;
+}
+
 export function inventoryCanUpdateObservations(view: LocationAssetInventory | null | undefined) {
   return (
     !!view &&
@@ -100,6 +112,16 @@ export function locationAssetInventoryClient(api: MobileApi) {
   return {
     get: (taskId: string, signal?: AbortSignal) =>
       api.request<LocationAssetInventory>(path(taskId), { signal }),
+    reconcilePreview: (taskId: string, signal?: AbortSignal) =>
+      api.request<LocationAssetInventoryReconcilePreview>(`${path(taskId)}/reconcile-preview`, {
+        signal,
+      }),
+    reconcile: (taskId: string, version: number, key: string) =>
+      api.request<LocationAssetInventory>(`${path(taskId)}/reconcile`, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': guid(key) },
+        body: JSON.stringify({ version, confirmed: true }),
+      }),
     quickConfirm: (taskId: string, version: number, roomId: string | null, key: string) =>
       api.request<LocationAssetInventory>(`${path(taskId)}/quick-confirm`, {
         method: 'POST',

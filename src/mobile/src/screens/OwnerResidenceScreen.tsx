@@ -11,9 +11,10 @@ import {
   residenceKey,
   type ResidenceClient,
   type ResidencePage,
+  type ResidenceTask,
 } from '../../../../packages/client-core/src/residence';
 import { useResidenceRecord } from '../../../../packages/client-core/src/useResidenceRecord';
-import { displayContractDate } from '../../../../packages/client-core/src/contracts';
+import { dateOnly, displayContractDate } from '../../../../packages/client-core/src/contracts';
 import { formatInstant } from '../../../../packages/client-core/src/localization';
 import { useSession } from '../lib/SessionProvider';
 import { useWorkspace } from '../features/workspace/WorkspaceProvider';
@@ -29,7 +30,11 @@ const validId = (value: string | undefined) =>
   !/^0{8}-0{4}-0{4}-0{4}-0{12}$/.test(value);
 export function OwnerResidenceScreen() {
   const { api, session } = useSession();
-  const params = useLocalSearchParams<{ residentId?: string; contractId?: string }>();
+  const params = useLocalSearchParams<{
+    residentId?: string;
+    contractId?: string;
+    locationId?: string;
+  }>();
   const service = useMemo(
     () => (api ? residenceClient((path, init, type) => api.request(path, init, type)) : null),
     [api],
@@ -38,15 +43,17 @@ export function OwnerResidenceScreen() {
     return <Text>Chỉ Owner được xem và xác nhận hồ sơ này.</Text>;
   if (
     (params.residentId && !validId(params.residentId)) ||
-    (params.contractId && !validId(params.contractId))
+    (params.contractId && !validId(params.contractId)) ||
+    (params.locationId && !validId(params.locationId))
   )
     return <Text>Tham chiếu hồ sơ không hợp lệ.</Text>;
   return (
     <OwnerResidenceWorkspace
-      key={`${session.userId}:${params.contractId}:${params.residentId}`}
+      key={`${session.userId}:${params.contractId}:${params.residentId}:${params.locationId}`}
       service={service}
       contractId={params.contractId}
       residentId={params.residentId}
+      initialLocationId={params.locationId}
     />
   );
 }
@@ -55,15 +62,21 @@ function OwnerResidenceWorkspace({
   service,
   contractId,
   residentId,
+  initialLocationId = '',
 }: {
   service: ResidenceClient;
   contractId?: string;
   residentId?: string;
+  initialLocationId?: string;
 }) {
   const { go } = useWorkspace();
   const [page, setPage] = useState(1),
     [status, setStatus] = useState('Completed'),
     [selectedContract, setSelectedContract] = useState('');
+  const [locationId, setLocationId] = useState(initialLocationId);
+  const locations = useWorkspaceQuery<{ id: string; label: string }[]>(
+    residentId ? null : '/api/v1/capture/locations',
+  );
   // A notification identifies the Resident. Resolve compound tenancy IDs through
   // the existing Owner-scoped workspace metadata endpoint, without scanning pages.
   const resident = useWorkspaceQuery<{
@@ -75,7 +88,7 @@ function OwnerResidenceWorkspace({
   const list = useWorkspaceQuery<ResidencePage>(
     residentId
       ? null
-      : `/api/v1/residence-tasks?page=${page}&pageSize=20${status ? `&status=${status}` : ''}`,
+      : `/api/v1/residence-tasks?page=${page}&pageSize=20${status ? `&status=${status}` : ''}${locationId ? '&locationId=' + encodeURIComponent(locationId) : ''}`,
     { cache: ownerQueuePolicy },
   );
   return (
@@ -118,6 +131,23 @@ function OwnerResidenceWorkspace({
         </>
       ) : (
         <>
+          <ChoiceField
+            label="Cơ sở"
+            value={locationId}
+            options={[
+              { id: '', label: 'Tất cả cơ sở' },
+              ...(Array.isArray(locations.data) ? locations.data : []),
+            ]}
+            onChange={(value) => {
+              setLocationId(value);
+              setPage(1);
+            }}
+          />
+          {!!locations.error && (
+            <Action secondary onPress={locations.reload}>
+              Tải lại danh sách cơ sở
+            </Action>
+          )}
           <ChoiceField
             label="Trạng thái tạm trú"
             value={status}
@@ -262,11 +292,22 @@ function OwnerResidenceRecord({
               Tôi đã đối chiếu hồ sơ tải lại
             </Action>
           )}
+          {!!task.reference && (
+            <ResidenceSettings
+              key={task.reference}
+              task={task}
+              service={service}
+              disabled={record.busy || record.review || record.loading || !!record.error}
+              mutate={record.mutate}
+            />
+          )}
           {task.trackingActive && !task.accommodationConfirmed && (
             <AccommodationConfirmation
               task={task}
               service={service}
-              disabled={record.busy || record.review || record.loading}
+              disabled={
+                record.busy || record.review || record.loading || !!record.error || !task.reference
+              }
               mutate={record.mutate}
             />
           )}
@@ -331,6 +372,23 @@ function AccommodationConfirmation({
   ) => Promise<boolean>;
 }) {
   const [note, setNote] = useState('');
+  const [deadline, setDeadline] = useState('');
+  const [error, setError] = useState('');
+  const save = () => {
+    if (disabled || !note.trim() || note.trim().length > 1000 || !task.reference) return;
+    let date: string | null = null;
+    try {
+      if (deadline.trim()) date = dateOnly(deadline);
+    } catch (e) {
+      setError((e as Error).message);
+      return;
+    }
+    setError('');
+    void mutate(
+      () => service.confirmAccommodation(task, note, date),
+      'Đã ghi nhận xác nhận chỗ ở.',
+    );
+  };
   return (
     <Box>
       <Input
@@ -339,17 +397,99 @@ function AccommodationConfirmation({
         onChange={setNote}
         disabled={disabled}
       />
-      <Action
-        disabled={disabled || !note.trim() || note.length > 1000}
-        onPress={() =>
-          void mutate(
-            () => service.confirmAccommodation(task, note, null),
-            'Đã ghi nhận xác nhận chỗ ở.',
-          )
-        }
-      >
+      <Input
+        label="Hạn đăng ký nếu đã xác định (dd/MM/yyyy)"
+        value={deadline}
+        onChange={(value) => {
+          setDeadline(value);
+          setError('');
+        }}
+        disabled={disabled}
+      />
+      {!!error && <Text style={ui.red}>{error}</Text>}
+      <Action disabled={disabled || !note.trim() || note.length > 1000} onPress={save}>
         Ghi nhận xác nhận chỗ ở
       </Action>
+    </Box>
+  );
+}
+
+function ResidenceSettings({
+  task,
+  service,
+  disabled,
+  mutate,
+}: {
+  task: ResidenceTask;
+  service: ResidenceClient;
+  disabled: boolean;
+  mutate: (write: () => Promise<ResidenceTask>, message: string) => Promise<boolean>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [required, setRequired] = useState(task.registrationRequired !== false);
+  const [expires, setExpires] = useState(task.registrationExpiresOn ?? '');
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState('');
+  async function save() {
+    if (disabled || !task.reference || !reason.trim() || reason.trim().length > 1000) return;
+    let date: string | null = null;
+    try {
+      if (expires.trim()) {
+        date = dateOnly(expires);
+        if (date < (task.actualResidenceFrom ?? task.residenceFrom))
+          throw new Error('Ngày hết hạn không được trước ngày bắt đầu cư trú.');
+      }
+    } catch (e) {
+      setError((e as Error).message);
+      return;
+    }
+    setError('');
+    if (
+      await mutate(
+        () => service.configure(task, required, date, reason),
+        'Đã cập nhật theo dõi tạm trú.',
+      )
+    ) {
+      setReason('');
+      setOpen(false);
+    }
+  }
+  return (
+    <Box>
+      <Action secondary disabled={disabled} onPress={() => setOpen(!open)}>
+        Cập nhật diện đăng ký và thời hạn
+      </Action>
+      {open && (
+        <>
+          <Text>
+            Chỉ ghi nhận thông tin theo hồ sơ thực tế, không đăng ký trực tiếp với cơ quan nhà nước.
+          </Text>
+          <Checkbox.Item
+            mode="android"
+            label="Thành viên thuộc diện phải đăng ký"
+            status={required ? 'checked' : 'unchecked'}
+            disabled={disabled}
+            onPress={() => setRequired(!required)}
+          />
+          <Input
+            label="Ngày hết hạn tạm trú (dd/MM/yyyy)"
+            value={expires}
+            disabled={disabled}
+            onChange={(value) => {
+              setExpires(value);
+              setError('');
+            }}
+          />
+          <Input label="Lý do cập nhật" value={reason} disabled={disabled} onChange={setReason} />
+          {!!error && <Text style={ui.red}>{error}</Text>}
+          <Action
+            disabled={disabled || !reason.trim() || reason.trim().length > 1000}
+            onPress={() => void save()}
+          >
+            Lưu theo dõi
+          </Action>
+        </>
+      )}
     </Box>
   );
 }

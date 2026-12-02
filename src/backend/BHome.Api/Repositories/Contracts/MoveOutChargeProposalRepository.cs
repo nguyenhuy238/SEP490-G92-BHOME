@@ -101,6 +101,15 @@ internal sealed partial class SettlementReceivablesRepository
             inspection?.ObservedSnapshot
         };
         var physicalReference = "PHYSICAL-" + Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(physical)));
+        // Only normalize lifecycle advancement after inspection; all actual
+        // inspection fields and evidence snapshots remain part of the hash.
+        var acceptedInspectionReference = move?.Status is MoveOutStatus.PendingSettlement or MoveOutStatus.Settled or MoveOutStatus.Completed
+            ? "PHYSICAL-" + Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                physical.Id, physical.Version, physical.OwnerDecision, physical.NoAdditionalCharges,
+                Status = (MoveOutStatus?)MoveOutStatus.Inspected, physical.InspectedAt, physical.InspectedByUserId,
+                physical.OpeningHandoverVersion, physical.OpeningHandoverSnapshot, physical.BaselineSnapshot, physical.ObservedSnapshot
+            }))) : physicalReference;
         // Keep the historical proposal reference stable for offers already sent
         // before an automated settlement was introduced.
         var hash = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
@@ -120,7 +129,7 @@ internal sealed partial class SettlementReceivablesRepository
         }));
         return new(context, items.ToArray(), "PROPOSAL-" + Convert.ToHexString(hash),
             staffInspectionReady, openingPhotos is null ? null : openingHandover!.ContractId, physicalReference,
-            Forced: move?.PendingReason == "forced_move_out_inspected");
+            Forced: move?.PendingReason == "forced_move_out_inspected", AcceptedInspectionReference: acceptedInspectionReference);
     }
 
     private static string DescribeAsset(HandoverAsset asset) =>
