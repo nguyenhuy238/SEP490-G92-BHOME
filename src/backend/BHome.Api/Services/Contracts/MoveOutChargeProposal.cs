@@ -68,7 +68,8 @@ public sealed record MoveOutChargeProposalPreview(Guid ContractId, string Refere
 public sealed record MoveOutChargeProposalSource(SettlementChargeContext Context,
     MoveOutChargeProposalItem[] Items, string Reference, bool StaffInspectionReady,
     Guid? BaselineContractId = null, string PhysicalReference = "",
-    MoveOutAutomaticCharge[]? AutomaticCharges = null, bool Forced = false);
+    MoveOutAutomaticCharge[]? AutomaticCharges = null, bool Forced = false,
+    string AcceptedInspectionReference = "");
 
 public sealed partial class SettlementReceivablesService
 {
@@ -92,7 +93,8 @@ public sealed partial class SettlementReceivablesService
     {
         var pinned = string.IsNullOrWhiteSpace(proposal.PhysicalReference)
             ? feedback?.VerifiedPhysicalReference : proposal.PhysicalReference;
-        return !source.Forced && !string.IsNullOrWhiteSpace(pinned) && pinned == source.PhysicalReference;
+        return !source.Forced && !string.IsNullOrWhiteSpace(pinned) &&
+            (pinned == source.PhysicalReference || pinned == source.AcceptedInspectionReference);
     }
 
     public static MoveOutChargeProposalDisputedItem[] NormalizeDisputedItems(
@@ -169,7 +171,7 @@ public sealed partial class SettlementReceivablesService
         var feedback = await repository.ProposalFeedbackAsync(id, proposal.Id, token);
         if (feedback?.Confirmed != true || feedback.Settlement?.Status != "RefundEligible" ||
             feedback.Settlement.RefundAmount != expectedAmount ||
-            !MatchesAcceptedPhysical(proposal, feedback, source))
+            !MoveOutProposalSettlementRules.MatchesApprovedLedger(proposal, feedback, source))
             return false;
         var context = await repository.ContextAsync(id, token);
         return MoveOutProposalSettlementRules.MatchesCurrentRefundBalance(context, expectedAmount);

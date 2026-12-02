@@ -25,31 +25,38 @@ import { ChoiceField, Input } from '../../components/WorkflowControls';
 import { QueryState, Pagination } from '../../components/WorkspaceQueryState';
 import { useWorkspaceQuery } from '../workspace/useWorkspaceQuery';
 
-function useFinancialMutation(message: (error: unknown) => string, onChanged: () => void) {
+function useFinancialMutation(
+  message: (error: unknown) => string,
+  onChanged: () => void,
+  reviewToken = 'initial',
+) {
   const { session } = useSession();
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
-    [review, setReview] = useState(false);
+    [reviewAt, setReviewAt] = useState<string | null>(null),
+    [committed, setCommitted] = useState(false);
+  const review = reviewAt === reviewToken;
   const lock = useRef(false);
   const [keys] = useState(() => mutationKeys(randomUUID));
   async function run(scope: string, body: unknown, work: (key: string) => Promise<unknown>) {
-    if (lock.current || review || !session?.roles.includes('Owner')) return;
+    if (lock.current || review || committed || !session?.roles.includes('Owner')) return;
     lock.current = true;
     setBusy(true);
     setError('');
     try {
       await work(keys.get(scope, body));
       keys.confirmed(scope, body);
+      setCommitted(true);
       onChanged();
     } catch (e) {
       setError(message(e));
-      setReview(true);
+      setReviewAt(reviewToken);
     } finally {
       lock.current = false;
       setBusy(false);
     }
   }
-  return { busy, error, review, run };
+  return { busy, error, review, committed, run };
 }
 
 function Confirmation({
@@ -57,6 +64,7 @@ function Confirmation({
   detail,
   open,
   busy,
+  blocked = false,
   close,
   confirm,
 }: {
@@ -64,6 +72,7 @@ function Confirmation({
   detail: string;
   open: boolean;
   busy: boolean;
+  blocked?: boolean;
   close: () => void;
   confirm: () => void;
 }) {
@@ -83,7 +92,7 @@ function Confirmation({
           <Button disabled={busy} onPress={close}>
             Quay lại
           </Button>
-          <Button disabled={busy} onPress={confirm}>
+          <Button disabled={busy || blocked} onPress={confirm}>
             Xác nhận quyết định
           </Button>
         </Dialog.Actions>
@@ -95,17 +104,21 @@ function Confirmation({
 export function OwnerAdjustmentDecision({
   item,
   onChanged,
+  fresh = true,
+  reviewToken = 'initial',
 }: {
   item: Adjustment;
   onChanged: () => void;
+  fresh?: boolean;
+  reviewToken?: string;
 }) {
   const { api, session } = useSession();
   const service = useMemo(() => (api ? adjustmentClient(api.request.bind(api)) : null), [api]);
-  const mutation = useFinancialMutation(adjustmentError, onChanged);
+  const mutation = useFinancialMutation(adjustmentError, onChanged, reviewToken);
   const [amount, setAmount] = useState(item.proposedAmount ?? ''),
     [reason, setReason] = useState(''),
     [code, setCode] = useState(item.chargeCode ?? '');
-  const [checked, setChecked] = useState(false),
+  const [checkedAt, setCheckedAt] = useState<string | null>(null),
     [decision, setDecision] = useState<boolean | null>(null),
     [validation, setValidation] = useState('');
   if (
@@ -115,9 +128,35 @@ export function OwnerAdjustmentDecision({
     !item.currentInvoice
   )
     return null;
-  const blocked = mutation.busy || mutation.review;
+  const identity = JSON.stringify([
+    item.id,
+    item.version,
+    item.currentInvoice.version,
+    item.currentFinancialVersion,
+    reviewToken,
+  ]);
+  const checked = checkedAt === identity;
+  const snapshotValid =
+    item.version === 1 &&
+    item.currentInvoice.id === item.invoiceId &&
+    Number.isSafeInteger(item.currentInvoice.version) &&
+    item.currentInvoice.version >= 1 &&
+    Number.isSafeInteger(item.currentFinancialVersion) &&
+    item.currentFinancialVersion >= 0 &&
+    item.financials?.financialVersion === item.currentFinancialVersion &&
+    ['Draft', 'Final'].includes(item.currentInvoice.status);
+  const blocked =
+    !fresh || !snapshotValid || mutation.busy || mutation.review || mutation.committed;
+  const reasonValid = !!reason.trim() && reason.trim().length <= 2000;
+  const chargeValid =
+    (!item.chargeCode || item.chargeCode === code) &&
+    (code
+      ? item.currentInvoice.lines.some((line) => line.chargeCode === code)
+      : item.currentInvoice.status === 'Final');
+  const approvalValid = chargeValid && item.invoiceStatus === item.currentInvoice.status;
   function decide() {
-    if (!service || decision === null || !checked || blocked) return;
+    if (!service || decision === null || !checked || blocked || (decision && !approvalValid))
+      return;
     const approve = decision;
     try {
       if (!reason.trim() || reason.trim().length > 2000) throw new Error();
@@ -147,6 +186,15 @@ export function OwnerAdjustmentDecision({
           ? 'Sửa khoản phí trong bản nháp; không thay chỉ số hoặc biểu giá nguồn.'
           : 'Điều chỉnh được lưu riêng; giữ nguyên hóa đơn đã phát hành.'}
       </Text>
+      <Text>Tiền thừa phát sinh (nếu có) được máy chủ ghi nhận để đối soát trên Owner Web.</Text>
+      {!snapshotValid && (
+        <Text style={ui.red}>
+          Dữ liệu hóa đơn chưa đầy đủ hoặc không khớp yêu cầu. Hãy tải lại.
+        </Text>
+      )}
+      {!approvalValid && (
+        <Text style={ui.muted}>Khoản phí hoặc trạng thái hóa đơn chưa phù hợp để phê duyệt.</Text>
+      )}
       <ChoiceField
         label="Khoản phí xem xét"
         value={code}
@@ -160,7 +208,7 @@ export function OwnerAdjustmentDecision({
         ]}
         onChange={(value) => {
           setCode(value);
-          setChecked(false);
+          setCheckedAt(null);
         }}
       />
       <Input
@@ -169,7 +217,7 @@ export function OwnerAdjustmentDecision({
         disabled={blocked}
         onChange={(value) => {
           setAmount(value);
-          setChecked(false);
+          setCheckedAt(null);
         }}
       />
       <Input
@@ -178,7 +226,7 @@ export function OwnerAdjustmentDecision({
         disabled={blocked}
         onChange={(value) => {
           setReason(value);
-          setChecked(false);
+          setCheckedAt(null);
         }}
       />
       <Checkbox.Item
@@ -186,7 +234,7 @@ export function OwnerAdjustmentDecision({
         label="Tôi đã kiểm tra hóa đơn, số dư và bằng chứng"
         status={checked ? 'checked' : 'unchecked'}
         disabled={blocked}
-        onPress={() => setChecked((value) => !value)}
+        onPress={() => setCheckedAt(checked ? null : identity)}
       />
       {!!(validation || mutation.error) && (
         <Text accessibilityRole="alert" style={ui.red}>
@@ -197,20 +245,14 @@ export function OwnerAdjustmentDecision({
         <Text>Tải lại yêu cầu và kiểm tra trạng thái trước khi quyết định tiếp.</Text>
       )}
       <Action
-        disabled={
-          blocked ||
-          !checked ||
-          !reason.trim() ||
-          !amount ||
-          (item.currentInvoice.status === 'Draft' && !code)
-        }
+        disabled={blocked || !checked || !reasonValid || !amount || !approvalValid}
         onPress={() => setDecision(true)}
       >
         Phê duyệt
       </Action>
       <Action
         secondary
-        disabled={blocked || !checked || !reason.trim()}
+        disabled={blocked || !checked || !reasonValid}
         onPress={() => setDecision(false)}
       >
         Từ chối
@@ -220,6 +262,7 @@ export function OwnerAdjustmentDecision({
         detail={`${item.locationName} · Phòng ${item.roomNumber} · ${decision ? `Giá trị mới: ${amount} VND` : 'Giữ nguyên nghĩa vụ hiện tại'} · ${reason}`}
         open={decision !== null}
         busy={mutation.busy}
+        blocked={blocked || !checked || !reasonValid || (decision === true && !approvalValid)}
         close={() => setDecision(null)}
         confirm={decide}
       />
@@ -256,7 +299,7 @@ function PaymentDecisionForm({ item, onChanged }: { item: BankTransfer; onChange
   );
   const ready =
     !!invoice.data && invoice.data.paymentStatus === 'Unpaid' && !invoice.error && !invoice.loading;
-  const blocked = mutation.busy || mutation.review;
+  const blocked = mutation.busy || mutation.review || mutation.committed;
   function perform() {
     if (blocked || !checked || !decision) return;
     if (decision === 'allocate' && ready && invoiceId) {

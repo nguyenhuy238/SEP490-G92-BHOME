@@ -47,13 +47,19 @@ public sealed partial class ContractLifecycleApiTests
         }
         var property = Property(); var transition = Transition(); release.SetResult();
         await Task.WhenAll(property, transition);
-        await Success<ContractView>(transition.Result);
+        if (termination)
+        {
+            Assert.Equal(HttpStatusCode.Conflict, transition.Result.StatusCode);
+            Assert.Contains("move_out_settlement_not_resolved", await transition.Result.Content.ReadAsStringAsync());
+            Assert.Equal(HttpStatusCode.OK, property.Result.StatusCode);
+        }
+        else await Success<ContractView>(transition.Result);
         Assert.Contains(property.Result.StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Conflict });
         if (property.Result.StatusCode == HttpStatusCode.Conflict)
             Assert.Contains("stale_version", await property.Result.Content.ReadAsStringAsync());
         var after = (await w.Owner.Client.GetFromJsonAsync<RoomDto>($"/api/v1/rooms/{w.Room}"))!;
-        Assert.Equal(termination ? RoomStatus.Available : RoomStatus.Occupied, after.Status);
-        Assert.Equal(before.Version + (property.Result.IsSuccessStatusCode ? 2 : 1), after.Version);
+        Assert.Equal(RoomStatus.Occupied, after.Status);
+        Assert.Equal(before.Version + (property.Result.IsSuccessStatusCode ? 1 : 0) + (termination ? 0 : 1), after.Version);
         Assert.Equal(property.Result.IsSuccessStatusCode ? input.RoomNumber : before.RoomNumber, after.RoomNumber);
         var stale = await w.Owner.Client.PutAsJsonAsync($"/api/v1/rooms/{w.Room}", input);
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
@@ -62,10 +68,14 @@ public sealed partial class ContractLifecycleApiTests
         var actual = verify.ServiceProvider.GetFixturePersistence();
         var history = await actual.Set<PropertyChange>().Where(a => a.TargetId == w.Room).ToArrayAsync();
         var action = termination ? "ContractTermination" : "ContractActivation";
-        var change = Assert.Single(history, a => a.Action == action);
-        Assert.Equal(w.Owner.Id, change.ActorId); Assert.Contains(id.ToString(), change.After);
+        if (termination) Assert.DoesNotContain(history, a => a.Action == action);
+        else
+        {
+            var change = Assert.Single(history, a => a.Action == action);
+            Assert.Equal(w.Owner.Id, change.ActorId); Assert.Contains(id.ToString(), change.After);
+        }
         Assert.Equal(property.Result.IsSuccessStatusCode ? 1 : 0, history.Count(a => a.Action == "Updated"));
-        Assert.Equal(termination ? ContractStatus.Terminated : ContractStatus.Active,
+        Assert.Equal(ContractStatus.Active,
             (await actual.Set<Contract>().SingleAsync(c => c.Id == id)).Status);
     }
 

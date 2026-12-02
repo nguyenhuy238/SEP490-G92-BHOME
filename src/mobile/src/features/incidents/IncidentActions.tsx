@@ -5,10 +5,11 @@ import { Action, Box, Heading, ui } from '../../components/WorkspaceKit';
 import { ChoiceField, Input } from '../../components/WorkflowControls';
 import { QueryState, Pagination } from '../../components/WorkspaceQueryState';
 import { IncidentEvidencePicker } from '../../components/IncidentEvidencePicker';
-import { OwnerWebNotice } from '../../components/OwnerWebNotice';
 import { IncidentLookupDialog } from './IncidentLookupDialog';
 import { useSession } from '../../lib/SessionProvider';
-import { businessToday } from '../../../../../packages/client-core/src/contracts';
+import { useWorkspace } from '../workspace/WorkspaceProvider';
+import { useWorkspaceQuery } from '../workspace/useWorkspaceQuery';
+import { businessToday, vnd } from '../../../../../packages/client-core/src/contracts';
 import { useIncidentMutation, useIncidentQuery } from './useIncidentData';
 import {
   incidentClient,
@@ -21,7 +22,11 @@ import {
   type IncidentCommands,
   type WorkCommands,
   type EmergencyAction,
+  type IncidentActivity,
   type ReportingAsset,
+  type ProactiveMaintenanceInput,
+  type FastRepairPolicy,
+  type IncidentPage,
 } from '../../services/incidents';
 
 const names: Record<string, string> = {
@@ -35,6 +40,7 @@ const names: Record<string, string> = {
   acknowledge: 'Tiếp nhận khẩn cấp',
   'emergency-actions': 'Ghi hành động khẩn cấp',
   'emergency-response/submit': 'Gửi kết quả ứng phó khẩn cấp',
+  'emergency-response/decision': 'Quyết định kết quả ứng phó',
   reassign: 'Đổi nhân viên',
   proposal: 'Gửi phương án sửa chữa',
   'plan-decision': 'Quyết định phương án',
@@ -80,6 +86,61 @@ export function incidentActions(report: Incident, role: string): string[] {
     ? ['cancel', 'report-photo']
     : [];
 }
+export function ownerReportActions(
+  report: Incident,
+  noOpenWork: boolean,
+  emergencyLoaded: boolean,
+  costsPending: boolean,
+  evidenceLoaded: boolean,
+  staffAvailable: boolean,
+  hasWork: boolean,
+  hasVerifiedWork = false,
+): string[] {
+  if (!['Submitted', 'InProgress'].includes(report.status)) return [];
+  const managed = report.severity === 'Emergency' && !!report.emergencyResponseStatus;
+  const repairAuthorized =
+    report.emergencyResponseStatus === 'Contained' &&
+    report.emergencyResponseDecision === 'ConfirmAndRepair';
+  const actions: string[] = [];
+  if (report.severity === 'Emergency' && evidenceLoaded) actions.push('emergency-actions');
+  if (emergencyLoaded && costsPending) actions.push('cost-decision');
+  if (
+    noOpenWork &&
+    emergencyLoaded &&
+    report.emergencyResponseStatus === 'PendingOwnerConfirmation'
+  )
+    actions.push('emergency-response/decision');
+  if (noOpenWork && (!managed || repairAuthorized)) {
+    if (staffAvailable) actions.push('work-orders');
+    if (!managed && evidenceLoaded && emergencyLoaded && !costsPending)
+      actions.push('direct-completion');
+  }
+  if (noOpenWork && emergencyLoaded && !costsPending) {
+    if (
+      report.status === 'Submitted' &&
+      (!managed || report.emergencyResponseStatus === 'AwaitingAcknowledgement')
+    ) {
+      if (!hasVerifiedWork) actions.push('reject', 'duplicate');
+      actions.push('cancel');
+      if (!managed && !hasVerifiedWork) actions.push('resolve');
+    }
+    if (managed && repairAuthorized && report.emergencySafetyStatus === 'Safe' && hasWork)
+      actions.push('resolve');
+  }
+  return actions;
+}
+export function emergencyCostLabel(
+  entry: EmergencyAction,
+  index: number,
+  history: IncidentActivity[],
+) {
+  const activity = history.find((item) => item.id === entry.activityId);
+  const amount =
+    entry.requestedCost == null
+      ? 'Không yêu cầu chi phí'
+      : entry.requestedCost.toLocaleString('vi-VN') + ' đ';
+  return `Khoản ${index + 1} · ${amount}${activity?.note ? ' · ' + activity.note : ''}`;
+}
 function integer(value: string, label: string, required = true): number | null {
   if (!value.trim() && !required) return null;
   if (!/^\d+$/.test(value.trim()) || !Number.isSafeInteger(Number(value)))
@@ -111,29 +172,477 @@ interface Assignment {
   startDate: string;
   endDate: string;
 }
+interface EligibleStaff {
+  userId: string;
+  fullName: string;
+  email: string;
+  isActive: boolean;
+  employment: { status: string; startDate: string; endDate: string | null } | null;
+}
+
+export function OwnerFastRepairPolicy() {
+  const { role, preview } = useWorkspace();
+  const { session } = useSession();
+  const [open, setOpen] = useState(false);
+  const owner = role === 'Owner' && !preview && !!session?.roles.includes('Owner');
+  const policy = useWorkspaceQuery<FastRepairPolicy>(
+    owner && open ? '/api/v1/work-orders/fast-repair-policy' : null,
+  );
+  if (!owner) return null;
+  return (
+    <>
+      <Action secondary onPress={() => setOpen(true)}>
+        Chính sách sửa nhanh
+      </Action>
+      {open && (
+        <Box>
+          <Heading title="Chính sách sửa nhanh toàn hệ thống" />
+          <Text>
+            Chỉ áp dụng công việc 0 VND, không sử dụng vật tư; Owner vẫn nghiệm thu kết quả.
+          </Text>
+          <QueryState {...policy} />
+          {policy.data && !policy.error && (
+            <FastRepairPolicyForm
+              key={policy.data.version}
+              policy={policy.data}
+              reload={policy.reload}
+              close={() => setOpen(false)}
+            />
+          )}
+          {!policy.data && (
+            <Action secondary onPress={() => setOpen(false)}>
+              Đóng chính sách
+            </Action>
+          )}
+        </Box>
+      )}
+    </>
+  );
+}
+function FastRepairPolicyForm({
+  policy,
+  reload,
+  close,
+}: {
+  policy: FastRepairPolicy;
+  reload: () => void;
+  close: () => void;
+}) {
+  const { api, session } = useSession();
+  const { role, preview } = useWorkspace();
+  const [categories, setCategories] = useState(policy.activeCategories.join('\n'));
+  const [confirmed, setConfirmed] = useState(false);
+  const [validation, setValidation] = useState('');
+  const mutation = useIncidentMutation({ successMessage: 'Đã lưu chính sách sửa nhanh.' });
+  const values = categories
+    .split('\n')
+    .map((value) => value.trim())
+    .filter(Boolean);
+  const valid = values.length <= 50 && values.every((value) => value.length <= 100);
+  const changed = JSON.stringify(values) !== JSON.stringify(policy.activeCategories);
+  async function save() {
+    if (
+      !api ||
+      role !== 'Owner' ||
+      preview ||
+      !session?.roles.includes('Owner') ||
+      !confirmed ||
+      !changed ||
+      mutation.busy
+    )
+      return;
+    if (!valid) {
+      setValidation('Tối đa 50 nhóm, mỗi nhóm tối đa 100 ký tự.');
+      return;
+    }
+    const input = { version: policy.version, activeCategories: values };
+    const saved = await mutation.run(JSON.stringify(input), async (key, signal) => {
+      const result = await incidentClient(api).saveFastRepairPolicy(input, key('policy'), signal);
+      if (!result.resourceId)
+        throw new UserFeedbackError('Máy chủ chưa trả mã chính sách. Hãy tải lại để kiểm tra.');
+      return result;
+    });
+    setConfirmed(false);
+    if (saved) {
+      reload();
+      close();
+    }
+  }
+  return (
+    <>
+      <Text>Phiên bản {policy.version}</Text>
+      <Input
+        label="Nhóm sửa nhanh (mỗi dòng một nhóm)"
+        value={categories}
+        multiline
+        disabled={mutation.busy}
+        onChange={(value) => {
+          setCategories(value);
+          setConfirmed(false);
+          setValidation('');
+        }}
+      />
+      {!!(validation || mutation.error) && (
+        <Text accessibilityRole="alert" style={ui.red}>
+          {validation || mutation.error}
+        </Text>
+      )}
+      <Checkbox.Item
+        mode="android"
+        label="Tôi xác nhận cập nhật chính sách toàn hệ thống"
+        status={confirmed ? 'checked' : 'unchecked'}
+        disabled={mutation.busy || !changed}
+        onPress={() => setConfirmed(!confirmed)}
+      />
+      <Action disabled={!confirmed || !changed || mutation.busy} onPress={() => void save()}>
+        Lưu chính sách sửa nhanh
+      </Action>
+      <Action secondary disabled={mutation.busy} onPress={reload}>
+        Tải lại chính sách từ máy chủ
+      </Action>
+      <Action secondary disabled={mutation.busy} onPress={close}>
+        Đóng chính sách
+      </Action>
+    </>
+  );
+}
+
+type ProactiveLocation = { id: string; name: string; isActive: boolean };
+type ProactiveRoom = { id: string; roomNumber: string; locationId: string };
+type ProactiveAsset = {
+  id: string;
+  name: string;
+  locationId: string;
+  roomId: string | null;
+  commonArea: string | null;
+  status: string;
+};
+
+export function ProactiveMaintenanceForm({ close }: { close: () => void }) {
+  const { role, preview } = useWorkspace();
+  const { api, session } = useSession();
+  const owner = role === 'Owner' && !preview && !!session?.roles.includes('Owner');
+  const mutation = useIncidentMutation({ successMessage: 'Đã tạo và giao bảo trì chủ động.' });
+  const [location, setLocation] = useState<ProactiveLocation | null>(null);
+  const [room, setRoom] = useState<ProactiveRoom | null>(null);
+  const [area, setArea] = useState('');
+  const [asset, setAsset] = useState<ProactiveAsset | null>(null);
+  const [description, setDescription] = useState('');
+  const [outcome, setOutcome] = useState('');
+  const [deadline, setDeadline] = useState('');
+  const [mode, setMode] = useState<ProactiveMaintenanceInput['assignmentMode']>('ProposalRequired');
+  const [cost, setCost] = useState('0');
+  const [picker, setPicker] = useState<'location' | 'room' | 'asset' | null>(null);
+  const [confirmation, setConfirmation] = useState('');
+  const [validation, setValidation] = useState('');
+  const assignment = useWorkspaceQuery<{ staffId: string | null; available: boolean }>(
+    owner && location ? '/api/v1/work-orders/assignment?locationId=' + location.id : null,
+  );
+  const assignable =
+    assignment.data?.available === true &&
+    !!assignment.data.staffId &&
+    !assignment.fetching &&
+    !assignment.error;
+  const fingerprint = JSON.stringify([
+    session?.userId,
+    location?.id,
+    room?.id,
+    area.trim(),
+    asset?.id,
+    description.trim(),
+    outcome.trim(),
+    deadline.trim(),
+    mode,
+    cost,
+    assignment.data?.staffId,
+  ]);
+  const confirmed = confirmation === fingerprint;
+  async function save() {
+    if (!owner || !api || !location || !assignable || !confirmed || mutation.busy) return;
+    let input: ProactiveMaintenanceInput;
+    try {
+      if (
+        description.trim().length < 10 ||
+        description.trim().length > 8000 ||
+        outcome.trim().length < 1 ||
+        outcome.trim().length > 4000 ||
+        (!room && (!area.trim() || area.trim().length > 200)) ||
+        (room && room.locationId !== location.id)
+      )
+        throw new UserFeedbackError(
+          'Nhập nội dung 10–8.000 ký tự, kết quả 1–4.000 ký tự và phòng hoặc khu vực chung hợp lệ.',
+        );
+      input = {
+        locationId: location.id,
+        roomId: room?.id ?? null,
+        commonArea: room ? null : area.trim(),
+        assetId: asset?.id ?? null,
+        description: description.trim(),
+        expectedOutcome: outcome.trim(),
+        targetCompletionAt: targetDate(deadline),
+        assignmentMode: mode,
+        ...(mode === 'DirectExecution' ? { directCostLimit: vnd(cost) } : {}),
+      };
+    } catch (error) {
+      setValidation((error as Error).message);
+      return;
+    }
+    setValidation('');
+    const result = await mutation.run(JSON.stringify(input), async (key, signal) => {
+      const saved = await incidentClient(api).createProactive(input, key('proactive'), signal);
+      if (!saved.workOrderId)
+        throw new UserFeedbackError(
+          'Máy chủ chưa trả mã công việc. Kiểm tra danh sách trước khi gửi lại.',
+        );
+      return saved;
+    });
+    setConfirmation('');
+    if (result) close();
+    else assignment.reload();
+  }
+  if (!owner) return null;
+  return (
+    <Box>
+      <Heading title="Tạo bảo trì chủ động" />
+      <Action secondary disabled={mutation.busy} onPress={() => setPicker('location')}>
+        {location?.name ?? 'Chọn cơ sở'}
+      </Action>
+      {location && (
+        <>
+          <Action secondary disabled={mutation.busy} onPress={() => setPicker('room')}>
+            {room ? 'Phòng ' + room.roomNumber : 'Chọn phòng (tùy chọn)'}
+          </Action>
+          {room ? (
+            <Action
+              secondary
+              disabled={mutation.busy}
+              onPress={() => {
+                setRoom(null);
+                setAsset(null);
+              }}
+            >
+              Chuyển sang khu vực chung
+            </Action>
+          ) : (
+            <Input
+              label="Khu vực chung"
+              value={area}
+              disabled={mutation.busy}
+              onChange={(value) => {
+                setArea(value);
+                setAsset(null);
+              }}
+            />
+          )}
+          {(room || area.trim()) && (
+            <>
+              <Action secondary disabled={mutation.busy} onPress={() => setPicker('asset')}>
+                {asset?.name ?? 'Chọn tài sản (tùy chọn)'}
+              </Action>
+              {asset && (
+                <Action secondary disabled={mutation.busy} onPress={() => setAsset(null)}>
+                  Bỏ tài sản đã chọn
+                </Action>
+              )}
+            </>
+          )}
+          <QueryState {...assignment} />
+          {assignment.data && (
+            <Text style={assignable ? ui.muted : ui.red}>
+              {assignable
+                ? 'Giao cho Staff đang phụ trách cơ sở.'
+                : 'Cơ sở chưa có Staff đủ điều kiện.'}
+            </Text>
+          )}
+        </>
+      )}
+      <Input
+        label="Nội dung bảo trì"
+        value={description}
+        onChange={setDescription}
+        multiline
+        disabled={mutation.busy}
+      />
+      <Input
+        label="Kết quả yêu cầu"
+        value={outcome}
+        onChange={setOutcome}
+        multiline
+        disabled={mutation.busy}
+      />
+      <Input
+        label="Hạn hoàn thành (dd/MM/yyyy HH:mm)"
+        value={deadline}
+        onChange={setDeadline}
+        disabled={mutation.busy}
+      />
+      <ChoiceField
+        label="Cách giao việc"
+        value={mode}
+        options={[
+          { id: 'ProposalRequired', label: 'Khảo sát và đề xuất phương án' },
+          { id: 'DirectExecution', label: 'Thực hiện trực tiếp' },
+        ]}
+        onChange={(value) => setMode(value === 'DirectExecution' ? value : 'ProposalRequired')}
+        disabled={mutation.busy}
+      />
+      {mode === 'DirectExecution' && (
+        <Input
+          label="Hạn mức chi phí được duyệt (VND)"
+          money
+          value={cost}
+          onChange={setCost}
+          disabled={mutation.busy}
+        />
+      )}
+      {!!(validation || mutation.error) && (
+        <Text accessibilityRole="alert" style={ui.red}>
+          {validation || mutation.error}
+        </Text>
+      )}
+      <Checkbox.Item
+        mode="android"
+        label="Tôi xác nhận nội dung và giao việc"
+        status={confirmed ? 'checked' : 'unchecked'}
+        disabled={!assignable || mutation.busy}
+        onPress={() => setConfirmation(confirmed ? '' : fingerprint)}
+      />
+      <Action disabled={!assignable || !confirmed || mutation.busy} onPress={() => void save()}>
+        Tạo và giao việc
+      </Action>
+      <Action secondary disabled={mutation.busy} onPress={close}>
+        Đóng
+      </Action>
+      {picker === 'location' && (
+        <IncidentLookupDialog<ProactiveLocation>
+          title="Chọn cơ sở"
+          prefix="/api/v1/locations?"
+          load={(client, path, signal) => client.request(path, { signal })}
+          identity={(row) => row.id}
+          label={(row) => row.name}
+          matches={(row) => row.isActive === true}
+          selected={(row) => row.id === location?.id}
+          choose={(row) => {
+            setLocation(row);
+            setRoom(null);
+            setArea('');
+            setAsset(null);
+            setPicker(null);
+          }}
+          close={() => setPicker(null)}
+        />
+      )}
+      {picker === 'room' && location && (
+        <IncidentLookupDialog<ProactiveRoom>
+          title="Chọn phòng"
+          prefix={`/api/v1/rooms?locationId=${location.id}&`}
+          load={(client, path, signal) => client.request(path, { signal })}
+          identity={(row) => row.id}
+          label={(row) => row.roomNumber}
+          matches={(row) => row.locationId === location.id}
+          selected={(row) => row.id === room?.id}
+          choose={(row) => {
+            setRoom(row);
+            setArea('');
+            setAsset(null);
+            setPicker(null);
+          }}
+          close={() => setPicker(null)}
+        />
+      )}
+      {picker === 'asset' && location && (
+        <IncidentLookupDialog<ProactiveAsset>
+          title="Chọn tài sản liên quan"
+          prefix={`/api/v1/assets?locationId=${location.id}&${room ? 'roomId=' + room.id : 'commonAreaOnly=true'}&`}
+          load={(client, path, signal) => client.request(path, { signal })}
+          identity={(row) => row.id}
+          label={(row) => row.name}
+          matches={(row) =>
+            row.locationId === location.id &&
+            row.status !== 'Retired' &&
+            (room ? row.roomId === room.id : row.roomId === null && row.commonArea === area.trim())
+          }
+          selected={(row) => row.id === asset?.id}
+          choose={(row) => {
+            setAsset(row);
+            setPicker(null);
+          }}
+          close={() => setPicker(null)}
+        />
+      )}
+    </Box>
+  );
+}
 
 export function IncidentActionPanel({
   report: sourceReport,
   work,
   role,
   emergencyActions = [],
+  emergencyHistory = [],
   actionGroup,
+  ownerContext,
 }: {
   report?: Incident;
   work?: WorkOrder;
   role: string;
   emergencyActions?: EmergencyAction[];
+  emergencyHistory?: IncidentActivity[];
   actionGroup?: 'proposal' | 'execution';
+  ownerContext?: {
+    noOpenWork: boolean;
+    emergencyLoaded: boolean;
+    evidenceLoaded: boolean;
+    hasWork: boolean;
+    hasVerifiedWork?: boolean;
+    fetching: boolean;
+  };
 }) {
   const { api, session } = useSession();
   const report = sourceReport ?? work!;
+  const responsibility = useIncidentQuery<{ staffId: string | null; available: boolean }>(
+    role === 'Owner' && !!sourceReport && !work && ownerContext?.noOpenWork
+      ? '/api/v1/work-orders/assignment?locationId=' + report.locationId
+      : null,
+  );
+  const pendingCost = emergencyActions.some(
+    (entry) => entry.requestedCost != null && entry.costApproved == null,
+  );
+  const pendingCostOptions = emergencyActions.flatMap((entry, index) =>
+    entry.requestedCost != null && entry.costApproved == null
+      ? [{ id: entry.id, label: emergencyCostLabel(entry, index, emergencyHistory) }]
+      : [],
+  );
+  const emergencyDecisions = [
+    ...(sourceReport?.emergencySafetyStatus === 'Safe' &&
+    sourceReport.emergencyRepairRequired !== true &&
+    !pendingCost
+      ? [{ id: 'ConfirmAndClose', label: 'Xác nhận an toàn và đóng sự cố' }]
+      : []),
+    ...(sourceReport?.emergencySafetyStatus !== 'Uncontrolled'
+      ? [{ id: 'ConfirmAndRepair', label: 'Xác nhận kiểm soát và chuyển sửa chữa' }]
+      : []),
+    { id: 'RequireRework', label: 'Yêu cầu Staff ứng phó lại' },
+  ];
   const available =
     role === 'Owner'
       ? work
-        ? workActions(work, role, session?.userId ?? '').filter((action) =>
-            ['plan-decision', 'verify', 'rework', 'asset-decision'].includes(action),
-          )
-        : []
+        ? workActions(work, role, session?.userId ?? '')
+        : sourceReport && ownerContext && !ownerContext.fetching
+          ? ownerReportActions(
+              sourceReport,
+              ownerContext.noOpenWork,
+              ownerContext.emergencyLoaded,
+              pendingCost,
+              ownerContext.evidenceLoaded,
+              !!responsibility.data?.available &&
+                !!responsibility.data.staffId &&
+                !responsibility.fetching &&
+                !responsibility.error,
+              ownerContext.hasWork,
+              ownerContext.hasVerifiedWork,
+            )
+          : []
       : work
         ? workActions(work, role, session?.userId ?? '')
         : sourceReport
@@ -171,18 +680,26 @@ export function IncidentActionPanel({
   // Snapshot a report version after this form's own uploads, then retain it on ambiguous retries.
   const versions = useRef(new Map<string, number>());
   const assignment = role === 'Owner' && action === 'reassign';
-  const assignments = useIncidentQuery<Assignment[]>(
+  const assignments = useWorkspaceQuery<Assignment[]>(
     assignment ? `/api/v1/staff-location-assignments?locationId=${report.locationId}` : null,
   );
-  const staff = useIncidentQuery<{ id: string; label: string }[]>(
-    assignment ? '/api/v1/capture/staff' : null,
+  const [staffPage, setStaffPage] = useState(1);
+  const staff = useWorkspaceQuery<IncidentPage<EligibleStaff>>(
+    assignment ? '/api/v1/staff?page=' + staffPage + '&pageSize=100' : null,
   );
   const today = businessToday();
-  const staffChoices = (staff.data ?? []).filter((s) =>
-    assignments.data?.some(
-      (a) => a.staffUserId === s.id && a.startDate <= today && a.endDate >= today,
-    ),
-  );
+  const staffChoices = (staff.data?.items ?? [])
+    .filter(
+      (s) =>
+        s.isActive &&
+        s.employment?.status === 'Active' &&
+        s.employment.startDate <= today &&
+        (!s.employment.endDate || s.employment.endDate >= today) &&
+        assignments.data?.some(
+          (a) => a.staffUserId === s.userId && a.startDate <= today && a.endDate >= today,
+        ),
+    )
+    .map((s) => ({ id: s.userId, label: s.fullName || s.email }));
   const set = (key: string, value: string) => {
     setValues((previous) => ({ ...previous, [key]: value }));
     setConfirmed(false);
@@ -213,7 +730,14 @@ export function IncidentActionPanel({
     !!(work?.assetId ?? report.assetId) &&
     ['verify', 'direct-completion', ...(work ? ['cancel'] : [])].includes(action);
   async function execute() {
-    if (!api || !action || !actions.includes(action) || !confirmed) return;
+    if (
+      !api ||
+      !session?.roles.some((value) => value === role) ||
+      !action ||
+      !actions.includes(action) ||
+      !confirmed
+    )
+      return;
     const signature = JSON.stringify([
       report.id,
       work?.id,
@@ -258,6 +782,12 @@ export function IncidentActionPanel({
       };
       switch (action) {
         case 'fast-repair-start':
+          if (
+            policy.fetching ||
+            policy.error ||
+            !policy.data?.activeCategories.includes(values.fastCategory)
+          )
+            throw new UserFeedbackError('Chọn nhóm sửa nhanh đang được kích hoạt.');
           input = {
             version,
             category: required('fastCategory', 'Nhóm sửa nhanh'),
@@ -295,14 +825,39 @@ export function IncidentActionPanel({
           };
           break;
         case 'work-orders':
+          if (
+            !responsibility.data?.available ||
+            !responsibility.data.staffId ||
+            responsibility.fetching ||
+            responsibility.error
+          )
+            throw new UserFeedbackError(
+              'Cơ sở chưa có Staff đủ điều kiện hoặc cần tải lại phân công.',
+            );
+          if (!['ProposalRequired', 'DirectExecution'].includes(values.assignmentMode))
+            throw new UserFeedbackError('Chọn cách giao việc.');
           input = {
             version,
-            description: values.description?.trim() || sourceReport?.description,
+            description: required('description', 'Nội dung công việc', 8000),
             expectedOutcome: required('expectedOutcome', 'Kết quả yêu cầu', 4000),
             targetCompletionAt: targetDate(required('target', 'Hạn hoàn thành')),
+            assignmentMode: values.assignmentMode as 'ProposalRequired' | 'DirectExecution',
+            ...(values.assignmentMode === 'DirectExecution'
+              ? {
+                  directCostLimit: vnd(required('cost', 'Hạn mức chi phí')),
+                }
+              : {}),
           };
           break;
         case 'reassign':
+          if (
+            assignments.error ||
+            staff.error ||
+            assignments.fetching ||
+            staff.fetching ||
+            !staffChoices.some((item) => item.id === values.staffId)
+          )
+            throw new UserFeedbackError('Chọn nhân viên có phân công hợp lệ.');
           input = {
             version,
             staffId: required('staffId', 'Nhân viên'),
@@ -407,9 +962,32 @@ export function IncidentActionPanel({
           };
           break;
         }
+        case 'emergency-response/decision': {
+          if (!emergencyDecisions.some((option) => option.id === values.decision))
+            throw new UserFeedbackError('Chọn quyết định hợp lệ.');
+          const reason = required('reason', 'Lý do quyết định', 2000);
+          if (values.decision === 'RequireRework' && reason.length < 10)
+            throw new UserFeedbackError('Lý do yêu cầu ứng phó lại cần ít nhất 10 ký tự.');
+          input = {
+            version,
+            decision: values.decision as 'ConfirmAndClose' | 'ConfirmAndRepair' | 'RequireRework',
+            reason,
+          };
+          break;
+        }
         case 'cost-decision':
           required('entryId', 'Khoản chi phí');
-          required('approve', 'Chọn quyết định');
+          if (
+            !emergencyActions.some(
+              (entry) =>
+                entry.id === values.entryId &&
+                entry.requestedCost != null &&
+                entry.costApproved == null,
+            )
+          )
+            throw new UserFeedbackError('Khoản chi phí không còn chờ quyết định.');
+          if (!['true', 'false'].includes(values.approve))
+            throw new UserFeedbackError('Chọn phê duyệt hoặc từ chối.');
           input = {
             version,
             approve: values.approve === 'true',
@@ -434,7 +1012,7 @@ export function IncidentActionPanel({
           input = {
             version,
             reason,
-            description: required('description', 'Nội dung công việc'),
+            description: required('description', 'Nội dung công việc', 4000),
             expectedOutcome: required('expectedOutcome', 'Kết quả cần đạt', 4000),
             targetCompletionAt: targetDate(required('target', 'Hạn hoàn thành')),
             maxCost: integer(required('cost', 'Chi phí tối đa'), 'Chi phí tối đa')!,
@@ -507,20 +1085,20 @@ export function IncidentActionPanel({
       ? `${incidentRoot}?locationId=${report.locationId}${report.roomId ? '&roomId=' + report.roomId : ''}${report.assetId ? '&assetId=' + report.assetId : ''}&page=${originalPage}&pageSize=20`
       : null,
   );
-  if (role === 'Owner' && !work)
-    return <OwnerWebNotice task="Giao việc và quản lý chi phí khẩn cấp" />;
   if (!actions.length) return null;
   const primaryAction =
     role === 'Owner'
-      ? actions.includes('asset-decision')
-        ? 'asset-decision'
-        : actions.includes('plan-decision')
-          ? 'plan-decision'
-          : actions.includes('verify')
-            ? 'verify'
-            : actions.includes('reassign')
-              ? 'reassign'
-              : actions[0]
+      ? actions.includes('cost-decision')
+        ? 'cost-decision'
+        : actions.includes('asset-decision')
+          ? 'asset-decision'
+          : actions.includes('plan-decision')
+            ? 'plan-decision'
+            : actions.includes('verify')
+              ? 'verify'
+              : actions.includes('reassign')
+                ? 'reassign'
+                : actions[0]
       : work
         ? actions.includes('start')
           ? 'start'
@@ -547,8 +1125,31 @@ export function IncidentActionPanel({
                 ? (work.directCostLimit ?? 0)
                 : (work.estimatedCost ?? 0),
             ),
+            target: (() => {
+              const value = new Date(
+                Math.max(Date.now() + 86400000, Date.parse(work.targetCompletionAt) || 0) +
+                  7 * 3600000,
+              ).toISOString();
+              return (
+                value.slice(8, 10) +
+                '/' +
+                value.slice(5, 7) +
+                '/' +
+                value.slice(0, 4) +
+                ' ' +
+                value.slice(11, 16)
+              );
+            })(),
           }
-        : {},
+        : id === 'work-orders'
+          ? {
+              description: sourceReport?.description ?? '',
+              assignmentMode: 'ProposalRequired',
+              cost: '0',
+            }
+          : id === 'cost-decision' && pendingCostOptions.length === 1
+            ? { entryId: pendingCostOptions[0].id }
+            : {},
     );
     setPhotos([]);
     setConfirmed(false);
@@ -641,6 +1242,25 @@ export function IncidentActionPanel({
             options={staffChoices.map((s) => ({ id: s.id, label: s.label }))}
             onChange={(id) => set('staffId', id)}
           />
+          {!assignments.fetching &&
+            !staff.fetching &&
+            !assignments.error &&
+            !staff.error &&
+            !staffChoices.length && (
+              <Text>Không có nhân viên đang làm việc và được phân công hợp lệ trên trang này.</Text>
+            )}
+          {staff.data && (
+            <Pagination
+              page={staffPage}
+              total={staff.data.totalCount}
+              pageSize={100}
+              loading={staff.fetching || mutation.busy}
+              onChange={(page) => {
+                setStaffPage(page);
+                set('staffId', '');
+              }}
+            />
+          )}
         </>
       )}
       {action === 'work-orders' && (
@@ -649,6 +1269,18 @@ export function IncidentActionPanel({
           {field('description', 'Nội dung công việc', false, true)}
           {field('expectedOutcome', 'Kết quả yêu cầu', false, true)}
           {field('target', 'Hạn hoàn thành (dd/MM/yyyy HH:mm)')}
+          <ChoiceField
+            label="Cách giao việc"
+            value={values.assignmentMode ?? ''}
+            onChange={(value) => set('assignmentMode', value)}
+            options={[
+              { id: 'ProposalRequired', label: 'Khảo sát và đề xuất phương án' },
+              { id: 'DirectExecution', label: 'Thực hiện trực tiếp' },
+            ]}
+            disabled={mutation.busy}
+          />
+          {values.assignmentMode === 'DirectExecution' &&
+            field('cost', 'Hạn mức chi phí được duyệt (VND)', true)}
         </>
       )}
       {[
@@ -660,7 +1292,17 @@ export function IncidentActionPanel({
         'reassign',
         'plan-decision',
         'cost-decision',
+        'emergency-response/decision',
       ].includes(action) && field('reason', 'Lý do quyết định', false, true)}
+      {action === 'emergency-response/decision' && (
+        <ChoiceField
+          label="Kết quả ứng phó"
+          value={values.decision ?? ''}
+          onChange={(value) => set('decision', value)}
+          options={emergencyDecisions}
+          disabled={mutation.busy}
+        />
+      )}
       {action === 'duplicate' && (
         <>
           <Text style={ui.red}>{originals.error}</Text>
@@ -815,12 +1457,7 @@ export function IncidentActionPanel({
           label="Khoản chi phí chờ duyệt"
           value={values.entryId ?? ''}
           disabled={mutation.busy}
-          options={emergencyActions
-            .filter((e) => e.requestedCost !== null && e.costApproved === null)
-            .map((e) => ({
-              id: e.id,
-              label: `${e.requestedCost?.toLocaleString('vi-VN')} đ · Chờ quyết định`,
-            }))}
+          options={pendingCostOptions}
           onChange={(id) => set('entryId', id)}
         />
       )}
@@ -943,6 +1580,18 @@ export function IncidentActionPanel({
         >
           <Dialog.Title>{names[action] || 'Xác nhận quyết định'}</Dialog.Title>
           <Dialog.Content>
+            {action === 'cost-decision' && (
+              <Text>
+                {values.approve === 'true'
+                  ? 'Phê duyệt'
+                  : values.approve === 'false'
+                    ? 'Từ chối'
+                    : 'Chưa chọn quyết định'}{' '}
+                ·{' '}
+                {pendingCostOptions.find((option) => option.id === values.entryId)?.label ??
+                  'Chưa chọn khoản chi phí'}
+              </Text>
+            )}
             <Text>Gửi quyết định sau khi đã kiểm tra phương án, kết quả và ảnh minh chứng?</Text>
           </Dialog.Content>
           <Dialog.Actions>

@@ -36,7 +36,7 @@ public sealed partial class SettlementReceivablesService
                     balance.Outstanding, "", null, balance.Charge.IsDevelopmentDemo);
             accepted = answer.Settlement;
             if (accepted is null || !MoveOutProposalSettlementRules.IsQuotedPayable(accepted, chargeId) ||
-                !MatchesAcceptedPhysical(proposal, answer, await repository.ProposalSourceAsync(id, token)))
+                !MoveOutProposalSettlementRules.MatchesApprovedLedger(proposal, answer, await repository.ProposalSourceAsync(id, token)))
                 return new(id, chargeId, "OwnerFinancialReviewRequired", null, null, null,
                     balance.Outstanding, "", null, balance.Charge.IsDevelopmentDemo);
         }
@@ -109,7 +109,28 @@ public sealed partial class SettlementReceivablesService
                 await repository.SaveBankResultAsync(repeated, token); return repeated;
             }
             if (context.View.Reference != input.ExpectedReference) throw ContractException.Conflict("settlement_review_changed");
-            if (!context.InspectionConfirmed) throw ContractException.Conflict("settlement_charge_not_ready");
+            var proposal = await repository.LatestProposalAsync(id, token);
+            if (proposal is null)
+            {
+                if (!context.InspectionConfirmed) throw ContractException.Conflict("settlement_charge_not_ready");
+            }
+            else
+            {
+                // The accepted quote is the approval for canonical settlement.
+                // Require the same current consent, charge and balance as SePay
+                // and QR issuance; a legacy inspection review cannot override it.
+                var feedback = await repository.ProposalFeedbackAsync(id, proposal.Id, token);
+                var settlement = feedback?.Settlement;
+                if (settlement is null || !MoveOutProposalSettlementRules.IsQuotedPayable(settlement, chargeId) ||
+                    !MoveOutProposalSettlementRules.MatchesApprovedLedger(proposal, feedback, await repository.ProposalSourceAsync(id, token)))
+                    throw ContractException.Conflict("settlement_charge_not_ready");
+                if (context.View.AvailableDeposit != 0 || context.View.Receivables.Any(r => r.Outstanding > 0 &&
+                        !MoveOutProposalSettlementRules.IsQuotedPayable(settlement, r.Charge.Id)) ||
+                    context.View.Invoices?.Any(i => i.Outstanding > 0) == true)
+                    throw ContractException.Conflict("move_out_settlement_balance_changed");
+                if (transfer.IsDevelopmentDemo != balance.Charge.IsDevelopmentDemo)
+                    throw ContractException.Conflict("sepay_environment_mismatch");
+            }
             var latest = await payments.LatestReviewAsync(transfer.Id, token);
             if (latest?.Decision is "ExcessRefundPending" or "ExcessRefundCompleted") throw ContractException.Conflict("receipt_excess_already_confirmed");
             if (latest?.Decision == "Rejected") throw ContractException.Conflict("bank_transfer_rejected");

@@ -94,6 +94,8 @@ export interface MoveInReinspectionRecord {
 
 export interface MoveInDraft {
   version: number;
+  ownerInkSigningSupported?: boolean;
+  inventoryHasIssues?: boolean;
   status: MoveInDraftStatus;
   contractId: string;
   roomNumber: string;
@@ -202,6 +204,47 @@ export function moveInHandover(api: ContractClient) {
     submit: (id: string, version: number, key: string) => mutate(id, '/submit', { version }, key),
     resubmit: (id: string, version: number, key: string) =>
       mutate(id, '/resubmit', { version }, key),
+    readyOwner: (
+      id: string,
+      version: number,
+      ink: { width: number; height: number; strokes: number[][][] },
+      key: string,
+    ) =>
+      mutate(
+        id,
+        '/ready',
+        {
+          version,
+          signature: {
+            certificateId: '00000000-0000-0000-0000-000000000000',
+            method: 'OWNER_SESSION',
+            consent: true,
+          },
+          ink,
+        },
+        key,
+      ),
+    reinspection: (
+      id: string,
+      version: number,
+      items: MoveInReinspectionItem[],
+      reason: string,
+      key: string,
+    ) => mutate(id, '/reinspection', { version, items, reason: reason.trim() }, key),
+    decideCorrection: (
+      id: string,
+      requestId: string,
+      version: number,
+      accepted: boolean,
+      reason: string,
+      key: string,
+    ) =>
+      mutate(
+        id,
+        '/requests/' + guid(requestId) + '/decision',
+        { version, accepted, reason: reason.trim() },
+        key,
+      ),
     signTenantInSession: (
       id: string,
       version: number,

@@ -6,19 +6,17 @@ import { File, Paths } from 'expo-file-system';
 import { Button, Text } from 'react-native-paper';
 import { styles } from './Controls';
 import { IdentityCaptureTooLargeError, prepareCapture } from '../lib/prepareCapture';
+import { prepareWebCapture, webCaptureBytes } from '../lib/webCapture';
 import { LiveCaptureCamera } from './LiveCaptureCamera';
 import { DocumentCameraGuide, DocumentCameraView } from './DocumentCameraView';
 import { MeterCameraView } from './MeterCameraView';
 import { TaskEvidenceCameraView } from './TaskEvidenceCameraView';
 import { useFocusEffect } from 'expo-router';
-import {
-  canUseLocalMeterDemo,
-  createMeterDemoJpeg,
-  meterDemoJpegBytes,
-} from '../lib/meterDemoCapture';
+import { canUseLocalMeterDemo, createMeterDemoJpeg } from '../lib/meterDemoCapture';
 
 // Only URIs created by this component in the application's cache are accepted for deletion.
 function remove(uri: string) {
+  if (Platform.OS === 'web') return;
   if (uri.startsWith(Paths.cache.uri)) {
     const f = new File(uri);
     if (f.exists) f.delete();
@@ -214,28 +212,35 @@ export function CameraCapture({
     const epoch = generation.current;
     let saved = '';
     try {
-      // Native image reference avoids saving an original full-resolution identity photo to disk.
-      const picture = await camera.current.takePictureAsync(
-        presentation === 'document' || documentSide
-          ? { pictureRef: true, quality: 1 }
-          : { pictureRef: true },
-      );
-      try {
-        saved = await prepareCapture(
-          picture,
-          () => alive.current && epoch === generation.current,
-          presentation === 'evidence' || presentation === 'meter'
-            ? 'evidence'
-            : presentation === 'document' || documentSide
-              ? 'identity'
-              : 'ocr',
+      const current = () => alive.current && epoch === generation.current;
+      const purpose =
+        presentation === 'evidence' || presentation === 'meter'
+          ? 'evidence'
+          : presentation === 'document' || documentSide
+            ? 'identity'
+            : 'ocr';
+      if (Platform.OS === 'web') {
+        const picture = await camera.current.takePictureAsync({
+          imageType: 'jpg',
+          quality: purpose === 'evidence' ? 0.85 : purpose === 'identity' ? 1 : 0.95,
+        });
+        if (!picture) throw new Error('Camera returned no image.');
+        saved = await prepareWebCapture(picture, current, purpose);
+      } else {
+        // Native image reference avoids saving an original full-resolution identity photo to disk.
+        const picture = await camera.current.takePictureAsync(
+          presentation === 'document' || documentSide
+            ? { pictureRef: true, quality: 1 }
+            : { pictureRef: true },
         );
+        try {
+          saved = await prepareCapture(picture, current, purpose);
+        } finally {
+          picture.release();
+        }
         files.current.add(saved);
-      } finally {
-        picture.release();
       }
       if (epoch !== generation.current || !alive.current) return;
-      const file = new File(saved);
       if (reviewBeforeSubmit || presentation === 'evidence') {
         pending.current = saved;
         setPreview(saved);
@@ -243,7 +248,7 @@ export function CameraCapture({
         onPhotoCaptured?.();
         return;
       }
-      const bytes = await file.bytes();
+      const bytes = Platform.OS === 'web' ? webCaptureBytes(saved) : await new File(saved).bytes();
       try {
         if (!alive.current || epoch !== generation.current) return;
         setOpen(false);
@@ -286,7 +291,7 @@ export function CameraCapture({
     let confirmed = false;
     try {
       const bytes = uri.startsWith('data:image/jpeg;base64,')
-        ? meterDemoJpegBytes(uri)
+        ? webCaptureBytes(uri)
         : await new File(uri).bytes();
       try {
         if (alive.current && epoch === generation.current) {

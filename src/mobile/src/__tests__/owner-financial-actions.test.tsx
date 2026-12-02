@@ -169,16 +169,20 @@ import {
 } from '../features/owner/OwnerFinancialActions';
 const adjustment = {
   id,
+  invoiceId,
+  invoiceStatus: 'Final',
   locationName: 'Cơ sở mẫu',
   roomNumber: '101',
   status: 'Pending',
-  version: 3,
+  version: 1,
   invoiceVersion: 1,
   financialVersion: 2,
   proposedAmount: '90000',
   chargeCode: null,
   currentFinancialVersion: 8,
+  financials: { financialVersion: 8 },
   currentInvoice: {
+    id: invoiceId,
     version: 7,
     status: 'Final',
     lines: [{ id, chargeCode: 'RENT', name: 'Tiền phòng' }],
@@ -220,7 +224,7 @@ it('confirms approval with current invoice/financial versions, leaving finalized
   expect(init.method).toBe('POST');
   expect(init.headers['Idempotency-Key']).toBeTruthy();
   expect(JSON.parse(init.body)).toEqual({
-    expectedVersion: 3,
+    expectedVersion: 1,
     expectedInvoiceVersion: 7,
     expectedFinancialVersion: 8,
     correctedAmount: '90000',
@@ -256,6 +260,77 @@ it('rejects invalid VND and forces a new review after stale financial data', asy
   expect(state.saved).not.toHaveBeenCalled();
   expect((screen.getByText('Phê duyệt') as HTMLButtonElement).disabled).toBe(true);
 });
+it('requires a fresh snapshot and new confirmation after a reload, reusing the uncertain request key', async () => {
+  state.request.mockRejectedValueOnce(new Error('Network interrupted')).mockResolvedValueOnce({});
+  const view = render(
+    <OwnerAdjustmentDecision item={adjustment} onChanged={state.saved} reviewToken="1" />,
+  );
+  approve();
+  fireEvent.click(screen.getByText('Xác nhận quyết định'));
+  await waitFor(() =>
+    expect((screen.getByText('Phê duyệt') as HTMLButtonElement).disabled).toBe(true),
+  );
+  view.rerender(
+    <OwnerAdjustmentDecision
+      item={adjustment}
+      onChanged={state.saved}
+      fresh={false}
+      reviewToken="1"
+    />,
+  );
+  expect((screen.getByText('Phê duyệt') as HTMLButtonElement).disabled).toBe(true);
+  view.rerender(
+    <OwnerAdjustmentDecision item={adjustment} onChanged={state.saved} reviewToken="2" />,
+  );
+  expect((screen.getByText('Phê duyệt') as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText('Tôi đã kiểm tra hóa đơn, số dư và bằng chứng'));
+  fireEvent.click(screen.getByText('Phê duyệt'));
+  fireEvent.click(screen.getByText('Xác nhận quyết định'));
+  await waitFor(() => expect(state.saved).toHaveBeenCalledOnce());
+  expect(state.request).toHaveBeenCalledTimes(2);
+  expect(state.request.mock.calls[0]![1].headers['Idempotency-Key']).toBe(
+    state.request.mock.calls[1]![1].headers['Idempotency-Key'],
+  );
+  expect((screen.getByText('Phê duyệt') as HTMLButtonElement).disabled).toBe(true);
+});
+it('blocks decisions for mismatched financial versions or invoice identity', () => {
+  const view = render(
+    <OwnerAdjustmentDecision
+      item={{ ...adjustment, currentFinancialVersion: 9 }}
+      onChanged={state.saved}
+    />,
+  );
+  expect(
+    (screen.getByLabelText('Tôi đã kiểm tra hóa đơn, số dư và bằng chứng') as HTMLInputElement)
+      .disabled,
+  ).toBe(true);
+  view.rerender(
+    <OwnerAdjustmentDecision
+      item={{ ...adjustment, invoiceId: 'other' }}
+      onChanged={state.saved}
+    />,
+  );
+  expect((screen.getByText('Từ chối') as HTMLButtonElement).disabled).toBe(true);
+  expect(state.request).not.toHaveBeenCalled();
+});
+it('requires a real charge for Draft approval and prevents approval after invoice status changes', () => {
+  const draft = {
+    ...adjustment,
+    invoiceStatus: 'Draft',
+    currentInvoice: { ...adjustment.currentInvoice, status: 'Draft' as const },
+  };
+  const view = render(<OwnerAdjustmentDecision item={draft} onChanged={state.saved} />);
+  approve();
+  expect((screen.getByText('Phê duyệt') as HTMLButtonElement).disabled).toBe(true);
+  change('Khoản phí xem xét', 'RENT');
+  fireEvent.click(screen.getByLabelText('Tôi đã kiểm tra hóa đơn, số dư và bằng chứng'));
+  expect((screen.getByText('Phê duyệt') as HTMLButtonElement).disabled).toBe(false);
+  view.rerender(
+    <OwnerAdjustmentDecision item={{ ...draft, invoiceStatus: 'Final' }} onChanged={state.saved} />,
+  );
+  expect((screen.getByText('Phê duyệt') as HTMLButtonElement).disabled).toBe(true);
+  expect(state.request).not.toHaveBeenCalled();
+});
 it('allocates after reviewing the invoice without collecting payer identity, blocks repeat taps and reloads server state', async () => {
   let finish!: () => void;
   state.request.mockImplementation(
@@ -283,6 +358,10 @@ it('allocates after reviewing the invoice without collecting payer identity, blo
   expect(screen.queryByText('Đã thanh toán')).toBeNull();
   finish();
   await waitFor(() => expect(state.saved).toHaveBeenCalledOnce());
+  expect((screen.getByText('Phân bổ vào hóa đơn') as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByText('Không phân bổ giao dịch') as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByText('Phân bổ vào hóa đơn'));
+  expect(state.request).toHaveBeenCalledOnce();
 });
 it('does not offer allocation for a paid invoice, lookup failure or a decided transfer', () => {
   state.paid = true;

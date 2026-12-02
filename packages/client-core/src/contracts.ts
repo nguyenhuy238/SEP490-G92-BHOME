@@ -1571,6 +1571,8 @@ export const labels: Record<string, string> = {
   inspection_changed_or_reviewed:
     'Kết quả kiểm tra đã thay đổi hoặc đã được xem xét. Tải lại phiên bản hiện tại.',
   move_out_not_settled: 'Chưa thể đóng hợp đồng: kiểm tra quyết toán và ngày kết thúc thực tế.',
+  move_out_settlement_not_resolved:
+    'Chưa thể hoàn tất trả phòng: đề xuất hiện tại hoặc nghĩa vụ tài chính chưa được máy chủ xác minh. Hãy tải lại quyết toán.',
   move_out_handover_required: 'Cần kết quả kiểm tra trả phòng và ngày kết thúc thực tế hợp lệ.',
   move_out_financial_close_confirmation_required:
     'Cần Owner xác nhận danh sách hạng mục, miễn thu, người nhận hoàn và lý do chốt quyết toán.',

@@ -48,6 +48,7 @@ export interface Incident {
   version: number;
   createdAt: string;
   staffAvailable: boolean | null;
+  openWorkOrderStatus?: string | null;
   escalationEnabled: boolean;
   locationName?: string | null;
   roomNumber?: string | null;
@@ -180,6 +181,38 @@ export interface IncidentResult {
   workOrderId: string | null;
   resourceId: string | null;
 }
+export interface ProactiveMaintenanceInput {
+  locationId: string;
+  roomId: string | null;
+  commonArea: string | null;
+  assetId: string | null;
+  description: string;
+  expectedOutcome: string;
+  targetCompletionAt: string;
+  assignmentMode: 'ProposalRequired' | 'DirectExecution';
+  directCostLimit?: string;
+}
+export interface FastRepairPolicy {
+  version: number;
+  activeCategories: string[];
+  maximumCost: number;
+  materialsAllowed: boolean;
+}
+export interface MaintenanceCompensation {
+  id: string;
+  workOrderId: string;
+  contractId: string;
+  collectionMethod: 'Invoice' | 'Deposit';
+  status: string;
+  actualRepairCost: string;
+  amount: string;
+  reason: string;
+  invoiceId: string | null;
+  decidedById: string;
+  decidedAt: string;
+  deductedAt: string | null;
+  version: number;
+}
 export interface IncidentSubmit {
   locationId: string;
   roomId: string | null;
@@ -199,7 +232,7 @@ export interface IncidentCommands {
     staffId?: string;
     description?: string;
     assignmentMode?: 'ProposalRequired' | 'DirectExecution';
-    directCostLimit?: number;
+    directCostLimit?: string;
     expectedOutcome: string;
     targetCompletionAt: string;
   };
@@ -225,6 +258,11 @@ export interface IncidentCommands {
     remainingRisk: string | null;
     repairRequired: boolean;
     evidenceIds: string[];
+  };
+  'emergency-response/decision': {
+    version: number;
+    decision: 'ConfirmAndClose' | 'ConfirmAndRepair' | 'RequireRework';
+    reason: string;
   };
 }
 export interface IncidentDecision {
@@ -393,6 +431,13 @@ export function incidentClient(api: Pick<MobileApi, 'request'>) {
       signal,
     });
   return {
+    createProactive: (input: ProactiveMaintenanceInput, key: string, signal?: AbortSignal) =>
+      post(workOrderRoot, input, key, signal),
+    saveFastRepairPolicy: (
+      input: Pick<FastRepairPolicy, 'version' | 'activeCategories'>,
+      key: string,
+      signal?: AbortSignal,
+    ) => post(workOrderRoot + '/fast-repair-policy', input, key, signal),
     list: (filter: IncidentFilter, signal?: AbortSignal) =>
       api.request<IncidentPage<Incident>>(`${incidentRoot}?${incidentQuery(filter)}`, { signal }),
     get: (id: string, signal?: AbortSignal) =>
@@ -606,7 +651,11 @@ export function workActions(work: WorkOrder, role: string, actor: string): (keyo
         ? (['plan-decision'] as const)
         : []),
       ...(work.status === 'PendingVerification' ? (['verify', 'rework'] as const) : []),
-      ...(work.assetProposalPending ? (['asset-decision'] as const) : []),
+      ...(!['Verified', 'Cancelled'].includes(work.status) &&
+      work.assetProposalPending &&
+      !work.assetId
+        ? (['asset-decision'] as const)
+        : []),
     ];
   if (role !== 'Staff' || work.assignedStaffId !== actor) return [];
   const direct = work.assignmentMode === 'DirectExecution';

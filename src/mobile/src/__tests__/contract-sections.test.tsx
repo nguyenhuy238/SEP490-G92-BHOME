@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
   deep: true,
   section: undefined as string | undefined,
   request: vi.fn(),
+  setParams: vi.fn(),
   contract: {} as Record<string, unknown>,
   readiness: null as Readiness | null,
   moveOut: null as MoveOut | null,
@@ -28,6 +29,7 @@ const state = vi.hoisted(() => ({
   viewedId: '',
   includeMoveOut: true,
   params: null as Record<string, string | undefined> | null,
+  review: null as import('../../../../packages/client-core/src/contracts').TerminationReview | null,
 }));
 const id = 'bc050000-0000-4000-8000-000000004003';
 vi.mock('../features/contracts/holding/HoldingProgress', () => ({ HoldingProgress: () => null }));
@@ -38,7 +40,7 @@ vi.mock('expo-router', () => ({
   usePreventRemove: () => state.disablePrevention,
   useLocalSearchParams: () =>
     state.params ?? (state.deep ? { contractId: id, section: state.section } : {}),
-  router: { setParams: vi.fn(), canGoBack: () => true, back: state.back },
+  router: { setParams: state.setParams, canGoBack: () => true, back: state.back },
 }));
 vi.mock('../components/WorkspaceHeaderContext', () => ({
   useWorkspaceHeaderRefresh: (
@@ -146,14 +148,28 @@ vi.mock('../components/WorkspaceKit', () => ({
 }));
 vi.mock('../components/WorkflowControls', () => ({ ChoiceField: () => null }));
 vi.mock('../features/workspace/useWorkspaceQuery', () => ({
-  useWorkspaceQuery: () => ({ data: null, error: '', loading: false, reload: vi.fn() }),
+  useWorkspaceQuery: (path: string | null) => ({
+    data: path?.endsWith('/move-out/review') ? state.review : null,
+    error: '',
+    loading: false,
+    fetching: false,
+    reload: vi.fn(),
+  }),
 }));
 vi.mock('../components/CameraCapture', () => ({ CameraCapture: () => <span>Upload camera</span> }));
 vi.mock('../features/contracts/ContractProgress', () => ({
   ContractProgress: () => <span>Contract progress</span>,
 }));
 vi.mock('../features/contracts/ContractActionForm', () => ({
-  ContractActionForm: ({ action, onSuccess }: { action: ContractAction; onSuccess: () => void }) =>
+  ContractActionForm: ({
+    action,
+    onSuccess,
+    expectedVersion,
+  }: {
+    action: ContractAction;
+    onSuccess: () => void;
+    expectedVersion?: number;
+  }) =>
     action.operation === 'termination-requests' ? (
       <>
         <h2>{action.label}</h2>
@@ -162,6 +178,13 @@ vi.mock('../features/contracts/ContractActionForm', () => ({
         ))}
         <button onClick={() => onSuccess()}>Gửi yêu cầu</button>
       </>
+    ) : action.operation === 'owner-move-out' ? (
+      <>
+        <span>Owner mở trả phòng</span>
+        <button onClick={() => onSuccess()}>Tạo nhiệm vụ trả phòng</button>
+      </>
+    ) : ['move-out/approve', 'move-out/reject'].includes(action.operation) ? (
+      <span>Review version {expectedVersion}</span>
     ) : (
       <span>Action form</span>
     ),
@@ -243,6 +266,7 @@ beforeEach(() => {
   state.section = undefined;
   state.readiness = null;
   state.moveOut = null;
+  state.review = null;
   state.contract = {
     ...summary('Active'),
     id,
@@ -739,4 +763,79 @@ it('requires 30 calendar days of notice using the business date', () => {
   } finally {
     setDemoBusinessDate(null);
   }
+});
+
+it.each(['Main', 'Renewal'])(
+  'Owner opens the actual return initiation from an Active %s overview and does not offer duplicates after success',
+  (kind) => {
+    state.role = 'Owner';
+    state.contract.kind = kind;
+    render(<ContractScreen />);
+    fireEvent.click(screen.getByRole('button', { name: 'Trả phòng' }));
+    expect(screen.getByText('Owner mở trả phòng')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo nhiệm vụ trả phòng' }));
+    expect(screen.queryByRole('button', { name: 'Trả phòng' })).toBeNull();
+  },
+);
+
+it.each([
+  ['Owner', 'Draft', 'Main', null],
+  ['Owner', 'Active', 'Holding', null],
+  ['Owner', 'Active', 'Main', 'Requested'],
+  ['Owner', 'Active', 'Main', 'Approved'],
+  ['Staff', 'Active', 'Main', null],
+  ['Tenant', 'Active', 'Main', null],
+])('does not offer Owner return for %s %s %s with %s', (role, status, kind, moveStatus) => {
+  state.role = role!;
+  state.contract.status = status;
+  state.contract.kind = kind;
+  if (moveStatus) state.moveOut = { status: moveStatus } as MoveOut;
+  render(<ContractScreen />);
+  expect(screen.queryByRole('button', { name: 'Trả phòng' })).toBeNull();
+});
+
+it('allows reopening a rejected return only with Owner active contract', () => {
+  state.role = 'Owner';
+  state.moveOut = { status: 'Rejected', id, version: 8 } as MoveOut;
+  render(<ContractScreen />);
+  expect(screen.getByRole('button', { name: 'Trả phòng' })).toBeTruthy();
+});
+
+it('requires the matching current server termination review before showing Owner decisions', () => {
+  state.role = 'Owner';
+  state.section = 'lifecycle';
+  state.moveOut = {
+    status: 'Requested',
+    proposedDate: '2099-11-05',
+    reason: 'Chuyển nơi ở',
+    version: 7,
+  } as MoveOut;
+  state.review = {
+    status: 'Requested',
+    version: 6,
+    proposedDate: '2099-11-05',
+    reason: 'Chuyển nơi ở',
+    tenantName: 'Khách thuê test',
+  } as typeof state.review;
+  const view = render(<ContractScreen />);
+  expect(screen.queryByRole('button', { name: 'Duyệt yêu cầu chấm dứt hợp đồng' })).toBeNull();
+  state.review = { ...state.review!, version: 7 };
+  view.rerender(<ContractScreen />);
+  fireEvent.click(screen.getByRole('button', { name: 'Duyệt yêu cầu chấm dứt hợp đồng' }));
+  expect(screen.getByText('Review version 7')).toBeTruthy();
+});
+
+it('loads the Owner contract list within the location selected by a dashboard shortcut', async () => {
+  state.role = 'Owner';
+  state.deep = false;
+  state.params = { locationId: 'a1000000-0000-4000-8000-000000000001' };
+  render(<ContractScreen />);
+  await waitFor(() =>
+    expect(
+      state.request.mock.calls.some(
+        ([path]) =>
+          path === '/api/v1/contracts?page=1&pageSize=20&locationId=' + state.params?.locationId,
+      ),
+    ).toBe(true),
+  );
 });

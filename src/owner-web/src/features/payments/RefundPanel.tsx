@@ -18,7 +18,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../../../../packages/client-core/src/auth';
 import { formatContractMoney, vnd } from '../../../../../packages/client-core/src/contracts';
 import { formatInstant } from '../../../../../packages/client-core/src/localization';
-import { refundError, type Refund } from '../../../../../packages/client-core/src/refunds';
+import {
+  refundError,
+  type Refund,
+  type MoveOutRefundPetition,
+} from '../../../../../packages/client-core/src/refunds';
 import { useRefundApi } from './useRefundApi';
 import { settlementBlocker } from '../../../../../packages/client-core/src/useContractLifecycle';
 import { PrivateEvidenceViewer } from '../../components/common/PrivateEvidenceViewer';
@@ -27,6 +31,57 @@ type RefundPanelProps = {
   sourceKind?: 'Receipt' | 'SecurityDeposit' | 'HoldingDeposit';
   onChanged?: () => void;
 };
+function validDestination(petition: MoveOutRefundPetition) {
+  return (
+    !!petition.id &&
+    !!petition.proposalId &&
+    Number.isSafeInteger(petition.version) &&
+    petition.version >= 0 &&
+    !!petition.beneficiaryResidentId &&
+    !!petition.recipientBankName?.trim() &&
+    !!petition.recipientAccountHolder?.trim() &&
+    /^\d{1,34}$/.test(petition.recipientAccountNumber) &&
+    /^[1-9]\d*(?:\.0+)?$/.test(petition.amount)
+  );
+}
+function sameRefundAmount(left: string, right: string) {
+  return (
+    typeof left === 'string' &&
+    typeof right === 'string' &&
+    left.replace(/\.0+$/, '') === right.replace(/\.0+$/, '')
+  );
+}
+function samePetitionBinding(
+  left?: MoveOutRefundPetition | null,
+  right?: MoveOutRefundPetition | null,
+) {
+  if (!left || !right) return !left && !right;
+  return (
+    validDestination(left) &&
+    validDestination(right) &&
+    left.id === right.id &&
+    left.proposalId === right.proposalId &&
+    left.version === right.version &&
+    left.beneficiaryResidentId === right.beneficiaryResidentId &&
+    left.recipientBankName === right.recipientBankName &&
+    left.recipientAccountNumber === right.recipientAccountNumber &&
+    left.recipientAccountHolder === right.recipientAccountHolder &&
+    sameRefundAmount(left.amount, right.amount)
+  );
+}
+function PetitionDestination({ petition }: { petition: MoveOutRefundPetition }) {
+  return (
+    <Paper variant="outlined" sx={{ p: 1.5 }}>
+      <Stack spacing={0.5}>
+        <Typography variant="subtitle2">Tài khoản nhận hoàn theo đơn đã duyệt</Typography>
+        <Typography>Ngân hàng: {petition.recipientBankName}</Typography>
+        <Typography>Số tài khoản: {petition.recipientAccountNumber}</Typography>
+        <Typography>Chủ tài khoản: {petition.recipientAccountHolder}</Typography>
+        <Typography>Số tiền theo đơn: {formatContractMoney(petition.amount)}</Typography>
+      </Stack>
+    </Paper>
+  );
+}
 export function RefundPanel(props: RefundPanelProps) {
   return (
     <RefundPanelContent key={`${props.sourceKind ?? 'Receipt'}:${props.sourceId}`} {...props} />
@@ -45,6 +100,7 @@ function RefundPanelContent({ sourceId, sourceKind = 'Receipt', onChanged }: Ref
     [amount, setAmount] = useState(''),
     [reason, setReason] = useState('');
   const [reviewedSource, setReviewedSource] = useState<string | null>(null),
+    [destinationSource, setDestinationSource] = useState<string | null>(null),
     [beneficiarySource, setBeneficiarySource] = useState<string | null>(null),
     [zeroDeductionSource, setZeroDeductionSource] = useState<string | null>(null),
     [busy, setBusy] = useState(false),
@@ -63,6 +119,7 @@ function RefundPanelContent({ sourceId, sourceKind = 'Receipt', onChanged }: Ref
         source.data.beneficiaries.map((p) => p.id),
         source.data.externalBeneficiary?.attestationId,
         source.data.requests.map((r) => [r.id, r.version, r.executionIntent?.key]),
+        source.data.moveOutPetition,
       ])
     : '';
   const checked = !!signature && reviewedSource === signature;
@@ -73,6 +130,13 @@ function RefundPanelContent({ sourceId, sourceKind = 'Receipt', onChanged }: Ref
     sourceKind === 'Receipt' ||
     (beneficiarySource === signature && zeroDeductionSource === signature);
   const blocked = (source.data?.blockers?.length ?? 0) > 0;
+  const petition = sourceKind === 'SecurityDeposit' ? source.data?.moveOutPetition : null;
+  const destinationMatches =
+    !petition ||
+    (validDestination(petition) &&
+      person === petition.beneficiaryResidentId &&
+      sameRefundAmount(amount, petition.amount) &&
+      destinationSource === signature);
   const key = useRef({ signature: '', value: crypto.randomUUID() }),
     lock = useRef(false);
   const changed = () => {
@@ -80,6 +144,7 @@ function RefundPanelContent({ sourceId, sourceKind = 'Receipt', onChanged }: Ref
     setReviewedSource(null);
     setBeneficiarySource(null);
     setZeroDeductionSource(null);
+    setDestinationSource(null);
   };
   async function reload() {
     await Promise.all(
@@ -88,12 +153,22 @@ function RefundPanelContent({ sourceId, sourceKind = 'Receipt', onChanged }: Ref
         ['invoice-payment'],
         ['financial-report'],
         ['finance-ledger-sources'],
+        ['tenant-refund-requests'],
+        ['owner-move-out-completion-summary'],
       ].map((queryKey) => cache.invalidateQueries({ queryKey })),
     );
     onChanged?.();
   }
   async function create() {
-    if (lock.current || !checked || !depositConfirmed || blocked || source.isFetching) return;
+    if (
+      lock.current ||
+      !checked ||
+      !depositConfirmed ||
+      blocked ||
+      !destinationMatches ||
+      source.isFetching
+    )
+      return;
     let value: string;
     try {
       value = vnd(amount, true);
@@ -148,6 +223,7 @@ function RefundPanelContent({ sourceId, sourceKind = 'Receipt', onChanged }: Ref
         setReviewedSource(null);
         setBeneficiarySource(null);
         setZeroDeductionSource(null);
+        setDestinationSource(null);
         await reload();
       }
     } finally {
@@ -205,6 +281,14 @@ function RefundPanelContent({ sourceId, sourceKind = 'Receipt', onChanged }: Ref
               {settlementBlocker(b)}
             </Alert>
           ))}
+          {petition &&
+            (validDestination(petition) ? (
+              <PetitionDestination petition={petition} />
+            ) : (
+              <Alert severity="error">
+                Thông tin tài khoản theo đơn hoàn cọc chưa hợp lệ. Tải lại để đối chiếu.
+              </Alert>
+            ))}
           {source.data.depositDeductions && (
             <Paper variant="outlined" sx={{ p: 2 }}>
               <Typography>
@@ -287,6 +371,22 @@ function RefundPanelContent({ sourceId, sourceKind = 'Receipt', onChanged }: Ref
                     : 'Tôi xác nhận nguồn tiền và người nhận hoàn theo bằng chứng'
                 }
               />
+              {petition && validDestination(petition) && (
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      checked={destinationSource === signature}
+                      disabled={
+                        busy ||
+                        person !== petition.beneficiaryResidentId ||
+                        !sameRefundAmount(amount, petition.amount)
+                      }
+                      onChange={(e) => setDestinationSource(e.target.checked ? signature : null)}
+                    />
+                  }
+                  label="Tôi đã đối chiếu đúng ngân hàng, số tài khoản, chủ tài khoản và số tiền theo đơn đã duyệt"
+                />
+              )}
               {sourceKind !== 'Receipt' && (
                 <>
                   <FormControlLabel
@@ -335,6 +435,7 @@ function RefundPanelContent({ sourceId, sourceKind = 'Receipt', onChanged }: Ref
                   source.isFetching ||
                   !checked ||
                   !depositConfirmed ||
+                  !destinationMatches ||
                   blocked ||
                   !(
                     source.data.beneficiaries.some((p) => p.id === person) ||
@@ -355,10 +456,21 @@ function RefundPanelContent({ sourceId, sourceKind = 'Receipt', onChanged }: Ref
           )}
           {source.data.requests.map((row) => (
             <RefundItem
-              key={`${row.id}:${row.version}:${row.executionIntent?.key ?? ''}:${source.data.financialReference ?? ''}`}
+              key={JSON.stringify([
+                row.id,
+                row.version,
+                row.executionIntent?.key,
+                source.data.financialReference,
+                row.moveOutPetition?.id,
+                row.moveOutPetition?.version,
+                petition?.id,
+                petition?.version,
+              ])}
               row={row}
               saved={reload}
-              blocked={blocked}
+              blocked={
+                blocked || source.isFetching || !samePetitionBinding(row.moveOutPetition, petition)
+              }
             />
           ))}
         </>
@@ -383,7 +495,15 @@ function RefundItem({
 }) {
   const api = useRefundApi();
   const [reason, setReason] = useState(row.executionIntent?.reason ?? ''),
-    [checked, setChecked] = useState(false);
+    [checked, setChecked] = useState(false),
+    [destinationConfirmed, setDestinationConfirmed] = useState(false);
+  const petition = row.moveOutPetition;
+  const destinationValid =
+    !petition ||
+    (validDestination(petition) &&
+      petition.beneficiaryResidentId === row.beneficiaryResidentId &&
+      sameRefundAmount(row.amount, petition.amount));
+  const destinationReady = destinationValid && (!petition || destinationConfirmed);
   const [reference, setReference] = useState(row.executionIntent?.externalReference ?? ''),
     [date, setDate] = useState('');
   const [file, setFile] = useState<File | null>(null),
@@ -394,9 +514,10 @@ function RefundItem({
   const changed = () => {
     if (!row.executionIntent) key.current = crypto.randomUUID();
     setChecked(false);
+    setDestinationConfirmed(false);
   };
   async function perform(approve?: boolean) {
-    if (lock.current || !checked || (blocked && approve !== false)) return;
+    if (lock.current || !checked || ((blocked || !destinationReady) && approve !== false)) return;
     lock.current = true;
     setBusy(true);
     setError('');
@@ -471,6 +592,14 @@ function RefundItem({
           {status[row.status]} · {formatContractMoney(row.amount)} · {row.beneficiaryLabel}
         </Typography>
         <Typography>Lý do yêu cầu: {row.reason}</Typography>
+        {petition &&
+          (destinationValid ? (
+            <PetitionDestination petition={petition} />
+          ) : (
+            <Alert severity="error">
+              Tài khoản theo đơn hoàn không khớp khoản hoàn đã phân loại. Cần đối chiếu lại.
+            </Alert>
+          ))}
         {row.history.map((event, index) => (
           <Typography key={index} variant="body2">
             {formatInstant(event.at)} · {event.reason}
@@ -560,13 +689,25 @@ function RefundItem({
                   : 'Tôi đã đối chiếu sao kê, xác minh giao dịch hoàn thực sự hoàn tất đúng người nhận'
               }
             />
+            {petition && destinationValid && (
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    checked={destinationConfirmed}
+                    disabled={busy}
+                    onChange={(e) => setDestinationConfirmed(e.target.checked)}
+                  />
+                }
+                label="Tôi đã kiểm tra đúng tài khoản nhận hoàn theo đơn đã duyệt"
+              />
+            )}
             {row.status === 'REQUESTED' ? (
               <Stack direction="row" spacing={1}>
                 <ConfirmActionButton
                   title="Duyệt yêu cầu hoàn tiền"
                   description={`${row.beneficiaryLabel} · ${formatContractMoney(row.amount)} · ${reason}. Owner cần chuyển khoản bên ngoài và lưu chứng từ để hoàn tất.`}
                   confirmationKey={JSON.stringify([row, reason, checked])}
-                  disabled={busy || blocked || !checked || !reason.trim()}
+                  disabled={busy || blocked || !destinationReady || !checked || !reason.trim()}
                   onConfirm={() => perform(true)}
                 >
                   Duyệt yêu cầu hoàn
@@ -597,6 +738,7 @@ function RefundItem({
                 disabled={
                   busy ||
                   blocked ||
+                  !destinationReady ||
                   !checked ||
                   !reason.trim() ||
                   !reference ||

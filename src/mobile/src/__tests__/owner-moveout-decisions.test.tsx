@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+﻿// @vitest-environment jsdom
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -39,6 +39,26 @@ vi.mock('../components/WorkspaceKit', () => ({
   ),
 }));
 vi.mock('../components/WorkflowControls', () => ({
+  ChoiceField: ({
+    label,
+    value,
+    options,
+    onChange,
+  }: {
+    label: string;
+    value: string;
+    options: { id: string; label: string }[];
+    onChange: (v: string) => void;
+  }) => (
+    <select aria-label={label} value={value} onChange={(event) => onChange(event.target.value)}>
+      <option value="">Chọn</option>
+      {options.map((option) => (
+        <option key={option.id} value={option.id}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+  ),
   Input: ({
     label,
     value,
@@ -49,97 +69,379 @@ vi.mock('../components/WorkflowControls', () => ({
     onChange: (v: string) => void;
   }) => <input aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} />,
 }));
+vi.mock('../features/contracts/ContractEvidence', () => ({
+  ContractEvidence: ({
+    contractId,
+    evidenceId,
+    handover,
+    draftHandoverEvidence,
+  }: {
+    contractId: string;
+    evidenceId: string;
+    handover?: boolean;
+    draftHandoverEvidence?: boolean;
+  }) => (
+    <div data-source={draftHandoverEvidence ? 'draft' : handover ? 'handover' : 'final'}>
+      {contractId}:{evidenceId}
+    </div>
+  ),
+}));
 import { OwnerMoveOutDecisions } from '../features/owner/OwnerMoveOutDecisions';
-const api = contractClient(state.request),
-  id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-const mount = (
-  summary = { reference: 'server-current-reference', resolved: false } as SettlementSummary,
-) =>
-  render(
+const api = contractClient(state.request);
+const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const inspectionId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const baselineId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const label = 'Tường, trần và sàn';
+const confirmation = 'Tôi đã đối chiếu biên bản, bằng chứng và toàn bộ khoản phí';
+const sendLabel = 'Gửi đề xuất quyết toán';
+const source = {
+  kind: 'RoomCheck',
+  roomCheckCode: 'walls_ceiling_floor',
+  label,
+  baseline: 'Tốt',
+  observed: 'Có vấn đề',
+  chargeable: true,
+  evidenceIds: ['return-photo'],
+  baselineEvidenceIds: ['opening-photo'],
+};
+const quote = {
+  contractId: id,
+  reference: 'ref1',
+  inspectionId,
+  inspectionVersion: 3,
+  baselineContractId: baselineId,
+  verifiedDeposit: '400000',
+  availableDeposit: '400000',
+  existingOutstanding: '100000',
+  automaticCharges: [
+    {
+      kind: 'FinalUtility',
+      code: 'Electricity',
+      name: 'Điện cuối kỳ',
+      amount: '20000',
+      reference: 'utility-ref',
+      missingInputs: [],
+    },
+  ],
+  status: 'None',
+  latestProposal: null,
+  items: [
+    source,
+    {
+      kind: 'Access',
+      accessType: 'RoomKey',
+      label: 'Chìa khóa',
+      baseline: '2',
+      observed: '2',
+      chargeable: false,
+      evidenceIds: [],
+    },
+  ],
+};
+function mount(
+  view: object = quote,
+  options: {
+    forced?: boolean;
+    status?: string;
+    fetchError?: object;
+    draft?: object;
+    draftError?: object;
+    summary?: SettlementSummary;
+    initialPaymentRequired?: boolean;
+    ownerDecision?: string;
+  } = {},
+) {
+  state.request.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (init?.method === 'POST')
+      return path.endsWith('/move-out/complete') ? { id, status: 'Terminated' } : {};
+    if (path.endsWith('/handover/draft')) {
+      if (options.draftError) throw options.draftError;
+      return options.draft ?? null;
+    }
+    if (options.fetchError) throw options.fetchError;
+    return view;
+  });
+  return render(
     <OwnerMoveOutDecisions
       api={api}
       id={id}
-      moveOut={{ status: 'Inspected', version: 5 } as MoveOut}
+      moveOut={
+        { status: options.status ?? 'Inspected', version: 5, isForced: options.forced } as MoveOut
+      }
       inspection={
         {
+          id: inspectionId,
           version: 3,
-          ownerDecision: null,
-          observed: { tenantFeedback: { confirmed: true } },
-        } as unknown as FinalInspection
+          baselineContractId: baselineId,
+          ownerDecision: options.ownerDecision ?? null,
+          observed: { date: '2026-11-22' },
+        } as FinalInspection
       }
-      summary={summary}
+      summary={options.summary}
+      initialPaymentRequired={options.initialPaymentRequired}
       onChanged={state.changed}
     />,
   );
+}
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
   state.role = 'Owner';
 });
-function confirm() {
-  fireEvent.change(screen.getByLabelText('Căn cứ quyết định'), {
-    target: { value: 'Đối chiếu biên bản' },
-  });
-  fireEvent.click(screen.getByLabelText('Tôi đã kiểm tra biên bản và các nghĩa vụ hiện tại'));
+function postCalls() {
+  return state.request.mock.calls.filter(([, init]) => init?.method === 'POST');
 }
-it('uses the inspected version, explicit no-charge decision, idempotency and a synchronous submission lock', async () => {
+const disabled = () =>
+  (screen.getByRole('button', { name: sendLabel }) as HTMLButtonElement).disabled;
+async function price() {
+  await screen.findByLabelText('Phí · ' + label);
+  fireEvent.change(screen.getByLabelText('Phí · ' + label), { target: { value: '20000' } });
+  fireEvent.change(screen.getByLabelText('Lý do · ' + label), {
+    target: { value: 'Hư hỏng tường' },
+  });
+  fireEvent.click(screen.getByLabelText(confirmation));
+}
+it('sends the canonical proposal with matching version and server-selected source, not legacy physical approval', async () => {
   mount();
-  confirm();
-  let finish!: () => void;
-  state.request.mockImplementation(
-    () =>
-      new Promise<void>((resolve) => {
-        finish = resolve;
-      }),
+  await screen.findByLabelText('Phí · ' + label);
+  expect(disabled()).toBe(true);
+  expect(screen.queryByLabelText('Phí · Chìa khóa')).toBeNull();
+  expect(screen.getByText(baselineId + ':opening-photo').getAttribute('data-source')).toBe(
+    'handover',
   );
-  const button = screen.getByText('Xác nhận biên bản kiểm tra');
-  fireEvent.click(button);
-  fireEvent.click(button);
-  expect(state.request).toHaveBeenCalledOnce();
-  const [path, init] = state.request.mock.calls[0]!;
-  expect(path).toBe(`/api/v1/contracts/${id}/move-out/inspection-review`);
+  expect(screen.getByText(id + ':return-photo').getAttribute('data-source')).toBe('final');
+  expect(screen.queryByText('Xác nhận biên bản kiểm tra')).toBeNull();
+  await price();
+  let finish!: (value: unknown) => void;
+  state.request.mockImplementation((_path, init) =>
+    init?.method === 'POST'
+      ? new Promise((resolve) => {
+          finish = resolve;
+        })
+      : Promise.resolve(quote),
+  );
+  fireEvent.click(screen.getByText(sendLabel));
+  fireEvent.click(screen.getByText(sendLabel));
+  expect(postCalls()).toHaveLength(1);
+  const [path, init] = postCalls()[0]!;
+  expect(path).toBe('/api/v1/contracts/' + id + '/move-out/receivables/proposal');
   expect(JSON.parse(init.body)).toEqual({
-    version: 3,
-    confirmed: true,
-    reason: 'Đối chiếu biên bản',
-    noAdditionalCharges: false,
-    tenantException: false,
-    tenantExceptionReason: null,
+    expectedReference: 'ref1',
+    inspectionId,
+    inspectionVersion: 3,
+    items: [
+      {
+        kind: 'RoomCheck',
+        roomCheckCode: 'walls_ceiling_floor',
+        amount: '20000',
+        reason: 'Hư hỏng tường',
+      },
+    ],
+    note: null,
   });
   expect(init.headers['Idempotency-Key']).toBeTruthy();
-  finish();
-  await waitFor(() => expect(state.changed).toHaveBeenCalledOnce());
-});
-it('records settlement review against the backend reference without treating unresolved balances as settled', async () => {
-  state.request.mockResolvedValue({});
-  mount();
-  confirm();
-  fireEvent.click(screen.getByText('Lưu xem xét quyết toán'));
-  await waitFor(() => expect(state.changed).toHaveBeenCalledOnce());
-  expect(JSON.parse(state.request.mock.calls[0]![1].body)).toEqual({
-    decision: 'Đối chiếu biên bản',
-    expectedReference: 'server-current-reference',
-  });
-  expect(screen.queryByText('Đã quyết toán')).toBeNull();
-});
-it('keeps failures visible and requires reconfirmation, retaining the key for an unchanged retry', async () => {
-  state.request.mockRejectedValue({ status: 409 });
-  mount();
-  confirm();
-  fireEvent.click(screen.getByText('Yêu cầu kiểm tra lại'));
-  await waitFor(() => expect(state.request).toHaveBeenCalledOnce());
-  await waitFor(() =>
-    expect((screen.getByText('Yêu cầu kiểm tra lại') as HTMLButtonElement).disabled).toBe(true),
-  );
   expect(state.changed).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByLabelText('Tôi đã kiểm tra biên bản và các nghĩa vụ hiện tại'));
-  fireEvent.click(screen.getByText('Yêu cầu kiểm tra lại'));
-  await waitFor(() => expect(state.request).toHaveBeenCalledTimes(2));
-  expect(state.request.mock.calls[1]![1].headers).toEqual(state.request.mock.calls[0]![1].headers);
+  finish({});
+  await waitFor(() => expect(state.changed).toHaveBeenCalledOnce());
+  expect(screen.queryByText(sendLabel)).toBeNull();
 });
-it('does not expose Owner decisions to Staff or Tenant', () => {
-  state.role = 'Staff';
+it('rejects invalid amounts and requires reasons before sending', async () => {
   mount();
-  expect(screen.queryByRole('button')).toBeNull();
+  const amount = await screen.findByLabelText('Phí · ' + label);
+  fireEvent.change(amount, { target: { value: '20000' } });
+  fireEvent.click(screen.getByLabelText(confirmation));
+  expect(disabled()).toBe(true);
+  fireEvent.change(screen.getByLabelText('Lý do · ' + label), { target: { value: 'Hư hỏng' } });
+  for (const value of ['-1', '0.5', '1000000000000000000']) {
+    fireEvent.change(amount, { target: { value } });
+    fireEvent.click(screen.getByLabelText(confirmation));
+    expect(disabled()).toBe(true);
+  }
+  expect(postCalls()).toHaveLength(0);
+});
+it.each([
+  { automaticCharges: null },
+  { availableDeposit: null },
+  { existingOutstanding: null },
+  { automaticCharges: [{ ...quote.automaticCharges[0], amount: null, missingInputs: ['meter'] }] },
+])('blocks missing automatic charges or unverified balances (%j)', async (patch) => {
+  mount({ ...quote, ...patch });
+  await price();
+  expect(disabled()).toBe(true);
+  expect(postCalls()).toHaveLength(0);
+});
+it.each([{ inspectionVersion: 4 }, { inspectionId: 'different' }, { contractId: 'different' }])(
+  'does not accept a mismatched preview (%j)',
+  async (patch) => {
+    mount({ ...quote, ...patch });
+    await screen.findByText(/Dữ liệu kiểm kê đã thay đổi/);
+    expect(screen.queryByText(sendLabel)).toBeNull();
+  },
+);
+
+const accepted = {
+  ...quote,
+  status: 'Accepted',
+  latestProposal: { id: 'proposal-1', items: [], tenantFeedback: { confirmed: true, reason: '' } },
+};
+const completeSummary = {
+  contractId: id,
+  reference: 'ledger-1',
+  resolved: true,
+  otherActiveContracts: false,
+} as SettlementSummary;
+it.each([
+  [false, false, false],
+  [false, true, true],
+  [true, true, false],
+])(
+  'gates confirmed inspection without proposal: canonical=%s resolved=%s',
+  async (initialPaymentRequired, resolved, allowed) => {
+    mount(quote, {
+      ownerDecision: 'Confirmed',
+      initialPaymentRequired,
+      summary: { ...completeSummary, resolved },
+    });
+    await screen.findByText('Tải lại dữ liệu phí');
+    expect(!!screen.queryByRole('button', { name: 'Hoàn tất trả phòng' })).toBe(allowed);
+    expect(postCalls()).toHaveLength(0);
+  },
+);
+it('completes an accepted current proposal only with a resolved ledger and explicit room disposition', async () => {
+  mount(accepted, { summary: completeSummary });
+  const button = (await screen.findByRole('button', {
+    name: 'Hoàn tất trả phòng',
+  })) as HTMLButtonElement;
+  expect(button.disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText('Trạng thái phòng sau trả phòng'), {
+    target: { value: 'Unavailable' },
+  });
+  fireEvent.click(screen.getByLabelText('Tôi xác nhận hoàn tất trả phòng và kết thúc hợp đồng'));
+  expect(button.disabled).toBe(false);
+  fireEvent.click(button);
+  await waitFor(() => expect(state.changed).toHaveBeenCalledOnce());
+  expect(postCalls()).toHaveLength(1);
+  expect(JSON.parse(postCalls()[0]![1].body)).toEqual({
+    actualEndDate: '2026-11-22',
+    roomDisposition: 'Unavailable',
+  });
+});
+it.each([
+  [accepted, { ...completeSummary, resolved: false }],
+  [{ ...accepted, status: 'Outdated' }, completeSummary],
+  [{ ...accepted, status: 'PendingTenant' }, completeSummary],
+])(
+  'does not expose completion for an unresolved or non-current accepted proposal',
+  async (view, summary) => {
+    mount(view, { summary });
+    await screen.findByText('Tải lại dữ liệu phí');
+    expect(screen.queryByRole('button', { name: 'Hoàn tất trả phòng' })).toBeNull();
+    expect(postCalls()).toHaveLength(0);
+  },
+);
+it.each(['PendingTenant', 'Accepted', 'Issued'])('does not resend status %s', async (status) => {
+  mount({ ...quote, status });
+  await screen.findByText('Tường, trần và sàn');
+  expect(screen.queryByText(sendLabel)).toBeNull();
+  expect(postCalls()).toHaveLength(0);
+});
+it('shows disputed charge and can send revised proposal', async () => {
+  mount({
+    ...quote,
+    status: 'Disputed',
+    latestProposal: {
+      id: 'proposal1',
+      note: null,
+      items: [{ ...source, amount: '10000', reason: 'Cũ' }],
+      tenantFeedback: {
+        confirmed: false,
+        reason: 'Cần xem xét',
+        disputedItems: [{ ...source, reason: 'Không đồng ý' }],
+      },
+    },
+  });
+  expect(await screen.findByText('Yêu cầu xem xét: Không đồng ý')).toBeTruthy();
+  await price();
+  fireEvent.click(screen.getByText(sendLabel));
+  await waitFor(() => expect(postCalls()).toHaveLength(1));
+});
+it('requires a refreshed server snapshot on conflict and retains the key for an unchanged retry', async () => {
+  mount();
+  await price();
+  state.request.mockImplementation(async (_path, init) => {
+    if (init?.method === 'POST') throw { status: 409 };
+    return quote;
+  });
+  fireEvent.click(screen.getByText(sendLabel));
+  await screen.findByText(/Tải lại dữ liệu trước khi gửi lại/);
+  expect(screen.queryByText(sendLabel)).toBeNull();
+  expect(state.changed).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Tải lại dữ liệu phí'));
+  await price();
+  fireEvent.click(screen.getByText(sendLabel));
+  await waitFor(() => expect(postCalls()).toHaveLength(2));
+  expect(postCalls()[1]![1].headers['Idempotency-Key']).toBe(
+    postCalls()[0]![1].headers['Idempotency-Key'],
+  );
+});
+it('exposes no proposal GET or POST to Staff, Tenant or forced move-out', () => {
+  state.role = 'Staff';
+  const first = mount();
+  expect(state.request).not.toHaveBeenCalled();
+  first.unmount();
+  state.role = 'Tenant';
+  const second = mount();
+  expect(state.request).not.toHaveBeenCalled();
+  second.unmount();
+  state.role = 'Owner';
+  mount(quote, { forced: true });
   expect(state.request).not.toHaveBeenCalled();
 });
+it('hides the proposal form if the preview request fails', async () => {
+  mount(quote, { fetchError: { status: 403 } });
+  await screen.findByText('Tải lại dữ liệu phí');
+  expect(screen.queryByText(sendLabel)).toBeNull();
+});
+it('prefers the authorized selected contract draft evidence over the baseline fallback', async () => {
+  mount(quote, {
+    draft: {
+      contractId: id,
+      roomChecks: [{ code: source.roomCheckCode, evidenceIds: ['draft-photo'] }],
+    },
+  });
+  expect((await screen.findByText(id + ':draft-photo')).getAttribute('data-source')).toBe('draft');
+  expect(screen.queryByText(baselineId + ':opening-photo')).toBeNull();
+});
+it('requires a successful evidence refresh before sending when the draft request is forbidden', async () => {
+  mount(quote, { draftError: { status: 403 } });
+  await price();
+  expect(screen.getByText(/Không tải được ảnh bàn giao/)).toBeTruthy();
+  expect(disabled()).toBe(true);
+  expect(postCalls()).toHaveLength(0);
+});
+it('allows an explicitly confirmed zero manual charge when the server provides automatic fees', async () => {
+  mount();
+  await screen.findByLabelText('Phí · ' + label);
+  fireEvent.click(screen.getByLabelText(confirmation));
+  fireEvent.click(screen.getByText(sendLabel));
+  await waitFor(() => expect(postCalls()).toHaveLength(1));
+  expect(JSON.parse(postCalls()[0]![1].body).items).toEqual([]);
+});
+
+it('accepts the actual string-version preview and sends the numeric inspection version', async () => {
+  mount({ ...quote, inspectionVersion: '3' });
+  await price();
+  expect(disabled()).toBe(false);
+  fireEvent.click(screen.getByText(sendLabel));
+  await waitFor(() => expect(postCalls()).toHaveLength(1));
+  expect(JSON.parse(postCalls()[0]![1].body).inspectionVersion).toBe(3);
+});
+it.each(['4', '', '03', '3.0', ' 3', '3e0', null, true])(
+  'rejects malformed or stale wire version %j without issuing a mutation',
+  async (inspectionVersion) => {
+    mount({ ...quote, inspectionVersion });
+    await screen.findByText(/Dữ liệu kiểm kê đã thay đổi/);
+    expect(screen.queryByText(sendLabel)).toBeNull();
+    expect(postCalls()).toHaveLength(0);
+  },
+);
