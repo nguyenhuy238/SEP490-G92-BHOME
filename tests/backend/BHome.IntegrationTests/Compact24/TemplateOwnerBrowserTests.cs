@@ -14,7 +14,7 @@ using Minio.DataModel.Args;
 namespace BHome.IntegrationTests.Compact24;
 public sealed partial class Compact24OwnerSetupTests
 {
-    [CompactBrowserFact]
+    [CompactPostgresFact]
     public async Task TemplateOwnerBrowserRealApi()
     {
         await using var isolated = new Compact24Fixture();
@@ -51,7 +51,8 @@ public sealed partial class Compact24OwnerSetupTests
         var output = Path.Combine(root, "artifacts", "phase6"); Directory.CreateDirectory(output);
         var config = Path.Combine(output, "fixture.json");
         await File.WriteAllTextAsync(config, JsonSerializer.Serialize(new { api = $"http://127.0.0.1:{port}", web = $"http://127.0.0.1:{webPort}", email = workspace.Owner.Email, staffEmail = workspace.Staff.Email, tenantEmail = workspace.Tenant.Email, password = Password, output, root, locationId = workspace.Location }));
-        var node = Path.Combine(root, ".tools", "node-v22.23.4-win-x64", "node.exe");
+        var node = Environment.GetEnvironmentVariable("BHOME_TEST_NODE") ??
+            (OperatingSystem.IsWindows() ? Path.Combine(root, ".tools", "node-v22.23.4-win-x64", "node.exe") : "node");
         var start = new ProcessStartInfo(node) { WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         start.ArgumentList.Add(Path.Combine(root, "scripts", "Test-ContractTemplatesBrowser.mjs")); start.ArgumentList.Add(config);
         using var child = Process.Start(start)!; var stdout = child.StandardOutput.ReadToEndAsync(); var stderr = child.StandardError.ReadToEndAsync();

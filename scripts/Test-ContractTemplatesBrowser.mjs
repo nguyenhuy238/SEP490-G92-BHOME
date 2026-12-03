@@ -22,7 +22,11 @@ let browser, page;
 try {
   await vite.listen();
   browser = await chromium.launch({
-    executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+    executablePath:
+      process.env.BHOME_TEST_BROWSER ??
+      (process.platform === 'win32'
+        ? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
+        : undefined),
     headless: true,
   });
   page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });

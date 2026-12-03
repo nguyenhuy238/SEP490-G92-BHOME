@@ -18,6 +18,13 @@ thanh toán hoặc kích hoạt hợp đồng.
   Loại mẫu không hợp lệ trả lỗi validation trước khi đọc embedded resource.
 - Xuất PDF QA trong test chỉ thực hiện khi có cấu hình thư mục; các assertion
   về nội dung/hash, quyền và trạng thái vẫn chạy khi CI không cấu hình QA.
+- Browser regression mẫu hợp đồng chạy cùng integration khi có PostgreSQL
+  kiểm thử. CI chuẩn bị Node 22, các package đã khóa và Chromium; runner dùng
+  Node/Chromium trên Linux, giữ Edge sẵn có trên Windows. Không thêm skip vào
+  allowlist của quality gate.
+- Test Mobile chuyển cơ sở từ thông báo chờ hoàn tất cập nhật phân công,
+  chọn cơ sở và điều hướng qua các render bất đồng bộ; vẫn xác nhận callback
+  chỉ chạy một lần với đúng cơ sở.
 
 Kiểm chứng liên quan: lint/Prettier trên checkout sạch của PR; dotnet format;
 regression DI, Swagger, migration, audit route, OCR, kiến trúc và workflow mẫu.
