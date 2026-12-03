@@ -1,0 +1,258 @@
+# PA1 — Thanh toán trước nhiều kỳ tiền thuê
+
+Nguồn quyết định: yêu cầu PA1 đã xác nhận ngày 03/12/2026, PA1-BR01–25;
+liên quan BF-03/04 (UC-14–19, GBR-04), BF-05 (UC-21, DBR-06/07,
+JOB-10), BF-06 (UC-22–25, GBR-10/18), phân quyền GBR-01/02.
+PA1 là thay đổi nghiệp vụ được giao trực tiếp; các nội dung ngoài phạm vi
+PA1 giữ nguyên theo SRS và luồng hiện có.
+
+Quyết định bổ sung ngày 03/12/2026: giữ MAIN chờ Owner xử lý thủ công khi đã
+nhận tiền nhưng không thể kích hoạt hoặc cần hủy. **Trường hợp nghiệm thu 12
+chưa hoàn thiện trong bản PA1 này.** Không bổ sung chính sách hủy/hoàn tiền mới
+hoặc tự động hoàn tiền; không coi phạm vi này là đã đạt đủ 40/40 trường hợp.
+
+| Yêu cầu                                                                                                    | Thành phần                                                               | Kiểm tra hồi quy                                                                 |
+| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| Đăng ký MAIN trước ký, mặc định một kỳ, giới hạn ngày kết thúc; nội dung xác nhận bất biến (BR01–05/20–22) | `MainDraftService`, `ContractService`, `AdvanceRentPlan`, batch/snapshot | Khoảng kỳ, ngày đầu/cuối lẻ, số kỳ/số tiền sai; từ chối đợt trùng                |
+| Bắt buộc và tự nguyện tách biệt; chốt kỳ đủ tiền và đóng checkout (BR06–08/18)                             | `MainInitialPayments`, `MainInitialPaymentLedger`, `AdvanceRentPayments` | Đủ bắt buộc, thiếu bắt buộc, đủ một phần kỳ, tiền thừa, callback lặp/đến muộn    |
+| Đúng kỳ thuê thực tế, chỉ trả tiền thuê, giữ nguyên dòng hóa đơn (BR09–11/24)                              | `AdvanceRentUsage`, truy vấn số dư hóa đơn                               | Khác tháng hóa đơn/kỳ thuê; phí dịch vụ còn phải trả; chạy lại và điều chỉnh     |
+| Cùng đợt thuê, không chuyển phòng/số dư; hoàn theo nguồn (BR12–17/19/23/25)                                | Thành viên đợt thuê, lifecycle, settlement/refund/finance                | Người nguồn rời phòng, người khác còn ở; kết thúc cả phòng; không kế thừa đợt cũ |
+
+`AdvanceRentPlanTests` kiểm tra quy tắc kỳ và phân bổ tiền nguyên kỳ.
+`AdvanceRentPaymentTests` dùng HTTP callback SePay có chữ ký tổng hợp trên
+PostgreSQL disposable, kiểm tra đóng checkout, idempotency, điều kiện thanh toán
+bắt buộc, phạm vi Tenant và ẩn giao dịch nguồn khỏi Tenant.
+Các test này bổ sung các suite MAIN, hóa đơn, quyết toán, hoàn tiền và Test/Live
+hiện có; danh sách trên là phạm vi cần kiểm chứng, không phải tuyên bố tất cả đã PASS.
+
+## API và tương thích
+
+Input tạo MAIN, MAIN onboarding draft và `holding-conversion` bổ sung
+`rentPaymentPeriods`, mặc định `1`. Preparation nhận thêm `endDate`,
+`rentPaymentPeriods`, `contractId`; backend kiểm tra phạm vi và dùng giá đã ký
+khi chuẩn bị chuyển Holding. Summary `advanceRent` trả các kỳ đăng ký/đã đóng,
+khoản bắt buộc/tự nguyện, tiền đã nhận/chưa sử dụng và trạng thái; giao dịch
+nguồn cùng lịch sử phân bổ chỉ trả cho Owner. Invoice payment trả thêm
+`prepaidRentAmount` dạng chuỗi VNĐ. Không thay đổi endpoint thanh toán hiện có.
+
+Preparation có thể trả `roomPaidPeriods` riêng với ngày, tiền thuê và trạng thái
+các kỳ đã thanh toán của phòng trong cùng đợt thuê và chế độ Test/Live. Danh sách
+này không chứa mã người trả, hợp đồng hoặc giao dịch nguồn; không thay thế kế
+hoạch mới đang đề nghị. Trường được bỏ khỏi JSON khi không có kỳ đã trả phù hợp.
+
+Mã băm bản nháp và fingerprint chống gửi trùng bỏ trường số kỳ khi giá trị
+là `1`, giữ tương thích dữ liệu trước PA1; số kỳ lớn hơn `1` được ràng buộc
+vào snapshot. Luồng legacy một kỳ không truy vấn các bảng PA1.
+
+Điều chỉnh giảm hóa đơn sau khi nguồn đã `SETTLED` trả
+`409 settled_advance_rent_adjustment_requires_review` để Owner kiểm tra thủ công;
+không tự khôi phục tiền đã quyết toán/hoàn. Điều chỉnh nguồn đã dùng hết gây
+chồng lấn với đợt mới cũng trả `409 advance_rent_period_overlap_requires_review`.
+
+Sau khi chấp nhận kết thúc cả phòng, nguồn PA1 đã `SETTLED` nhưng MAIN cuối vẫn
+Active trong lúc chờ hoàn tiền thì đăng ký mới bị chặn để Owner kiểm tra. Checkout
+dùng chung đã tạo cho MAIN chưa từng kích hoạt trả
+`409 shared_initial_payment_requires_review`, kể cả sau khi MAIN cũ Terminated;
+không hồi sinh checkout hoặc kế thừa cọc/thành viên đợt cũ. MAIN đã kích hoạt vẫn
+đọc được lịch sử của mình. Không thay đổi xử lý RENT cũ đã dùng trong cùng tháng
+khi tạo đợt mới.
+
+## Database và nâng cấp local
+
+Migration: `20261203000100_AdvanceRentPayment`.
+Bổ sung bốn bảng `advance_rent_batches`, `advance_rent_periods`,
+`advance_rent_tenancy_contracts`, `advance_rent_usages` để khóa đợt theo phòng,
+ghi nhận kỳ, thành viên cùng đợt thuê và lịch sử sử dụng/đảo phân bổ.
+Runtime vẫn dùng 24 entity mapping hiện có; số bảng nghiệp vụ vật lý là 28.
+Khoản đối trừ không tạo giao dịch ngân hàng mới.
+Giá trị mặc định `RentPaymentPeriods = 1` không thêm byte vào hash snapshot
+bản nháp hoặc fingerprint lệnh cũ; số kỳ lớn hơn một vẫn được ràng buộc vào hash.
+
+Không chạy migration trên Neon/Staging/Production trong tác vụ này.
+Không thay đổi connection string của ứng dụng hoặc tự migrate lúc khởi động.
+Thành viên nâng cấp bản sao local bằng quy trình sau:
+
+1. Sao lưu database local, giữ nguyên lịch sử EF; xác định database được tạo
+   bằng EF hay bootstrap SQL. Tạo bản sao disposable để diễn tập trước.
+2. Restore tool đã khóa phiên bản: `dotnet tool restore`.
+3. Đặt `BHOME_COMPACT24_DIRECT` bằng cấu hình riêng tới database disposable có
+   tên `bhome_compact24_<32 ký tự hex>`, host loopback. Không đưa credentials vào Git/log.
+4. Nếu có lịch sử EF, sinh script từ migration đã áp dụng gần nhất:
+
+   ```powershell
+   dotnet ef migrations script 20261129000100_DirectWorkOrderExecution 20261203000100_AdvanceRentPayment --context Compact24DbContext --project src/backend/BHome.Api --startup-project src/backend/BHome.Api --output "$env:TEMP/bhome-pa1-upgrade.sql"
+   ```
+
+   Review script rồi áp dụng bằng công cụ PostgreSQL tới bản sao disposable đã chọn.
+   Không chạy baseline trên database đã có dữ liệu.
+
+5. Nếu bootstrap SQL không có lịch sử EF, review và áp dụng riêng
+   `src/backend/BHome.Api/Data/Compact24/Migrations/AdvanceRentPayment.sql` trong
+   transaction; không tự thêm lịch sử EF hoặc chạy lại toàn bộ bootstrap.
+6. Kiểm tra schema bằng `tools/BHome.DatabaseCheck` với
+   `ConnectionStrings__Database` chỉ tới bản sao disposable; chạy suite PA1 và
+   suite hồi quy MAIN/billing/settlement/refund trước khi nâng cấp bản local dùng chung.
+
+Migration tài chính giữ lại lịch sử; không downgrade bằng cách xóa các bảng PA1.
+Kết quả kiểm thử thực chạy và các giới hạn môi trường phải được ghi trong báo cáo bàn giao.
+
+## Kiểm chứng backend đã thực chạy
+
+Đã chạy cục bộ các lệnh CI backend trên Windows, .NET SDK `8.0.427`, PostgreSQL
+`16.15` trong bốn container riêng theo shard, chỉ dùng dữ liệu tổng hợp. Restore
+và Release build toàn `src/backend/BHome.sln` PASS, `0` warning/error;
+`dotnet format --verify-no-changes --no-restore` PASS.
+
+| Assembly                                   | PASS | FAIL | SKIP |
+| ------------------------------------------ | ---: | ---: | ---: |
+| `BHome.Application.UnitTests`              |  887 |    0 |    0 |
+| `BHome.Domain.UnitTests`                   |  118 |    0 |    0 |
+| `BHome.Infrastructure.UnitTests`           |  294 |    0 |    0 |
+| `BHome.DigitalSigning.UnitTests`           |   41 |    0 |    0 |
+| `BHome.IntegrationTests` — đủ bốn shard CI | 1715 |    0 |   32 |
+| Tổng                                       | 3055 |    0 |   32 |
+
+`scripts/Capture-BackendDiscovery.py` ghi nhận đúng `3087` test identities;
+`scripts/Run-BackendCiTests.py` chạy đủ bốn assembly unit và bốn shard integration.
+`scripts/Verify-BackendTrx.py` xác minh đủ năm assembly, không thiếu/trùng test;
+`scripts/Verify-StagingRegressions.py` xác minh `26` nhóm regression bắt buộc.
+Cả hai verifier kết thúc với exit code `0`. Trước lượt đầy đủ cuối, toàn bộ
+`SePayIntegrationTests` PASS `48/48`, gồm kỳ đã trả của phòng, bảo vệ giao dịch
+nguồn, cửa sổ chờ hoàn tiền và checkout cũ chưa kích hoạt.
+
+`32` SKIP thuộc danh sách CI cho phép sẵn: OCR/model, browser/email opt-in và
+test legacy đã có kiểm tra thay thế trong Compact24. Không thêm skip hoặc filter
+để làm xanh kết quả. Các nhánh cần model riêng, browser/email opt-in hoặc người
+nhận email thật chưa được chạy trong lượt CI này.
+
+Docker API cuối cũng PASS exit `0` với
+`docker build -f deploy/docker/Api.Release.Dockerfile --target api -t bhome/pa1-api-review:local .`;
+chỉ build image local, không push hoặc khởi động dịch vụ.
+
+TRX, discovery, query log và kết quả verifier được giữ tại
+`<TEMP>/bhome-pa1-ci-evidence-*/closing-*`; các lần chạy trước cũng được giữ riêng.
+Sau khi cả hai verifier PASS, đã dừng đúng năm container PostgreSQL của tác vụ
+và các log follower, không xóa container/image hoặc prune. MinIO có sẵn của người
+dùng vẫn chạy; không truy cập hoặc migrate database thật.
+
+## Nghiệm thu giao diện
+
+Tạo MAIN draft ở Owner Web hoặc Staff Mobile, chọn số kỳ tiền thuê, kiểm tra
+khoản bắt buộc/tự nguyện và khoảng ngày trước khi phát hành ký. Tenant xem cùng
+nội dung, thanh toán QR ban đầu trong môi trường Test. Sau đối soát kiểm tra QR
+biến mất khi khoản bắt buộc đã đủ và checkout đã chốt; hóa đơn các tháng sau
+vẫn có dòng tiền thuê đầy đủ, thể hiện khoản đã trả trước và QR chỉ cho số dư
+còn thiếu. Kiểm tra khu vực “Tiền thuê trả trước” trên chi tiết hợp đồng Owner.
+
+MAIN đã Active vẫn kiểm tra checkout chung của phòng, kể cả hợp đồng legacy có
+`initialPaymentRequired=false`, để hiển thị kỳ đã trả, lịch sử và QR cho khoản
+còn thiếu. Chỉ ẩn trường hợp backend xác nhận không có checkout; lỗi quyền hoặc
+cần kiểm tra thủ công vẫn hiển thị và làm mất hiệu lực QR cũ. Thay đổi mã chuyển
+khoản cũng làm mất hiệu lực QR, kể cả khi số tiền không đổi; khi đã quyết toán
+thì ẩn QR và không gọi callback kích hoạt. Owner xem được nguồn trả trước chung
+hoặc trạng thái rỗng phù hợp. Phạm vi thay đổi là MAIN, không thay đổi renewal.
+
+## Kiểm chứng frontend đã thực chạy
+
+Các lệnh sau đã kết thúc với exit code `0` trên mã PA1. Test suite xuất JUnit
+ra thư mục tạm; `scripts/Verify-FrontendEvidence.py` đã xác minh số test, không
+có FAIL/SKIP hoặc báo cáo thiếu.
+
+| Lệnh                                                                                                 | Kết quả                                                                    | Exit |
+| ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ---- |
+| `npm run test --workspace ./src/owner-web -- --run`                                                  | 148 suites, 1152 PASS, 0 FAIL/SKIP                                         | 0    |
+| `npm run test --workspace ./src/mobile -- --run`                                                     | 173 suites, 2095 PASS, 0 FAIL/SKIP                                         | 0    |
+| `npm run test --workspace ./src/public-web -- --run`                                                 | 13 PASS, 0 FAIL/SKIP                                                       | 0    |
+| `npm run test:browser --workspace ./src/public-web`                                                  | 19 PASS, 0 FAIL/SKIP; Chromium/Edge headless, loopback và dữ liệu tổng hợp | 0    |
+| `npm run typecheck --workspace ./src/owner-web` và `./src/mobile`                                    | PASS cả hai workspace                                                      | 0    |
+| `npm run lint`; `npm run format:check`                                                               | PASS kiểm tra toàn repository                                              | 0    |
+| `npm run build --workspace ./packages/client-core`                                                   | PASS                                                                       | 0    |
+| `npm run build --workspace ./src/owner-web` và `./src/public-web`                                    | PASS production build cả hai web                                           | 0    |
+| `npx --no-install expo export --platform web --max-workers 2 --output-dir <TEMP>` trong `src/mobile` | PASS; `EXPO_NO_DOTENV=1`, API tổng hợp `https://api.example.invalid`       | 0    |
+| `docker build -f deploy/docker/Web.Dockerfile ...` với `APP=owner-web` và `APP=public-web`           | PASS hai image và `Verify-WebArtifact.cjs`; chỉ tạo tag local              | 0    |
+| `git diff --check`                                                                                   | PASS                                                                       | 0    |
+
+Host chạy Node `24.22.1`/npm `11.19.1`; Docker web build dùng `node:22-alpine`
+như CI. Build web local đặt `VITE_API_BASE_URL=https://api.example.com`; guard
+từ chối build nếu thiếu biến này. Docker build dùng đúng các build args CI:
+`VITE_DEPLOYMENT_ENVIRONMENT=Staging`,
+`VITE_API_BASE_URL=https://api-staging.103.146.23.157.sslip.io`,
+`BHOME_REVISION=366607811e4ff970400107d64c4640c0bb1eb72d`.
+URL Staging chỉ được biên dịch vào image, không gọi API hoặc triển khai dịch vụ.
+`.dockerignore` đã được kiểm tra trước build; không push image hoặc đổi lockfile.
+
+Trước ký, `AdvanceRentSummary.roomPaidPeriods` chỉ cung cấp ngày, số tiền và trạng thái
+của các kỳ đã thanh toán chung thuộc đợt thuê hiện tại. Owner/Staff xem riêng danh sách
+và số kỳ này tại bước tạo/sửa MAIN hoặc chuyển Holding; kế hoạch đăng ký và các khoản
+bắt buộc/tự nguyện của hợp đồng mới được giữ riêng. Không có mã giao dịch hoặc thông tin
+người chuyển tiền trong trường này. Test giao diện kiểm tra các ngày và số kỳ thực tế
+ngay cả khi không thể đăng ký thêm đợt trả trước.
+
+Browser host không khả dụng để nghiệm thu trực tiếp PA1 trong phiên này.
+19 browser tests PASS ở trên chỉ xác minh Public Website bằng fixture tổng hợp;
+không phải bằng chứng PA1 đã được nghiệm thu trực quan end-to-end trên Owner/Staff/Tenant.
+
+## Kiểm tra CI bổ trợ
+
+| Lệnh/kiểm tra                                                                                                           | Kết quả thực chạy                                                         | Exit |
+| ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ---: |
+| `python -m unittest discover -s tests/deployment -p 'test_*.py'`                                                        | 113 PASS trong Linux Docker `bhome/pa1-deployment-ci:local`, network none |    0 |
+| `python -m unittest discover -s tests/scripts -p 'test_email_preflight.py'`                                             | 7 PASS                                                                    |    0 |
+| `node --test tests/deployment/*.test.cjs`                                                                               | 26 PASS                                                                   |    0 |
+| `docker compose --env-file .env.example config --quiet`                                                                 | PASS                                                                      |    0 |
+| `docker compose --project-name bhome-sepay-ci --env-file .env.sepay.example -f deploy/compose.sepay.yml config --quiet` | PASS                                                                      |    0 |
+| `bash -n` cho từng `deploy/vps/*.sh` bằng Git Bash                                                                      | PASS                                                                      |    0 |
+| `scripts/Test-SePaySandboxScripts.ps1`                                                                                  | PASS, không dùng credentials riêng                                        |    0 |
+
+Bộ Python deployment trên host Windows ban đầu thiếu module `fcntl`; kết quả
+113 PASS ở trên là lượt chạy lại trên Linux đã có Docker CLI/Compose, được ghi
+trong `<TEMP>/bhome-pa1-deployment-verified.log`.
+Các GitHub-hosted workflow chưa được kích hoạt; không commit/push, không deploy
+hoặc thay đổi Staging/Production trong tác vụ này.
+
+## Điều chỉnh trình bày kỳ thuê ngày 03/12/2026
+
+Nguồn: yêu cầu giao diện trong phiên làm việc ngày 03/12/2026; giữ nguyên PA1-BR01–25,
+BF-03/04 (UC-14–19, GBR-04), BF-05 (UC-21) và BF-06 (UC-22–25).
+Đây là thay đổi cách đọc dữ liệu, không đổi số tiền, công thức, trạng thái, quyền,
+API, schema hoặc nội dung/hash bản chụp hợp đồng đã lưu.
+
+- Tạo/chuyển MAIN, bản nháp và thanh toán ban đầu dùng chung danh sách kỳ: số thứ tự,
+  khoảng ngày riêng, số tiền căn phải, đường phân cách và tổng tiền nhấn mạnh.
+- Bỏ nhãn trạng thái REGISTERED (Đã đăng ký) khỏi phần kỳ thuê và tổng quan;
+  giữ các trạng thái do backend xác nhận như chờ thanh toán, đã thanh toán, đã sử dụng.
+  Các kỳ đã trả chung của phòng vẫn tách riêng với kế hoạch đang đăng ký.
+- Mobile (chi tiết, điều khoản đưa đi ký, lịch sử hợp đồng Tenant) và Owner Web
+  tách đúng đoạn lịch trả trước do AdvanceRentPlan.Terms sinh thành các dòng.
+  Nội dung khác, đoạn không đầy đủ hoặc số kỳ không khớp được giữ nguyên văn.
+- PDF mới xuất lịch kỳ thành bảng Kỳ / Thời gian / Số tiền, tiền nhóm hàng nghìn
+  theo tiếng Việt và căn phải; giữ metadata/hash, điều khoản còn lại và vị trí ký.
+  Không sửa hay thay thế file đã ký.
+- InvoiceMoneyRow dùng chung cho hóa đơn căn số tiền bên phải, hỗ trợ xuống dòng
+  khi chiều rộng nhỏ và cho phép sao chép giá trị.
+
+Thành phần: client-core/advanceRentPresentation.ts; mobile/ContractPaymentRows,
+AdvanceRentDetails, AdvanceRentText, ContractTerms, RentalContractFlow,
+ContractScreen, TenantContractAccessGate, InvoiceDetailUi;
+Owner Web/ContractPaymentRows, ContractTerms, AdvanceRentOverview,
+ContractDetailPanel, ContractWorkflowPanel; backend/ContractTermsPresentation, ContractPdfRenderer.
+
+Kiểm tra thực chạy cho lần chỉnh giao diện này:
+
+- Mobile: 174 test files, 2.103 tests PASS (gồm test lịch, tiền, trạng thái,
+  dữ liệu rỗng, điều khoản không nhận diện và các luồng hợp đồng/hóa đơn).
+- Owner Web: AdvanceRent.test.tsx + Contracts.test.tsx, 31 tests PASS.
+- Backend: ContractAdvanceRentPresentationTests + ContractPdfRendererTests +
+  ContractPdfSigningCompositionTests, 47 tests PASS; không dùng database/provider.
+- Mobile + Owner Web typecheck PASS; mobile lint PASS; Owner Web lint exit 0,
+  còn warning đã có trong ContractsNavigation.test.tsx ngoài phạm vi sửa.
+- client-core build, Owner Web production build và Expo web export PASS;
+  Owner Web vẫn có cảnh báo bundle lớn hơn 500 kB.
+- Preview component thực bằng Chrome headless, chỉ dữ liệu tổng hợp, tại 320/393/430/768 px,
+  Owner Web 320/1280 px và số tiền 18 chữ số: không tràn ngang, không có nhãn
+  Đã đăng ký và không có page error. Preview nằm trong .tools/advance-rent-preview (gitignored).
+- PDF tổng hợp được render bằng Poppler và đã xem cả hai trang: bảng/ngày/tiền
+  rõ ràng, không chồng chữ, điều khoản và ô ký còn đầy đủ.
+
+Giới hạn: preview mobile là React Native Web, không phải bằng chứng kiểm tra
+trên thiết bị/emulator iOS/Android; chưa nghiệm thu luồng tài khoản thật end-to-end.

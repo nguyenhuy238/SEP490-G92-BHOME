@@ -58,6 +58,19 @@ Mất Wi-Fi tạm thời giữ nguyên tiến trình và chờ mạng trở lạ
 Khi dừng launcher, nó chỉ dọn API/Metro do nó tạo, giữ API đang debug từ trước.
 Không chạy thêm một Metro độc lập trên cùng cổng. Tùy chọn `-- -Port 8082` dùng cho phiên riêng.
 
+## Lỗi build C# Dev Kit và readiness 503
+
+Nếu `Test-Database.ps1` báo `MSB4062`, `WriteProjectDataSliceTask` và thiếu
+`System.Runtime, Version=10.0.0.0`, task tạo metadata của C# Dev Kit đang chạy
+trong build CLI dùng .NET 8. `Directory.Build.targets` tắt
+`EnableProjectDataOnBuild` cho CLI; vẫn giữ cấu hình Visual Studio/design-time.
+Không cần nâng phiên bản .NET của ứng dụng hoặc bỏ kiểm tra TLS.
+
+Sau khi build probe thành công, chạy `scripts/Test-Database.ps1` để đọc
+`PendingCompact24Migrations`. Build thành công không đồng nghĩa readiness đã đạt.
+Với migration PA1 còn thiếu, xem [quy trình nâng cấp local](PA1_ADVANCE_RENT.md#database-và-nâng-cấp-local).
+Sao lưu và xin phép trước khi cập nhật database đang dùng; launcher không tự migrate.
+
 ## Đổi giữa Wi-Fi và 4G/5G
 
 API local không thể truy cập từ Internet chỉ bằng việc đổi IP trong ứng dụng. Để điện thoại
