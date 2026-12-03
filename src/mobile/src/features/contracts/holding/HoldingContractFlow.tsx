@@ -269,7 +269,7 @@ function ReadOnly({ label, value }: { label: string; value?: string | null }) {
   return <HoldingInfoRow label={label} value={value || 'Chưa có thông tin'} />;
 }
 
-function HoldingDraftDocument({
+function  HoldingDraftDocument({
   api,
   contract: c,
   role,

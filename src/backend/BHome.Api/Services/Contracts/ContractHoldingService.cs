@@ -124,6 +124,13 @@ public sealed partial class ContractService
             ContractChargeSnapshot.Store(c, ContractChargeSnapshot.FromPolicies(c, prices.Charges), "HoldingDraft", now, holdingSettingsVersion: configured.SettingsVersion);
             if (operatingPolicies is not null) await operatingPolicies.BindDraftAsync(c, token);
             Seal(c); repository.Add(c); Audit("HoldingDraftCreated", c.Id);
+            if(dynamicTemplates?.HoldingEnabled==true) {
+                await repository.FlushAsync(token);
+                var parties=handoverPartyData??throw new ContractException(503,"holding_contract_document_source_unavailable");
+                var settings=await parties.SettingsAsync(c.OwnerSignerId,c.StartDate,token)??throw ContractException.Conflict("owner_contract_settings_required");
+                c.Room=room;
+                await dynamicTemplates.BindHoldingAsync(c,room.LocationId,settings.Owner,await parties.IdentityAsync(c.RoomId,c.RepresentativeResidentId,token),await parties.PhoneAsync(c.RoomId,c.RepresentativeResidentId,token),token);
+            }
             Remember(key, "holding-draft", input, c.Id); return new ContractId(c.Id);
         }, token);
     }
@@ -350,6 +357,15 @@ public sealed partial class ContractService
             Seal(main); repository.Add(main);
             await repository.FlushAsync(token);
             await holdings.PersistAsync(application, main.Id, token);
+            if(dynamicTemplates?.Enabled==true) {
+                var partyData=handoverPartyData??throw new ContractException(503,"main_contract_document_source_unavailable");
+                var settings=await partyData.SettingsAsync(main.OwnerSignerId,main.StartDate,token)??throw ContractException.Conflict("owner_contract_settings_required");
+                var charges=ContractChargeSnapshot.Read(main).Charges.Select(p=>new BHome.Application.PropertyManagement.PolicyDto(p.PolicyId,holding.Room.LocationId,main.RoomId,(BHome.Domain.PropertyManagement.ChargeCategory)p.Category,p.ChargeCode,p.Name??p.ChargeCode,(BHome.Domain.PropertyManagement.ChargingMethod)p.Method,p.Rate,p.EffectiveFrom,p.EffectiveTo,p.Version)).ToArray();
+                var people=new List<string>(); foreach(var resident in main.Residents.Where(r=>r.ResidentId!=main.RepresentativeResidentId)) people.Add((await partyData.IdentityAsync(main.RoomId,resident.ResidentId,token)).FullName);
+                var inputState=new MainDraftInput(main.RoomId,main.RepresentativeResidentId,main.Residents.Select(r=>r.ResidentId).ToArray(),main.StartDate,main.EndDate,"",await partyData.PhoneAsync(main.RoomId,main.RepresentativeResidentId,token),"");
+                var state=new MainDraftState(inputState,charges,settings.Version,"","");
+                await dynamicTemplates.BindAsync(main,holding.Room.LocationId,new(main,state,settings,await partyData.IdentityAsync(main.RoomId,main.RepresentativeResidentId,token),holding.Room.Location.Name,holding.Room.RoomNumber,holding.Room.Location.Address,people.ToArray()),token);
+            }
             Audit("HoldingConversionPrepared", id); Audit("ContractDraftCreated", main.Id);
             Remember(key, "holding-convert", new { id, input }, main.Id); return new ContractId(main.Id);
         }, token);
