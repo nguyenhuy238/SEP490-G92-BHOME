@@ -78,3 +78,13 @@ CI đã cài Chromium đầy đủ bằng lệnh hiện có, không cần depend
 điều kiện PDF load và consent, không giả lập sự kiện load trong browser test.
 Chạy lại cùng bộ lọc với executable Chromium do Playwright cài đặt: **9 Passed,
 0 Failed, 0 Skipped**; ESLint script, Prettier và `git diff --check` **PASS**.
+
+Run `47124365981`: cả bốn integration shard và browser regression **PASS**.
+Gate tổng hợp phát hiện hai nhóm PDF proof bị skip vì thiếu
+`BHOME_TEMPLATE_CONVERTER_IMAGE`: `DynamicContractTemplatePdfTests` và
+`ContextualRecognitionPdfTests`. Thêm biến ở cấp integration job, dùng image
+`bhome/contract-converter:local` đã được build/nạp, để discovery và execution
+cùng nhìn thấy converter. Không sửa gate, inventory hoặc skip allowlist.
+Kiểm chứng local với biến này: nhóm Dynamic PDF **6 Passed**, Contextual PDF
+**4 Passed**, không fail/skip; backend CI Python regressions **19 Passed**;
+Node CI boundary **1 Passed**; Prettier workflow và `git diff --check` **PASS**.
