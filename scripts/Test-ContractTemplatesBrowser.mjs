@@ -22,6 +22,8 @@ let browser, page;
 try {
   await vite.listen();
   browser = await chromium.launch({
+    // The headless shell does not load the native PDF iframe used by this workflow.
+    channel: 'chromium',
     executablePath:
       process.env.BHOME_TEST_BROWSER ??
       (process.platform === 'win32'

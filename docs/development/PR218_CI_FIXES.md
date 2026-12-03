@@ -67,3 +67,14 @@ có pageerror. ESLint script, Prettier script/tài liệu, dotnet format whitesp
 hai file C# và `git diff --check` **PASS**. Một lượt build trung gian bị Windows
 khóa DLL do test đang chạy; build lại sau khi test kết thúc đạt kết quả nêu trên.
 Kết quả này chưa thay thế CI Linux; theo dõi run mới sau khi push bản sửa.
+
+Run kế tiếp `47121134667` xác nhận lỗi transport không còn che kết quả browser,
+nhưng browser vẫn chờ nút tiếp tục đang disabled. Đã tái hiện riêng với cùng
+PDF thật: Playwright Chromium Headless Shell mặc định không phát iframe load;
+`channel: 'chromium'` phát load thành công. Test chọn Chromium đầy đủ ở chế độ
+headless để có native PDF viewer, theo
+[hướng dẫn Playwright](https://playwright.dev/docs/browsers#chromium-new-headless-mode).
+CI đã cài Chromium đầy đủ bằng lệnh hiện có, không cần dependency mới. Giữ
+điều kiện PDF load và consent, không giả lập sự kiện load trong browser test.
+Chạy lại cùng bộ lọc với executable Chromium do Playwright cài đặt: **9 Passed,
+0 Failed, 0 Skipped**; ESLint script, Prettier và `git diff --check` **PASS**.
