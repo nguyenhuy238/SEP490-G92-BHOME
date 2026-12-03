@@ -14,14 +14,17 @@ public static class MoveOutProposalSettlementRules
     public static bool MatchesApprovedLedger(MoveOutChargeProposal proposal,
         MoveOutChargeProposalFeedback? feedback, MoveOutChargeProposalSource source)
     {
+        var prepaid = proposal.AutomaticCharges?.Sum(line => line.PrepaidRentApplied) ?? 0;
         if (source.Forced || source.Context.HasLegacyDeductions || source.Context.View.ContractId != proposal.ContractId ||
             proposal.ExistingOutstanding != 0 || proposal.AvailableDeposit < 0 || proposal.TotalCharges < 0 ||
-            proposal.SignedBalance != proposal.AvailableDeposit - proposal.TotalCharges || feedback?.Confirmed != true ||
+            proposal.SignedBalance != proposal.AvailableDeposit - proposal.TotalCharges + prepaid || feedback?.Confirmed != true ||
             feedback.ContractId != proposal.ContractId || feedback.ProposalId != proposal.Id ||
             !proposal.RecipientUserIds.Contains(feedback.TenantUserId) ||
             feedback.Settlement is not { Status: "Payable" or "RefundEligible" or "Settled" } settlement ||
             proposal.InspectionId != source.Context.InspectionId || proposal.InspectionVersion != source.Context.InspectionVersion ||
-            proposal.AutomaticCharges is null || proposal.AutomaticCharges.Any(line => line.Amount is null || line.MissingInputs.Count > 0) ||
+            proposal.AutomaticCharges is null || proposal.AutomaticCharges.Any(line => line.Amount is null || line.MissingInputs.Count > 0 ||
+                line.PrepaidRentApplied < 0 || line.PrepaidRentApplied > 0 &&
+                (line.Kind != "FinalFixed" || line.Code != "RENT" || line.PrepaidRentApplied > line.Amount)) ||
             !new[] { "Electricity", "Water" }.All(code => proposal.AutomaticCharges.Count(line => line.Kind == "FinalUtility" && line.Code == code) == 1)) return false;
         var pinned = string.IsNullOrWhiteSpace(proposal.PhysicalReference) ? feedback.VerifiedPhysicalReference : proposal.PhysicalReference;
         if (string.IsNullOrWhiteSpace(pinned) || (pinned != source.PhysicalReference && pinned != source.AcceptedInspectionReference)) return false;
@@ -31,6 +34,8 @@ public static class MoveOutProposalSettlementRules
         var approved = created.Concat(proposal.AutomaticCharges.Where(line => line.ExistingReceivableId.HasValue)
             .Select(line => line.ExistingReceivableId!.Value)).ToHashSet();
         var charges = source.Context.View.Receivables.Select(row => row.Charge).ToArray();
+        if (source.Context.View.Receivables.Where(row => created.Contains(row.Charge.Id)).Sum(row => row.PrepaidRentApplied) != prepaid)
+            return false;
         if (!approved.SetEquals(charges.Select(charge => charge.Id)) || created.Count != settlement.CreatedReceivableIds.Length ||
             charges.Where(charge => created.Contains(charge.Id)).Any(charge => charge.ContractId != proposal.ContractId ||
                 charge.InspectionId != proposal.InspectionId || charge.InspectionVersion != proposal.InspectionVersion || charge.ApprovedByUserId != proposal.OwnerUserId) ||
@@ -47,7 +52,7 @@ public static class MoveOutProposalSettlementRules
         return offsets.Length == settlement.DepositOffsetIds.Length && offsets.All(offset => offset.ContractId == proposal.ContractId &&
             offset.SourceDepositContractId == source.Context.DepositContractId && offset.ReceivableId is { } charge && created.Contains(charge) &&
             offset.ApprovedByUserId == proposal.OwnerUserId && offset.Amount > 0) &&
-            offsets.Sum(offset => offset.Amount) == Math.Min(proposal.AvailableDeposit, proposal.TotalCharges);
+            offsets.Sum(offset => offset.Amount) == Math.Min(proposal.AvailableDeposit, proposal.TotalCharges - prepaid);
     }
 
     public static bool IsTenantEarlyTermination(Guid? tenant, Guid? requester, bool approved,
@@ -93,11 +98,15 @@ public sealed partial class SettlementReceivablesService
                 preview.Baseline?.Value, preview.Final?.Value);
             result.Add(new(line, type, preview));
         }
-        foreach (var preview in await FixedPreviewAsync(id, token, staffProposal: true, servicesOnly: true))
+        var fixedContext = await repository.FinalFixedAsync(id, token);
+        var availableRent = await repository.PrepaidRentAsync(id, fixedContext.Period, token);
+        foreach (var preview in await FixedPreviewAsync(id, token, staffProposal: true, servicesOnly: availableRent <= 0))
         {
             var line = new MoveOutAutomaticCharge("FinalFixed", preview.ChargeCode, preview.Name,
                 preview.ExistingReceivableId is null ? preview.Amount : 0, preview.Reference,
-                preview.MissingInputs, preview.ExistingReceivableId);
+                preview.MissingInputs, preview.ExistingReceivableId,
+                PrepaidRentApplied: preview.ChargeCode == "RENT" && preview.ExistingReceivableId is null
+                    ? Math.Min(availableRent, preview.Amount ?? 0) : 0);
             result.Add(new(line, Fixed: preview));
         }
         if (context.TenantEarlyTermination)

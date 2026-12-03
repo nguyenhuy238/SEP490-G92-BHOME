@@ -303,7 +303,8 @@ public sealed partial class PaymentService(IPaymentRepository repository, ICurre
     public async Task<TransferView> TransferAsync(Guid id, CancellationToken t)
     {
         Owner(); var transfer = await repository.TransferAsync(id, t) ?? throw new PaymentException(404, "bank_transfer_not_found");
-        return View(transfer, await repository.AllocationAsync(id, t), await repository.LatestReviewAsync(id, t));
+        return View(transfer, await repository.AllocationAsync(id, t), await repository.LatestReviewAsync(id, t),
+            await repository.ReceiptAllocationsAsync(id, t));
     }
     private static void Query(PaymentQuery q, bool transferStatuses = false)
     {
@@ -342,13 +343,14 @@ public sealed partial class PaymentService(IPaymentRepository repository, ICurre
             return new("Rejected", reason, transferId, latest?.InvoiceId);
         }, t);
     }
-    private static TransferView View(Payment transfer, PaymentAllocation? allocation, PaymentReconciliation? review) =>
+    private static TransferView View(Payment transfer, PaymentAllocation? allocation, PaymentReconciliation? review,
+        ReceiptAllocationSummary? receipt = null) =>
         new(transfer.Id, transfer.ProviderIdentity, transfer.BankReference, transfer.Amount, transfer.Currency, transfer.OccurredAt,
             transfer.TransferDescription, transfer.StatementReference, transfer.VerificationReason, transfer.ReceiptVerifiedByUserId, transfer.ReceiptVerifiedAt,
             transfer.ProposedInvoiceId, allocation is not null ? "Allocated" : review?.Decision ?? "PendingReview",
-            review?.Reason ?? (allocation is not null ? "verified_full_payment" : "owner_allocation_confirmation_required"), allocation?.InvoiceId, transfer.IsDevelopmentDemo,
-            allocation?.Amount ?? 0, transfer.Amount - (allocation?.Amount ?? 0), allocation?.TargetDepositContractId,
-            allocation?.TargetSettlementContractId, allocation?.SettlementReceivableId,
+            review?.Reason ?? (allocation is not null ? "verified_full_payment" : "owner_allocation_confirmation_required"), receipt?.InvoiceId ?? allocation?.InvoiceId, transfer.IsDevelopmentDemo,
+            receipt?.Amount ?? allocation?.Amount ?? 0, transfer.Amount - (receipt?.Amount ?? allocation?.Amount ?? 0), receipt?.DepositContractId ?? allocation?.TargetDepositContractId,
+            receipt?.SettlementContractId ?? allocation?.TargetSettlementContractId, receipt?.SettlementReceivableId ?? allocation?.SettlementReceivableId,
             transfer.StatementEvidenceSha256 is not null && transfer.StatementEvidenceContentType is not null && transfer.StatementEvidenceLength is { } length
                 ? new(transfer.StatementEvidenceContentType, length, transfer.StatementEvidenceSha256) : null);
     public async Task<InvoicePaymentView> InvoicePaymentAsync(Guid id, CancellationToken t)
@@ -367,7 +369,7 @@ public sealed partial class PaymentService(IPaymentRepository repository, ICurre
                 entry.ExternalPayerVerified ? "Người trả bên ngoài (đã xác minh)" : entry.Allocation.PaidByUserId == Actor ? "Bạn" : entry.Allocation.PaidByUserId is not null ?
                     scope.Owner ? payers.FirstOrDefault(p => p.UserId == entry.Allocation.PaidByUserId)?.DisplayLabel ?? "Khách thuê đã liên kết" : "Khách thuê khác trong hóa đơn" : "Chưa xác định người trả",
                 scope.Owner ? entry.Allocation.PaidByUserId : null, entry.Transfer.VerificationSource, entry.Allocation.AllocatedAt)).ToArray(),
-            financial.OriginalIssuedAmount, financial.ApprovedAdjustmentTotal, financial.PotentialExcessAmount, financial.FinancialVersion, financial.ReviewStatus, codes is null ? null : await codes.PersistedModeAsync("Invoice", invoice.Id, t));
+            financial.OriginalIssuedAmount, financial.ApprovedAdjustmentTotal, financial.PotentialExcessAmount, financial.FinancialVersion, financial.ReviewStatus, codes is null ? null : await codes.PersistedModeAsync("Invoice", invoice.Id, t), financial.PrepaidRentApplied);
     }
     public async Task<IReadOnlyList<PayerChoice>> PayersAsync(Guid id, CancellationToken t)
     { Owner(); _ = await Invoice(id, t); return await repository.PayersAsync(id, t); }

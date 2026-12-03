@@ -80,15 +80,25 @@ internal sealed partial class RefundRepository(BHomePersistenceContext db, BHome
                 verified_at AS "VerifiedAt",COALESCE((verification_data->'compactState'->>'isDevelopmentDemo')::boolean,false) AS "IsDevelopmentDemo"
             FROM payments WHERE id={id} AND verification_data ? 'compactState'
             """).SingleOrDefaultAsync(t) ?? throw new FinanceException(404, "bank_transfer_not_found");
-        var allocation = await db.Set<BHome.Domain.PaymentsDebt.PaymentAllocation>().AsNoTracking().SingleOrDefaultAsync(a => a.SourcePaymentId == id &&
-            (a.TargetInvoiceId != null || a.TargetDepositContractId != null || a.TargetSettlementContractId != null || a.TargetInitialContractId != null), t);
+        var allocations = await db.Set<BHome.Domain.PaymentsDebt.PaymentAllocation>().AsNoTracking().Where(a => a.SourcePaymentId == id &&
+            (a.TargetInvoiceId != null || a.TargetDepositContractId != null || a.TargetSettlementContractId != null || a.TargetInitialContractId != null)).ToArrayAsync(t);
+        // MAIN checkout legitimately has deposit + rent allocations from one
+        // receipt. Aggregate the source budget, never choose an arbitrary row.
+        var initialRows = allocations.Where(a => a.TargetInitialContractId != null).ToArray();
+        if (initialRows.Length > 1) throw new FinanceException(409, "refund_source_requires_manual_review");
+        var initial = initialRows.SingleOrDefault();
+        if (allocations.Length > 1 && (initial is null || allocations.Any(a => a.Id != initial.Id &&
+            a.TargetDepositContractId != initial.TargetInitialContractId)))
+            throw new FinanceException(409, "refund_source_requires_manual_review");
+        var allocation = initial ?? allocations.SingleOrDefault();
         var whole = allocation is null ? await BHome.Infrastructure.PaymentsDebt.ReceiptExcessRecords.ReadAsync(db, id, t) : null;
         var external = await BHome.Infrastructure.PaymentsDebt.ExternalPaymentPayerRecords.ReadAsync(db, id, t);
-        if (external is not null && (external.TransferFingerprint != payment.Fingerprint() || allocation?.PaidByUserId is not null ||
+        if (external is not null && (external.TransferFingerprint != payment.Fingerprint() || allocations.Any(a => a.PaidByUserId is not null) ||
             whole is not null && whole.ExternalPayerAttestationId != external.Id)) throw new FinanceException(409, "refund_source_requires_manual_review");
         if (whole is not null && (whole.TransferFingerprint != payment.Fingerprint() || whole.Amount != payment.Amount))
             throw new FinanceException(409, "refund_source_requires_manual_review");
-        var excess = whole?.Amount ?? payment.Amount - (allocation?.Amount ?? payment.Amount);
+        var released = await BHome.Infrastructure.PaymentsDebt.AdvanceRentUsage.ReleasedForReceiptAsync(db, id, t);
+        var excess = whole?.Amount ?? payment.Amount - (allocations.Length == 0 ? payment.Amount : allocations.Sum(a => a.Amount)) + released;
         var allReserved = await db.Database.SqlQuery<decimal>($"""
             SELECT COALESCE(sum(requested_amount),0) AS "Value" FROM refund_requests
             WHERE source_payment_id={id} AND status IN ('REQUESTED','APPROVED','COMPLETED')
@@ -101,7 +111,7 @@ internal sealed partial class RefundRepository(BHomePersistenceContext db, BHome
             throw new FinanceException(409, "refund_source_requires_manual_review");
         if (external is not null && requests.Any(r => (r.Status is "REQUESTED" or "APPROVED" or "COMPLETED") && r.ExternalPayerAttestationId != external.Id))
             throw new FinanceException(409, "refund_source_requires_manual_review");
-        if ((whole is not null || external is not null) && requests.Any(r => r.Status == "COMPLETED" && (r.ExecutedAt is null || r.State.Upload is not { } upload ||
+        if ((whole is not null || external is not null || released > 0) && requests.Any(r => r.Status == "COMPLETED" && (r.ExecutedAt is null || r.State.Upload is not { } upload ||
             upload.ObjectKey != r.EvidenceKey || upload.ExternalReference != r.ExternalReference || !System.Text.RegularExpressions.Regex.IsMatch(upload.Sha256, "^[A-F0-9]{64}$") || !r.State.Events.Any(e => e.Action == "Completed"))))
             throw new FinanceException(409, "refund_source_requires_manual_review");
         var people = allocation?.PaidByUserId is not { } payer ? [] : await (
@@ -112,6 +122,11 @@ internal sealed partial class RefundRepository(BHomePersistenceContext db, BHome
                 db.Set<BHome.Domain.TenantContracts.ContractResident>().Any(cr => cr.ResidentId == person.Id && db.Set<BHome.Domain.TenantContracts.Contract>().Any(c => c.Id == cr.ContractId && (c.ContractType == BHome.Domain.TenantContracts.ContractKind.Main || c.ContractType == BHome.Domain.TenantContracts.ContractKind.Renewal || c.ContractType == BHome.Domain.TenantContracts.ContractKind.Holding || c.ContractType == BHome.Domain.TenantContracts.ContractKind.Addendum) && c.RoomId == invoice.RoomId))
             orderby person.Id
             select new RefundPerson(person.Id, person.DisplayLabel)).ToArrayAsync(t);
+        if (initial is { PaidByUserId: { } initialPayer, TargetInitialContractId: { } sourceContract })
+            people = await db.Set<BHome.Domain.TenantContracts.Resident>().AsNoTracking().Where(person =>
+                person.UserId == initialPayer && person.VerificationStatus == IdentityVerificationStatus.Verified &&
+                db.Set<BHome.Domain.TenantContracts.ContractResident>().Any(cr => cr.ContractId == sourceContract && cr.ResidentId == person.Id))
+                .Select(person => new RefundPerson(person.Id, person.DisplayLabel)).ToArrayAsync(t);
         if (allocation is { PaidByUserId: { } chargePayer, TargetSettlementContractId: { } contractId, SettlementReceivableId: { } chargeId })
         {
             var charge = (await BHome.Infrastructure.Contracts.SettlementChargeRecords.ReadAsync<BHome.Application.Contracts.SettlementReceivable>(db,
@@ -144,7 +159,8 @@ internal sealed partial class RefundRepository(BHomePersistenceContext db, BHome
             people = await db.Set<BHome.Domain.TenantContracts.Resident>().AsNoTracking().Where(person => person.Id == whole.PayerResidentId && person.VerificationStatus == IdentityVerificationStatus.Verified &&
                 (whole.PayerUserId == null || person.UserId == whole.PayerUserId)).Select(person => new RefundPerson(person.Id, person.DisplayLabel)).ToArrayAsync(t);
         return new(Math.Max(0, excess), payment.IsDevelopmentDemo, external is null ? people : [], requests, ReceiptExcessDispositionId: whole?.Id,
-            ExternalBeneficiary: external is null ? null : new(external.Id, external.PayerLabel));
+            ExternalBeneficiary: external is null ? null : new(external.Id, external.PayerLabel),
+            AdvanceRentSettlementContractId: released > 0 ? await BHome.Infrastructure.PaymentsDebt.AdvanceRentUsage.SettlementForReceiptAsync(db, id, t) : null);
     }
     public Task<bool> ReferenceUsedAsync(string reference, Guid exceptId, CancellationToken t) => db.Database.SqlQuery<bool>($"""
         SELECT EXISTS(SELECT 1 FROM refund_requests r WHERE id<>{exceptId} AND (

@@ -347,7 +347,12 @@ public sealed partial class ContractService
             main.AppliedHoldingDeposit = application.AppliedAmount; main.HoldingAllocationReference = application.AllocationReference;
             main.Residents = holding.Residents.Select(r => new ContractResident
             { ContractId = main.Id, ResidentId = r.ResidentId, Role = r.Role, ResidenceFrom = main.StartDate }).ToList();
-            Seal(main); repository.Add(main);
+            _ = BHome.Application.PaymentsDebt.AdvanceRentPlan.Create(main.StartDate, main.EndDate, main.RentAmount, input.RentPaymentPeriods);
+            if (advanceRent is not null) await advanceRent.RegisterAsync(main, input.RentPaymentPeriods, token);
+            else if (input.RentPaymentPeriods != 1) throw ContractException.Conflict("advance_rent_runtime_unavailable");
+            Seal(main);
+            if (advanceRent is not null) await advanceRent.BindSnapshotAsync(main, token);
+            repository.Add(main);
             await repository.FlushAsync(token);
             await holdings.PersistAsync(application, main.Id, token);
             Audit("HoldingConversionPrepared", id); Audit("ContractDraftCreated", main.Id);
