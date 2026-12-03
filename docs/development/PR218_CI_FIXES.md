@@ -34,3 +34,36 @@ Kiểm chứng liên quan: lint/Prettier trên checkout sạch của PR; dotnet 
 regression DI, Swagger, migration, audit route, OCR, kiến trúc và workflow mẫu.
 Kết quả thực thi được lưu trong `.tools/pr218-*` tại máy chạy; các file này
 không được commit. Trạng thái CI từ xa phải đối chiếu commit mới của PR.
+
+## Sửa tiếp theo từ CI #479 ngày 03/12/2026
+
+Nguồn lỗi: run `47112025921`, commit `df255893`, chỉ
+`backend-integration (3)` có test thất bại. `backend`, `build-staging-images`
+và `ci-quality-gate` thất bại theo kết quả phụ thuộc. Phạm vi vẫn là hồi quy
+kỹ thuật của BF-03/04, UC-14/15 và workflow Phase 6 ở
+`DYNAMIC_CONTRACT_TEMPLATE_OWNER_UI_PHASE6.md`; không đổi chính sách nghiệp vụ.
+
+- `browser.log` ghi timeout khi tìm nút xác nhận; ảnh lỗi cho thấy dialog đã
+  đóng. Iframe hiện diện chưa bảo đảm sự kiện load đã bật nút tiếp tục.
+  Thay `press('Enter')` bằng `click()` để Playwright chờ nút được phép thao tác
+  trong cả luồng tạo mẫu và thêm phiên bản. Giữ các assertion consent, hash,
+  assignment/revision, validation và quyền Owner/Staff/Tenant.
+- TRX còn ghi `Broken pipe` từ bridge khi Chromium ngắt đọc PDF, che lỗi browser.
+  HttpListener trên Linux có thể bọc IOException bằng HResult thay vì errno
+  ([mã nguồn .NET 8](https://github.com/dotnet/runtime/blob/v8.0.0/src/libraries/System.Net.HttpListener/src/System/Net/Managed/HttpResponseStream.Managed.cs)).
+  Chỉ xử lý HttpListenerException ở thao tác ghi về browser; lỗi đọc body từ API
+  vẫn lan truyền. Giữ mã/định danh các regression cũ, thêm trường hợp HResult
+  `0x80131620` và lỗi đọc upstream, không sửa inventory hoặc allowlist skip.
+
+Tiêu chí kiểm chứng: browser Main/Holding qua API/PostgreSQL/MinIO/LibreOffice
+thật phải hoàn tất; lỗi ngắt đọc phía browser không làm hỏng cleanup; lỗi đọc
+upstream và HTTP 500 vẫn được phát hiện; shutdown vẫn hủy request đang chờ.
+
+Kiểm chứng local trên bản sửa này: build integration Release **PASS**, 0 warning/
+error; bộ lọc `TemplateOwnerBrowserRealApi|LoopbackBrowserApiBridgeTests` **9 Passed,
+0 Failed, 0 Skipped**. Browser dùng database PostgreSQL/container MinIO dùng riêng,
+renderer LibreOffice và Edge thật; `browser-result.json` có `passed: true`, không
+có pageerror. ESLint script, Prettier script/tài liệu, dotnet format whitespace
+hai file C# và `git diff --check` **PASS**. Một lượt build trung gian bị Windows
+khóa DLL do test đang chạy; build lại sau khi test kết thúc đạt kết quả nêu trên.
+Kết quả này chưa thay thế CI Linux; theo dõi run mới sau khi push bản sửa.

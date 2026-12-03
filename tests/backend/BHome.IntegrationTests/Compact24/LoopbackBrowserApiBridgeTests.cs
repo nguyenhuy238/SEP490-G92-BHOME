@@ -33,18 +33,23 @@ public sealed class LoopbackBrowserApiBridgeTests
     [InlineData(64)]
     [InlineData(995)]
     [InlineData(1229)]
+    [InlineData(unchecked((int)0x80131620))]
     public async Task CancelledResponseReadDoesNotFailBridgeDisposal(int disconnectCode)
     {
-        var port = LoopbackBrowserApiBridge.AvailablePort();
-        using var upstream = new HttpClient(new ResponseHandler(() => new(HttpStatusCode.OK)
-        {
-            Content = new DisconnectedContent(disconnectCode)
-        }))
-        { BaseAddress = new Uri("http://localhost") };
-        await using var bridge = new LoopbackBrowserApiBridge(upstream, port);
-        using var client = new HttpClient();
-        using var response = await client.GetAsync($"http://127.0.0.1:{port}/api/v1/preview");
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var body = new MemoryStream([1, 2, 3]);
+        using var browser = new DisconnectedStream(disconnectCode);
+        await LoopbackBrowserApiBridge.CopyResponseBodyAsync(body, browser, CancellationToken.None);
+        Assert.Equal(1, browser.WriteAttempts);
+    }
+
+    [Fact]
+    public async Task UpstreamReadFailureIsNotTreatedAsABrowserDisconnect()
+    {
+        using var body = new DisconnectedStream(32);
+        using var browser = new MemoryStream();
+        await Assert.ThrowsAsync<HttpListenerException>(() =>
+            LoopbackBrowserApiBridge.CopyResponseBodyAsync(body, browser, CancellationToken.None));
+        Assert.Empty(browser.ToArray());
     }
 
     [Fact]
@@ -79,10 +84,15 @@ public sealed class LoopbackBrowserApiBridgeTests
             Task.FromResult(response());
     }
 
-    private sealed class DisconnectedContent(int code) : HttpContent
+    private sealed class DisconnectedStream(int code) : MemoryStream
     {
-        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
-            Task.FromException(new HttpListenerException(code));
-        protected override bool TryComputeLength(out long length) { length = 0; return false; }
+        public int WriteAttempts { get; private set; }
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token = default)
+        {
+            WriteAttempts++;
+            return ValueTask.FromException(new HttpListenerException(code));
+        }
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default) =>
+            ValueTask.FromException<int>(new HttpListenerException(code));
     }
 }

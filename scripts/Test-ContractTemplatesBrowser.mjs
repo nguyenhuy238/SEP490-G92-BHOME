@@ -124,7 +124,9 @@ try {
     await dialog.locator('iframe').waitFor();
     await shot('05-validation-result.png');
     await shot('06-custom-pdf-preview.png');
-    await dialog.getByRole('button', { name: 'Tiếp tục xác nhận' }).press('Enter');
+    // The PDF iframe can exist before onLoad enables this button. Click waits for
+    // actionability; pressing Enter could activate the still-focused Close button.
+    await dialog.getByRole('button', { name: 'Tiếp tục xác nhận' }).click();
     assert.equal(
       await dialog.getByRole('button', { name: 'Xác nhận mẫu', exact: true }).isEnabled(),
       false,
@@ -163,7 +165,7 @@ try {
     await dialog.locator('input[type=file]').setInputFiles(source);
     await dialog.getByRole('button', { name: 'Tải lên và kiểm tra' }).click();
     await dialog.locator('iframe').waitFor();
-    await dialog.getByRole('button', { name: 'Tiếp tục xác nhận' }).press('Enter');
+    await dialog.getByRole('button', { name: 'Tiếp tục xác nhận' }).click();
     await dialog.getByRole('checkbox').nth(0).check();
     await dialog.getByRole('checkbox').nth(1).check();
     await dialog.getByRole('button', { name: 'Xác nhận mẫu', exact: true }).click();
