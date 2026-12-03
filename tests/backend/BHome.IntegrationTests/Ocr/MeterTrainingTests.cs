@@ -27,14 +27,16 @@ public sealed class MeterTrainingTests : IDisposable
 
     private MeterTrainingController Controller(byte[]? bytes = null, string environment = "Development", bool enabled = true,
         string ip = "192.168.1.15", string reading = "001.23", string query = "?decimalPlaces=2&roiX=0&roiY=0&roiWidth=1&roiHeight=1",
-        string? group = null, bool actualPython = false)
+        string? group = null, bool actualPython = false, bool ppocr = false)
     {
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["MobileDevelopment:Enabled"] = "true", ["Ocr:Enabled"] = "true", ["Ocr:EnableAnonymousMeterLab"] = "true",
             ["Ocr:LabTraining:Enabled"] = enabled.ToString(), ["Ocr:LabTraining:Root"] = Root,
             ["Ocr:LabTraining:PythonExecutable"] = actualPython ? Environment.GetEnvironmentVariable("BHOME_OCR_TRAINING_TEST_PYTHON") : null,
-            ["Ocr:LabTraining:ScriptPath"] = actualPython ? Environment.GetEnvironmentVariable("BHOME_OCR_TRAINING_TEST_SCRIPT") : null
+            ["Ocr:LabTraining:ScriptPath"] = actualPython || ppocr ? Environment.GetEnvironmentVariable("BHOME_OCR_TRAINING_TEST_SCRIPT") : null,
+            ["Ocr:LabTraining:PpOcrPythonExecutable"] = ppocr ? Environment.GetEnvironmentVariable("BHOME_OCR_PPOCR_TEST_PYTHON") : null,
+            ["Ocr:LabTraining:PpOcrBundle"] = ppocr ? Environment.GetEnvironmentVariable("BHOME_OCR_PPOCR_TEST_BUNDLE") : null
         }).Build();
         var context = new DefaultHttpContext();
         context.Connection.RemoteIpAddress = IPAddress.Parse(ip);
@@ -200,6 +202,100 @@ public sealed class MeterTrainingTests : IDisposable
             Assert.Equal("collecting", profile.Value.GetProperty("learningState").GetString());
         });
         Assert.False(Directory.Exists(workspace));
+    }
+
+    [Fact]
+    public async Task PrimaryPpModelRequiresExplicitLocalDevelopmentOptInAndDoesNotInventReading()
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["MobileDevelopment:Enabled"] = "true", ["Ocr:Enabled"] = "true", ["Ocr:EnableAnonymousMeterLab"] = "true",
+            ["Ocr:LabTraining:Enabled"] = "true", ["Ocr:LabTraining:Root"] = Root
+        }).Build();
+        var context = new DefaultHttpContext();
+        context.Connection.RemoteIpAddress = IPAddress.Loopback;
+        var environment = new TestEnvironment();
+        var roi = new MeterOcrRegion(0, 0, 1, 1);
+        Assert.Null(await MeterTrainingController.RecognizeLatestPp(environment, config, context, roi, default));
+        config["Ocr:LabTraining:UseLatestPpCandidate"] = "true";
+        Assert.Equal("training_candidate_unavailable", (await Assert.ThrowsAsync<OcrInputException>(() =>
+            MeterTrainingController.RecognizeLatestPp(environment, config, context, roi, default))).Code);
+        Assert.False(Directory.Exists(workspace));
+        context.Connection.RemoteIpAddress = IPAddress.Parse("8.8.8.8");
+        Assert.Null(await MeterTrainingController.RecognizeLatestPp(environment, config, context, roi, default));
+        context.Connection.RemoteIpAddress = IPAddress.Loopback;
+        context.Request.Headers["Forwarded"] = "for=8.8.8.8";
+        Assert.Null(await MeterTrainingController.RecognizeLatestPp(environment, config, context, roi, default));
+        context.Request.Headers.Clear();
+        environment.EnvironmentName = "Production";
+        Assert.Null(await MeterTrainingController.RecognizeLatestPp(environment, config, context, roi, default));
+    }
+
+    [ImportedPpFact]
+    public async Task ImportedPpModelIsPrimaryForLocalLabAndRetainsNewPhotoCount()
+    {
+        // Explicit opt-in for the local seed smoke; read only, never train or persist.
+        var importedRoot = Environment.GetEnvironmentVariable("BHOME_OCR_IMPORTED_LAB_TEST_ROOT")!;
+        var runId = Environment.GetEnvironmentVariable("BHOME_OCR_IMPORTED_LAB_TEST_RUN")!;
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["MobileDevelopment:Enabled"] = "true", ["Ocr:Enabled"] = "true", ["Ocr:EnableAnonymousMeterLab"] = "true",
+            ["Ocr:LabTraining:Enabled"] = "true", ["Ocr:LabTraining:Root"] = importedRoot,
+            ["Ocr:LabTraining:UseLatestPpCandidate"] = "true"
+        }).Build();
+        var environment = new TestEnvironment();
+        var context = new DefaultHttpContext();
+        context.Connection.RemoteIpAddress = IPAddress.Loopback;
+        var controller = new MeterTrainingController(environment, config)
+        { ControllerContext = new ControllerContext { HttpContext = context } };
+        var status = Body(await controller.Status(default));
+        Assert.Equal(runId, status.GetProperty("run").GetProperty("id").GetString());
+        using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(importedRoot, "runs", runId, "manifest.json")));
+        var seedIds = manifest.RootElement.GetProperty("splits").EnumerateObject()
+            .SelectMany(split => split.Value.EnumerateArray().Select(row => row.GetProperty("id").GetString()!)).ToHashSet();
+        var samples = Directory.EnumerateDirectories(Path.Combine(importedRoot, "dataset"))
+            .Where(path => Path.GetFileName(path).Length == 64 && !seedIds.Contains(Path.GetFileName(path)))
+            .Select(path => (Path: path, Metadata: JsonSerializer.Deserialize<MeterTrainingController.Sample>(File.ReadAllText(Path.Combine(path, "sample.json")), WebJson)!))
+            .Where(row => row.Metadata.Profile == "mechanical-electricity").ToArray();
+        Assert.NotEmpty(samples);
+        var learning = status.GetProperty("perProfile").GetProperty("mechanical-electricity");
+        Assert.Equal(samples.Length, learning.GetProperty("newSamples").GetInt32());
+        var exact = 0; var wrong = 0; var rejected = 0;
+        foreach (var sample in samples)
+        {
+            var bytes = await File.ReadAllBytesAsync(Directory.EnumerateFiles(sample.Path, "image.*").Single());
+            using var stream = new MemoryStream(bytes);
+            context.Request.Body = stream;
+            var roi = sample.Metadata.Roi;
+            context.Request.QueryString = new QueryString(FormattableString.Invariant($"?decimalPlaces=1&roiX={roi.X}&roiY={roi.Y}&roiWidth={roi.Width}&roiHeight={roi.Height}"));
+            var lab = new MeterOcrLabController(environment, config, new RejectingOcr())
+            { ControllerContext = new ControllerContext { HttpContext = context } };
+            var response = Body(await lab.Extract("mechanical-electricity", default));
+            var raw = response.GetProperty("rawProposal");
+            Assert.Equal("lab-ppocr-" + runId, raw.GetProperty("engineVersion").GetString());
+            Assert.False(response.GetProperty("proposal").GetProperty("proposedFields").TryGetProperty("reading", out _));
+            if (!raw.GetProperty("proposedFields").TryGetProperty("reading", out var reading)) rejected++;
+            else if (reading.GetString() == sample.Metadata.Reading) exact++;
+            else wrong++;
+        }
+        Assert.True(wrong == 0 && exact >= 1, $"Seed probe: exact={exact}, wrong={wrong}, rejected={rejected}");
+        Console.WriteLine($"Imported primary PP model: exact={exact}, wrong={wrong}, rejected={rejected}; seed={seedIds.Count}; new={samples.Length}.");
+    }
+
+    private sealed class RejectingOcr : IOcrService
+    {
+        public Task<OcrProposal> ExtractAsync(Stream input, OcrInputKind kind, CancellationToken token) => throw new InvalidOperationException("Legacy OCR must not run.");
+        public Task<OcrProposal> ExtractAsync(Stream input, OcrDocumentKind kind, CancellationToken token) => throw new InvalidOperationException("Legacy OCR must not run.");
+    }
+
+    private sealed class ImportedPpFactAttribute : FactAttribute
+    {
+        public ImportedPpFactAttribute()
+        {
+            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("BHOME_OCR_IMPORTED_LAB_TEST_ROOT")) ||
+                string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("BHOME_OCR_IMPORTED_LAB_TEST_RUN")))
+                Skip = "Requires explicit local seed workspace; read-only integration smoke.";
+        }
     }
 
     [LocalTrainingPythonFact]
@@ -390,8 +486,27 @@ public sealed class MeterTrainingTests : IDisposable
         Assert.Equal("001.23", MeterTrainingCandidate.Decode(tensor));
     }
 
-    [LocalTrainingPythonFact]
-    public async Task RealPythonElectricityTrainingAndDotNetCandidateComparisonOnSyntheticSixWheelImages()
+    [Fact]
+    public async Task ElectricityDoesNotFallBackToScratchWhenPpOcrBundleIsMissing()
+    {
+        const string profile = "mechanical-electricity";
+        const string frame = "?roiX=0&roiY=0&roiWidth=1&roiHeight=1";
+        for (var index = 0; index < 12; index++)
+        {
+            var reading = $"{index:D5}.3";
+            var saved = Body(await Controller(Image(reading.Replace(".", "")), reading: reading, query: frame, actualPython: true).Save(profile, default));
+            Assert.Equal(index < 11 ? "collecting" : "unavailable", saved.GetProperty("learning").GetProperty("state").GetString());
+        }
+        Assert.Empty(RunDirectories());
+        var learning = await Learning(profile, true);
+        Assert.Equal(12, learning.SampleCount);
+        Assert.Contains("PP-OCR", learning.Message);
+        Assert.IsType<BadRequestObjectResult>(await Controller(actualPython: true).Start(new(profile, 1), default));
+        Assert.Empty(RunDirectories());
+    }
+
+    [LocalPpOcrFact]
+    public async Task RealPpOcrElectricityTrainingAndDotNetCandidateComparisonOnSyntheticSixWheelImages()
     {
         const string profile = "mechanical-electricity";
         const string frame = "?roiX=0&roiY=0&roiWidth=1&roiHeight=1";
@@ -401,10 +516,10 @@ public sealed class MeterTrainingTests : IDisposable
             Assert.IsType<OkObjectResult>(await Controller(Image(reading.Replace(".", "")), reading: reading,
                 query: frame).Save(profile, default));
         }
-        var controller = Controller(actualPython: true);
+        var controller = Controller(ppocr: true);
         var started = Assert.IsType<AcceptedResult>(await controller.Start(new(profile, 1), default));
         var run = Assert.IsType<MeterTrainingController.RunStatus>(started.Value);
-        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(5));
         MeterTrainingController.RunStatus? completed = null;
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         while (!deadline.IsCancellationRequested)
@@ -418,6 +533,9 @@ public sealed class MeterTrainingTests : IDisposable
         Assert.True(completed.State == "completed", completed.Message);
         var report = completed.Report!.Value;
         Assert.True(report.GetProperty("parityPassed").GetBoolean());
+        Assert.Equal("ppocr-meter-rec-v1", report.GetProperty("architecture").GetString());
+        Assert.Equal("pretrained-fine-tune", report.GetProperty("trainingMode").GetString());
+        Assert.Matches("^[0-9a-f]{64}$", report.GetProperty("pretrainedSha256").GetString()!);
         Assert.Equal("six-visible-digits-v1", report.GetProperty("labelFormat").GetString());
         Assert.Equal(2, report.GetProperty("testCount").GetInt32());
         var test = report.GetProperty("rows")[0];
@@ -454,6 +572,17 @@ public sealed class MeterTrainingTests : IDisposable
             if (!File.Exists(Environment.GetEnvironmentVariable("BHOME_OCR_TRAINING_TEST_PYTHON")) ||
                 !File.Exists(Environment.GetEnvironmentVariable("BHOME_OCR_TRAINING_TEST_SCRIPT")))
                 Skip = "Requires an explicitly configured local Python training runtime; never downloads dependencies.";
+        }
+    }
+
+    private sealed class LocalPpOcrFactAttribute : FactAttribute
+    {
+        public LocalPpOcrFactAttribute()
+        {
+            if (!File.Exists(Environment.GetEnvironmentVariable("BHOME_OCR_PPOCR_TEST_PYTHON")) ||
+                !File.Exists(Environment.GetEnvironmentVariable("BHOME_OCR_PPOCR_TEST_BUNDLE")) ||
+                !File.Exists(Environment.GetEnvironmentVariable("BHOME_OCR_TRAINING_TEST_SCRIPT")))
+                Skip = "Requires verified local PP-OCR bundle and Python runtime; never downloads dependencies.";
         }
     }
 }

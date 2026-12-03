@@ -37,7 +37,10 @@ public sealed class MeterOcrLabController(IWebHostEnvironment environment, IConf
         var precision = MeterLabElectricityFormat.Precision(profile, Request.Query);
         var region = MeterOcrQuery.ReadRegion(Request.Query) ?? throw new OcrInputException("meter_roi_required");
         var elapsed = Stopwatch.StartNew();
-        var raw = await ocr.ExtractMeterLabRegionAsync(Request.Body, kind, region, token);
+        var trained = kind == OcrDocumentKind.MechanicalElectricity
+            ? await MeterTrainingController.RecognizeLatestPp(environment, configuration, HttpContext, region, token)
+            : null;
+        var raw = trained ?? await ocr.ExtractMeterLabRegionAsync(Request.Body, kind, region, token);
         if (kind == OcrDocumentKind.MechanicalElectricity) raw = MeterLabElectricityFormat.Apply(raw);
         var proposal = MeterProposalSafety.Apply(MeterReadingPrecision.Apply(raw, precision), precision);
         var diagnostic = raw.LabDiagnostic is { } details ? details with

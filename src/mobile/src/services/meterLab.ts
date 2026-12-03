@@ -84,7 +84,7 @@ export type MeterCandidateResult = {
 };
 
 export function matchingCandidates(status: MeterTrainingStatus, profile: MeterProfile) {
-  return (status.runs ?? (status.run ? [status.run] : [])).filter((run) => {
+  const candidates = (status.runs ?? (status.run ? [status.run] : [])).filter((run) => {
     const report = run.report;
     return (
       run.state === 'completed' &&
@@ -102,6 +102,14 @@ export function matchingCandidates(status: MeterTrainingStatus, profile: MeterPr
       /^[0-9a-f]{64}$/i.test(report.modelSha256)
     );
   });
+  // Prefer a completed PP-OCR candidate for electricity, preserving access
+  // to historical CNN-CTC comparisons until a new candidate is available.
+  if (profile === 'mechanical-electricity') {
+    const pretrained = (run: MeterTrainingRun) =>
+      (run.report as { architecture?: string } | undefined)?.architecture === 'ppocr-meter-rec-v1';
+    return [...candidates.filter(pretrained), ...candidates.filter((run) => !pretrained(run))];
+  }
+  return candidates;
 }
 
 export function validTrainingReading(reading: string, precision: string) {

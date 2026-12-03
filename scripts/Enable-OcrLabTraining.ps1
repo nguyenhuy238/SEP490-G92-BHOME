@@ -25,4 +25,4 @@ $settings = @{
 }
 $settings | ConvertTo-Json -Compress | dotnet user-secrets set --project $project | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Local user-secrets configuration failed.' }
-Write-Output 'OCR Lab training enabled in local user-secrets. Restart your Development API yourself.'
+Write-Output 'OCR Lab training enabled in local user-secrets. Mechanical electricity requires the separate pinned PP-OCR environment (scripts/Enable-PpOcrMeterFineTune.ps1); the existing Python environment handles the other three profiles. Restart your Development API yourself.'

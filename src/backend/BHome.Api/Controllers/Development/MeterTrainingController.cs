@@ -32,11 +32,15 @@ public sealed class MeterTrainingController(IWebHostEnvironment environment, ICo
     private const int MinimumGroups = 6;
     private const int InitialEpochs = 20;
     private const int FollowUpEpochs = 10;
+    private const string PpOcrArchitecture = "ppocr-meter-rec-v1";
 
-    private bool Enabled => environment.IsDevelopment() && configuration.GetValue<bool>("MobileDevelopment:Enabled") &&
+    private bool Enabled => EnabledFor(environment, configuration, HttpContext);
+
+    private static bool EnabledFor(IWebHostEnvironment environment, IConfiguration configuration, HttpContext context) =>
+        environment.IsDevelopment() && configuration.GetValue<bool>("MobileDevelopment:Enabled") &&
         configuration.GetValue<bool>("Ocr:Enabled") && configuration.GetValue<bool>("Ocr:EnableAnonymousMeterLab") &&
-        configuration.GetValue<bool>("Ocr:LabTraining:Enabled") && LocalAddress(HttpContext.Connection.RemoteIpAddress) &&
-        !Request.Headers.ContainsKey("X-Forwarded-For") && !Request.Headers.ContainsKey("Forwarded");
+        configuration.GetValue<bool>("Ocr:LabTraining:Enabled") && LocalAddress(context.Connection.RemoteIpAddress) &&
+        !context.Request.Headers.ContainsKey("X-Forwarded-For") && !context.Request.Headers.ContainsKey("Forwarded");
 
     internal static bool LocalAddress(IPAddress? address)
     {
@@ -48,7 +52,9 @@ public sealed class MeterTrainingController(IWebHostEnvironment environment, ICo
             bytes[0] == 172 && bytes[1] is >= 16 and <= 31);
     }
 
-    private string Root(bool create = true)
+    private string Root(bool create = true) => RootFor(configuration, create);
+
+    private static string RootFor(IConfiguration configuration, bool create)
     {
         var configured = configuration["Ocr:LabTraining:Root"];
         if (string.IsNullOrWhiteSpace(configured) || !Path.IsPathFullyQualified(configured))
@@ -107,8 +113,8 @@ public sealed class MeterTrainingController(IWebHostEnvironment environment, ICo
     public sealed record Sample(string Id, string Profile, string Reading, int DecimalPlaces, MeterOcrRegion Roi,
         string Group, string? RawReading, string? SafeReading, string EngineVersion, DateTimeOffset CreatedAtUtc);
     public sealed record RunRequest(string Profile, int Epochs = 20, string? ParentRunId = null);
-    public sealed record RunStatus(string Id, string State, string Message, int? Epoch = null, int? Epochs = null, JsonElement? Report = null);
-    private sealed record RunAttempt(string Profile, int SampleCount, bool Automatic);
+    public sealed record RunStatus(string Id, string State, string Message, int? Epoch = null, int? Epochs = null, JsonElement? Report = null, string? ManifestSha256 = null);
+    private sealed record RunAttempt(string Profile, int SampleCount, bool Automatic, string? Architecture = null);
     public sealed record LearningStatus(int SampleCount, int GroupCount, int NewSamples, string LearningState, string Message);
 
     private static Sample[] Samples(string root) => Directories(Path.Combine(root, "dataset"), 64)
@@ -128,6 +134,58 @@ public sealed class MeterTrainingController(IWebHostEnvironment environment, ICo
         report.TryGetProperty("parityPassed", out var parity) && parity.ValueKind == JsonValueKind.True &&
         report.TryGetProperty("modelSha256", out var hash) && hash.GetString() is { } value && HexId(value, 64);
 
+    private static string? Architecture(RunStatus run) => run.Report is { ValueKind: JsonValueKind.Object } report &&
+        report.TryGetProperty("architecture", out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    private static string TrainingArchitecture(string profile) => profile == "mechanical-electricity" ? PpOcrArchitecture : "lab-meter-ctc-v1";
+
+    private static bool IsTrainingParent(RunStatus run, string profile) => IsCandidate(run, profile) &&
+        Architecture(run) == TrainingArchitecture(profile) &&
+        (profile != "mechanical-electricity" || run.ManifestSha256 is { } hash && HexId(hash, 64));
+
+    // Explicit local-only opt-in: the newest completed PP checkpoint is the
+    // primary Lab reader and the next training parent. Never promote to tasks.
+    internal static async Task<OcrProposal?> RecognizeLatestPp(IWebHostEnvironment environment,
+        IConfiguration configuration, HttpContext context, MeterOcrRegion roi, CancellationToken token)
+    {
+        if (!configuration.GetValue<bool>("Ocr:LabTraining:UseLatestPpCandidate") ||
+            !EnabledFor(environment, configuration, context)) return null;
+        var root = RootFor(configuration, create: false);
+        RunStatus? candidate;
+        await Gate.WaitAsync(token);
+        try { candidate = Runs(root).FirstOrDefault(r => IsTrainingParent(r, "mechanical-electricity")); }
+        finally { Gate.Release(); }
+        if (candidate?.Report is not { } report)
+            throw new OcrInputException("training_candidate_unavailable");
+        var path = Path.Combine(root, "runs", candidate.Id, "recognition.onnx");
+        var buffer = new byte[MaxBytes + 1];
+        try
+        {
+            var length = 0;
+            while (length < buffer.Length)
+            {
+                var read = await context.Request.Body.ReadAsync(buffer.AsMemory(length), token);
+                if (read == 0) break;
+                length += read;
+            }
+            ImagePreprocessor.ValidateHeader(buffer.AsSpan(0, length), MaxBytes, 12_000_000);
+            var raw = await MeterTrainingCandidate.PredictLocated(path, report.GetProperty("modelSha256").GetString()!,
+                buffer.AsMemory(0, length), roi, token, report, candidate.ManifestSha256!);
+            var reading = MeterLabElectricityFormat.Normalize(raw);
+            string[] warnings = reading is null ? ["lab_electricity_six_digits_required"] : ["lab_trained_candidate_review"];
+            // No calibrated confidence or automatic safe proposal: the person
+            // must confirm the actual display before saving a training sample.
+            return new OcrProposal(reading is null ? new Dictionary<string, string>() :
+                new Dictionary<string, string> { ["reading"] = reading }, "lab-ppocr-" + candidate.Id)
+            {
+                Warnings = warnings, MissingFields = reading is null ? ["reading"] : [], IsFallback = reading is null,
+                LabDiagnostic = new(raw.Length == 0 ? [] : [new MeterLabLine(raw, 0)], warnings,
+                    reading is null ? "reading_not_extracted" : "needs_confirmation")
+            };
+        }
+        finally { CryptographicOperations.ZeroMemory(buffer); }
+    }
+
     private static int TrainedCount(RunStatus? run)
     {
         if (run?.Report is not { ValueKind: JsonValueKind.Object } report ||
@@ -145,12 +203,23 @@ public sealed class MeterTrainingController(IWebHostEnvironment environment, ICo
         !string.IsNullOrWhiteSpace(script) && Path.IsPathFullyQualified(script) && SafeFile(script) &&
         Path.GetFileName(script) == "train_lab_meter.py";
 
+    private sealed record TrainingRuntime(string? Python, string? Script, string? PpOcrPython, string? PpOcrBundle)
+    {
+        public string? Interpreter(string profile) => profile == "mechanical-electricity" ? PpOcrPython : Python;
+        public bool Ready(string profile) => RuntimeAvailable(Interpreter(profile), Script) &&
+            (profile != "mechanical-electricity" || PpOcrBundle is { } bundle && Path.IsPathFullyQualified(bundle) &&
+                Path.GetFileName(bundle) == "bundle.json" && SafeFile(bundle) && new FileInfo(bundle).Length <= 1024 * 1024);
+    }
+
+    private TrainingRuntime Runtime() => new(configuration["Ocr:LabTraining:PythonExecutable"], configuration["Ocr:LabTraining:ScriptPath"],
+        configuration["Ocr:LabTraining:PpOcrPythonExecutable"], configuration["Ocr:LabTraining:PpOcrBundle"]);
+
     private static LearningStatus LearningFor(string root, string profile, Sample[] samples, RunStatus[] runs, bool runtimeReady)
     {
         var selected = samples.Where(s => s.Profile == profile).ToArray();
         var count = selected.Length;
         var groups = selected.Select(s => s.Group).Distinct().Count();
-        var parent = runs.FirstOrDefault(r => IsCandidate(r, profile));
+        var parent = runs.FirstOrDefault(r => IsTrainingParent(r, profile));
         var fresh = Math.Max(0, count - TrainedCount(parent));
         var current = runs.FirstOrDefault(r => Active(r) && Attempt(root, r)?.Profile == profile);
         LearningStatus Result(string state, string message) => new(count, groups, fresh, state, message);
@@ -162,25 +231,28 @@ public sealed class MeterTrainingController(IWebHostEnvironment environment, ICo
         if (groups < MinimumGroups)
             return Result("collecting", "Đã đủ số ảnh nhưng cần thêm ảnh mới để chia tập huấn luyện.");
         if (fresh < LearningBatch) return Result("up_to_date", $"Đã học xong. Đã có {fresh}/{LearningBatch} mẫu mới cho lần học tiếp theo.");
-        var lastAttempt = runs.FirstOrDefault(r => Attempt(root, r)?.Profile == profile);
+        var lastAttempt = runs.FirstOrDefault(r => Attempt(root, r) is { } attempt && attempt.Profile == profile &&
+            (profile != "mechanical-electricity" || attempt.Architecture == PpOcrArchitecture));
         if (lastAttempt?.State == "failed" && Attempt(root, lastAttempt) is { } failed && count <= failed.SampleCount)
             return Result("unavailable", "Lần học trước chưa thành công. Mẫu vẫn được lưu; AI sẽ thử lại khi có mẫu mới.");
-        if (!runtimeReady) return Result("unavailable", "Đã lưu mẫu nhưng chưa cấu hình môi trường huấn luyện local.");
+        if (!runtimeReady) return Result("unavailable", profile == "mechanical-electricity"
+            ? "Đã lưu mẫu. Chưa cấu hình checkpoint và môi trường fine-tune PP-OCR local."
+            : "Đã lưu mẫu nhưng chưa cấu hình môi trường huấn luyện local.");
         return Result("queued", HasActive(root, runs) ? "Đã đủ mẫu. AI sẽ học khi lượt huấn luyện hiện tại kết thúc."
             : "Đã đủ mẫu. AI sẽ bắt đầu học khi lưu mẫu mới.");
     }
 
     // Called only while Gate is held. A saved sample is durable before learning starts.
-    private static LearningStatus TryAutoLearn(string root, string profile, string? python, string? script, bool start)
+    private static LearningStatus TryAutoLearn(string root, string profile, TrainingRuntime runtime, bool start)
     {
         var samples = Samples(root);
         var runs = Runs(root);
-        var ready = RuntimeAvailable(python, script);
+        var ready = runtime.Ready(profile);
         var learning = LearningFor(root, profile, samples, runs, ready);
         if (!start || learning.LearningState != "queued" || HasActive(root, runs)) return learning;
-        var parent = runs.FirstOrDefault(r => IsCandidate(r, profile));
+        var parent = runs.FirstOrDefault(r => IsTrainingParent(r, profile));
         var run = Launch(root, new RunRequest(profile, parent is null ? InitialEpochs : FollowUpEpochs, parent?.Id),
-            learning.SampleCount, python!, script!, automatic: true);
+            learning.SampleCount, runtime, automatic: true);
         return run is null ? learning with { LearningState = "unavailable", Message = "Đã lưu mẫu nhưng chưa khởi động được huấn luyện." }
             : learning with { LearningState = "queued", Message = "Đã lưu mẫu. AI đang chuẩn bị học." };
     }
@@ -189,7 +261,7 @@ public sealed class MeterTrainingController(IWebHostEnvironment environment, ICo
     {
         try
         {
-            return TryAutoLearn(root, profile, configuration["Ocr:LabTraining:PythonExecutable"], configuration["Ocr:LabTraining:ScriptPath"], !duplicate);
+            return TryAutoLearn(root, profile, Runtime(), !duplicate);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or OcrInputException or InvalidOperationException)
         {
@@ -208,13 +280,14 @@ public sealed class MeterTrainingController(IWebHostEnvironment environment, ICo
             var root = Root(create: false);
             var samples = Samples(root);
             var runs = Runs(root);
-            var ready = RuntimeAvailable(configuration["Ocr:LabTraining:PythonExecutable"], configuration["Ocr:LabTraining:ScriptPath"]);
+            var runtime = Runtime();
             // Even after many runs for one profile, retain the latest completed
             // candidate for every other profile so the lab can test what it learned.
             var visibleRuns = runs.Take(20).Concat(Profiles.Select(p => runs.FirstOrDefault(r => IsCandidate(r, p))).OfType<RunStatus>())
+                .Concat(Profiles.Select(p => runs.FirstOrDefault(r => IsTrainingParent(r, p))).OfType<RunStatus>())
                 .DistinctBy(r => r.Id).ToArray();
             return Ok(new { enabled = true, counts = Profiles.ToDictionary(p => p, p => samples.Count(s => s.Profile == p)), total = samples.Length,
-                perProfile = Profiles.ToDictionary(p => p, p => LearningFor(root, p, samples, runs, ready)),
+                perProfile = Profiles.ToDictionary(p => p, p => LearningFor(root, p, samples, runs, runtime.Ready(p))),
                 run = runs.FirstOrDefault(Active) ?? runs.FirstOrDefault(), runs = visibleRuns });
         }
         finally { Gate.Release(); }
@@ -312,29 +385,37 @@ public sealed class MeterTrainingController(IWebHostEnvironment environment, ICo
             var root = Root();
             var runs = Runs(root);
             if (HasActive(root, runs)) return Conflict(new { code = "training_already_running" });
-            if (request.ParentRunId is { } parent && (!HexId(parent, 32) || !runs.Any(run => run.Id == parent && IsCandidate(run, request.Profile))))
+            if (request.ParentRunId is { } parent && (!HexId(parent, 32) || !runs.Any(run => run.Id == parent && IsTrainingParent(run, request.Profile))))
                 return BadRequest(new { code = "training_invalid_parent" });
+            if (request.Profile == "mechanical-electricity" && request.ParentRunId is null &&
+                configuration.GetValue<bool>("Ocr:LabTraining:UseLatestPpCandidate"))
+            {
+                var latest = runs.FirstOrDefault(r => IsTrainingParent(r, request.Profile));
+                if (latest is null) return BadRequest(new { code = "training_candidate_unavailable" });
+                request = request with { ParentRunId = latest.Id };
+            }
             var samples = Samples(root).Where(s => s.Profile == request.Profile).ToArray();
             if (samples.Length < LearningBatch || samples.Select(s => s.Group).Distinct().Count() < MinimumGroups)
                 return BadRequest(new { code = "training_insufficient_samples" });
-            var python = configuration["Ocr:LabTraining:PythonExecutable"];
-            var script = configuration["Ocr:LabTraining:ScriptPath"];
-            if (!RuntimeAvailable(python, script))
+            var runtime = Runtime();
+            if (!runtime.Ready(request.Profile))
                 return BadRequest(new { code = "training_runtime_not_configured" });
-            var started = Launch(root, request, samples.Length, python!, script!, automatic: false);
+            var started = Launch(root, request, samples.Length, runtime, automatic: false);
             return started is null ? BadRequest(new { code = "training_runtime_unavailable" }) : Accepted(started);
         }
         finally { Gate.Release(); }
     }
 
-    private static RunStatus? Launch(string root, RunRequest request, int sampleCount, string python, string script, bool automatic)
+    private static RunStatus? Launch(string root, RunRequest request, int sampleCount, TrainingRuntime runtime, bool automatic)
     {
+            var python = runtime.Interpreter(request.Profile)!;
+            var script = runtime.Script!;
             var id = Guid.NewGuid().ToString("N");
             var directory = Path.Combine(root, "runs", id);
             Directory.CreateDirectory(directory);
             var statusPath = Path.Combine(directory, "status.json");
             var queued = new RunStatus(id, "queued", "Đang chuẩn bị training local.", Epochs: request.Epochs);
-            Write(Path.Combine(directory, "request.json"), new RunAttempt(request.Profile, sampleCount, automatic));
+            Write(Path.Combine(directory, "request.json"), new RunAttempt(request.Profile, sampleCount, automatic, TrainingArchitecture(request.Profile)));
             Write(statusPath, queued);
             var start = new ProcessStartInfo(python) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(script)!,
                 RedirectStandardOutput = true, RedirectStandardError = true };
@@ -344,6 +425,11 @@ public sealed class MeterTrainingController(IWebHostEnvironment environment, ICo
             {
                 start.ArgumentList.Add("--parent-run-id");
                 start.ArgumentList.Add(parentRunId);
+            }
+            if (request.Profile == "mechanical-electricity")
+            {
+                start.ArgumentList.Add("--ppocr-bundle");
+                start.ArgumentList.Add(runtime.PpOcrBundle!);
             }
             // Do not forward API connection strings/provider keys to the trainer.
             string[] runtimeVariables = ["PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "APPDATA",
@@ -360,7 +446,7 @@ public sealed class MeterTrainingController(IWebHostEnvironment environment, ICo
                 process.BeginOutputReadLine();
                 process.BeginErrorReadLine();
                 LiveProcesses.Add(directory);
-                _ = ObserveExit(process, statusPath, id, root, python, script);
+                _ = ObserveExit(process, statusPath, id, root, runtime);
                 return queued;
             }
             catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
@@ -403,7 +489,9 @@ public sealed class MeterTrainingController(IWebHostEnvironment environment, ICo
             }
             ImagePreprocessor.ValidateHeader(buffer.AsSpan(0, length), MaxBytes, 12_000_000);
             var watch = Stopwatch.StartNew();
-            var raw = await MeterTrainingCandidate.Predict(model, expected, buffer.AsMemory(0, length), roi, token);
+            var raw = Architecture(status) == PpOcrArchitecture
+                ? await MeterTrainingCandidate.Predict(model, expected, buffer.AsMemory(0, length), roi, token, report, status.ManifestSha256 ?? "")
+                : await MeterTrainingCandidate.Predict(model, expected, buffer.AsMemory(0, length), roi, token);
             var reading = profile == "mechanical-electricity" ? MeterLabElectricityFormat.Normalize(raw) :
                 precision is null ? OptionalReading(raw) : ValidReading(raw, precision.Value) ? raw : null;
             return Ok(new { runId = id, rawReading = raw, reading, elapsedMilliseconds = watch.ElapsedMilliseconds });
@@ -411,7 +499,7 @@ public sealed class MeterTrainingController(IWebHostEnvironment environment, ICo
         finally { CryptographicOperations.ZeroMemory(buffer); }
     }
 
-    private static async Task ObserveExit(Process process, string statusPath, string id, string root, string python, string script)
+    private static async Task ObserveExit(Process process, string statusPath, string id, string root, TrainingRuntime runtime)
     {
         using (process)
         {
@@ -428,7 +516,7 @@ public sealed class MeterTrainingController(IWebHostEnvironment environment, ICo
                 if (Directory.Exists(root))
                     foreach (var profile in Profiles)
                     {
-                        TryAutoLearn(root, profile, python, script, start: true);
+                        TryAutoLearn(root, profile, runtime, start: true);
                         if (HasActive(root, Runs(root))) break;
                     }
             }

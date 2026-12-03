@@ -565,10 +565,22 @@ it('saves immediately while candidate comparison is pending and ignores its late
 });
 
 it('defaults to mechanical electricity and uses five integer digits plus one decimal for OCR, candidate and save', async () => {
+  const legacy = run('f'.repeat(32), 'mechanical-electricity');
+  const pretrained = run(candidateId, 'mechanical-electricity');
   await connectTraining(
-    { ...trainingStatus, runs: [run(candidateId, 'mechanical-electricity')] },
+    {
+      ...trainingStatus,
+      runs: [
+        { ...legacy, report: { ...legacy.report, architecture: 'lab-meter-ctc-v1' } },
+        { ...pretrained, report: { ...pretrained.report, architecture: 'ppocr-meter-rec-v1' } },
+      ],
+    },
     true,
   );
+  expect(
+    screen.getByText('Model: PP-OCR Recognition fine-tune từ trọng số đã huấn luyện.'),
+  ).toBeTruthy();
+  expect(screen.queryByText('Model: CNN-CTC thử nghiệm trước đây.')).toBeNull();
   expect(
     screen.getByText('Căn đủ 6 bánh số trong khung xanh: 5 số nguyên và 1 số thập phân cuối.'),
   ).toBeTruthy();
@@ -650,6 +662,37 @@ it('never pads or truncates a short electrical reading or pre-fills from raw dia
   ).toBeTruthy();
   expect(screen.queryByText(/Chỉ số điện nguyên:/)).toBeNull();
   expect((screen.getByText(saveLabel) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('uses the trained Lab result as the primary reading without a duplicate comparison upload', async () => {
+  const trained = run(candidateId, 'mechanical-electricity');
+  await connectTraining(
+    {
+      ...trainingStatus,
+      runs: [{ ...trained, report: { ...trained.report, architecture: 'ppocr-meter-rec-v1' } }],
+    },
+    true,
+  );
+  const engineVersion = `lab-ppocr-${candidateId}`;
+  const raw = { ...trainingProposal, engineVersion, proposedFields: { reading: '00012.3' } };
+  const safe = { ...raw, proposedFields: {}, isFallback: true };
+  state.fetch.mockResolvedValueOnce(
+    json({ rawProposal: raw, proposal: safe, elapsedMilliseconds: 5 }),
+  );
+  fireEvent.click(screen.getByText('Dùng ảnh thử'));
+  await screen.findByText('Kiểm tra chỉ số');
+  expect((screen.getByLabelText(readingLabel) as HTMLInputElement).value).toBe('00012.3');
+  expect(state.fetch).toHaveBeenCalledTimes(3);
+  expect(screen.queryByText('Kết quả mô hình thử nghiệm')).toBeNull();
+  state.fetch
+    .mockResolvedValueOnce(json({ id: 'sample-1', duplicate: false }))
+    .mockResolvedValueOnce(json(trainingStatus));
+  fireEvent.click(screen.getByText(saveLabel));
+  await screen.findByText('Đã lưu mẫu huấn luyện.');
+  expect(state.fetch.mock.calls[3][1].headers).toMatchObject({
+    'X-Ocr-Reading': '00012.3',
+    'X-Ocr-Engine-Version': engineVersion,
+  });
 });
 
 it('automatically compares even if baseline OCR is empty, before any human correction', async () => {

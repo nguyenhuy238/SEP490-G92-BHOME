@@ -138,6 +138,19 @@ class LabTrainingTests(unittest.TestCase):
         self.assertEqual("001.2", trainer.visual_label("mechanical-water", "001.2"))
         self.assertEqual("001.2", trainer.candidate_reading("mechanical-water", "001.2"))
 
+    def test_electricity_cli_requires_pretrained_bundle_without_scratch_fallback(self):
+        run_id = "b" * 32
+        argv = ["--root", str(self.root), "--run-id", run_id,
+                "--profile", "mechanical-electricity", "--epochs", "1"]
+        with patch.object(trainer, "train", side_effect=AssertionError("Scratch model must not run")):
+            self.assertEqual(1, trainer.main(argv))
+        run = self.root / "runs" / run_id
+        state = json.loads((run / "status.json").read_bytes())
+        self.assertEqual("failed", state["state"])
+        self.assertIn("PP-OCR pretrained training bundle", state["message"])
+        self.assertFalse((run / "best.pt").exists())
+        self.assertFalse((run / "recognition.onnx").exists())
+
     def test_atomic_json_retries_permission_error(self):
         target = self.root / "status.json"
         original = {"state": "queued"}

@@ -15,6 +15,7 @@ import time
 PROFILES = ("mechanical-water", "digital-water", "mechanical-electricity", "digital-electricity")
 ALPHABET = "0123456789."
 ARCHITECTURE = "lab-meter-ctc-v1"
+PPOCR_ARCHITECTURE = "ppocr-meter-rec-v1"
 SEED = 42
 MAX_SAMPLES = 2000
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
@@ -180,7 +181,7 @@ def split_samples(samples, prior_groups=None):
     return parts
 
 
-def load_parent(runs, parent_id, profile, samples):
+def load_parent(runs, parent_id, profile, samples, architecture=ARCHITECTURE):
     """Verify a completed local candidate; never accept arbitrary checkpoint paths."""
     parent = exact_child(runs, parent_id)
     state = json.loads(read_bounded(exact_child(parent, "status.json"), 4 * 1024 * 1024))
@@ -189,30 +190,39 @@ def load_parent(runs, parent_id, profile, samples):
     if state.get("id") != parent_id or state.get("state") != "completed":
         raise TrainingError("Parent run must be completed")
     if (manifest.get("runId") != parent_id or manifest.get("profile") != profile or
-            manifest.get("architecture") != ARCHITECTURE or manifest.get("alphabet") != ALPHABET or
-            manifest.get("blankIndex") != 0 or manifest.get("inputShape") != [1, 1, 48, 320] or
-            manifest.get("outputShape") != [1, 80, 12] or manifest.get("runtimeEnabled") is not False):
+            manifest.get("architecture") != architecture or manifest.get("blankIndex") != 0 or
+            manifest.get("runtimeEnabled") is not False):
         raise TrainingError("Parent candidate profile or architecture is incompatible")
+    ppocr = architecture == PPOCR_ARCHITECTURE
+    if not ppocr and (manifest.get("alphabet") != ALPHABET or
+            manifest.get("inputShape") != [1, 1, 48, 320] or manifest.get("outputShape") != [1, 80, 12]):
+        raise TrainingError("Parent numeric model tensor contract is incompatible")
+    if ppocr and (profile != "mechanical-electricity" or not isinstance(manifest.get("pretrainedSha256"), str) or
+            not ID.fullmatch(manifest["pretrainedSha256"])):
+        raise TrainingError("Parent PP-OCR provenance is invalid")
     manifest_digest = sha256(manifest_data)
     anchored = state.get("manifestSha256")
-    if anchored is not None and anchored != manifest_digest:
+    if (ppocr and anchored is None) or (anchored is not None and anchored != manifest_digest):
         raise TrainingError("Parent manifest SHA-256 mismatch")
     files = manifest.get("files")
-    if not isinstance(files, dict) or set(files) != {"best.pt", "recognition.onnx", "report.json"}:
+    checkpoint_name = "best.pdparams" if ppocr else "best.pt"
+    if not isinstance(files, dict) or set(files) != {checkpoint_name, "recognition.onnx", "report.json"}:
         raise TrainingError("Parent manifest artifact list is invalid")
     verified = {}
-    for name in ("best.pt", "recognition.onnx", "report.json"):
-        data = read_bounded(exact_child(parent, name), 32 * 1024 * 1024)
+    for name in (checkpoint_name, "recognition.onnx", "report.json"):
+        limit = 128 * 1024 * 1024 if ppocr and name == checkpoint_name else 64 * 1024 * 1024 if ppocr else 32 * 1024 * 1024
+        data = read_bounded(exact_child(parent, name), limit)
         if sha256(data) != files[name]:
             raise TrainingError("Parent artifact SHA-256 mismatch")
         verified[name] = data
     report = json.loads(verified["report.json"])
     if (state.get("report") != report or report.get("runId") != parent_id or
-            report.get("profile") != profile or report.get("architecture") != ARCHITECTURE or
+            report.get("profile") != profile or report.get("architecture") != architecture or
             report.get("parityPassed") is not True or report.get("runtimeEnabled") is not False or
             report.get("modelSha256") != files["recognition.onnx"] or
             report.get("trainingMode") != manifest.get("trainingMode") or
-            report.get("trainingMode") not in ("initial", "fine-tune")):
+            report.get("trainingMode") not in (("pretrained-fine-tune", "fine-tune") if ppocr else ("initial", "fine-tune")) or
+            (ppocr and report.get("pretrainedSha256") != manifest.get("pretrainedSha256"))):
         raise TrainingError("Parent report must match a completed parity-checked candidate")
 
     splits = manifest.get("splits")
@@ -262,8 +272,8 @@ def load_parent(runs, parent_id, profile, samples):
         expected = split_samples([current[sample_id] for sample_id in previous_ids])
         if any({r["id"] for r in expected[k]} != {r["id"] for r in v} for k, v in previous_parts.items()):
             raise TrainingError("Legacy parent split differs from its deterministic initial assignment")
-    return dict(id=parent_id, groups=groups, checkpoint=verified["best.pt"],
-                checkpointSha256=files["best.pt"], manifestSha256=manifest_digest,
+    return dict(id=parent_id, groups=groups, checkpoint=verified[checkpoint_name],
+                checkpointSha256=files[checkpoint_name], manifestSha256=manifest_digest, manifest=manifest,
                 testIds={r["id"] for r in previous_parts["test"]})
 
 
@@ -513,6 +523,7 @@ def main(argv=None):
     parser.add_argument("--epochs", type=int, default=20)
     parser.add_argument("--profile", required=True, choices=PROFILES)
     parser.add_argument("--parent-run-id", help="Explicit completed local candidate ID for warm-start")
+    parser.add_argument("--ppocr-bundle", type=Path, help="Verified local PP-OCR training bundle (electricity only)")
     args = parser.parse_args(argv)
     if not args.root.is_absolute() or not RUN_ID.fullmatch(args.run_id):
         parser.error("Absolute dataset root and 32 lowercase hexadecimal run ID required")
@@ -530,7 +541,7 @@ def main(argv=None):
         return 1
     os.close(fd)
     try:
-        if any(exact_child(run, name).exists() for name in ("best.pt", "recognition.onnx", "report.json", "manifest.json")):
+        if any(exact_child(run, name).exists() for name in ("best.pt", "best.pdparams", "recognition.onnx", "report.json", "manifest.json")):
             print("Refusing to overwrite existing candidate artifacts", file=sys.stderr)
             return 1
         state_file = exact_child(run, "status.json")
@@ -548,11 +559,21 @@ def main(argv=None):
                 raise TrainingError("Epoch budget must be between 1 and 50")
             if args.parent_run_id is not None and (not RUN_ID.fullmatch(args.parent_run_id) or args.parent_run_id == args.run_id):
                 raise TrainingError("Parent run ID must be a different 32 lowercase hexadecimal ID")
+            ppocr = args.profile == "mechanical-electricity"
+            if args.ppocr_bundle is not None and (not ppocr or not args.ppocr_bundle.is_absolute()):
+                raise TrainingError("PP-OCR bundle requires an absolute local path and the mechanical-electricity profile")
+            if ppocr and args.ppocr_bundle is None:
+                raise TrainingError("PP-OCR pretrained training bundle is required; no scratch-model fallback")
             status(run, "running", "Validating dataset and disjoint groups", 0, args.epochs)
             samples = collect(root, args.profile)
-            parent = load_parent(runs, args.parent_run_id, args.profile, samples) if args.parent_run_id else None
+            parent = load_parent(runs, args.parent_run_id, args.profile, samples,
+                                 PPOCR_ARCHITECTURE if ppocr else ARCHITECTURE) if args.parent_run_id else None
             parts = split_samples(samples, parent["groups"] if parent else None)
-            report = train(run, parts, args.profile, args.epochs, parent)
+            if ppocr:
+                from ppocr_meter_finetune import train as train_ppocr
+                report = train_ppocr(run, parts, args.profile, args.epochs, parent, args.ppocr_bundle)
+            else:
+                report = train(run, parts, args.profile, args.epochs, parent)
             status(run, "completed", "Candidate trained and exported; runtime unchanged",
                    args.epochs, args.epochs, report=report,
                    manifestSha256=sha256((run / "manifest.json").read_bytes()))
@@ -583,4 +604,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    # The PP adapter shares the CLI's helpers and exception type rather than
+    # importing a second independent module instance while running as a script.
+    sys.modules.setdefault("train_lab_meter", sys.modules[__name__])
     sys.exit(main())

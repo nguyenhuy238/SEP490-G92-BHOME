@@ -184,8 +184,10 @@ Restart/rebuild your existing Development API and restart `npm.cmd run mobile:de
 
 Artifacts live under `.tools/ocr-training/runs/<id>/` (`best.pt`, `recognition.onnx`, `manifest.json`,
 `report.json`, `status.json`, `request.json`). Each candidate is immutable and checksum-verified for comparison.
-The first run trains a separate numeric reader from scratch, not the pinned PP-OCR recognizer;
-subsequent runs automatically fine-tune a compatible candidate when enough new samples exist. No automatic deployment or quality
+For the original CNN-CTC training path, the first run trains a separate numeric reader from
+scratch. Mechanical electricity now uses a separate pretrained PP-OCR Recognition path (see
+the fine-tuning section below). Subsequent runs automatically fine-tune a compatible candidate
+when enough new samples exist. No automatic deployment or quality
 claim is made. Accuracy target remains ≥90% on independent, representative real images per profile,
 with false proposals/fallbacks assessed and original business safety gates unchanged.
 
@@ -313,3 +315,102 @@ independent accuracy claim or live-phone/API timing measurement. Evidence:
 `.tools/ocr-typed-20261201/mechanical-lab-review/worker1-fixed-six/fixed-six-final.trx`.
 The separate Python suite passed 12/12. The user dataset remains unchanged by the tests;
 five confirmed samples existed at this point and no actual user-specific candidate was trained.
+
+## Pretrained PP-OCR recognition fine-tuning (mechanical electricity)
+
+The production checkpoint is a pinned Vietnamese/custom identity recognition ONNX, not an
+available matching Paddle training checkpoint. This Lab-only path therefore starts from the
+official English/numeric `en_PP-OCRv5_mobile_rec` model rather than claiming to fine-tune the
+exact production ONNX. No change to Staff, identity, water, or digital-electricity OCR/training.
+
+- Upstream PaddleOCR v3.3.2 source revision: `95dc316a8490a350c1d1fcf3bc80bf83d4e52450`.
+- Official training checkpoint: `https://paddle-model-ecology.bj.bcebos.com/paddlex/official_pretrained_model/en_PP-OCRv5_mobile_rec_pretrained.pdparams`.
+- Observed SHA-256 pinned after retrieval: `e25c9536f39791dfbd2f005f7e0fbbc2652d35b79bae999740059d93fec8e950` (70,070,474 bytes; not a publisher-signed digest).
+- Source config: `configs/rec/PP-OCRv5/multi_language/en_PP-OCRv5_mobile_rec.yaml`, SHA-256 `cb2aab0f2d29307df0f50cbdb3ec80a235b58ef91b5853c139677d25c77ec04b`.
+- Dictionary: `ppocr/utils/dict/ppocrv5_en_dict.txt`, SHA-256 `8459e5659185f87d62195cb495f2677493bade134182bfb8c54bf21757b28cdf`.
+
+The local PP bundle and Python runtime are separate from the existing torch environment. Use
+`scripts/Enable-PpOcrMeterFineTune.ps1` to verify/setup the local environment, and restart the
+Development API manually. No shared config enables training by default. Electricity samples are
+still saved when the PP environment is unavailable, but no scratch-CNN fallback is launched.
+The first run loads the verified pretrained backbone and full recognition head, freezes backbone
+and auxiliary NRTR branch, and updates the existing CTC encoder/head only with six-digit sequence
+labels. Later runs warm-start a same-profile compatible candidate and retain prior split assignments.
+The existing 12 unique confirmed photo batch threshold is a technical trigger, not an accuracy target.
+
+The separate `ppocr-meter-rec-v1` model contract uses exact confirmed ROI, BGR CHW float32
+`[1,3,48,320]`, height 48, width `min(320,ceil(48*w/h))`, INTER_LINEAR resize, normalized
+`(pixel/255-0.5)/0.5`, left align and normalized zero right padding. Output is the official full
+438-class CTC probability tensor `[1,40,438]`; no forced digit remapping of other classes. The
+candidate checkpoints are safe tensor data stored under `best.pdparams` (the manifest declares
+`safetensors-numpy-v1`); only the verified upstream checkpoint uses Paddle deserialization.
+The candidate path verifies model, report, checkpoint and manifest hashes, full dictionary order,
+profile, native/ONNX parity, and immutable run lineage. It returns raw OCR and the canonical
+5+1 reading only when valid. It never promotes to billing or production models.
+
+Initial actual CPU smoke: 968 pretrained tensors strictly loaded, 43 CTC parameter tensors changed,
+one epoch, 12 synthetic photos (8 train, 2 validation, 2 test). Held-out synthetic 2/2 exact,
+maximum native/ONNX probability delta 2.3841858e-7. This tests the transfer learning/export path,
+not accuracy improvement on real meters. Existing confirmed photos remain unmodified. Real
+independent acceptance, performance, and a phone capture are still required before promotion.
+
+Final verification: PaddlePaddle CPU 3.0.0 and Paddle2ONNX 1.3.1 (supported legacy IR),
+Python 3.11.9, ONNX opset 17. Initial and parent-continuation CLI runs both completed;
+53 CTC tensors trainable, 43 changed, 915 frozen tensors/buffers unchanged in each run.
+The child retained the same synthetic holdout (2/2 exact), not fresh acceptance. The new
+trainer currently uses confirmed image crops without photometric augmentation, retaining the
+official recognition architecture and full dictionary. Its initial and child evidence is under
+`.tools/ocr-pp-finetune/synthetic-fixture/runs/2edf89dc92b8427c924f076ed861a0ff`
+and `6515720f5145416a9fd992fc741db714` respectively. Backend selected Release tests 29/29
+passed, including the real Paddle training -> ONNX -> .NET candidate prediction test;
+TRX `.tools/ocr-pp-finetune/tests/ppocr-integration-real.trx`. Shared Python tests 14/14;
+Mobile Lab/ROI 35/35, typecheck and lint passed. Local setup and preflight passed; configured
+the two PP training user-secret keys, keeping existing Lab enablement and other profiles intact.
+
+A read-only inference probe of the earlier synthetic-trained PP candidate on the 10 existing
+real electrical photos gave 3 exact, 2 wrong complete readings, 5 incomplete/non-numeric
+outputs. This is not a paired baseline accuracy test and the candidate is not eligible for
+production promotion. These photos were not used in the synthetic training or altered by it.
+At completion the real dataset had 10 photos, 6 internal split keys, zero training runs;
+two further unique confirmed photos reach the 12-image automatic trigger. The existing
+API must be rebuilt/restarted manually and the Mobile app reloaded before using the new path.
+
+## Local Lab seed and continuation (2026-12-03)
+
+The current local mechanical-electricity seed is run
+`446e61e6a38044b8beef5d0a717ba3d2`, imported into `.tools/ocr-training/runs/`.
+It was fine-tuned using 149 public real samples and 467 synthetic samples derived
+only from training-partition digit crops (562 train, 24 validation, 30 test).
+The original ten user photos remain unchanged and were not used to train this seed.
+The imported dataset contains 626 samples; two more unique confirmed photos reach
+the next automatic 12-new-sample learning trigger. The parent manifest and split
+assignments are preserved. The local source experiment and provenance remain under
+`.tools/ocr-pp-finetune/public-data/synthetic-strip-v2/` and
+`.tools/ocr-training/import-provenance/446e61e6a38044b8beef5d0a717ba3d2/`.
+
+The seed ONNX SHA-256 is `4148aa24e25c7e4504a36f67e572ccf68d224538ba94ebdd27ea92c76bcf899f`.
+The completed manifest SHA-256 is `f97935f096dd3c6a3fb20ade35e27a770d02244e3d09598f6f3027c41282d313`.
+Native/ONNX parity passed; tight-ROI test accuracy was 29/30. The local primary
+Lab controller with geometric register localization and contrast variants read
+8/10 existing user photos exactly, returned no reading for two, and emitted no
+wrong complete reading in that small cohort. These repeated diagnostic samples
+do not establish independent physical-meter accuracy. Wide public test crops
+with a different experimental AI locator still had two wrong readings out of 30.
+Public dataset licensing and individual image provenance require further review
+before redistribution or production use.
+
+The explicit local user-secret `Ocr:LabTraining:UseLatestPpCandidate=true`
+selects the latest compatible completed PP-OCR run as the primary electricity
+Lab reader. It is not enabled by shared application configuration, and normal
+OCR endpoints are unchanged. Results require human confirmation; no calibrated
+confidence or automatically safe reading is claimed. New training continues
+from the validated checkpoint. The imported-seed controller smoke passed;
+selected backend tests: 27 passed, 4 optional runtime tests skipped; Mobile
+Lab tests: 24 passed; Mobile typecheck passed. Live phone verification remains
+pending a manual Development API rebuild/restart.
+
+All model binaries, training images, synthetic data and local user-secrets stay
+outside Git. Keep these ignored directories when switching branches. To resume,
+return to `feature/typed-meter-ocr`, verify the local seed and configuration,
+then rebuild/restart the Development API manually. Do not copy local Lab artifacts
+into the pinned production OCR model directory.

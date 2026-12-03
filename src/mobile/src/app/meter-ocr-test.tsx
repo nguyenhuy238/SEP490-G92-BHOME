@@ -25,6 +25,8 @@ import {
 } from '../services/meterLab';
 
 const warningLabels: Record<string, string> = {
+  lab_trained_candidate_review:
+    'Kết quả từ model PP-OCR đã fine-tune; hãy đối chiếu ảnh trước khi xác nhận và lưu mẫu.',
   lab_electricity_six_digits_required:
     'Điện cơ phải đọc đủ 6 chữ số: 5 số nguyên và 1 số thập phân cuối.',
   lab_electricity_experimental_digit_model:
@@ -110,6 +112,9 @@ function RecognitionDetails({
   return (
     <View style={styles.card}>
       <Text variant="titleMedium">Model nhận diện</Text>
+      {rawProposal.engineVersion?.startsWith('lab-ppocr-') && (
+        <Text>PP-OCR đã fine-tune · Model Lab {rawProposal.engineVersion.slice(10, 18)}</Text>
+      )}
       {diagnostic ? (
         <>
           {lines.length === 0 && (
@@ -166,6 +171,12 @@ function TrainingReportView({ report }: { report: unknown }) {
   return (
     <View style={{ gap: 4 }}>
       <Text variant="titleSmall">Kết quả trên tập kiểm thử riêng</Text>
+      {fields.architecture === 'ppocr-meter-rec-v1' && (
+        <Text>Model: PP-OCR Recognition fine-tune từ trọng số đã huấn luyện.</Text>
+      )}
+      {fields.architecture === 'lab-meter-ctc-v1' && (
+        <Text>Model: CNN-CTC thử nghiệm trước đây.</Text>
+      )}
       <Text>
         Mô hình mới đọc đúng: {String(count('candidateExact'))}/{String(total)}
       </Text>
@@ -476,11 +487,14 @@ function LocalMeterLab({ baseUrl }: { baseUrl: string }) {
         };
         sample.current = captured;
         setHasSample(true);
-        setSampleCandidateId(candidate?.id);
+        // The local Lab can already use this checkpoint as its primary reader.
+        // Avoid a second upload/inference with the same model (direct ROI only).
+        const primaryTrained = response.rawProposal.engineVersion?.startsWith('lab-ppocr-');
+        setSampleCandidateId(primaryTrained ? undefined : candidate?.id);
         const raw = response.rawProposal.proposedFields?.reading ?? '';
         const safe = response.proposal.proposedFields?.reading ?? '';
         setReading(normalizeLabReading(profile, raw) ?? normalizeLabReading(profile, safe) ?? '');
-        if (candidate) void compareCaptured(captured, candidate.id);
+        if (candidate && !primaryTrained) void compareCaptured(captured, candidate.id);
       }
       return true;
     } catch (failure) {
@@ -562,6 +576,12 @@ function LocalMeterLab({ baseUrl }: { baseUrl: string }) {
           {training && (
             <View style={styles.card}>
               <Text variant="titleMedium">AI tự học từ ảnh đã xác nhận</Text>
+              {profile === 'mechanical-electricity' && (
+                <Text>
+                  Điện cơ: tiếp tục fine-tune từ checkpoint PP-OCR đã học gần nhất. Hãy kiểm tra và
+                  xác nhận chỉ số trên ảnh để AI học tiếp.
+                </Text>
+              )}
               <Text>
                 AI bắt đầu học khi có ít nhất 12 ảnh không trùng đã xác nhận cho mỗi loại công tơ,
                 sau đó học thêm theo đợt 12 ảnh mới. Chỉ dùng trên mạng LAN tin cậy.
