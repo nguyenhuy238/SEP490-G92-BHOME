@@ -233,6 +233,16 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 7
+      - name: Upload contract template browser diagnostics
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: contract-template-browser-${{ matrix.shard }}
+          path: |
+            artifacts/phase6/browser.log
+            artifacts/phase6/screenshots/failure.png
+          if-no-files-found: ignore
+          retention-days: 7
   # Preserve the required check name and reject every missing/failed backend job.
   backend:
     if: ${{ always() }}

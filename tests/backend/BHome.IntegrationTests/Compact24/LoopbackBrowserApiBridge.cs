@@ -61,7 +61,9 @@ internal sealed class LoopbackBrowserApiBridge : IAsyncDisposable
             await response.Content.CopyToAsync(context.Response.OutputStream, stop.Token);
         }
         catch (Exception) when (stop.IsCancellationRequested) { }
-        catch (HttpListenerException e) when (e.NativeErrorCode is 64 or 995 or 1229) { /* Browser disconnected/cancelled its read. */ }
+        // Linux reports EPIPE (32) when Chromium cancels a PDF/navigation read;
+        // Windows reports the disconnect codes below. Neither is an API failure.
+        catch (HttpListenerException e) when (e.NativeErrorCode is 32 or 64 or 995 or 1229) { /* Browser disconnected/cancelled its read. */ }
         catch { context.Response.StatusCode = 502; throw; }
         finally
         {

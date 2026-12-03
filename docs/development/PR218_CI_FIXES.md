@@ -25,6 +25,10 @@ thanh toán hoặc kích hoạt hợp đồng.
 - Test Mobile chuyển cơ sở từ thông báo chờ hoàn tất cập nhật phân công,
   chọn cơ sở và điều hướng qua các render bất đồng bộ; vẫn xác nhận callback
   chỉ chạy một lần với đúng cơ sở.
+- Bridge HTTP của browser test xử lý mã Linux EPIPE (32) khi Chromium hủy
+  đọc PDF/đổi trang, giống các mã ngắt kết nối Windows hiện có. Lỗi transport
+  do client đóng kết nối không che kết quả/assertion của browser khi dispose.
+  CI giữ log runner và ảnh lỗi nếu browser test thất bại.
 
 Kiểm chứng liên quan: lint/Prettier trên checkout sạch của PR; dotnet format;
 regression DI, Swagger, migration, audit route, OCR, kiến trúc và workflow mẫu.
