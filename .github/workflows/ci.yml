@@ -142,6 +142,8 @@ jobs:
   backend-integration:
     needs: backend-test-images
     runs-on: ubuntu-24.04
+    env:
+      BHOME_TEMPLATE_CONVERTER_IMAGE: bhome/contract-converter:local
     strategy:
       fail-fast: false
       matrix:
