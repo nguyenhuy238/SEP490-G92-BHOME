@@ -1,3 +1,4 @@
+import { ContractTerms } from './main/ContractTerms';
 import { ContractNotice } from './ContractNotice';
 import { RentalContractFlow } from './main/RentalContractFlow';
 import { isTenantActiveContract, TenantActiveContract } from './main/TenantActiveContract';
@@ -917,7 +918,7 @@ function LiveContractDetail({
           </Box>
           <Box>
             <Heading title="Điều khoản đưa đi ký" />
-            <Text selectable>{c.terms}</Text>
+            <ContractTerms terms={c.terms} />
           </Box>
         </>
       )}

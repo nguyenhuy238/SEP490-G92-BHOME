@@ -1,3 +1,4 @@
+import { ContractTerms } from './ContractTerms';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Button, Icon, Text } from 'react-native-paper';
@@ -175,6 +176,12 @@ export function RentalContractFlow({
       </Box>
       {state.active ? (
         <>
+          <MainInitialPaymentCard
+            api={api}
+            contractId={contract.id}
+            onPaid={markInitialPaid}
+            roomCheckoutOnly
+          />
           <Box>
             <Heading title="Trạng thái hoàn tất" />
             <Check
@@ -189,7 +196,7 @@ export function RentalContractFlow({
             <Box>
               <Heading title="Chi tiết hợp đồng" />
               <Value label="Cọc yêu cầu" value={formatContractMoney(contract.requiredDeposit)} />
-              <Text>{contract.terms}</Text>
+              <ContractTerms terms={contract.terms} />
             </Box>
           )}
           <Action secondary onPress={() => setDetails((value) => !value)}>

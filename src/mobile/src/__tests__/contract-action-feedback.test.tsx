@@ -85,6 +85,10 @@ vi.mock('../components/WorkspaceKit', () => ({
     </button>
   ),
 }));
+vi.mock('react-native', () => ({
+  StyleSheet: { create: (styles: unknown) => styles },
+  View: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
 vi.mock('react-native-paper', () => ({
   Text: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
   HelperText: ({ children }: { children: React.ReactNode }) => <span role="alert">{children}</span>,

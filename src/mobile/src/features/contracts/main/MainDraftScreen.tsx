@@ -43,6 +43,8 @@ import { showSuccess } from '../../../lib/toast';
 import { previewErrorCode, requiresNewDocument } from '../signing/pdfPreview';
 import { deliverWebDocument, openPdfWindow } from '../signing/webContractDocument';
 import { ownerContractSteps } from '../../owner/ownerContractSteps';
+import { AdvanceRentDetails } from './AdvanceRentDetails';
+import { ChoiceField } from '../../../components/WorkflowControls';
 
 function endOfTerm(start: string, months: 6 | 12) {
   const [year, month, day] = start.split('-').map(Number);
@@ -101,11 +103,13 @@ export function MainDraftScreen({
   const [saved, setSaved] = useState<MainDraftView | null>(null);
   const readOnly = !!saved && saved.status !== 'Draft';
   const [preparation, setPreparation] = useState<MainDraftPreparation | null>(null);
+  const hasPreparation = preparation !== null;
   const [start, setStart] = useState(() => displayContractDate(businessToday()));
   const [end, setEnd] = useState(() =>
     staff ? displayContractDate(endOfTerm(businessToday(), 6)) : '',
   );
   const [termOpen, setTermOpen] = useState(false);
+  const [rentPeriods, setRentPeriods] = useState('1');
   const [phone, setPhone] = useState(''),
     [place, setPlace] = useState(''),
     [email, setEmail] = useState(''),
@@ -214,6 +218,7 @@ export function MainDraftScreen({
           setPhone(draft.input.tenantPhone);
           setPlace(draft.input.tenantPlaceOfIssue);
           setNotes(draft.input.notes);
+          setRentPeriods(String(draft.input.rentPaymentPeriods ?? 1));
           setEmail(
             draft.input.tenantEmail ??
               draft.preparation.residents.find((r) => r.representative)?.email ??
@@ -223,13 +228,19 @@ export function MainDraftScreen({
         } else {
           const today = businessToday();
           const result = await client!.prepare(
-            { ...refs.current, startDate: today },
+            {
+              ...refs.current,
+              startDate: today,
+              endDate: staff ? endOfTerm(today, 6) : undefined,
+              rentPaymentPeriods: 1,
+            },
             controller.signal,
           );
           if (!controller.signal.aborted) {
             setStart(displayContractDate(today));
             setEnd(staff ? displayContractDate(endOfTerm(today, 6)) : '');
             setPreparation(result);
+            setRentPeriods('1');
             setPhone(result.residents.find((r) => r.representative)?.phone ?? '');
             setEmail(result.residents.find((r) => r.representative)?.email ?? '');
           }
@@ -289,6 +300,13 @@ export function MainDraftScreen({
       errors.end = 'Nhập ngày kết thúc hợp lệ theo dd/MM/yyyy.';
     }
     if (from && to && to <= from) errors.end = 'Ngày kết thúc phải sau ngày bắt đầu.';
+    const requested = Number(rentPeriods);
+    if (
+      !Number.isSafeInteger(requested) ||
+      requested < 1 ||
+      (preparation?.advanceRent && requested > preparation.advanceRent.maxPeriods)
+    )
+      errors.rentPeriods = 'Chọn số kỳ nguyên trong giới hạn hợp đồng.';
     if (!staff && !phone.trim()) errors.phone = 'Bổ sung số điện thoại người thuê.';
     setFieldErrors(errors);
     return Object.keys(errors).length
@@ -302,6 +320,7 @@ export function MainDraftScreen({
           tenantPlaceOfIssue: place.trim(),
           tenantEmail: null,
           expectedVersion: saved?.version ?? 0,
+          rentPaymentPeriods: requested,
         };
   }
   async function generatePreview(draftId: string, signal: AbortSignal) {
@@ -511,6 +530,7 @@ export function MainDraftScreen({
         setPlace(current.input.tenantPlaceOfIssue);
         setEmail(current.input.tenantEmail ?? '');
         setNotes(current.input.notes);
+        setRentPeriods(String(current.input.rentPaymentPeriods ?? 1));
         dirty.current = false;
         if (confirm) throw { code: 'draft_version_or_status_changed' };
       }
@@ -575,7 +595,16 @@ export function MainDraftScreen({
     const controller = new AbortController();
     operation.current = controller;
     try {
-      const result = await client.prepare({ ...refs.current, startDate: date }, controller.signal);
+      const result = await client.prepare(
+        {
+          ...refs.current,
+          startDate: date,
+          endDate: inputDate(end) ?? undefined,
+          contractId: id || undefined,
+          rentPaymentPeriods: Number(rentPeriods),
+        },
+        controller.signal,
+      );
       if (currentOperation(controller)) setPreparation(result);
     } catch (e) {
       workflowFailure('main-draft', e);
@@ -588,18 +617,34 @@ export function MainDraftScreen({
     }
   }
   useEffect(() => {
-    if (!client || loading || readOnly || reviewOnly || !preparation) return;
+    if (!client || loading || readOnly || reviewOnly || !hasPreparation || mode !== 'edit') return;
     let date: string;
     try {
       date = inputDate(start)!;
     } catch {
       return;
     }
-    if (date === preparation.effectiveOn) return;
+    let to: string | undefined;
+    try {
+      to = inputDate(end) ?? undefined;
+    } catch {
+      return;
+    }
+    const requested = Number(rentPeriods);
+    if (!to || !Number.isSafeInteger(requested) || requested < 1) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
       void client
-        .prepare({ ...refs.current, startDate: date }, controller.signal)
+        .prepare(
+          {
+            ...refs.current,
+            startDate: date,
+            endDate: to,
+            rentPaymentPeriods: requested,
+            contractId: id || undefined,
+          },
+          controller.signal,
+        )
         .then((result) => {
           if (!controller.signal.aborted) setPreparation(result);
         })
@@ -611,9 +656,22 @@ export function MainDraftScreen({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [client, loading, readOnly, reviewOnly, start, preparation, setError]);
+  }, [
+    client,
+    loading,
+    readOnly,
+    reviewOnly,
+    start,
+    end,
+    rentPeriods,
+    hasPreparation,
+    setError,
+    id,
+    mode,
+  ]);
   const edit = (setter: (v: string) => void) => (value: string) => {
     setter(value);
+    if (setter === setStart || setter === setEnd) setRentPeriods('1');
     dirty.current = true;
     setReadyFile('');
     setDocuments(null);
@@ -795,6 +853,7 @@ export function MainDraftScreen({
                   setEmail(latest.input.tenantEmail ?? '');
                   setPlace(latest.input.tenantPlaceOfIssue);
                   setNotes(latest.input.notes);
+                  setRentPeriods(String(latest.input.rentPaymentPeriods ?? 1));
                   dirty.current = false;
                   setMode(reviewOnly ? 'signing' : 'preview');
                 }}
@@ -869,6 +928,26 @@ export function MainDraftScreen({
                   </Button>
                 </>
               )}
+              <ChoiceField
+                label="Số kỳ tiền thuê thanh toán"
+                value={rentPeriods}
+                options={Array.from(
+                  { length: Math.max(1, preparation.advanceRent?.maxPeriods ?? 1) },
+                  (_, index) => ({ id: String(index + 1), label: `${index + 1} kỳ` }),
+                )}
+                onChange={edit(setRentPeriods)}
+                disabled={busy || readOnly || !preparation.advanceRent?.registrationAllowed}
+                error={fieldErrors.rentPeriods}
+              />
+              {preparation.advanceRent && !preparation.advanceRent.registrationAllowed && (
+                <Text style={styles.support}>
+                  Phòng đang có đợt trả trước chưa xử lý xong hoặc chưa có kỳ bổ sung hợp lệ. Không
+                  thể đăng ký thêm.
+                </Text>
+              )}
+              {preparation.advanceRent && (
+                <AdvanceRentDetails summary={preparation.advanceRent} agreement />
+              )}
               {!staff &&
                 preparation.charges.map((p) => (
                   <Row key={p.id} spread>
@@ -918,21 +997,29 @@ export function MainDraftScreen({
               )}
             </Box>
           ) : mode === 'preview' && client ? (
-            <ContractPdfPreview
-              client={client}
-              contractId={id}
-              document={documents?.pdf ?? null}
-              hideUnavailableActions={owner || staff}
-              busy={busy}
-              previewErrorCode={documentBlocker || documents?.previewError || null}
-              hasDocx={!!documents?.docx}
-              onRegenerate={() => void reviewSaved(false)}
-              onOpenPdf={() => openFile(true, undefined, true)}
-              onDownloadPdf={() => void openFile(true)}
-              onDocumentError={invalidateDocument}
-              onReady={setReadyFile}
-              onOpenDocx={() => void openFile(false)}
-            />
+            <>
+              {preparation.advanceRent && (
+                <Box>
+                  <Heading title="Thỏa thuận thanh toán tiền thuê" />
+                  <AdvanceRentDetails summary={preparation.advanceRent} agreement />
+                </Box>
+              )}
+              <ContractPdfPreview
+                client={client}
+                contractId={id}
+                document={documents?.pdf ?? null}
+                hideUnavailableActions={owner || staff}
+                busy={busy}
+                previewErrorCode={documentBlocker || documents?.previewError || null}
+                hasDocx={!!documents?.docx}
+                onRegenerate={() => void reviewSaved(false)}
+                onOpenPdf={() => openFile(true, undefined, true)}
+                onDownloadPdf={() => void openFile(true)}
+                onDocumentError={invalidateDocument}
+                onReady={setReadyFile}
+                onOpenDocx={() => void openFile(false)}
+              />
+            </>
           ) : null}
         </>
       )}

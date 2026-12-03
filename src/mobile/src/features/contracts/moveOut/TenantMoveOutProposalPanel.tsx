@@ -640,6 +640,13 @@ export function TenantMoveOutProposalPanel({
               <View key={`${charge.kind}:${charge.code}`} style={styles.listRow}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.note}>{charge.name}</Text>
+                  {charge.prepaidRentApplied &&
+                    /^\d+(?:\.0+)?$/.test(charge.prepaidRentApplied) &&
+                    BigInt(charge.prepaidRentApplied.split('.')[0]!) > 0n && (
+                      <Text style={styles.subtle}>
+                        Tiền thuê đã trả trước: −{formatContractMoney(charge.prepaidRentApplied)}
+                      </Text>
+                    )}
                   {charge.kind === 'EarlyTerminationDeposit' && (
                     <Text style={styles.subtle}>
                       Cọc bị giữ lại; điện, nước và các khoản phí khác thanh toán riêng.

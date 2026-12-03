@@ -1,3 +1,4 @@
+import { ContractTerms } from '../../contracts/main/ContractTerms';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, StyleSheet, View } from 'react-native';
 import { ActivityIndicator, Button, Icon, IconButton, Text } from 'react-native-paper';
@@ -605,11 +606,7 @@ function TenantHistoricalContractDetail({ contract }: { contract: ContractSummar
         <Text variant="titleMedium" style={historyStyles.detailSectionTitle}>
           Điều khoản hợp đồng
         </Text>
-        {detail && (
-          <Text selectable variant="bodyMedium" style={historyStyles.terms}>
-            {detail.terms || 'Không có thông tin.'}
-          </Text>
-        )}
+        {detail && <ContractTerms terms={detail.terms || 'Không có thông tin.'} />}
         {!detail && !error && <ActivityIndicator accessibilityLabel="Đang tải chi tiết hợp đồng" />}
         {error && (
           <View style={historyStyles.error}>

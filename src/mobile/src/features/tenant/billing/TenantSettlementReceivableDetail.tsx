@@ -97,6 +97,11 @@ export function TenantSettlementReceivableDetail({
           <Heading title={receivableTitle(row)} detail={`Phòng ${query.data?.roomNumber ?? ''}`} />
           <Text>{row.charge.description}</Text>
           <Text>Tổng khoản phải thu: {formatContractMoney(row.charge.amount)}</Text>
+          {row.prepaidRentApplied &&
+            /^\d+(?:\.0+)?$/.test(row.prepaidRentApplied) &&
+            BigInt(row.prepaidRentApplied.split('.')[0]!) > 0n && (
+              <Text>Tiền thuê đã trả trước: {formatContractMoney(row.prepaidRentApplied)}</Text>
+            )}
           <Text>Đã phân bổ (bao gồm cấn trừ cọc): {formatContractMoney(row.allocated)}</Text>
           <Text>Còn phải thanh toán: {formatContractMoney(row.outstanding)}</Text>
           {query.data?.offsets
