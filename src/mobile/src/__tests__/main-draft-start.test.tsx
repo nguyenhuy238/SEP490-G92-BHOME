@@ -4,6 +4,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ContractClient } from '../../../../packages/client-core/src/contracts';
 const state = vi.hoisted(() => ({ prepare: vi.fn(), rooms: vi.fn(), opened: vi.fn() }));
+vi.mock('react-native', () => ({
+  StyleSheet: { create: (styles: unknown) => styles },
+  View: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
 vi.mock('expo-router', () => ({ router: { setParams: vi.fn() } }));
 vi.mock('react-native-paper', () => ({
   TextInput: ({

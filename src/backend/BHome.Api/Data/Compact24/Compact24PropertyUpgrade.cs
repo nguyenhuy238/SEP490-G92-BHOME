@@ -22,9 +22,10 @@ public static class Compact24PropertyUpgrade
             if (await db.IsSchemaReadyAsync(token)) return new("READY");
             if (!await Compact24Schema.CanRefreshPropertyAsync(db, token))
                 throw new DevelopmentDatabaseException("property_upgrade_source_requires_manual_review");
-            await using (var shape = new NpgsqlCommand("SELECT set_config('bhome.property_upgrade_column_count',@columns,true)", connection, tx))
+            await using (var shape = new NpgsqlCommand("SELECT set_config('bhome.property_upgrade_column_count',@columns,true),set_config('bhome.property_upgrade_table_count',@tables,true)", connection, tx))
             {
                 shape.Parameters.AddWithValue("columns", Compact24Schema.CurrentColumnCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                shape.Parameters.AddWithValue("tables", Compact24Schema.CurrentTableCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 await shape.ExecuteNonQueryAsync(token);
             }
             await using var stream = typeof(Compact24Schema).Assembly.GetManifestResourceStream("BHome.Compact24.PropertyUpgrade.sql")!;

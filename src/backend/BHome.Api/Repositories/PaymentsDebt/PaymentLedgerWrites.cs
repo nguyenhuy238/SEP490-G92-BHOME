@@ -205,6 +205,8 @@ internal static class PaymentLedgerWrites
             var charge = charges.SingleOrDefault(c => c.Id == a.SettlementReceivableId);
             var settled = await allocations.Where(x => x.TargetSettlementContractId == settlementContract &&
                 x.SettlementReceivableId == a.SettlementReceivableId).SumAsync(x => (decimal?)x.Amount, token) ?? 0m;
+            if (a.SettlementReceivableId is { } receivable)
+                settled += await AdvanceRentUsage.SettlementPaidAsync(db, settlementContract, receivable, token);
             if (charge is null || a.Amount <= 0 || a.Amount != Math.Min(transfer.Amount, charge.Amount - settled) ||
                 a.PaidByUserId is { } payer && !charge.RecipientUserIds.Contains(payer) ||
                 await claimed.AnyAsync(c => c == transfer.Reference, token)) throw Conflict();

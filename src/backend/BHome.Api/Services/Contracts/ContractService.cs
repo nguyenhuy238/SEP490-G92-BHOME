@@ -33,12 +33,14 @@ public sealed partial class ContractService(IContractRepository repository, ICur
     ISettlementReceivablesRepository? settlementRecords = null,
     IMainDraftData? handoverPartyData = null,
     BHome.Application.PaymentsDebt.IPaymentRepository? paymentAccounts = null,
-    BHome.Application.PaymentsDebt.SePay.ISePayOwnerConnections? paymentConnections = null, IDynamicContractTemplateBinding? dynamicTemplates = null) : IAdministrativeContractReadiness
+    BHome.Application.PaymentsDebt.SePay.ISePayOwnerConnections? paymentConnections = null,
+    BHome.Application.PaymentsDebt.IAdvanceRentPayments? advanceRent = null,
+    IDynamicContractTemplateBinding? dynamicTemplates = null) : IAdministrativeContractReadiness
 {
     private Guid Actor => user.UserId is { } id && id != Guid.Empty ? id : throw new ContractException(401, "authentication_required");
     private DateOnly Today => clock.BusinessToday();
     private void Role(params string[] roles) { _ = Actor; if (!roles.Any(user.IsInRole)) throw new ContractException(403, "contract_role_forbidden"); }
-    private static string Hash<T>(T value) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
+    private static string Hash<T>(T value) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value, ContractInputJson.HashOptions)));
     private static string FileHash(byte[] value) => Convert.ToHexString(SHA256.HashData(value));
     // MemoryStream owns its buffer; hash the occupied portion without a second
     // full-size allocation for every private image or PDF download.
@@ -226,6 +228,7 @@ public sealed partial class ContractService(IContractRepository repository, ICur
         if (x.OwnerSignerId == x.TenantUserId || x.StartDate == default || x.EndDate <= x.StartDate || x.ResidentIds is null || x.ResidentIds.Length == 0 ||
             x.ResidentIds.Distinct().Count() != x.ResidentIds.Length || !x.ResidentIds.Contains(x.RepresentativeResidentId))
             throw ContractException.Invalid("invalid_contract_period_or_residents");
+        _ = BHome.Application.PaymentsDebt.AdvanceRentPlan.Create(x.StartDate, x.EndDate, x.MonthlyRent, x.RentPaymentPeriods);
         await ScopeRoom(x.RoomId, t);
         if (x.HoldingContractId is { } sourceId)
         {
@@ -281,7 +284,12 @@ public sealed partial class ContractService(IContractRepository repository, ICur
             ContractChargeSnapshot.Store(c, ContractChargeSnapshot.FromPolicies(c,
                 (await repository.ResolvePricesAsync(c.RoomId, c.StartDate, t)).Charges), "ContractDraft", clock.GetUtcNow());
             if (operatingPolicies is not null) await operatingPolicies.BindDraftAsync(c, t);
-            Seal(c); repository.Add(c); Audit("ContractDraftCreated", c.Id); Remember(key, "draft", x, c.Id); return new ContractId(c.Id);
+            if (advanceRent is not null) await advanceRent.RegisterAsync(c, x.RentPaymentPeriods, t);
+            else if (x.RentPaymentPeriods != 1) throw ContractException.Conflict("advance_rent_runtime_unavailable");
+            if (x.RentPaymentPeriods > 1) c.InitialPaymentRequired = true;
+            Seal(c);
+            if (advanceRent is not null) await advanceRent.BindSnapshotAsync(c, t);
+            repository.Add(c); Audit("ContractDraftCreated", c.Id); Remember(key, "draft", x, c.Id); return new ContractId(c.Id);
         }, t);
     }
 
@@ -542,6 +550,7 @@ public sealed partial class ContractService(IContractRepository repository, ICur
         }
         ChangeRoomStatus(c, RoomStatus.Occupied, RoomTransitionSource.ContractActivation, approvedOwner: automatic ? approvedOwner : null);
         ContractChargeSnapshot.MarkMainBound(c, clock.GetUtcNow());
+        if (advanceRent is not null) await advanceRent.JoinTenancyAsync(c, t);
         c.Status = ContractStatus.Active; c.ActivatedByUserId = approvedOwner; c.ActivatedAt = clock.BusinessUtcNow();
         if (provisioning is not null) await provisioning.ProvisionAsync(c, approvedOwner, t);
         if (handoverRepository is not null && c.PreviousContractId is null)

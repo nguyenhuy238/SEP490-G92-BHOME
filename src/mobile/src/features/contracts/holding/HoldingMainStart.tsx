@@ -15,6 +15,8 @@ import {
   type MainDraftPreparation,
 } from '../../../../../../packages/client-core/src/mainDrafts';
 import { randomUUID } from '../../../lib/randomUUID';
+import { AdvanceRentText } from '../main/AdvanceRentText';
+import type { AdvanceRentSummary } from '../../../../../../packages/client-core/src/advanceRent';
 
 // Reuse the existing Holding conversion: residents, verified identities, signed prices
 // and deposit allocation remain linked to the original Holding on the server.
@@ -37,6 +39,12 @@ export function HoldingMainStart({
     error: string;
   } | null>(null);
   const [selected, setSelected] = useState('');
+  const [rentPeriods, setRentPeriods] = useState('1');
+  const [advanceQuote, setAdvanceQuote] = useState<{
+    key: string;
+    summary: AdvanceRentSummary | null;
+    error: string;
+  } | null>(null);
   const [revision, setRevision] = useState(0);
   const currentListing =
     listing?.room === roomId && listing.location === locationId ? listing : null;
@@ -75,6 +83,9 @@ export function HoldingMainStart({
                     representativeResidentId: c.representativeResidentId,
                     residentIds: c.residentIds,
                     startDate: c.startDate,
+                    endDate: c.endDate,
+                    contractId: c.id,
+                    rentPaymentPeriods: 1,
                   },
                   controller.signal,
                 );
@@ -104,12 +115,48 @@ export function HoldingMainStart({
     holdings.find((c) => c.id === selected) ?? (holdings.length === 1 ? holdings[0] : undefined);
   const prepared = holding ? currentListing?.preparations[holding.id] : null;
   const preparation = prepared?.data;
+  const quoteKey = `${holding?.id ?? ''}/${rentPeriods}`;
+  const quoteLoading = rentPeriods !== '1' && advanceQuote?.key !== quoteKey;
+  const quoteError = advanceQuote?.key === quoteKey ? advanceQuote.error : '';
+  const advanceRent =
+    rentPeriods === '1'
+      ? preparation?.advanceRent
+      : advanceQuote?.key === quoteKey
+        ? advanceQuote.summary
+        : null;
+  useEffect(() => {
+    if (!holding || rentPeriods === '1') return;
+    const controller = new AbortController();
+    void mainDraftClient(api.transport)
+      .prepare(
+        {
+          roomId,
+          representativeResidentId: holding.representativeResidentId,
+          residentIds: holding.residentIds,
+          startDate: holding.startDate,
+          endDate: holding.endDate,
+          contractId: holding.id,
+          rentPaymentPeriods: Number(rentPeriods),
+        },
+        controller.signal,
+      )
+      .then((result) => {
+        if (!controller.signal.aborted)
+          setAdvanceQuote({ key: quoteKey, summary: result.advanceRent ?? null, error: '' });
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted)
+          setAdvanceQuote({ key: quoteKey, summary: null, error: contractError(e) });
+      });
+    return () => controller.abort();
+  }, [api, holding, roomId, rentPeriods, quoteKey]);
   const inventoryBlocked =
     preparation?.blockers?.includes('room_inventory_confirmation_required') === true;
   const securityDeposit = holding?.requiredDeposit ?? '';
   const validDeposit = /^\d{1,18}$/.test(securityDeposit);
   const displayedError =
     error ||
+    quoteError ||
     currentListing?.error ||
     prepared?.error ||
     (inventoryBlocked
@@ -119,12 +166,21 @@ export function HoldingMainStart({
       ? 'Chưa tải được tiền giữ chỗ. Vui lòng tải lại hợp đồng.'
       : '');
   async function convert() {
-    if (lock.current || !holding || !preparation || !validDeposit || inventoryBlocked) return;
+    if (
+      lock.current ||
+      !holding ||
+      !preparation ||
+      !validDeposit ||
+      inventoryBlocked ||
+      quoteLoading ||
+      quoteError
+    )
+      return;
     lock.current = true;
     setBusy(true);
     setError('');
     try {
-      const requestKey = holding.id;
+      const requestKey = `${holding.id}/${rentPeriods}`;
       if (keyFor.current !== requestKey) {
         key.current = randomUUID();
         keyFor.current = requestKey;
@@ -134,6 +190,7 @@ export function HoldingMainStart({
         'holding-conversion',
         {
           requireInitialPayment: true,
+          ...(rentPeriods === '1' ? {} : { rentPaymentPeriods: Number(rentPeriods) }),
         },
         key.current,
       );
@@ -159,6 +216,7 @@ export function HoldingMainStart({
         disabled={loading || busy}
         onChange={(id) => {
           setSelected(id);
+          setRentPeriods('1');
           key.current = randomUUID();
           setError('');
         }}
@@ -178,6 +236,18 @@ export function HoldingMainStart({
         <>
           <Text>Tiền cọc đảm bảo: {formatContractMoney(securityDeposit)}</Text>
           <Text>Áp dụng từ tiền giữ chỗ của hợp đồng đã chọn.</Text>
+          <ChoiceField
+            label="Số kỳ tiền thuê thanh toán"
+            value={rentPeriods}
+            options={Array.from(
+              { length: Math.max(1, preparation.advanceRent?.maxPeriods ?? 1) },
+              (_, index) => ({ id: String(index + 1), label: `${index + 1} kỳ` }),
+            )}
+            disabled={busy || !preparation.advanceRent?.registrationAllowed}
+            onChange={setRentPeriods}
+          />
+          {quoteLoading && <Text>Đang cập nhật các kỳ thanh toán…</Text>}
+          {!quoteLoading && advanceRent && <AdvanceRentText summary={advanceRent} />}
         </>
       )}
       {!!displayedError && <ContractNotice message={displayedError} />}
@@ -196,7 +266,15 @@ export function HoldingMainStart({
       <Button
         mode="contained"
         loading={busy}
-        disabled={busy || !holding || !preparation || !validDeposit || inventoryBlocked}
+        disabled={
+          busy ||
+          !holding ||
+          !preparation ||
+          !validDeposit ||
+          inventoryBlocked ||
+          quoteLoading ||
+          !!quoteError
+        }
         onPress={() => void convert()}
       >
         Tiếp tục tạo hợp đồng chính thức

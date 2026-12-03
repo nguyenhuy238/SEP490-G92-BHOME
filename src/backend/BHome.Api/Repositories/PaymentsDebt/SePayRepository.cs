@@ -97,6 +97,7 @@ internal sealed class SePayRepository(BHomePersistenceContext db, IPaymentReposi
         var paid = await PaymentLedgerWrites.Allocations(db).Where(a =>
             a.TargetSettlementContractId == source.ContractId && a.SettlementReceivableId == receivableId)
             .SumAsync(a => (decimal?)a.Amount, token) ?? 0;
+        paid += await AdvanceRentUsage.SettlementPaidAsync(db, source.ContractId, receivableId, token);
         if (paid < 0 || paid > source.Charge.Amount)
             throw new PaymentException(409, "settlement_ledger_integrity_failed");
         var latest = await db.Database.SqlQuery<string>($"""

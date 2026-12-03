@@ -15,11 +15,13 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
     IObjectStorage storage, TimeProvider clock, IMainDraftPreviewRenderer preview, IContractRoomInventoryGate inventoryGate, IContractWorkflowMode? workflowMode = null,
     IOperatingPolicyWorkflow? operatingPolicies = null, BHome.Application.PaymentsDebt.SePay.SePayOptions? paymentOptions = null,
     IHoldingTestScope? paymentScope = null, BHome.Application.PaymentsDebt.IPaymentRepository? paymentAccounts = null,
-    BHome.Application.PaymentsDebt.SePay.ISePayOwnerConnections? paymentConnections = null, IDynamicContractTemplateBinding? dynamicTemplates = null)
+    BHome.Application.PaymentsDebt.SePay.ISePayOwnerConnections? paymentConnections = null,
+    BHome.Application.PaymentsDebt.IAdvanceRentPayments? advanceRent = null,
+    IDynamicContractTemplateBinding? dynamicTemplates = null)
 {
     private Guid Actor => user.UserId is { } id && id != Guid.Empty ? id : throw new ContractException(401, "authentication_required");
     private void Role() { _ = Actor; if (!user.IsInRole(Roles.Staff) && !user.IsInRole(Roles.Owner)) throw new ContractException(403, "contract_role_forbidden"); }
-    private static string Hash<T>(T value) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
+    private static string Hash<T>(T value) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value, ContractInputJson.HashOptions)));
     public static string Snapshot(Contract c, MainDraftState state) => Hash(new
     {
         c.Id,
@@ -75,8 +77,33 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
         return await data.OwnerWideSettingsAsync(Actor, t);
     }
     public Task SetSettingsAsync(Guid locationId, MainContractSettingsInput input, CancellationToken t) => SetSettingsAsync(input, t);
-    public Task<MainDraftPreparation> PrepareAsync(Guid roomId, Guid representative, Guid[] ids, DateOnly on, CancellationToken t) =>
-        PrepareCoreAsync(roomId, representative, ids, on, requireInventory: true, t);
+    public async Task<MainDraftPreparation> PrepareAsync(Guid roomId, Guid representative, Guid[] ids, DateOnly on, CancellationToken t,
+        DateOnly? endDate = null, int rentPaymentPeriods = 1, Guid? contractId = null)
+    {
+        var preparation = await PrepareCoreAsync(roomId, representative, ids, on, requireInventory: true, t);
+        if (advanceRent is null || endDate is null) return preparation;
+        var room = await Room(roomId, t);
+        var source = contractId is { } existing ? await repository.FindAsync(existing, t) ?? throw ContractException.Missing() : null;
+        if (source is not null && source.RoomId != roomId) throw ContractException.Missing();
+        var owner = (await repository.ResidentsAsync(roomId, [representative], t)).Single().OwnerUserId;
+        var mode = await ContractPaymentModes.ConfiguredAsync(paymentOptions, paymentAccounts, room.LocationId, owner, t, paymentConnections);
+        if (source?.Kind == ContractKind.Holding)
+        {
+            if (source.StartDate != on || source.EndDate != endDate || source.Status != ContractStatus.Active) throw ContractException.Invalid("holding_not_convertible");
+            return preparation with
+            {
+                AdvanceRent = await advanceRent.QuoteAsync(roomId, source.StartDate, source.EndDate,
+                source.RentAmount, rentPaymentPeriods, ContractPaymentModes.Of(source), source.Id, t,
+                Math.Max(source.RentAmount, source.RequiredDeposit), await repository.DepositTotalAsync(source.Id, t))
+            };
+        }
+        if (preparation.SecurityDeposit is not > 0) return preparation;
+        return preparation with
+        {
+            AdvanceRent = await advanceRent.QuoteAsync(roomId, on, endDate.Value,
+            preparation.SecurityDeposit.Value, rentPaymentPeriods, mode ?? "Live", contractId, t)
+        };
+    }
 
     private async Task<MainDraftPreparation> PrepareCoreAsync(Guid roomId, Guid representative, Guid[] ids, DateOnly on, bool requireInventory, CancellationToken t)
     {
@@ -130,6 +157,7 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
         // Collect delivery email only when sending the signing invitation, never while saving a draft.
         x = x with { TenantEmail = null };
         Validate(x);
+        _ = BHome.Application.PaymentsDebt.AdvanceRentPlan.Create(x.StartDate, x.EndDate, 1, x.RentPaymentPeriods);
         return await repository.InTransactionAsync(x.RoomId, async () =>
         {
             var room = await Room(x.RoomId, t);
@@ -180,6 +208,8 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
             c.RentAmount = preparation.Charges.Single(p => p.ChargeCode == "RENT").Rate;
             if (c.RentAmount <= 0 || decimal.Truncate(c.RentAmount) != c.RentAmount) throw ContractException.Invalid("invalid_vnd_amount");
             c.RequiredDeposit = c.RentAmount; c.Terms = settings.AdditionalTerms + "\n" + x.Notes.Trim();
+            if (advanceRent is not null) await advanceRent.RegisterAsync(c, x.RentPaymentPeriods, t);
+            else if (x.RentPaymentPeriods != 1) throw ContractException.Conflict("advance_rent_runtime_unavailable");
             await ContractChargeSnapshot.RejectUtilityProfileAsync(repository, c, t);
             ContractChargeSnapshot.Store(c, ContractChargeSnapshot.FromPolicies(c, preparation.Charges), "MainDraft", clock.GetUtcNow());
             c.OperatingPolicySnapshot = "";
@@ -198,14 +228,21 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
             }
             repository.Add(new ContractOperation { ActorId = Actor, Key = key, Operation = "main-draft", Fingerprint = fingerprint, ResultId = c.Id, CreatedAt = clock.GetUtcNow() });
             repository.Audit(Actor, id is null ? "MainDraftCreated" : "MainDraftUpdated", c.Id, clock.GetUtcNow());
-            return new MainDraftView(c.Id, "Draft", c.DraftVersion, x, preparation);
+            return new MainDraftView(c.Id, "Draft", c.DraftVersion, x, preparation with
+            {
+                AdvanceRent = advanceRent is null ? null :
+                await advanceRent.QuoteAsync(c.RoomId, c.StartDate, c.EndDate, c.RentAmount, x.RentPaymentPeriods, ContractPaymentModes.Of(c), c.Id, t)
+            });
         }, t);
     }
     public async Task<MainDraftView> GetAsync(Guid id, CancellationToken t)
     {
         var c = await Load(id, t); var state = data.Unprotect(c);
         var preparation = await PrepareCoreAsync(c.RoomId, c.RepresentativeResidentId, c.Residents.Select(r => r.ResidentId).ToArray(), c.StartDate, requireInventory: false, t);
-        return new(c.Id, c.Status.ToString(), c.DraftVersion, state.Input, preparation with { Charges = state.Charges, SecurityDeposit = c.RequiredDeposit });
+        var advance = advanceRent is null ? null : c.Status == ContractStatus.Draft
+            ? await advanceRent.QuoteAsync(c.RoomId, c.StartDate, c.EndDate, c.RentAmount, state.Input.RentPaymentPeriods, ContractPaymentModes.Of(c), c.Id, t)
+            : await advanceRent.ReadAsync(c.Id, user.IsInRole(Roles.Owner), t);
+        return new(c.Id, c.Status.ToString(), c.DraftVersion, state.Input, preparation with { Charges = state.Charges, SecurityDeposit = c.RequiredDeposit, AdvanceRent = advance });
     }
     private static ContractDocumentView FileView(ContractDocumentFile f) => ContractDocumentView.From(f);
     public async Task<MainDraftFiles> GenerateAsync(Guid id, CancellationToken t)
@@ -411,6 +448,7 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
             await ContractChargeSnapshot.ValidateBindingAsync(repository, c, t);
             ContractChargeSnapshot.MarkMainBound(c, clock.GetUtcNow());
             c.SnapshotHashOrEmpty = ContractDocumentSnapshot.Hash(ContractService.Document(c)); c.Status = ContractStatus.PendingSigning;
+            if (advanceRent is not null) await advanceRent.BindSnapshotAsync(c, t);
             var canonical = new ContractDocumentFile
             {
                 ContractId = id,

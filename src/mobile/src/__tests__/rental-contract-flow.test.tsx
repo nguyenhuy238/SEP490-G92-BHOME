@@ -30,6 +30,9 @@ vi.mock('../lib/randomUUID', () => ({ randomUUID: () => '10000000-0000-4000-8000
 vi.mock('react-native', () => ({
   StyleSheet: { create: (value: unknown) => value },
   View: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  Image: ({ accessibilityLabel }: { accessibilityLabel: string }) => (
+    <span>{accessibilityLabel}</span>
+  ),
 }));
 vi.mock('react-native-paper', () => ({
   MD3LightTheme: { colors: {} },
@@ -254,6 +257,10 @@ function flow(c = contract(), role = 'Owner', readiness: Readiness | null = null
 }
 beforeEach(() => {
   state.request.mockReset();
+  state.request.mockImplementation(async (path: string) => {
+    if (path.endsWith('/initial-payment'))
+      throw { status: 409, code: 'initial_payment_not_enabled_for_contract' };
+  });
   state.roles = ['Owner'];
   state.signer.tenantUserId = null;
   state.signer.id = 'resident';
@@ -469,6 +476,90 @@ it('renders success only from Active and returns to the existing list', () => {
   expect(screen.getByText('Hợp đồng đã được kích hoạt')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Quay về danh sách hợp đồng' }));
   expect(list).toHaveBeenCalledOnce();
+});
+it.each([false, true])(
+  'shows and settles the shared room QR on Active MAIN (initial payment required=%s) without reactivation',
+  async (initialPaymentRequired) => {
+    vi.useFakeTimers();
+    try {
+      let settled = false;
+      state.request.mockImplementation(async (path: string) => ({
+        contractId: 'contract',
+        availability: settled ? 'Settled' : 'Available',
+        signingComplete: true,
+        charges: [],
+        firstMonthRent: '0',
+        requiredDeposit: '0',
+        holdingCredit: '0',
+        verifiedDeposit: '0',
+        verifiedRentAndFees: '0',
+        outstandingAmount: settled ? '0' : '6000000',
+        paid: settled,
+        transferReference: 'BH12345678',
+        qrImageDataUri: path.endsWith('/transfer-instructions')
+          ? 'data:image/png;base64,SYNTHETIC'
+          : null,
+        advanceRent: {
+          requestedPeriods: 3,
+          paidPeriods: settled ? 3 : 0,
+          registrationAllowed: false,
+          maxPeriods: 3,
+          mandatoryAmount: '0',
+          optionalAmount: '6000000',
+          totalAmount: '6000000',
+          receivedAmount: settled ? '6000000' : '0',
+          unusedAmount: settled ? '6000000' : '0',
+          status: settled ? 'FUNDED' : 'REGISTERED',
+          periods: [],
+        },
+      }));
+      const c = { ...contract(), status: 'Active', initialPaymentRequired } as ContractView;
+      const { reload } = flow(c, 'Tenant', ready);
+      await act(async () => {});
+      expect(screen.getByText('Hợp đồng đã được kích hoạt')).toBeTruthy();
+      expect(screen.getByText('Thanh toán chung của phòng')).toBeTruthy();
+      expect(screen.getByText('Tiền thuê bổ sung tự nguyện')).toBeTruthy();
+      await act(async () =>
+        fireEvent.click(screen.getByRole('button', { name: 'Tạo QR thanh toán' })),
+      );
+      expect(screen.getByText('QR thanh toán chung của phòng')).toBeTruthy();
+      settled = true;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30000);
+      });
+      expect(screen.queryByText('QR thanh toán chung của phòng')).toBeNull();
+      expect(
+        screen.getByText(
+          'Yêu cầu thanh toán chung đã được chốt. Không cần chuyển thêm theo mã này.',
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText(/Tiếp tục bước kích hoạt/)).toBeNull();
+      expect(reload).not.toHaveBeenCalled();
+      expect(state.request.mock.calls.some(([path]) => path.endsWith('/activate'))).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+it('preserves the completed legacy MAIN view when no room checkout exists', async () => {
+  const c = { ...contract(), status: 'Active', initialPaymentRequired: false } as ContractView;
+  flow(c, 'Tenant', ready);
+  await act(async () => {});
+  expect(state.request.mock.calls.some(([path]) => path.endsWith('/initial-payment'))).toBe(true);
+  expect(screen.getByText('Hợp đồng đã được kích hoạt')).toBeTruthy();
+  expect(screen.queryByText('Thanh toán chung của phòng')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Tạo QR thanh toán' })).toBeNull();
+});
+it('keeps completed MAIN quiet when its original payment is settled without advance rent', async () => {
+  state.request.mockResolvedValue({ paid: true, outstandingAmount: '0', advanceRent: null });
+  flow(
+    { ...contract(), status: 'Active', initialPaymentRequired: true } as ContractView,
+    'Staff',
+    ready,
+  );
+  await act(async () => {});
+  expect(screen.getByText('Hợp đồng đã được kích hoạt')).toBeTruthy();
+  expect(screen.queryByText('Thanh toán chung của phòng')).toBeNull();
 });
 it('reviews the PDF without exposing raw contract terms in the Staff preview step', () => {
   const draft = { ...contract(), status: 'Draft' } as ContractView;

@@ -20,11 +20,15 @@ public sealed class SharedMainInitialPaymentMigrationTests
             Assert.True(await db.IsSchemaReadyAsync());
             async Task<string> Guard() => await db.Database.SqlQuery<string>($"SELECT prosrc AS \"Value\" FROM pg_proc WHERE oid='public.bhome24_initial_payment_guard()'::regprocedure").SingleAsync();
             var before = await Guard();
+            Assert.Contains("advance_due", before);
+            // The historical one-period upgrade is intentionally retained for
+            // old databases. Reapplying it after PA1 must be detected as stale;
+            // it must never be mistaken for the current financial guard.
             await using var stream = typeof(Compact24DbContext).Assembly.GetManifestResourceStream("BHome.Compact24.MainInitialPaymentNoFees.sql")!;
             using var reader = new StreamReader(stream);
             await db.Database.ExecuteSqlRawAsync(await reader.ReadToEndAsync());
-            Assert.Equal(before.Replace("\r\n", "\n", StringComparison.Ordinal), (await Guard()).Replace("\r\n", "\n", StringComparison.Ordinal));
-            Assert.True(await db.IsSchemaReadyAsync());
+            Assert.NotEqual(before.Replace("\r\n", "\n", StringComparison.Ordinal), (await Guard()).Replace("\r\n", "\n", StringComparison.Ordinal));
+            Assert.False(await db.IsSchemaReadyAsync());
             Assert.Empty(await db.Database.GetAppliedMigrationsAsync());
             await db.Database.ExecuteSqlRawAsync("""
                 CREATE OR REPLACE FUNCTION bhome24_initial_payment_guard() RETURNS trigger LANGUAGE plpgsql AS $fn$

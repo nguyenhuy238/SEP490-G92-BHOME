@@ -487,6 +487,7 @@ public static class DependencyInjection
         services.AddSingleton<BHome.Application.PaymentsDebt.ITransferQrGenerator, BHome.Infrastructure.PaymentsDebt.VietQrGenerator>();
         services.AddScoped<BHome.Application.PaymentsDebt.TransferInstructionsService>();
         services.AddScoped<BHome.Application.PaymentsDebt.IMainInitialPaymentLedger, BHome.Infrastructure.PaymentsDebt.MainInitialPaymentLedger>();
+        services.AddScoped<BHome.Application.PaymentsDebt.IAdvanceRentPayments, BHome.Infrastructure.PaymentsDebt.AdvanceRentPayments>();
         services.AddScoped<IBackgroundJobHandler, BHome.Infrastructure.PaymentsDebt.MainContractActivationJob>();
         services.AddScoped<BHome.Infrastructure.PaymentsDebt.MainContractActivationScheduling>();
         services.AddScoped<IJobScheduleContributor>(p => p.GetRequiredService<BHome.Infrastructure.PaymentsDebt.MainContractActivationScheduling>());

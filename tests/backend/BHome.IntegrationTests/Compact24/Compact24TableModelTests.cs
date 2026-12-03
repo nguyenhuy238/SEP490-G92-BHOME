@@ -19,7 +19,9 @@ public sealed class Compact24TableModelTests(Compact24Fixture fixture) : IClassF
         using var stream = typeof(Compact24DbContext).Assembly.GetManifestResourceStream("BHome.Compact24.Schema.sql")!;
         using var reader = new StreamReader(stream);
         var schema = reader.ReadToEnd();
-        var expected = Compact24Schema.ExpectedColumns(schema);
+        // PA1's financial ledger is explicitly accessed through transactional SQL;
+        // the established runtime model still owns its original 24 entity mappings.
+        var expected = Compact24Schema.ExpectedColumns(schema).Where(column => !AdvanceRentSchemaTables.Contains(column.Split('.')[0]));
         var entities = db.GetService<IDesignTimeModel>().Model.GetEntityTypes().ToArray();
         Assert.Equal(24, entities.Length);
         Assert.Equal(24, db.Model.GetEntityTypes().Count());
@@ -50,7 +52,7 @@ public sealed class Compact24TableModelTests(Compact24Fixture fixture) : IClassF
             var to = string.Join(",", f.PrincipalKey.Properties.Select(p => p.GetColumnName(destination)));
             return $"{origin.Name}({from})->{destination.Name}({to})";
         });
-        Assert.Equal(Compact24Schema.ExpectedForeignKeys(schema).Order(StringComparer.Ordinal), foreignKeys.Order(StringComparer.Ordinal));
+        Assert.Equal(Compact24Schema.ExpectedForeignKeys(schema).Where(key => !AdvanceRentSchemaTables.Contains(key.Split('(')[0])).Order(StringComparer.Ordinal), foreignKeys.Order(StringComparer.Ordinal));
         Assert.False(db.Database.HasPendingModelChanges());
         db.Add(new BHome.Domain.Locations.Location("Native transaction guard"));
         Assert.Throws<InvalidOperationException>(() => db.SaveChanges());

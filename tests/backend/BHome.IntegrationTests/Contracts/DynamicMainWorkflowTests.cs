@@ -10,15 +10,18 @@ using Microsoft.Extensions.DependencyInjection;
 namespace BHome.IntegrationTests.Contracts;
 public sealed partial class MainDraftApiTests
 {
-    internal async Task DynamicMainDraftPinsCustomVersionAndUsesRealPdf()
+    internal async Task DynamicMainDraftPinsCustomVersionAndUsesRealPdf(int rentPaymentPeriods = 1)
     {
         var w = await Setup();
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetFixturePersistence();
-            using var sql = typeof(MainTemplateBindingsMigration).Assembly.GetManifestResourceStream("BHome.Compact24.ContractTemplateManagement.sql")!;
-            using var reader = new StreamReader(sql); var connection = db.Database.GetDbConnection(); await connection.OpenAsync();
-            await using var command = connection.CreateCommand(); command.CommandText = await reader.ReadToEndAsync() + MainTemplateBindingsMigration.Sql; await command.ExecuteNonQueryAsync();
+            if (!await db.Database.SqlQuery<bool>($"SELECT to_regclass('bhome_templates.main_bindings') IS NOT NULL AS \"Value\"").SingleAsync())
+            {
+                using var sql = typeof(MainTemplateBindingsMigration).Assembly.GetManifestResourceStream("BHome.Compact24.ContractTemplateManagement.sql")!;
+                using var reader = new StreamReader(sql); var connection = db.Database.GetDbConnection(); await connection.OpenAsync();
+                await using var command = connection.CreateCommand(); command.CommandText = await reader.ReadToEndAsync() + MainTemplateBindingsMigration.Sql; await command.ExecuteNonQueryAsync();
+            }
         }
         var legacy = await Save(w, Input(w) with { StartDate = Today.AddYears(10), EndDate = Today.AddYears(11) });
         using var host = fixture.Factory.WithWebHostBuilder(b => b.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
@@ -42,7 +45,8 @@ public sealed partial class MainDraftApiTests
         var v1 = Assert.Single(library.Versions); await Confirm(v1);
         await Success(await owner.PutAsJsonAsync($"{api}/locations/{w.Location}/Main", new TemplateAssignmentInput(v1.Id, 0)));
         var draftKey = Guid.NewGuid();
-        var concurrent = await Task.WhenAll(Save(w, key: draftKey), Save(w, key: draftKey));
+        var input = Input(w) with { RentPaymentPeriods = rentPaymentPeriods };
+        var concurrent = await Task.WhenAll(Save(w, input, key: draftKey), Save(w, input, key: draftKey));
         Assert.Equal(concurrent[0].Id, concurrent[1].Id);
         var draft = concurrent[0];
         await using var services = host.Services.CreateAsyncScope(); var bindings = services.ServiceProvider.GetRequiredService<DynamicMainTemplateBinding>();
@@ -50,6 +54,13 @@ public sealed partial class MainDraftApiTests
         await Save(w, Input(w) with { StartDate = Today.AddYears(10), EndDate = Today.AddYears(12), ExpectedVersion = legacy.Version }, id: legacy.Id);
         Assert.Null(await bindings.ReadAsync(legacy.Id, default));
         var first = (await bindings.ReadAsync(draft.Id, default))!; Assert.Equal(v1.Id, first.TemplateVersionId); Assert.Equal(v1.Sha256, first.TemplateHash);
+        if (rentPaymentPeriods > 1)
+        {
+            rentPaymentPeriods++;
+            draft = await Save(w, input with { RentPaymentPeriods = rentPaymentPeriods, ExpectedVersion = draft.Version }, id: draft.Id);
+            Assert.Equal(rentPaymentPeriods, draft.Preparation.AdvanceRent!.RequestedPeriods);
+            Assert.Equal(first, await bindings.ReadAsync(draft.Id, default));
+        }
         var uploaded = await Upload($"{api}/{library.Id}/versions"); await Success(uploaded); var v2 = (await uploaded.Content.ReadFromJsonAsync<ContractTemplateVersionView>())!; await Confirm(v2);
         await Success(await owner.PutAsJsonAsync($"{api}/locations/{w.Location}/Main", new TemplateAssignmentInput(v2.Id, 1)));
         Assert.Equal(first, await bindings.ReadAsync(draft.Id, default));
@@ -62,6 +73,14 @@ public sealed partial class MainDraftApiTests
         {
             var text = string.Concat(Enumerable.Range(1, document.GetNumberOfPages()).Select(n => iText.Kernel.Pdf.Canvas.Parser.PdfTextExtractor.GetTextFromPage(document.GetPage(n))));
             Assert.Contains("3.100.000", text); Assert.DoesNotContain("{{", text); Assert.DoesNotContain("BHOMEANCHOR", text);
+            if (rentPaymentPeriods > 1)
+            {
+                var normalized = System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ");
+                Assert.Contains($"Thanh toán tiền thuê {rentPaymentPeriods} kỳ", normalized);
+                Assert.DoesNotContain("Thanh toán tiền thuê 3 kỳ", normalized);
+                Assert.Contains("15500000 VNĐ", normalized);
+                Assert.Equal(1, normalized.Split($"Thanh toán tiền thuê {rentPaymentPeriods} kỳ").Length - 1);
+            }
             Assert.NotNull(document.GetDocumentInfo().GetMoreInfo("BHomeSignatureSlotOwner")); Assert.NotNull(document.GetDocumentInfo().GetMoreInfo("BHomeSignatureSlotTenant"));
         }
         var output = Path.Combine(Environment.GetEnvironmentVariable("BHOME_CONTRACT_QA_DIR") ?? Path.GetTempPath(), "dynamic-main-workflow.pdf"); Directory.CreateDirectory(Path.GetDirectoryName(output)!); await File.WriteAllBytesAsync(output, pdf);
@@ -89,6 +108,12 @@ public sealed partial class MainDraftApiTests
         Assert.Equal(v2.Id, (await bindings.ReadAsync(next.Id, default))!.TemplateVersionId);
         using var release = new HttpRequestMessage(HttpMethod.Post, $"{Root}/{draft.Id}/release") { Content = JsonContent.Create(new MainDraftReleaseInput(null, draft.Version, reviewed.Id, true, EmailSigning: true)) }; release.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString()); await Success(await owner.SendAsync(release));
         var canonical = (await owner.GetFromJsonAsync<ContractDocumentView[]>($"/api/v1/contracts/{draft.Id}/previews"))!.Single();
+        if (rentPaymentPeriods > 1)
+        {
+            var contractDb = services.ServiceProvider.GetRequiredService<BHome.Infrastructure.Persistence.Compact24.Compact24DbContext>();
+            var batch = await contractDb.Database.SqlQuery<string>($"SELECT snapshot_hash AS \"Value\" FROM advance_rent_batches WHERE source_contract_id={draft.Id}").SingleAsync();
+            Assert.Equal(canonical.SnapshotHash, batch);
+        }
         Assert.Equal(reviewedBytes, await owner.GetByteArrayAsync($"/api/v1/contracts/{draft.Id}/previews/{canonical.Id}"));
     }
 }

@@ -549,6 +549,7 @@ export interface FinalFixedChargePreview {
   missingInputs: string[];
 }
 export interface SettlementReceivableBalance {
+  prepaidRentApplied?: string;
   charge: SettlementReceivable;
   allocated: string;
   outstanding: string;
@@ -644,6 +645,7 @@ export interface MoveOutProposalReconcileInput {
   proposalId: string;
 }
 export interface MoveOutAutomaticCharge {
+  prepaidRentApplied?: string;
   kind: 'FinalUtility' | 'FinalFixed' | 'EarlyTerminationDeposit';
   code: string;
   name: string;
@@ -1994,6 +1996,14 @@ export function actionPayload(
 ): Record<string, unknown> | undefined {
   if (a.operation === 'signing' && c.isDevelopmentDemo)
     return { certificateId: '00000000-0000-0000-0000-000000000000' };
+  if (a.operation === 'holding-conversion') {
+    const rentPaymentPeriods = Number(values.rentPaymentPeriods ?? '1');
+    if (!Number.isSafeInteger(rentPaymentPeriods) || rentPaymentPeriods < 1)
+      throw new UserFeedbackError('Chọn số kỳ tiền thuê nguyên trong giới hạn hợp đồng.');
+    return rentPaymentPeriods === 1
+      ? undefined
+      : { rentPaymentPeriods, requireInitialPayment: true };
+  }
   if (!a.fields.length) return undefined;
   const body: Record<string, unknown> = {};
   for (const f of a.fields) {
@@ -2055,11 +2065,15 @@ function draftCore(
   };
 }
 export function draftPayload(values: Record<string, string>, residentIds: string[]) {
+  const rentPaymentPeriods = Number(values.rentPaymentPeriods ?? '1');
+  if (!Number.isSafeInteger(rentPaymentPeriods) || rentPaymentPeriods < 1)
+    throw new UserFeedbackError('Chọn số kỳ tiền thuê nguyên từ 1 đến giới hạn hợp đồng.');
   return {
     ...draftCore(values, residentIds),
     monthlyRent: vnd(values.monthlyRent ?? '', true),
     requiredDeposit: vnd(values.requiredDeposit ?? ''),
     holdingContractId: values.holdingContractId ? guid(values.holdingContractId) : null,
+    rentPaymentPeriods,
   };
 }
 export function holdingDraftPayload(values: Record<string, string>, residentIds: string[]) {

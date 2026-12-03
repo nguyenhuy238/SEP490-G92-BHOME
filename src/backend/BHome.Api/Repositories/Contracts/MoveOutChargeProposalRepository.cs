@@ -220,6 +220,8 @@ internal sealed partial class SettlementReceivablesRepository
             reconciliation.TenantUserId, reconciliation.ReconciledAt, token,
             "MoveOutChargeProposalSettlementReconciled");
         await db.SaveChangesAsync(token);
+        if (reconciliation.Settlement.Status is "Payable" or "RefundEligible" or "Settled")
+            await BHome.Infrastructure.PaymentsDebt.AdvanceRentUsage.ReleaseAtAcceptedRoomEndAsync(db, reconciliation.ContractId, token);
     }
 
     public async Task SaveProposalAsync(MoveOutChargeProposal proposal, CancellationToken token)
@@ -242,6 +244,8 @@ internal sealed partial class SettlementReceivablesRepository
             feedback, feedback.TenantUserId, feedback.RespondedAt, token,
             feedback.Confirmed ? "MoveOutChargeProposalAccepted" : "MoveOutChargeProposalDisputed");
         await db.SaveChangesAsync(token);
+        if (feedback.Confirmed && feedback.Settlement is { Status: "Payable" or "RefundEligible" or "Settled" })
+            await BHome.Infrastructure.PaymentsDebt.AdvanceRentUsage.ReleaseAtAcceptedRoomEndAsync(db, feedback.ContractId, token);
         var contract = await (from c in db.Set<BHome.Domain.TenantContracts.Contract>().AsNoTracking()
                               join r in db.Set<BHome.Domain.PropertyManagement.Room>() on c.RoomId equals r.Id
                               where c.Id == feedback.ContractId

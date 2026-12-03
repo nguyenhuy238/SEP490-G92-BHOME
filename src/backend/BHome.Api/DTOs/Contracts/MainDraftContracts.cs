@@ -12,7 +12,7 @@ public sealed record MainDraftInput(Guid RoomId, Guid RepresentativeResidentId,
     [StringLength(200)] string TenantPlaceOfIssue, int ExpectedVersion = 0,
     [EmailAddress, StringLength(256)]
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    string? TenantEmail = null)
+    string? TenantEmail = null, int RentPaymentPeriods = 1)
 { public override string ToString() => "Main tenancy draft input (personal supplements omitted)"; }
 public sealed record LessorProfile(string FullName, DateOnly DateOfBirth, string CitizenNumber,
     DateOnly DateOfIssue, string PlaceOfIssue, string Address, string Phone)
@@ -26,7 +26,7 @@ public sealed record DraftTenantSummary(Guid Id, string FullName, string MaskedC
 public sealed record MainDraftPreparation(Guid RoomId, Guid LocationId, string LocationName, string RoomNumber,
     string Address, DateOnly EffectiveOn, IReadOnlyList<DraftTenantSummary> Residents,
     IReadOnlyList<PolicyDto> Charges, [property: System.Text.Json.Serialization.JsonNumberHandling(System.Text.Json.Serialization.JsonNumberHandling.WriteAsString | System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString)] decimal? SecurityDeposit, string? PaymentTerms,
-    string? OwnerName, IReadOnlyList<string> Blockers);
+    string? OwnerName, IReadOnlyList<string> Blockers, BHome.Application.PaymentsDebt.AdvanceRentSummary? AdvanceRent = null);
 public sealed record MainDraftState(MainDraftInput Input, IReadOnlyList<PolicyDto> Charges,
     int SettingsVersion, string SettingsHash, string TemplateHash);
 public sealed record MainDraftView(Guid Id, string Status, int Version, MainDraftInput Input, MainDraftPreparation Preparation);

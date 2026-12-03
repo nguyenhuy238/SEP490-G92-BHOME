@@ -13,7 +13,8 @@ public sealed class MainDraftsController(MainDraftService service) : ControllerB
 {
     private Guid Key() => Guid.TryParse(Request.Headers["Idempotency-Key"], out var key) && key != Guid.Empty ? key : throw ContractException.Invalid("idempotency_key_required");
     [HttpGet("preparation")]
-    public Task<MainDraftPreparation> Prepare(Guid roomId, Guid representativeResidentId, [FromQuery] Guid[] residentIds, DateOnly effectiveOn, CancellationToken t) => service.PrepareAsync(roomId, representativeResidentId, residentIds, effectiveOn, t);
+    public Task<MainDraftPreparation> Prepare(Guid roomId, Guid representativeResidentId, [FromQuery] Guid[] residentIds, DateOnly effectiveOn, CancellationToken t,
+        DateOnly? endDate = null, int rentPaymentPeriods = 1, Guid? contractId = null) => service.PrepareAsync(roomId, representativeResidentId, residentIds, effectiveOn, t, endDate, rentPaymentPeriods, contractId);
     [HttpGet("settings/{locationId:guid}"), Authorize(Roles = Roles.Owner)]
     public Task<MainContractSettings?> Settings(Guid locationId, CancellationToken t) => service.OwnerSettingsAsync(locationId, t);
     [HttpPut("settings/{locationId:guid}"), Authorize(Roles = Roles.Owner)]

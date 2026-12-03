@@ -30,7 +30,8 @@ public sealed record DepositOffsetApproval(Guid Id, Guid ContractId, Guid Source
 [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)]
 public sealed record SettlementOffsetInvoice(Guid Id, DateOnly BillingPeriod, decimal Payable, decimal Allocated, decimal Outstanding);
 [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)]
-public sealed record SettlementReceivableBalance(SettlementReceivable Charge, decimal Allocated, decimal Outstanding, string Status);
+public sealed record SettlementReceivableBalance(SettlementReceivable Charge, decimal Allocated, decimal Outstanding, string Status,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] decimal PrepaidRentApplied = 0);
 [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)]
 public sealed record SettlementReceivablesView(Guid ContractId, Guid RoomId, string Reference,
     decimal AvailableDeposit, IReadOnlyList<SettlementReceivableBalance> Receivables,
@@ -60,6 +61,7 @@ public interface ISettlementReceivablesRepository
     Task<Guid> LocationAsync(Guid contractId, CancellationToken token);
     Task<FinalUtilityContext> FinalUtilityAsync(Guid contractId, BHome.Domain.Billing.UtilityType type, CancellationToken token);
     Task<FinalFixedChargeContext> FinalFixedAsync(Guid contractId, CancellationToken token);
+    Task<decimal> PrepaidRentAsync(Guid contractId, DateOnly period, CancellationToken token) => Task.FromResult(0m);
     Task<SettlementChargeReviewContext> ChargeReviewAsync(Guid contractId, CancellationToken token);
     Task<SettlementChargeReview?> ReviewOperationAsync(Guid actor, Guid key, CancellationToken token);
     Task SaveReviewAsync(SettlementChargeReview review, CancellationToken token);

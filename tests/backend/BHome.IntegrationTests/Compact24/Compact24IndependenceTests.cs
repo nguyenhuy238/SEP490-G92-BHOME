@@ -86,7 +86,7 @@ public sealed class Compact24IndependenceTests
             Assert.False(LegacySqlGuard.LegacyReference.IsMatch(statements), "A removed source table was queried in the Compact24 database.");
             await using var connection = new NpgsqlConnection(fixture.Connection); await connection.OpenAsync();
             await using var count = new NpgsqlCommand("SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'", connection);
-            Assert.Equal(24L, await count.ExecuteScalarAsync());
+            Assert.Equal(28L, await count.ExecuteScalarAsync());
         }
         finally { await host.DisposeAsync(); await fixture.DisposeAsync(); }
     }

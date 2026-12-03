@@ -29,7 +29,7 @@ try
             SourceRead = false,
             RuntimeConnectionChanged = false
         });
-        Console.WriteLine("EMPTY_TARGET_INITIALIZED: 24 business tables; no accounts/data imported or runtime connection changed."); return 0;
+        Console.WriteLine("EMPTY_TARGET_INITIALIZED: 28 business tables / 24 mapped entities; no accounts/data imported or runtime connection changed."); return 0;
     }
     var from = Environment.GetEnvironmentVariable("BHOME_COMPACT24_SOURCE");
     if (string.IsNullOrWhiteSpace(from)) throw new Compact24MigrationException("source_connection_required");

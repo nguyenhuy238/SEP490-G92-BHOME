@@ -110,9 +110,30 @@ internal sealed partial class PaymentRepository(BHomePersistenceContext db) : IP
     {
         if (db is not Compact24DbContext)
             return await db.Set<PaymentAllocation>().AsNoTracking().SingleOrDefaultAsync(a => a.TransferId == id, t);
-        var allocation = await PaymentLedgerWrites.Allocations(db).SingleOrDefaultAsync(a => a.SourcePaymentId == id, t);
+        var rows = await PaymentLedgerWrites.Allocations(db).Where(a => a.SourcePaymentId == id).ToArrayAsync(t);
+        var initialRows = rows.Where(a => a.TargetInitialContractId != null).ToArray();
+        if (initialRows.Length > 1) throw new PaymentException(409, "receipt_allocations_require_review");
+        var allocation = initialRows.SingleOrDefault();
+        if (rows.Length > 1 && (allocation is null || rows.Any(a => a.Id != allocation.Id &&
+            (a.TargetDepositContractId != allocation.TargetInitialContractId || a.PaidByUserId != allocation.PaidByUserId))))
+            throw new PaymentException(409, "receipt_allocations_require_review");
+        allocation ??= rows.SingleOrDefault();
         if (allocation is not null) await PaymentLedgerQueries.HydrateAllocationAuditAsync(db, [allocation], t);
         return allocation;
+    }
+    public async Task<ReceiptAllocationSummary?> ReceiptAllocationsAsync(Guid id, CancellationToken token)
+    {
+        if (db is not Compact24DbContext { UsesArchiveProjection: false }) return null;
+        var source = PaymentLedgerWrites.Allocations(db).Where(a => a.SourcePaymentId == id);
+        var rows = await source.ToArrayAsync(token);
+        Guid? Target(Func<PaymentAllocation, Guid?> select)
+        {
+            var ids = rows.Select(select).Where(value => value is not null).Distinct().Take(2).ToArray();
+            if (ids.Length > 1) throw new PaymentException(409, "receipt_allocations_require_review");
+            return ids.SingleOrDefault();
+        }
+        return new(rows.Sum(a => a.Amount), Target(a => a.InvoiceId), Target(a => a.TargetDepositContractId),
+            Target(a => a.TargetSettlementContractId), Target(a => a.SettlementReceivableId));
     }
     public async Task<PaymentReconciliation?> LatestReviewAsync(Guid id, CancellationToken t) => db is Compact24DbContext
         ? (await PaymentLedgerQueries.Reviews(db).Where(r => r.TransferId == id).OrderByDescending(r => r.Sequence).FirstOrDefaultAsync(t))?.ToValue()
@@ -365,7 +386,11 @@ internal sealed partial class PaymentRepository(BHomePersistenceContext db) : IP
             (query.LocationId == null && query.RoomId == null && query.BillingPeriod == null) || db.Set<BHome.Domain.Billing.Invoice>().AsNoTracking().Any(i => i.Id ==
                 (allocations.Where(a => a.SourcePaymentId == x.Id).Select(a => (Guid?)a.TargetInvoiceId).FirstOrDefault() ??
                  reviews.Where(r => r.TransferId == x.Id).OrderByDescending(r => r.Sequence).Select(r => r.InvoiceId).FirstOrDefault() ?? x.ProposedInvoiceId) &&
-                (query.LocationId == null || i.LocationId == query.LocationId) && (query.RoomId == null || i.RoomId == query.RoomId) && (query.BillingPeriod == null || i.BillingPeriod == query.BillingPeriod)));
+                (query.LocationId == null || i.LocationId == query.LocationId) && (query.RoomId == null || i.RoomId == query.RoomId) && (query.BillingPeriod == null || i.BillingPeriod == query.BillingPeriod)) ||
+            query.BillingPeriod == null && allocations.Any(a => a.SourcePaymentId == x.Id && a.TargetInitialContractId != null &&
+                db.Set<BHome.Domain.TenantContracts.Contract>().Any(c => c.Id == a.TargetInitialContractId &&
+                    db.Set<BHome.Domain.PropertyManagement.Room>().Any(r => r.Id == c.RoomId &&
+                        (query.LocationId == null || r.LocationId == query.LocationId) && (query.RoomId == null || r.Id == query.RoomId)))));
         if (query.DepositContractId is { } deposit)
         {
             var excess = db.Database.SqlQuery<Guid>($"""
@@ -408,7 +433,7 @@ internal sealed partial class PaymentRepository(BHomePersistenceContext db) : IP
                 allocations.Where(a => a.SourcePaymentId == x.Id).Select(a => a.TargetInvoiceId).FirstOrDefault(), x.IsDevelopmentDemo,
                 allocations.Where(a => a.SourcePaymentId == x.Id).Sum(a => (decimal?)a.Amount) ?? 0,
                 x.Amount - (allocations.Where(a => a.SourcePaymentId == x.Id).Sum(a => (decimal?)a.Amount) ?? 0),
-                allocations.Where(a => a.SourcePaymentId == x.Id).Select(a => a.TargetDepositContractId).FirstOrDefault(),
+                allocations.Where(a => a.SourcePaymentId == x.Id && a.TargetDepositContractId != null).Select(a => a.TargetDepositContractId).FirstOrDefault(),
                 allocations.Where(a => a.SourcePaymentId == x.Id).Select(a => a.TargetSettlementContractId).FirstOrDefault(),
                 allocations.Where(a => a.SourcePaymentId == x.Id).Select(a => a.SettlementReceivableId).FirstOrDefault(),
                 x.StatementEvidenceSha256 != null && x.StatementEvidenceContentType != null && x.StatementEvidenceLength != null
