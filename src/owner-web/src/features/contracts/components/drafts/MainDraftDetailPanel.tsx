@@ -1,7 +1,7 @@
 import { TextField } from '../../../../components/common/ValidatedForm';
 import { useEffect, useRef, useState } from 'react';
 import { contactPhoneError } from '../../../../../../../packages/client-core/src/contactPhone';
-import { Alert, Button, Stack, Typography } from '@mui/material';
+import { Alert, Button, MenuItem, Stack, Typography } from '@mui/material';
 import { useMainDraftApi } from '../../hooks/useContractsApi';
 import {
   contractError,
@@ -18,6 +18,8 @@ import { ContractDocumentViewer } from '../signing/ContractDocumentViewer';
 import { useObjectUrl } from '../../hooks/useObjectUrl';
 import { contractPdfName } from '../../../../../../../packages/client-core/src/contractPdfName';
 import { downloadBlob } from '../../../../utils/downloadBlob';
+import { AdvanceRentOverview } from './AdvanceRentOverview';
+import { useAdvanceRentQuote } from '../../hooks/useAdvanceRentQuote';
 
 export function MainDraftDetailPanel({
   id,
@@ -30,12 +32,26 @@ export function MainDraftDetailPanel({
 }) {
   const api = useMainDraftApi();
   const [draft, setDraft] = useState<MainDraftView | null>(null);
+  const quote = useAdvanceRentQuote(
+    api,
+    draft
+      ? { ...draft.input, contractId: draft.id }
+      : {
+          roomId: '',
+          representativeResidentId: '',
+          residentIds: [],
+          startDate: '',
+          endDate: '',
+        },
+    draft?.status === 'Draft',
+  );
   const [files, setFiles] = useState<MainDraftFiles | null>(null),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
   const lock = useRef(false),
     [keys] = useState(() => mutationKeys(() => crypto.randomUUID()));
   const [dirty, setDirty] = useState(false);
+  const advanceRent = quote.summary ?? (dirty ? null : draft?.preparation.advanceRent);
   const [previewFile, setPreviewFile] = useState<{ id: string; blob: Blob } | null>(null);
   const previewUrl = useObjectUrl(
     `${id}/${files?.pdf?.id ?? ''}`,
@@ -137,6 +153,42 @@ export function MainDraftDetailPanel({
               ? 'Chưa cấu hình'
               : formatDraftMoney(draft.preparation.securityDeposit)}
           </Typography>
+          <TextField
+            select
+            label="Số kỳ tiền thuê thanh toán"
+            value={draft.input.rentPaymentPeriods ?? 1}
+            disabled={
+              busy ||
+              quote.loading ||
+              draft.status !== 'Draft' ||
+              !(quote.summary ?? draft.preparation.advanceRent)?.registrationAllowed
+            }
+            onChange={(e) => {
+              setFiles(null);
+              setDirty(true);
+              setDraft(
+                (v) =>
+                  v && { ...v, input: { ...v.input, rentPaymentPeriods: Number(e.target.value) } },
+              );
+            }}
+          >
+            {Array.from(
+              {
+                length: Math.max(
+                  1,
+                  (quote.summary ?? draft.preparation.advanceRent)?.maxPeriods ?? 1,
+                ),
+              },
+              (_, index) => (
+                <MenuItem key={index + 1} value={index + 1}>
+                  {index + 1} kỳ
+                </MenuItem>
+              ),
+            )}
+          </TextField>
+          {quote.loading && <Typography role="status">Đang cập nhật các kỳ thanh toán…</Typography>}
+          {quote.error && <Alert severity="error">{quote.error}</Alert>}
+          {!quote.loading && advanceRent && <AdvanceRentOverview summary={advanceRent} agreement />}
           {(['startDate', 'endDate', 'tenantPhone', 'tenantPlaceOfIssue', 'notes'] as const).map(
             (key) => (
               <TextField
@@ -165,7 +217,17 @@ export function MainDraftDetailPanel({
                 onChange={(e) => {
                   setFiles(null);
                   setDirty(true);
-                  setDraft((v) => v && { ...v, input: { ...v.input, [key]: e.target.value } });
+                  setDraft(
+                    (v) =>
+                      v && {
+                        ...v,
+                        input: {
+                          ...v.input,
+                          ...(key.endsWith('Date') ? { rentPaymentPeriods: 1 } : {}),
+                          [key]: e.target.value,
+                        },
+                      },
+                  );
                 }}
               />
             ),

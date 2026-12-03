@@ -1,6 +1,6 @@
 import { TextField } from '../../../../components/common/ValidatedForm';
 import { MoneyField } from '../../../../components/common/MoneyField';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Button,
@@ -26,6 +26,9 @@ import {
   type ContractClient,
 } from '../../../../../../../packages/client-core/src/contracts';
 import { useContractPreparation } from '../../../../../../../packages/client-core/src/useContractPreparation';
+import { mainDraftClient } from '../../../../../../../packages/client-core/src/mainDrafts';
+import { AdvanceRentOverview } from './AdvanceRentOverview';
+import { useAdvanceRentQuote } from '../../hooks/useAdvanceRentQuote';
 
 export function ContractDraftDialog({
   api,
@@ -51,6 +54,19 @@ export function ContractDraftDialog({
   const lock = useRef(false),
     [keys] = useState(() => mutationKeys(() => crypto.randomUUID()));
   const query = useContractPreparation(api, location, true);
+  const drafts = useMemo(() => mainDraftClient(api.transport), [api]);
+  const quote = useAdvanceRentQuote(
+    drafts,
+    {
+      roomId: values.roomId ?? '',
+      representativeResidentId: values.representativeResidentId ?? '',
+      residentIds: residents,
+      startDate: values.startDate ?? '',
+      endDate: values.endDate ?? '',
+      rentPaymentPeriods: Number(values.rentPaymentPeriods ?? 1),
+    },
+    kind === 'Main' && step === 2,
+  );
   const p = query.data?.preparation,
     template = query.data?.configuration.template;
   const requiresInventory = kind === 'Main';
@@ -65,7 +81,12 @@ export function ContractDraftDialog({
     requiresInventory && (p?.rooms ?? []).some((room) => room.ownerInventoryConfirmed == null);
   const eligible = (p?.residents ?? []).filter((r) => r.roomId === values.roomId && r.verified);
   const representative = eligible.find((r) => r.id === values.representativeResidentId);
-  const set = (key: string, value: string) => setValues((v) => ({ ...v, [key]: value }));
+  const set = (key: string, value: string) =>
+    setValues((v) => ({
+      ...v,
+      ...(['startDate', 'endDate', 'roomId'].includes(key) ? { rentPaymentPeriods: '1' } : {}),
+      [key]: value,
+    }));
   async function run(work: () => Promise<void>) {
     if (lock.current) return;
     lock.current = true;
@@ -400,6 +421,40 @@ export function ContractDraftDialog({
                     Giá thuê được máy chủ lấy từ chính sách có hiệu lực của phòng; tiền cọc chưa xác
                     minh không giữ phòng.
                   </Alert>
+                </>
+              )}
+              {kind === 'Main' && (
+                <>
+                  <TextField
+                    select
+                    label="Số kỳ tiền thuê thanh toán"
+                    value={values.rentPaymentPeriods ?? '1'}
+                    disabled={busy || quote.loading || !quote.summary?.registrationAllowed}
+                    onChange={(e) => set('rentPaymentPeriods', e.target.value)}
+                    helperText={
+                      !values.endDate
+                        ? 'Chọn thời hạn hợp đồng để xem các kỳ hợp lệ.'
+                        : !quote.summary?.registrationAllowed && quote.summary
+                          ? 'Phòng chưa thể đăng ký thêm đợt trả trước.'
+                          : undefined
+                    }
+                  >
+                    {Array.from(
+                      { length: Math.max(1, quote.summary?.maxPeriods ?? 1) },
+                      (_, index) => (
+                        <MenuItem key={index + 1} value={String(index + 1)}>
+                          {index + 1} kỳ
+                        </MenuItem>
+                      ),
+                    )}
+                  </TextField>
+                  {quote.loading && (
+                    <Typography role="status">Đang cập nhật các kỳ thanh toán…</Typography>
+                  )}
+                  {quote.error && <Alert severity="error">{quote.error}</Alert>}
+                  {!quote.loading && quote.summary && (
+                    <AdvanceRentOverview summary={quote.summary} agreement />
+                  )}
                 </>
               )}
               <TextField

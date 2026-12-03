@@ -1,5 +1,5 @@
 import { TextField } from '../../../../components/common/ValidatedForm';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Button,
@@ -22,6 +22,9 @@ import {
   type mutationKeys,
 } from '../../../../../../../packages/client-core/src/contracts';
 import { MoneyField } from '../../../../components/common/MoneyField';
+import { mainDraftClient } from '../../../../../../../packages/client-core/src/mainDrafts';
+import { useAdvanceRentQuote } from '../../hooks/useAdvanceRentQuote';
+import { AdvanceRentOverview } from '../drafts/AdvanceRentOverview';
 
 export function ContractActionDialog({
   api,
@@ -42,6 +45,20 @@ export function ContractActionDialog({
   onConflict?: () => void;
 }) {
   const [values, setValues] = useState<Record<string, string>>({});
+  const drafts = useMemo(() => mainDraftClient(api.transport), [api]);
+  const quote = useAdvanceRentQuote(
+    drafts,
+    {
+      contractId: contract.id,
+      roomId: contract.roomId,
+      representativeResidentId: contract.representativeResidentId,
+      residentIds: contract.residentIds,
+      startDate: contract.startDate,
+      endDate: contract.endDate,
+      rentPaymentPeriods: Number(values.rentPaymentPeriods ?? 1),
+    },
+    action.operation === 'holding-conversion',
+  );
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const lock = useRef(false);
@@ -95,6 +112,35 @@ export function ContractActionDialog({
             Hồ sơ phòng {contract.roomNumber || 'đang xem'}
           </Typography>
           {!!action.warning && <Alert severity="warning">{action.warning}</Alert>}
+          {action.operation === 'holding-conversion' && (
+            <>
+              <TextField
+                select
+                label="Số kỳ tiền thuê thanh toán"
+                value={values.rentPaymentPeriods ?? '1'}
+                disabled={busy || quote.loading || !quote.summary?.registrationAllowed}
+                onChange={(event) =>
+                  setValues((previous) => ({ ...previous, rentPaymentPeriods: event.target.value }))
+                }
+              >
+                {Array.from({ length: Math.max(1, quote.summary?.maxPeriods ?? 1) }, (_, index) => (
+                  <MenuItem key={index + 1} value={String(index + 1)}>
+                    {index + 1} kỳ
+                  </MenuItem>
+                ))}
+              </TextField>
+              {quote.loading && (
+                <Typography role="status">Đang cập nhật các kỳ thanh toán…</Typography>
+              )}
+              {quote.error && <Alert severity="error">{quote.error}</Alert>}
+              {!quote.loading && quote.summary && (
+                <AdvanceRentOverview summary={quote.summary} agreement />
+              )}
+              <Typography variant="body2" color="text.secondary">
+                Tiền giữ chỗ đã xác minh được áp dụng vào tiền cọc trên máy chủ.
+              </Typography>
+            </>
+          )}
           {action.fields.map((field) =>
             field.type === 'money' ? (
               <MoneyField
@@ -185,7 +231,17 @@ export function ContractActionDialog({
         <Button disabled={busy} onClick={onClose}>
           Đóng và tải lại
         </Button>
-        <Button variant="contained" disabled={busy || conflicted} onClick={() => void submit()}>
+        <Button
+          variant="contained"
+          disabled={
+            busy ||
+            conflicted ||
+            (action.operation === 'holding-conversion' &&
+              Number(values.rentPaymentPeriods ?? 1) > 1 &&
+              (quote.loading || !!quote.error || !quote.summary))
+          }
+          onClick={() => void submit()}
+        >
           {busy
             ? 'Đang xử lý…'
             : action.operation === 'owner-move-out'
