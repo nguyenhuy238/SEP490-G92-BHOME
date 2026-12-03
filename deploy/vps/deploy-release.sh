@@ -68,6 +68,14 @@ fi
 git -C /opt/bhome fetch --quiet origin "$sha"
 git -C /opt/bhome show "$sha:docs/database/2026-11-03/compact-24/BHOME_24_TABLES.sql" | sha256sum | cut -d' ' -f1 > "$run/schema.sha256"
 cmp "$root/schema-baseline.sha256" "$run/schema.sha256" || { echo 'Schema artifact changed; a separate migration review is required.' >&2; exit 5; }
+# The public-table checksum does not cover the isolated template schema.
+# Inspect the target database before backup/image replacement; never migrate it here.
+git -C /opt/bhome show "$sha:deploy/vps/contract-template-preflight.sql" > "$run/contract-template-preflight.sql"
+template_ready=$(docker exec -i "$pg" sh -c 'PGOPTIONS="-c default_transaction_read_only=on" psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$1" -At' sh "$([ "$target" = staging ] && echo bhome_compact24_dev_f723d9c0ff6acd3c4cce870df1e72989 || echo bhome)" < "$run/contract-template-preflight.sql")
+if [ "$template_ready" != t ]; then
+  echo 'Contract template schema missing or incompatible; review migrations 20261201000100_ContractTemplateManagement and 20261202000100_MainTemplateBindings before release.' >&2
+  exit 5
+fi
 # Use the container's existing PostgreSQL identity without exposing its password.
 docker exec "$pg" sh -c 'pg_dump -U "$POSTGRES_USER" -d "$1" -Fc' sh "$([ "$target" = staging ] && echo bhome_compact24_dev_f723d9c0ff6acd3c4cce870df1e72989 || echo bhome)" > "$run/database.dump"
 docker exec -i "$pg" pg_restore --list < "$run/database.dump" > "$run/database.list"

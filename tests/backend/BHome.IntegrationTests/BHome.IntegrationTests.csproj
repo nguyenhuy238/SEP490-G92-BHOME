@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <None Include="../../../deploy/vps/contract-template-preflight.sql" Link="Fixtures/contract-template-preflight.sql" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../fixtures/contract-recognition/RecognitionCorpus.cs" Link="Fixtures/RecognitionCorpus.cs" />
     <ProjectReference Include="../../../src/backend/BHome.Api/BHome.Api.csproj" />
     <ProjectReference Include="../../../tools/BHome.LegacyPersistence/BHome.LegacyPersistence.csproj" />

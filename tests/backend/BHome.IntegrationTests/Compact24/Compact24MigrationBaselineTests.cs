@@ -3,6 +3,7 @@ using BHome.Infrastructure.Persistence.Compact24.Migrations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using Testcontainers.PostgreSql;
 
@@ -10,6 +11,48 @@ namespace BHome.IntegrationTests.Compact24;
 
 public sealed class Compact24MigrationBaselineTests
 {
+    [Fact]
+    public async Task TemplateReleasePreflightRejectsMissingPartialAndDisabledSchemaWithoutWriting()
+    {
+        await using var postgres = new PostgreSqlBuilder("postgres:16-alpine").Build();
+        await postgres.StartAsync();
+        await using var db = new Compact24DbContext(new DbContextOptionsBuilder<Compact24DbContext>().UseNpgsql(postgres.GetConnectionString()).Options);
+        await db.GetService<IMigrator>().MigrateAsync("20261129000100_DirectWorkOrderExecution");
+        var sql = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Fixtures", "contract-template-preflight.sql"));
+        await using var connection = new NpgsqlConnection(postgres.GetConnectionString());
+        await connection.OpenAsync();
+        async Task<bool> Ready()
+        {
+            await using var transaction = await connection.BeginTransactionAsync();
+            await using (var readOnly = new NpgsqlCommand("SET TRANSACTION READ ONLY", connection, transaction))
+                await readOnly.ExecuteNonQueryAsync();
+            await using var command = new NpgsqlCommand(sql, connection, transaction);
+            var ready = (bool)(await command.ExecuteScalarAsync())!;
+            await transaction.RollbackAsync();
+            return ready;
+        }
+        Assert.False(await Ready());
+        await db.GetService<IMigrator>().MigrateAsync("20261201000100_ContractTemplateManagement");
+        Assert.False(await Ready());
+        await db.Database.MigrateAsync();
+        Assert.True(await Ready());
+        foreach (var damage in new[] {
+            "ALTER TABLE bhome_templates.versions DISABLE TRIGGER template_version_immutable",
+            "ALTER TABLE bhome_templates.assignments DISABLE TRIGGER template_assignment_guard",
+            "ALTER TABLE bhome_templates.main_bindings DISABLE TRIGGER guard_main_binding",
+            "ALTER TABLE bhome_templates.versions DROP COLUMN preview_hash",
+            "ALTER TABLE bhome_templates.main_bindings DROP COLUMN binding" })
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            await db.Database.ExecuteSqlRawAsync(damage);
+            await using var command = new NpgsqlCommand(sql, (NpgsqlConnection)db.Database.GetDbConnection(),
+                (NpgsqlTransaction)transaction.GetDbTransaction());
+            Assert.False((bool)(await command.ExecuteScalarAsync())!);
+            await transaction.RollbackAsync();
+        }
+        Assert.True(await Ready());
+    }
+
     [Fact]
     public void SnapshotMatchesRuntimeAndContainsOnlyTheRuntimeBaseline()
     {
