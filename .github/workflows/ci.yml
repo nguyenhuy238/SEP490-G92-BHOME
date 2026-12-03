@@ -142,6 +142,8 @@ jobs:
   backend-integration:
     needs: backend-test-images
     runs-on: ubuntu-24.04
+    env:
+      BHOME_TEMPLATE_CONVERTER_IMAGE: bhome/contract-converter:local
     strategy:
       fail-fast: false
       matrix:
@@ -212,6 +214,14 @@ jobs:
         run: python3 scripts/Capture-BackendDiscovery.py "$RUNNER_TEMP/backend-integration/discovery" --kind integration
         env:
           BHOME_COMPACT24_TEST_ADMIN: Host=127.0.0.1;Port=${{ job.services.compact_postgres.ports['5432'] }};Database=postgres;Username=bhome_ci;Password=synthetic-ci-only
+      - name: Set up Node for the contract template browser regression
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-fund --no-audit
+      - name: Install Chromium for the contract template browser regression
+        run: npx --no-install playwright-core install --with-deps chromium
       - name: Run integration shard ${{ matrix.shard }}
         run: python3 scripts/Run-BackendCiTests.py integration "$RUNNER_TEMP/backend-integration/discovery/discovery.json" "$RUNNER_TEMP/backend-integration/trx" --shard ${{ matrix.shard }}
         env:
@@ -224,6 +234,16 @@ jobs:
           path: ${{ runner.temp }}/backend-integration/
           if-no-files-found: error
           overwrite: true
+          retention-days: 7
+      - name: Upload contract template browser diagnostics
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: contract-template-browser-${{ matrix.shard }}
+          path: |
+            artifacts/phase6/browser.log
+            artifacts/phase6/screenshots/failure.png
+          if-no-files-found: ignore
           retention-days: 7
   # Preserve the required check name and reject every missing/failed backend job.
   backend:

@@ -16,7 +16,8 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
     IOperatingPolicyWorkflow? operatingPolicies = null, BHome.Application.PaymentsDebt.SePay.SePayOptions? paymentOptions = null,
     IHoldingTestScope? paymentScope = null, BHome.Application.PaymentsDebt.IPaymentRepository? paymentAccounts = null,
     BHome.Application.PaymentsDebt.SePay.ISePayOwnerConnections? paymentConnections = null,
-    BHome.Application.PaymentsDebt.IAdvanceRentPayments? advanceRent = null)
+    BHome.Application.PaymentsDebt.IAdvanceRentPayments? advanceRent = null,
+    IDynamicContractTemplateBinding? dynamicTemplates = null)
 {
     private Guid Actor => user.UserId is { } id && id != Guid.Empty ? id : throw new ContractException(401, "authentication_required");
     private void Role() { _ = Actor; if (!user.IsInRole(Roles.Staff) && !user.IsInRole(Roles.Owner)) throw new ContractException(403, "contract_role_forbidden"); }
@@ -215,6 +216,16 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
             if (operatingPolicies is not null) await operatingPolicies.BindDraftAsync(c, t);
             var state = new MainDraftState(x, preparation.Charges, settings.Version, Hash(settings), renderer.TemplateHash);
             c.DraftMetadata = data.Protect(c, state); c.SnapshotHashOrEmpty = Snapshot(c, state);
+            if (dynamicTemplates is not null && (id is null ? dynamicTemplates.Enabled : await dynamicTemplates.ReadTemplateHashAsync(c.Id, t) is not null))
+            {
+                await repository.FlushAsync(t);
+                await dynamicTemplates.BindAsync(c, room.LocationId, new(c, state, settings, await data.IdentityAsync(c.RoomId, c.RepresentativeResidentId, t), room.Location.Name, room.RoomNumber, room.Location.Address, preparation.Residents.Where(r => !r.Representative).Select(r => r.FullName).ToArray()), t, allowNew: id is null);
+                if (await dynamicTemplates.ReadTemplateHashAsync(c.Id, t) is { } templateHash)
+                {
+                    state = state with { TemplateHash = templateHash };
+                    c.DraftMetadata = data.Protect(c, state); c.SnapshotHashOrEmpty = Snapshot(c, state);
+                }
+            }
             repository.Add(new ContractOperation { ActorId = Actor, Key = key, Operation = "main-draft", Fingerprint = fingerprint, ResultId = c.Id, CreatedAt = clock.GetUtcNow() });
             repository.Audit(Actor, id is null ? "MainDraftCreated" : "MainDraftUpdated", c.Id, clock.GetUtcNow());
             return new MainDraftView(c.Id, "Draft", c.DraftVersion, x, preparation with
@@ -243,7 +254,7 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
             if (c.Status != ContractStatus.Draft || c.Signatures.Count > 0) throw ContractException.Conflict("draft_version_or_status_changed");
             var state = data.Unprotect(c); var settings = await data.SettingsAsync(c.OwnerSignerId, c.StartDate, t) ?? throw ContractException.Conflict("owner_contract_settings_required");
             if (c.SnapshotHashOrEmpty != Snapshot(c, state)) throw ContractException.Conflict("signed_terms_changed");
-            if (state.TemplateHash != renderer.TemplateHash) throw ContractException.Conflict("draft_template_changed_save_again");
+            if (await LegacyTemplateChanged(c, state, t)) throw ContractException.Conflict("draft_template_changed_save_again");
             if (Hash(settings) != state.SettingsHash) throw ContractException.Conflict("draft_configuration_changed_save_again");
             var prep = await PrepareCoreAsync(c.RoomId, c.RepresentativeResidentId, c.Residents.Select(r => r.ResidentId).ToArray(), c.StartDate, requireInventory: false, t);
             if (prep.Blockers.Count > 0) throw ContractException.Conflict(prep.Blockers[0]);
@@ -362,7 +373,7 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
         var state = data.Unprotect(c);
         if (c.SnapshotHashOrEmpty != Snapshot(c, state)) throw ContractException.Conflict("signed_terms_changed");
         var settings = await data.SettingsAsync(c.OwnerSignerId, c.StartDate, t) ?? throw ContractException.Conflict("owner_contract_settings_required");
-        if (state.TemplateHash != renderer.TemplateHash || Hash(settings) != state.SettingsHash) throw ContractException.Conflict("draft_configuration_changed_save_again");
+        if (await LegacyTemplateChanged(c, state, t) || Hash(settings) != state.SettingsHash) throw ContractException.Conflict("draft_configuration_changed_save_again");
         var prep = await PrepareCoreAsync(c.RoomId, c.RepresentativeResidentId, c.Residents.Select(r => r.ResidentId).ToArray(), c.StartDate, requireInventory: false, t);
         if (prep.Blockers.Count > 0) throw ContractException.Conflict(prep.Blockers[0]);
         if (!prep.Charges.Select(p => (p.Id, p.Version, p.Rate)).SequenceEqual(state.Charges.Select(p => (p.Id, p.Version, p.Rate))))
@@ -459,5 +470,7 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
             repository.Audit(Actor, "MainDraftReleasedForSigning", id, clock.GetUtcNow()); return new ContractId(id);
         }, t);
     }
+    private async Task<bool> LegacyTemplateChanged(Contract contract, MainDraftState state, CancellationToken token) =>
+        (dynamicTemplates is null || await dynamicTemplates.ReadTemplateHashAsync(contract.Id, token) is null) && state.TemplateHash != renderer.TemplateHash;
     private static string FileHash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 }

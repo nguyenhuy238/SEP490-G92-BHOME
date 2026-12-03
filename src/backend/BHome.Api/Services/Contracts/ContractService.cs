@@ -34,7 +34,8 @@ public sealed partial class ContractService(IContractRepository repository, ICur
     IMainDraftData? handoverPartyData = null,
     BHome.Application.PaymentsDebt.IPaymentRepository? paymentAccounts = null,
     BHome.Application.PaymentsDebt.SePay.ISePayOwnerConnections? paymentConnections = null,
-    BHome.Application.PaymentsDebt.IAdvanceRentPayments? advanceRent = null) : IAdministrativeContractReadiness
+    BHome.Application.PaymentsDebt.IAdvanceRentPayments? advanceRent = null,
+    IDynamicContractTemplateBinding? dynamicTemplates = null) : IAdministrativeContractReadiness
 {
     private Guid Actor => user.UserId is { } id && id != Guid.Empty ? id : throw new ContractException(401, "authentication_required");
     private DateOnly Today => clock.BusinessToday();

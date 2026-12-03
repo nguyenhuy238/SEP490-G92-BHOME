@@ -60,6 +60,71 @@ khi tạo đợt mới.
 ## Database và nâng cấp local
 
 Migration: `20261203000100_AdvanceRentPayment`.
+
+### Đồng bộ với cấu hình mẫu hợp đồng trên develop
+
+Tích hợp `origin/develop` tại `e4e70e3d` vào `member/QHuy`, giữ bảy commit PA1
+có sẵn tại `0b99c04e`. Nhánh backup trước tích hợp:
+`backup/QHuy-before-contract-template-sync-20261203`.
+Truy vết: PA1-BR01–25, BF-03/04/06, UC-14–19/22–25,
+GBR-01/02/04/10/18; đối chiếu các tài liệu Dynamic Main Phase 4,
+Holding Phase 5 và Owner UI Phase 6. Không bổ sung quyết định tài chính mới.
+
+Service giữ cả `IAdvanceRentPayments` và `IDynamicContractTemplateBinding`.
+Đăng ký PA1 tiếp tục tổng hợp lịch thuê vào `Contract.Terms` trước khi mẫu động
+chụp dữ liệu; thay số kỳ trong Draft phải cập nhật lịch, giữ nguyên phiên bản mẫu
+đã chốt, và release phải gắn batch vào snapshot cuối cùng của tài liệu đã review.
+Regression PDF thật kiểm tra một kỳ, ba kỳ đổi thành bốn kỳ, không lặp lịch cũ,
+mẫu custom không đổi sau khi Location chọn phiên bản khác và canonical PDF
+giữ nguyên bytes của tài liệu Owner đã review. Các test thanh toán, quyết toán,
+hoàn tiền, phân quyền và idempotency PA1 tiếp tục được giữ.
+
+Chuỗi migration sau Work Order hiện là:
+`20261201000100_ContractTemplateManagement` →
+`20261202000100_MainTemplateBindings` →
+`20261203000100_AdvanceRentPayment`. Giữ nguyên ID và SQL của các migration này.
+Test nâng cấp được đồng bộ theo chuỗi đầy đủ, không thay bằng history giả.
+Công cụ nâng cấp Work Order chỉ áp đúng migration Work Order; database đã có hai
+migration template nhưng chưa có PA1 phải báo `RUNTIME_MIGRATION_REQUIRED`,
+giữ nguyên history và không tự áp migration tài chính.
+
+Trước triển khai PA1 lên môi trường đã hoạt động cần review/backup và duyệt riêng
+`AdvanceRentPayment`; checksum của public schema thay đổi có chủ đích nên release
+guard phải chặn cho tới khi schema/baseline triển khai đã được nâng cấp theo quy
+trình operator. Lần đồng bộ Git này không nâng database local dùng chung,
+Neon/Staging/Production, không thay flags mẫu động, không push hoặc merge remote.
+
+Kiểm chứng sau đồng bộ ngày 03/12/2026:
+
+- `dotnet build src/backend/BHome.sln -c Release --no-restore`: PASS, 0 warning/error.
+- Toàn bộ unit test Application/Infrastructure/Domain với Release `--no-build`:
+  PASS lần lượt 887/546/118, không skip; TRX trong `.tools/qhuy-merge-unit/`.
+- PostgreSQL disposable qua `scripts/Test-Compact24Isolated.ps1`: nhóm PA1,
+  migration/Work Order, Main Draft và template PDF có 48 case. Lượt đầu 47 PASS,
+  1 FAIL do test mới nhầm tổng tiền với tiền thuê của bốn kỳ. Với tiền thuê/cọc
+  3.100.000 VNĐ, tổng đúng là 15.500.000 VNĐ. Đã sửa assertion, không đổi phép
+  tính nghiệp vụ, và chạy lại cả hai case PDF: 2 PASS, không skip.
+- Nhóm HTTP mẫu, metadata API, Holding → Main, ký/thanh toán/kích hoạt và hủy
+  Holding động: PASS thêm 9 case, không skip. Log/TRX trong
+  `.tools/qhuy-merge-integration/`, `.tools/qhuy-merge-dynamic-recheck/`,
+  `.tools/qhuy-merge-template-regressions/`.
+- `npm run test --workspace ./src/owner-web -- --run`: PASS 1.158 test/150 file.
+  jsdom in cảnh báo canvas không có implementation; suite vẫn exit 0.
+- `npm run test --workspace ./src/mobile -- --run`: PASS 2.103 test/174 file.
+- Build Owner Web với `VITE_API_BASE_URL=https://api.example.com` giống CI,
+  build client-core và Mobile typecheck: PASS. Lượt build Owner đầu thiếu biến
+  môi trường đã dừng đúng guard; lượt chạy có cấu hình PASS. Cảnh báo chunk lớn
+  của Vite vẫn còn, không phải lỗi build.
+- `npm run lint`, `npm run format:check`,
+  `dotnet format src/backend/BHome.sln --verify-no-changes --no-restore`,
+  `git diff --check`: PASS.
+- Deployment Linux Python suite: PASS 117; Node deployment suite: PASS 26,
+  không skip. Log các kiểm tra nằm ở `.tools/qhuy-merge-*.log`.
+
+Chưa chạy toàn bộ backend integration, browser E2E, native Android/iOS hoặc CI
+GitHub cho merge commit này. Những kết quả trên là kiểm chứng local; không phải
+bằng chứng migration tài chính đã được triển khai hay toàn bộ PA1 đã hoàn thiện.
+
 Bổ sung bốn bảng `advance_rent_batches`, `advance_rent_periods`,
 `advance_rent_tenancy_contracts`, `advance_rent_usages` để khóa đợt theo phòng,
 ghi nhận kỳ, thành viên cùng đợt thuê và lịch sử sử dụng/đảo phân bổ.
