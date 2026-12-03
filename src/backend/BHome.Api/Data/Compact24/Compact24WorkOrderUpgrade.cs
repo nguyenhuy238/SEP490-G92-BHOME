@@ -34,13 +34,18 @@ public static class Compact24WorkOrderUpgrade
             var historyExists = await db.Database.SqlQuery<bool>($"""
                 SELECT to_regclass('bhome_meta."__EFMigrationsHistory"') IS NOT NULL AS "Value"
                 """).SingleAsync(token);
-            var known = db.Database.GetMigrations().ToArray();
-            if (known.Length < 2 || known[^2] != PreviousMigration || known[^1] != TargetMigration)
+            var migrations = db.Database.GetMigrations().ToArray();
+            var targetIndex = Array.IndexOf(migrations, TargetMigration);
+            if (targetIndex < 1 || migrations[targetIndex - 1] != PreviousMigration)
                 throw new DevelopmentDatabaseException("work_order_upgrade_migration_sequence_requires_manual_review");
+            // This explicit upgrade stops at its own migration even when later
+            // features have added migrations to the same assembly.
+            var known = migrations[..(targetIndex + 1)];
             var applied = (await db.Database.GetAppliedMigrationsAsync(token)).ToArray();
             var bootstrap = !historyExists && applied.Length == 0;
             var prefix = historyExists && applied.SequenceEqual(known[..^1], StringComparer.Ordinal);
-            var complete = historyExists && applied.SequenceEqual(known, StringComparer.Ordinal);
+            var complete = historyExists && applied.Length >= known.Length &&
+                applied.SequenceEqual(migrations.Take(applied.Length), StringComparer.Ordinal);
             if (!bootstrap && !prefix && !complete)
                 throw new DevelopmentDatabaseException("work_order_upgrade_history_requires_manual_review");
 

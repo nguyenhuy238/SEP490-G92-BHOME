@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <Compile Include="../../fixtures/contract-recognition/RecognitionCorpus.cs" Link="Fixtures/RecognitionCorpus.cs" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="8.10.0" />
     <PackageReference Include="Testcontainers.PostgreSql" Version="4.16.0" />
     <ProjectReference Include="../../../src/backend/BHome.Api/BHome.Api.csproj" />

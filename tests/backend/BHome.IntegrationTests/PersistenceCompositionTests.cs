@@ -46,7 +46,11 @@ public sealed class PersistenceCompositionTests
             typeof(AuthenticationEmailDelivery), typeof(IEmailVerification), typeof(NotificationEmailContent),
             typeof(LocationLegalRecordService), typeof(AssetLifecycleService), typeof(EquipmentInspectionScheduler), typeof(EquipmentInspectionService),
             typeof(BHome.Application.Finance.TaxTrackingService), typeof(PersonalDataRequestService), typeof(LifecycleAttentionService),
-            typeof(IOperationalWorkRepository), typeof(OperationalWorkService) };
+            typeof(IOperationalWorkRepository), typeof(OperationalWorkService),
+            typeof(BHome.Infrastructure.Contracts.LocationContractTemplateResolver),
+            typeof(BHome.Infrastructure.Contracts.ContractTemplateManagementService),
+            typeof(BHome.Infrastructure.Contracts.DynamicMainTemplateBinding),
+            typeof(BHome.Application.Contracts.IDynamicContractTemplateBinding) };
         foreach (var service in compactOnlyServices)
         {
             if (compact) Assert.NotNull(services.GetRequiredService(service));
