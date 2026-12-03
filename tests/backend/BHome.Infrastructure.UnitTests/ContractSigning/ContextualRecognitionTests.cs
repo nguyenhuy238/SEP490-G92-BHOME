@@ -1,4 +1,4 @@
-﻿using System.IO.Compression;
+using System.IO.Compression;
 using System.Text;
 using System.Xml.Linq;
 using BHome.Domain.TenantContracts;
@@ -24,8 +24,17 @@ public sealed class ContextualRecognitionTests
     }
 
     [Theory]
-    [InlineData(0)] [InlineData(1)] [InlineData(2)] [InlineData(3)] [InlineData(4)] [InlineData(5)] [InlineData(6)] [InlineData(7)] [InlineData(8)]
-    [InlineData(12)] [InlineData(13)]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
+    [InlineData(12)]
+    [InlineData(13)]
     public void GeneralizesMultiFieldDatesAndRoles(int variant)
     {
         var source = Fixture(variant); var result = new DocxTemplateRecognitionEngine().Analyze(source, ContractKind.Main);
@@ -50,7 +59,9 @@ public sealed class ContextualRecognitionTests
         Assert.Empty(result.RecognitionIssues);
     }
 
-    [Theory] [InlineData(9)] [InlineData(10)]
+    [Theory]
+    [InlineData(9)]
+    [InlineData(10)]
     public void UnresolvedImportantInformationCannotBeConfirmed(int variant) => Assert.False(new DocxTemplateRecognitionEngine().Analyze(Fixture(variant), ContractKind.Main).IsValid);
 
     [Fact]

@@ -33,6 +33,24 @@ public sealed class Compact24WorkOrderUpgradeTests
     }
 
     [CompactPostgresFact]
+    public async Task LaterKnownMigrationsArePreservedOnRepeatedUpgrade()
+    {
+        await using var fixture = new UpgradeFixture();
+        await fixture.CreateAsync();
+        await using var db = fixture.Context();
+        await db.Database.MigrateAsync();
+        var history = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
+        Assert.NotEqual(TargetMigration, history[^1]);
+        var guard = await GuardAsync(db);
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            Assert.Equal("READY", (await Compact24WorkOrderUpgrade.ApplyAsync("Development", fixture.Connection)).State);
+            Assert.Equal(history, await db.Database.GetAppliedMigrationsAsync());
+            Assert.Equal(guard, await GuardAsync(db));
+        }
+    }
+
+    [CompactPostgresFact]
     public async Task UnknownHistoryAndUnrelatedGuardChangesAreRefusedWithoutRepair()
     {
         await using var fixture = new UpgradeFixture();

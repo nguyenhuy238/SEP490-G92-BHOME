@@ -82,17 +82,32 @@ internal static class RecognitionCorpus
 
     internal static Dictionary<string, object?> Values() => new()
     {
-        ["Owner.FullName"] = "Nguyễn Chủ Nhà (MINH HỌA)", ["Tenant.FullName"] = "Trần Người Thuê (MINH HỌA)",
-        ["Owner.DateOfBirth"] = new DateOnly(1980, 1, 2), ["Tenant.DateOfBirth"] = new DateOnly(2000, 3, 4),
-        ["Owner.CitizenNumber"] = "000000000001", ["Tenant.CitizenNumber"] = "000000000002",
-        ["Owner.IdentityIssueDate"] = new DateOnly(2020, 5, 6), ["Tenant.IdentityIssueDate"] = new DateOnly(2021, 7, 8),
-        ["Owner.IdentityIssuePlace"] = "Nơi cấp chủ nhà minh họa", ["Tenant.IdentityIssuePlace"] = "Nơi cấp người thuê minh họa",
-        ["Owner.Address"] = "Địa chỉ thường trú chủ nhà minh họa", ["Tenant.Address"] = "Địa chỉ thường trú người thuê minh họa",
-        ["Owner.Phone"] = "0000000000", ["Tenant.Phone"] = "0000000000", ["Document.Date"] = new DateOnly(2026, 12, 3),
-        ["Document.SigningPlace"] = "Địa chỉ cơ sở minh họa", ["Location.Address"] = "Địa chỉ cơ sở minh họa", ["Room.Number"] = "P-01",
-        ["Contract.StartDate"] = new DateOnly(2026, 12, 5), ["Contract.EndDate"] = new DateOnly(2027, 12, 4),
-        ["Contract.MonthlyRent"] = 2300000m, ["Contract.SecurityDeposit"] = 2300000m, ["Contract.PaymentTerms"] = "Chuyển khoản",
-        ["Utilities.ElectricityRate"] = 3500m, ["Utilities.WaterRate"] = 50000m, ["Utilities.WaterUnit"] = "person"
+        ["Owner.FullName"] = "Nguyễn Chủ Nhà (MINH HỌA)",
+        ["Tenant.FullName"] = "Trần Người Thuê (MINH HỌA)",
+        ["Owner.DateOfBirth"] = new DateOnly(1980, 1, 2),
+        ["Tenant.DateOfBirth"] = new DateOnly(2000, 3, 4),
+        ["Owner.CitizenNumber"] = "000000000001",
+        ["Tenant.CitizenNumber"] = "000000000002",
+        ["Owner.IdentityIssueDate"] = new DateOnly(2020, 5, 6),
+        ["Tenant.IdentityIssueDate"] = new DateOnly(2021, 7, 8),
+        ["Owner.IdentityIssuePlace"] = "Nơi cấp chủ nhà minh họa",
+        ["Tenant.IdentityIssuePlace"] = "Nơi cấp người thuê minh họa",
+        ["Owner.Address"] = "Địa chỉ thường trú chủ nhà minh họa",
+        ["Tenant.Address"] = "Địa chỉ thường trú người thuê minh họa",
+        ["Owner.Phone"] = "0000000000",
+        ["Tenant.Phone"] = "0000000000",
+        ["Document.Date"] = new DateOnly(2026, 12, 3),
+        ["Document.SigningPlace"] = "Địa chỉ cơ sở minh họa",
+        ["Location.Address"] = "Địa chỉ cơ sở minh họa",
+        ["Room.Number"] = "P-01",
+        ["Contract.StartDate"] = new DateOnly(2026, 12, 5),
+        ["Contract.EndDate"] = new DateOnly(2027, 12, 4),
+        ["Contract.MonthlyRent"] = 2300000m,
+        ["Contract.SecurityDeposit"] = 2300000m,
+        ["Contract.PaymentTerms"] = "Chuyển khoản",
+        ["Utilities.ElectricityRate"] = 3500m,
+        ["Utilities.WaterRate"] = 50000m,
+        ["Utilities.WaterUnit"] = "person"
     };
 
 }

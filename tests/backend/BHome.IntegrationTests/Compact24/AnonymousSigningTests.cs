@@ -507,8 +507,8 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
     [CompactPostgresFact]
     public async Task DynamicMainPreservesHoldingAllocationSigningPaymentActivationAndEmail()
     {
-        await using var isolated=new Compact24Fixture(); await isolated.InitializeAsync();
-        await new AnonymousSigningTests(isolated).AnonymousHoldingWorkflow(ownerSession:true,deferredContacts:true,qrPreview:true,dynamicMain:true);
+        await using var isolated = new Compact24Fixture(); await isolated.InitializeAsync();
+        await new AnonymousSigningTests(isolated).AnonymousHoldingWorkflow(ownerSession: true, deferredContacts: true, qrPreview: true, dynamicMain: true);
     }
 
     [CompactPostgresTheory]
@@ -516,8 +516,8 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
     [InlineData(true)]
     public async Task DynamicHoldingPreservesConversionAndPayment(bool mainDynamic)
     {
-        await using var isolated=new Compact24Fixture(); await isolated.InitializeAsync();
-        await new AnonymousSigningTests(isolated).AnonymousHoldingWorkflow(ownerSession:true,deferredContacts:true,qrPreview:true,dynamicMain:mainDynamic,dynamicHolding:true);
+        await using var isolated = new Compact24Fixture(); await isolated.InitializeAsync();
+        await new AnonymousSigningTests(isolated).AnonymousHoldingWorkflow(ownerSession: true, deferredContacts: true, qrPreview: true, dynamicMain: mainDynamic, dynamicHolding: true);
     }
 
     [CompactPostgresTheory]
@@ -525,31 +525,32 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
     [InlineData(HoldingCancellationCause.OwnerCannotProvideRoom)]
     public async Task DynamicHoldingPreservesCancellationSettlement(HoldingCancellationCause cause)
     {
-        await using var isolated=new Compact24Fixture(); await isolated.InitializeAsync();
-        await new AnonymousSigningTests(isolated).AnonymousHoldingWorkflow(cancellationCause:cause,ownerSession:true,dynamicHolding:true);
+        await using var isolated = new Compact24Fixture(); await isolated.InitializeAsync();
+        await new AnonymousSigningTests(isolated).AnonymousHoldingWorkflow(cancellationCause: cause, ownerSession: true, dynamicHolding: true);
     }
 
     [CompactPostgresFact]
     public async Task DynamicHoldingFinalHttpAndExpiryChecks()
     {
-        await using var isolated=new Compact24Fixture(); await isolated.InitializeAsync();
-        await new AnonymousSigningTests(isolated).AnonymousHoldingWorkflow(ownerSession:true,qrPreview:true,dynamicHolding:true,finalChecks:true);
+        await using var isolated = new Compact24Fixture(); await isolated.InitializeAsync();
+        await new AnonymousSigningTests(isolated).AnonymousHoldingWorkflow(ownerSession: true, qrPreview: true, dynamicHolding: true, finalChecks: true);
     }
 
     internal async Task AnonymousHoldingWorkflow(HoldingCancellationCause? cancellationCause = null, bool externalOwner = false, bool ownerSession = false, bool deferredContacts = false, bool qrPreview = false, bool ownerFirst = false, bool dynamicMain = false, bool dynamicHolding = false, bool finalChecks = false)
     {
-        if(dynamicMain || dynamicHolding) {
-            await using var connection=new Npgsql.NpgsqlConnection(fixture.Connection); await connection.OpenAsync();
-            using var input=typeof(BHome.Infrastructure.Persistence.Compact24.Migrations.MainTemplateBindingsMigration).Assembly.GetManifestResourceStream("BHome.Compact24.ContractTemplateManagement.sql")!;
-            using var reader=new StreamReader(input); await using var command=new Npgsql.NpgsqlCommand(await reader.ReadToEndAsync()+BHome.Infrastructure.Persistence.Compact24.Migrations.MainTemplateBindingsMigration.Sql,connection); await command.ExecuteNonQueryAsync();
+        if (dynamicMain || dynamicHolding)
+        {
+            await using var connection = new Npgsql.NpgsqlConnection(fixture.Connection); await connection.OpenAsync();
+            using var input = typeof(BHome.Infrastructure.Persistence.Compact24.Migrations.MainTemplateBindingsMigration).Assembly.GetManifestResourceStream("BHome.Compact24.ContractTemplateManagement.sql")!;
+            using var reader = new StreamReader(input); await using var command = new Npgsql.NpgsqlCommand(await reader.ReadToEndAsync() + BHome.Infrastructure.Persistence.Compact24.Migrations.MainTemplateBindingsMigration.Sql, connection); await command.ExecuteNonQueryAsync();
         }
         var delivery = new Delivery();
         const string sandboxSecret = "SYNTHETIC-SANDBOX-WEBHOOK-SECRET-ONLY-123456";
         var sandboxDate = DateTimeOffset.UtcNow.AddSeconds(-5).ToOffset(TimeSpan.FromHours(7)).ToString("yyyy-MM-dd HH:mm:ss");
         using var host = fixture.Factory!.WithWebHostBuilder(b =>
         {
-            if(dynamicHolding) b.ConfigureAppConfiguration((_,config)=>config.AddInMemoryCollection(new Dictionary<string,string?> { ["HoldingDraft:DynamicTemplates:Enabled"]="true",["HoldingDraft:DynamicTemplates:OwnerLegalContentApproved"]="true" }));
-            if(dynamicMain) b.ConfigureAppConfiguration((_,config)=>config.AddInMemoryCollection(new Dictionary<string,string?> { ["MainDraft:DynamicTemplates:Enabled"]="true",["MainDraft:DynamicTemplates:OwnerLegalContentApproved"]="true" }));
+            if (dynamicHolding) b.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?> { ["HoldingDraft:DynamicTemplates:Enabled"] = "true", ["HoldingDraft:DynamicTemplates:OwnerLegalContentApproved"] = "true" }));
+            if (dynamicMain) b.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?> { ["MainDraft:DynamicTemplates:Enabled"] = "true", ["MainDraft:DynamicTemplates:OwnerLegalContentApproved"] = "true" }));
             if (qrPreview) b.ConfigureAppConfiguration((_, c) => c.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["NotificationChannels:Enabled"] = "true",
@@ -572,7 +573,7 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
             }));
             b.ConfigureTestServices(s =>
             {
-                if(finalChecks) s.AddSingleton<TimeProvider>(fixture.Clock);
+                if (finalChecks) s.AddSingleton<TimeProvider>(fixture.Clock);
                 s.Insert(0, ServiceDescriptor.Singleton<Microsoft.AspNetCore.Diagnostics.IExceptionHandler, Diagnostic>());
                 s.AddSingleton<IObjectStorage>(new Compact24WorkflowFixture.TestObjectStorage());
                 s.RemoveAll<INotificationChannelProvider>(); s.AddSingleton<INotificationChannelProvider>(delivery);
@@ -678,87 +679,94 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
         }
         Assert.Equal(HttpStatusCode.NoContent, (await owner.PutAsJsonAsync("/api/v1/contracts/holding-settings", new HoldingSettingsInput("Synthetic holding terms", 0))).StatusCode);
         await BHome.IntegrationTests.Fixtures.OwnerInventoryTestSetup.ConfirmSampleEmptyRoomAsync(owner, 40);
-        ManagedContractTemplateView? holdingLibrary=null;
-        ContractTemplateVersionView? holdingVersion=null;
-        async Task ConfirmHoldingTemplate(ContractTemplateVersionView version) {
-            var preview=await Result<TemplatePreviewView>(await owner.PostAsync($"/api/v1/contract-templates/versions/{version.Id}/preview",null));
+        ManagedContractTemplateView? holdingLibrary = null;
+        ContractTemplateVersionView? holdingVersion = null;
+        async Task ConfirmHoldingTemplate(ContractTemplateVersionView version)
+        {
+            var preview = await Result<TemplatePreviewView>(await owner.PostAsync($"/api/v1/contract-templates/versions/{version.Id}/preview", null));
             await owner.GetByteArrayAsync($"/api/v1/contract-templates/versions/{version.Id}/preview");
-            await Result<ContractTemplateVersionView>(await owner.PostAsJsonAsync($"/api/v1/contract-templates/versions/{version.Id}/confirm",new TemplateConfirmation(preview.TemplateHash,preview.PreviewHash,true,true)));
+            await Result<ContractTemplateVersionView>(await owner.PostAsJsonAsync($"/api/v1/contract-templates/versions/{version.Id}/confirm", new TemplateConfirmation(preview.TemplateHash, preview.PreviewHash, true, true)));
         }
-        async Task<HttpResponseMessage> UploadHoldingTemplate(string path) {
-            var bytes=await owner.GetByteArrayAsync("/api/v1/contract-templates/defaults/Holding/file");
-            using var form=new MultipartFormDataContent(); form.Add(new StringContent("Synthetic Holding custom"),"name"); form.Add(new ByteArrayContent(bytes),"file","holding.docx"); return await owner.PostAsync(path,form);
+        async Task<HttpResponseMessage> UploadHoldingTemplate(string path)
+        {
+            var bytes = await owner.GetByteArrayAsync("/api/v1/contract-templates/defaults/Holding/file");
+            using var form = new MultipartFormDataContent(); form.Add(new StringContent("Synthetic Holding custom"), "name"); form.Add(new ByteArrayContent(bytes), "file", "holding.docx"); return await owner.PostAsync(path, form);
         }
-        if(dynamicHolding) {
-            holdingLibrary=await Result<ManagedContractTemplateView>(await UploadHoldingTemplate("/api/v1/contract-templates/Holding"));
-            holdingVersion=Assert.Single(holdingLibrary.Versions); await ConfirmHoldingTemplate(holdingVersion);
-            await Result<TemplateAssignmentView>(await owner.PutAsJsonAsync($"/api/v1/contract-templates/locations/{Compact24SampleSeed.Id(10)}/Holding",new TemplateAssignmentInput(holdingVersion.Id,0)));
+        if (dynamicHolding)
+        {
+            holdingLibrary = await Result<ManagedContractTemplateView>(await UploadHoldingTemplate("/api/v1/contract-templates/Holding"));
+            holdingVersion = Assert.Single(holdingLibrary.Versions); await ConfirmHoldingTemplate(holdingVersion);
+            await Result<TemplateAssignmentView>(await owner.PutAsJsonAsync($"/api/v1/contract-templates/locations/{Compact24SampleSeed.Id(10)}/Holding", new TemplateAssignmentInput(holdingVersion.Id, 0)));
         }
         var holdingQuote = (await owner.GetFromJsonAsync<HoldingPreparation>($"/api/v1/contracts/holdings/preparation?roomId={Compact24SampleSeed.Id(40)}"))!;
-        ContractId? finalRecovered=null;
+        ContractId? finalRecovered = null;
         var draftInput = new HoldingDraftInput(
             Compact24SampleSeed.Id(40), Compact24SampleSeed.Id(1), null, residentId, [residentId], holdingQuote.StartDate, holdingQuote.EndDate,
             holdingQuote.ExpiresAt, holdingQuote.HoldingDeposit, holdingQuote.Terms, 1, holdingQuote.SettingsVersion);
 
-        if(finalChecks) {
-            await using var checkScope=host.Services.CreateAsyncScope(); var checkDb=checkScope.ServiceProvider.GetRequiredService<Compact24DbContext>();
-            var objects=checkScope.ServiceProvider.GetRequiredService<IObjectStorage>();
-            for(var index=0;index<3;index++) {
-                var location=new BHome.Domain.Locations.Location("Synthetic isolated Holding "+index) { Address="Synthetic address" };
-                var room=new BHome.Domain.PropertyManagement.Room { LocationId=location.Id,RoomNumber="SYN-"+index,Capacity=2,Status=BHome.Domain.PropertyManagement.RoomStatus.Available };
-                var person=new Resident { RoomId=room.Id,OwnerUserId=Compact24SampleSeed.Id(1),DisplayLabel="Synthetic",VerificationStatus=IdentityVerificationStatus.Verified };
-                var identity=new BHome.Application.Ocr.IdentityConfirmation(true,"000000000009","SYNTHETIC",new(2000,1,1),"Synthetic address",null,null,null,new(2021,1,1),null);
-                var plain=JsonSerializer.SerializeToUtf8Bytes(identity);
-                person.IdentityData=JsonSerializer.Serialize(checkScope.ServiceProvider.GetRequiredService<BHome.Application.Ocr.IIdentityProtection>().Encrypt(plain,new(person.OwnerUserId,person.Id))); CryptographicOperations.ZeroMemory(plain);
-                var archive=checkScope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>(); archive.AddRange(location,room,person);
-                foreach(var tuple in new[]{("RENT",BHome.Domain.PropertyManagement.ChargeCategory.Rent,3000000m),("ELECTRICITY",BHome.Domain.PropertyManagement.ChargeCategory.Electricity,3500m),("WATER",BHome.Domain.PropertyManagement.ChargeCategory.Water,15000m)}) archive.Add(new BHome.Domain.PropertyManagement.BillingPolicy { LocationId=location.Id,ChargeCode=tuple.Item1,Name=tuple.Item1,Category=tuple.Item2,Rate=tuple.Item3,Method=tuple.Item1=="RENT"?BHome.Domain.PropertyManagement.ChargingMethod.FixedPerRoomPerMonth:BHome.Domain.PropertyManagement.ChargingMethod.Metered,EffectiveFrom=Today.AddDays(-1) });
+        if (finalChecks)
+        {
+            await using var checkScope = host.Services.CreateAsyncScope(); var checkDb = checkScope.ServiceProvider.GetRequiredService<Compact24DbContext>();
+            var objects = checkScope.ServiceProvider.GetRequiredService<IObjectStorage>();
+            for (var index = 0; index < 3; index++)
+            {
+                var location = new BHome.Domain.Locations.Location("Synthetic isolated Holding " + index) { Address = "Synthetic address" };
+                var room = new BHome.Domain.PropertyManagement.Room { LocationId = location.Id, RoomNumber = "SYN-" + index, Capacity = 2, Status = BHome.Domain.PropertyManagement.RoomStatus.Available };
+                var person = new Resident { RoomId = room.Id, OwnerUserId = Compact24SampleSeed.Id(1), DisplayLabel = "Synthetic", VerificationStatus = IdentityVerificationStatus.Verified };
+                var identity = new BHome.Application.Ocr.IdentityConfirmation(true, "000000000009", "SYNTHETIC", new(2000, 1, 1), "Synthetic address", null, null, null, new(2021, 1, 1), null);
+                var plain = JsonSerializer.SerializeToUtf8Bytes(identity);
+                person.IdentityData = JsonSerializer.Serialize(checkScope.ServiceProvider.GetRequiredService<BHome.Application.Ocr.IIdentityProtection>().Encrypt(plain, new(person.OwnerUserId, person.Id))); CryptographicOperations.ZeroMemory(plain);
+                var archive = checkScope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>(); archive.AddRange(location, room, person);
+                foreach (var tuple in new[] { ("RENT", BHome.Domain.PropertyManagement.ChargeCategory.Rent, 3000000m), ("ELECTRICITY", BHome.Domain.PropertyManagement.ChargeCategory.Electricity, 3500m), ("WATER", BHome.Domain.PropertyManagement.ChargeCategory.Water, 15000m) }) archive.Add(new BHome.Domain.PropertyManagement.BillingPolicy { LocationId = location.Id, ChargeCode = tuple.Item1, Name = tuple.Item1, Category = tuple.Item2, Rate = tuple.Item3, Method = tuple.Item1 == "RENT" ? BHome.Domain.PropertyManagement.ChargingMethod.FixedPerRoomPerMonth : BHome.Domain.PropertyManagement.ChargingMethod.Metered, EffectiveFrom = Today.AddDays(-1) });
                 await archive.SaveChangesAsync();
-                ContractTemplateVersionView? custom=null;
-                if(index>0) { var library=await Result<ManagedContractTemplateView>(await UploadHoldingTemplate("/api/v1/contract-templates/Holding")); custom=Assert.Single(library.Versions); await ConfirmHoldingTemplate(custom); await Result<TemplateAssignmentView>(await owner.PutAsJsonAsync($"/api/v1/contract-templates/locations/{location.Id}/Holding",new TemplateAssignmentInput(custom.Id,0))); }
-                var quote=(await owner.GetFromJsonAsync<HoldingPreparation>($"/api/v1/contracts/holdings/preparation?roomId={room.Id}"))!;
-                var input=new HoldingDraftInput(room.Id,Compact24SampleSeed.Id(1),null,person.Id,[person.Id],quote.StartDate,quote.EndDate,quote.ExpiresAt,quote.HoldingDeposit,quote.Terms,1,quote.SettingsVersion);
-                Assert.False((await Post(assignedStaff,"/api/v1/contracts/holdings",input)).IsSuccessStatusCode);
-                var created=await Result<ContractId>(await Post(owner,"/api/v1/contracts/holdings",input));
-                var binding=await checkScope.ServiceProvider.GetRequiredService<BHome.Infrastructure.Contracts.DynamicMainTemplateBinding>().ReadAsync(created.Id,default); Assert.NotNull(binding); Assert.Equal(location.Id,binding.LocationId); Assert.Equal("Holding",binding.ContractType);
-                if(custom is null) { var defaults=(await owner.GetFromJsonAsync<ContractTemplateDefaultView>("/api/v1/contract-templates/defaults/Holding"))!; Assert.Equal(defaults.Id,binding.TemplateVersionId); Assert.Equal(defaults.Sha256,binding.TemplateHash); Assert.Equal("SystemDefault",binding.TemplateSource); }
-                else Assert.Equal(custom.Id,binding.TemplateVersionId);
-                var createdPreview=await Result<ContractDocumentView>(await Post(owner,$"/api/v1/contracts/{created.Id}/previews",new{})); Assert.StartsWith("%PDF-",System.Text.Encoding.ASCII.GetString(await owner.GetByteArrayAsync($"/api/v1/contracts/{created.Id}/previews/{createdPreview.Id}")));
+                ContractTemplateVersionView? custom = null;
+                if (index > 0) { var library = await Result<ManagedContractTemplateView>(await UploadHoldingTemplate("/api/v1/contract-templates/Holding")); custom = Assert.Single(library.Versions); await ConfirmHoldingTemplate(custom); await Result<TemplateAssignmentView>(await owner.PutAsJsonAsync($"/api/v1/contract-templates/locations/{location.Id}/Holding", new TemplateAssignmentInput(custom.Id, 0))); }
+                var quote = (await owner.GetFromJsonAsync<HoldingPreparation>($"/api/v1/contracts/holdings/preparation?roomId={room.Id}"))!;
+                var input = new HoldingDraftInput(room.Id, Compact24SampleSeed.Id(1), null, person.Id, [person.Id], quote.StartDate, quote.EndDate, quote.ExpiresAt, quote.HoldingDeposit, quote.Terms, 1, quote.SettingsVersion);
+                Assert.False((await Post(assignedStaff, "/api/v1/contracts/holdings", input)).IsSuccessStatusCode);
+                var created = await Result<ContractId>(await Post(owner, "/api/v1/contracts/holdings", input));
+                var binding = await checkScope.ServiceProvider.GetRequiredService<BHome.Infrastructure.Contracts.DynamicMainTemplateBinding>().ReadAsync(created.Id, default); Assert.NotNull(binding); Assert.Equal(location.Id, binding.LocationId); Assert.Equal("Holding", binding.ContractType);
+                if (custom is null) { var defaults = (await owner.GetFromJsonAsync<ContractTemplateDefaultView>("/api/v1/contract-templates/defaults/Holding"))!; Assert.Equal(defaults.Id, binding.TemplateVersionId); Assert.Equal(defaults.Sha256, binding.TemplateHash); Assert.Equal("SystemDefault", binding.TemplateSource); }
+                else Assert.Equal(custom.Id, binding.TemplateVersionId);
+                var createdPreview = await Result<ContractDocumentView>(await Post(owner, $"/api/v1/contracts/{created.Id}/previews", new { })); Assert.StartsWith("%PDF-", System.Text.Encoding.ASCII.GetString(await owner.GetByteArrayAsync($"/api/v1/contracts/{created.Id}/previews/{createdPreview.Id}")));
             }
 
-            var key=await checkDb.Database.SqlQuery<string>($"SELECT storage_key AS \"Value\" FROM bhome_templates.versions WHERE id={holdingVersion!.Id}").SingleAsync();
-            using var original=new MemoryStream(); await objects.CopyToAsync(key,original,default); var originalBytes=original.ToArray();
-            var beforeContracts=await checkDb.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM contracts").SingleAsync();
-            var beforePayments=await checkDb.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM payments").SingleAsync();
-            var retryKey=Guid.NewGuid();
-            foreach(var corrupt in new[]{false,true}) {
-                await objects.DeleteAsync(key,default);
-                if(corrupt) await objects.PutAsync(key,new MemoryStream([0,1,2]),3,"application/octet-stream",default);
-                var failed=await Post(owner,"/api/v1/contracts/holdings",draftInput,retryKey); Assert.False(failed.IsSuccessStatusCode);
-                Assert.Equal(beforeContracts,await checkDb.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM contracts").SingleAsync());
-                Assert.Equal(3,await checkDb.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM bhome_templates.main_bindings").SingleAsync());
-                Assert.Equal(beforePayments,await checkDb.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM payments").SingleAsync());
-                Assert.Equal(BHome.Domain.PropertyManagement.RoomStatus.Available,(await checkScope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>().Set<BHome.Domain.PropertyManagement.Room>().AsNoTracking().SingleAsync(r=>r.Id==Compact24SampleSeed.Id(40))).Status);
-                await objects.PutAsync(key,new MemoryStream(originalBytes),originalBytes.Length,"application/vnd.openxmlformats-officedocument.wordprocessingml.document",default);
+            var key = await checkDb.Database.SqlQuery<string>($"SELECT storage_key AS \"Value\" FROM bhome_templates.versions WHERE id={holdingVersion!.Id}").SingleAsync();
+            using var original = new MemoryStream(); await objects.CopyToAsync(key, original, default); var originalBytes = original.ToArray();
+            var beforeContracts = await checkDb.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM contracts").SingleAsync();
+            var beforePayments = await checkDb.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM payments").SingleAsync();
+            var retryKey = Guid.NewGuid();
+            foreach (var corrupt in new[] { false, true })
+            {
+                await objects.DeleteAsync(key, default);
+                if (corrupt) await objects.PutAsync(key, new MemoryStream([0, 1, 2]), 3, "application/octet-stream", default);
+                var failed = await Post(owner, "/api/v1/contracts/holdings", draftInput, retryKey); Assert.False(failed.IsSuccessStatusCode);
+                Assert.Equal(beforeContracts, await checkDb.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM contracts").SingleAsync());
+                Assert.Equal(3, await checkDb.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM bhome_templates.main_bindings").SingleAsync());
+                Assert.Equal(beforePayments, await checkDb.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM payments").SingleAsync());
+                Assert.Equal(BHome.Domain.PropertyManagement.RoomStatus.Available, (await checkScope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>().Set<BHome.Domain.PropertyManagement.Room>().AsNoTracking().SingleAsync(r => r.Id == Compact24SampleSeed.Id(40))).Status);
+                await objects.PutAsync(key, new MemoryStream(originalBytes), originalBytes.Length, "application/vnd.openxmlformats-officedocument.wordprocessingml.document", default);
             }
             // Unknown client fields cannot override the server's Room-derived Location or binding.
-            var payload=System.Text.Json.JsonSerializer.SerializeToNode(draftInput)!;
-            payload["LocationId"]=Guid.NewGuid(); payload["TemplateVersionId"]=Guid.NewGuid();
-            var recovered=await Result<ContractId>(await Post(owner,"/api/v1/contracts/holdings",payload,retryKey));
-            Assert.Equal(recovered.Id,(await Result<ContractId>(await Post(owner,"/api/v1/contracts/holdings",payload,retryKey))).Id);
-            var selected=await checkScope.ServiceProvider.GetRequiredService<BHome.Infrastructure.Contracts.DynamicMainTemplateBinding>().ReadAsync(recovered.Id,default);
-            Assert.Equal(Compact24SampleSeed.Id(10),selected!.LocationId); Assert.Equal(holdingVersion.Id,selected.TemplateVersionId);
+            var payload = System.Text.Json.JsonSerializer.SerializeToNode(draftInput)!;
+            payload["LocationId"] = Guid.NewGuid(); payload["TemplateVersionId"] = Guid.NewGuid();
+            var recovered = await Result<ContractId>(await Post(owner, "/api/v1/contracts/holdings", payload, retryKey));
+            Assert.Equal(recovered.Id, (await Result<ContractId>(await Post(owner, "/api/v1/contracts/holdings", payload, retryKey))).Id);
+            var selected = await checkScope.ServiceProvider.GetRequiredService<BHome.Infrastructure.Contracts.DynamicMainTemplateBinding>().ReadAsync(recovered.Id, default);
+            Assert.Equal(Compact24SampleSeed.Id(10), selected!.LocationId); Assert.Equal(holdingVersion.Id, selected.TemplateVersionId);
             // Use this successful retry as the normal workflow's Holding below.
-            finalRecovered=recovered;
+            finalRecovered = recovered;
         }
-        var holding=finalRecovered ?? await Result<ContractId>(await Post(owner,"/api/v1/contracts/holdings",draftInput));
+        var holding = finalRecovered ?? await Result<ContractId>(await Post(owner, "/api/v1/contracts/holdings", draftInput));
         var root = $"/api/v1/contracts/{holding.Id}";
-        if(dynamicHolding) {
-            var next=await Result<ContractTemplateVersionView>(await UploadHoldingTemplate($"/api/v1/contract-templates/{holdingLibrary!.Id}/versions")); await ConfirmHoldingTemplate(next);
-            await Result<TemplateAssignmentView>(await owner.PutAsJsonAsync($"/api/v1/contract-templates/locations/{Compact24SampleSeed.Id(10)}/Holding",new TemplateAssignmentInput(next.Id,1)));
-            await Result<ContractTemplateVersionView>(await owner.PostAsync($"/api/v1/contract-templates/versions/{holdingVersion!.Id}/archive",null));
-            await using var bindingScope=host.Services.CreateAsyncScope();
-            var binding=await bindingScope.ServiceProvider.GetRequiredService<BHome.Infrastructure.Contracts.DynamicMainTemplateBinding>().ReadAsync(holding.Id,default);
-            Assert.Equal(holdingVersion.Id,binding!.TemplateVersionId); Assert.Equal("Custom",binding.TemplateSource);
+        if (dynamicHolding)
+        {
+            var next = await Result<ContractTemplateVersionView>(await UploadHoldingTemplate($"/api/v1/contract-templates/{holdingLibrary!.Id}/versions")); await ConfirmHoldingTemplate(next);
+            await Result<TemplateAssignmentView>(await owner.PutAsJsonAsync($"/api/v1/contract-templates/locations/{Compact24SampleSeed.Id(10)}/Holding", new TemplateAssignmentInput(next.Id, 1)));
+            await Result<ContractTemplateVersionView>(await owner.PostAsync($"/api/v1/contract-templates/versions/{holdingVersion!.Id}/archive", null));
+            await using var bindingScope = host.Services.CreateAsyncScope();
+            var binding = await bindingScope.ServiceProvider.GetRequiredService<BHome.Infrastructure.Contracts.DynamicMainTemplateBinding>().ReadAsync(holding.Id, default);
+            Assert.Equal(holdingVersion.Id, binding!.TemplateVersionId); Assert.Equal("Custom", binding.TemplateSource);
         }
         var qrPath = $"/api/v1/contracts/{holding.Id}/deposit-payment/transfer-instructions";
         if (qrPreview)
@@ -898,24 +906,25 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
             Assert.Equal(await owner.GetByteArrayAsync(root + "/document"), attachment.Content);
             if (deferredContacts) Assert.Equal(deliveryEmail, (await db.Set<Resident>().SingleAsync(r => r.Id == residentId)).ContactEmail);
         }
-        if(finalChecks) {
-            var beforeSigned=await owner.GetByteArrayAsync(root+"/document");
-            await using var expiryScope=host.Services.CreateAsyncScope();
-            var bindingService=expiryScope.ServiceProvider.GetRequiredService<BHome.Infrastructure.Contracts.DynamicMainTemplateBinding>(); var binding=await bindingService.ReadAsync(holding.Id,default);
-            fixture.Clock.Change(DateOnly.FromDateTime(holdingQuote.ExpiresAt.ToOffset(TimeSpan.FromHours(7)).DateTime).AddDays(1),fixture.Clock.Read().Version);
-            async Task Expire() { await using var scope=host.Services.CreateAsyncScope(); await scope.ServiceProvider.GetServices<BHome.Application.Jobs.IBackgroundJobHandler>().Single(j=>j.Name=="contract-expiry").ExecuteAsync(new(Guid.NewGuid(),"synthetic-expiry","{}"),default); }
-            var raceConversion=Post(owner,root+"/holding-conversion",new HoldingConversionInput());
-            await Task.WhenAll(Expire(),raceConversion); Assert.False((await raceConversion).IsSuccessStatusCode); await Expire();
-            Assert.Equal("Expired",(await owner.GetFromJsonAsync<ContractView>(root))!.Status);
-            Assert.False((await Post(owner,root+"/holding-conversion",new HoldingConversionInput())).IsSuccessStatusCode);
-            Assert.Equal(binding,await bindingService.ReadAsync(holding.Id,default));
-            var expiryDb=expiryScope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
-            Assert.Equal(BHome.Domain.PropertyManagement.RoomStatus.Available,(await expiryDb.Set<BHome.Domain.PropertyManagement.Room>().AsNoTracking().SingleAsync(r=>r.Id==Compact24SampleSeed.Id(40))).Status);
-            var repository=expiryScope.ServiceProvider.GetRequiredService<IContractRepository>();
-            var review=Assert.Single(await repository.SettlementReviewsAsync(holding.Id,default)); Assert.Equal("PendingManualReview",review.Decision);
-            Assert.Equal(holdingDeposit,await repository.DepositTotalAsync(holding.Id,default));
-            Assert.Equal(beforeSigned,await owner.GetByteArrayAsync(root+"/document"));
-            Assert.Equal(holdingDeposit,(await owner.GetFromJsonAsync<HoldingDepositStatus>(root+"/holding-deposit"))!.Verified);
+        if (finalChecks)
+        {
+            var beforeSigned = await owner.GetByteArrayAsync(root + "/document");
+            await using var expiryScope = host.Services.CreateAsyncScope();
+            var bindingService = expiryScope.ServiceProvider.GetRequiredService<BHome.Infrastructure.Contracts.DynamicMainTemplateBinding>(); var binding = await bindingService.ReadAsync(holding.Id, default);
+            fixture.Clock.Change(DateOnly.FromDateTime(holdingQuote.ExpiresAt.ToOffset(TimeSpan.FromHours(7)).DateTime).AddDays(1), fixture.Clock.Read().Version);
+            async Task Expire() { await using var scope = host.Services.CreateAsyncScope(); await scope.ServiceProvider.GetServices<BHome.Application.Jobs.IBackgroundJobHandler>().Single(j => j.Name == "contract-expiry").ExecuteAsync(new(Guid.NewGuid(), "synthetic-expiry", "{}"), default); }
+            var raceConversion = Post(owner, root + "/holding-conversion", new HoldingConversionInput());
+            await Task.WhenAll(Expire(), raceConversion); Assert.False((await raceConversion).IsSuccessStatusCode); await Expire();
+            Assert.Equal("Expired", (await owner.GetFromJsonAsync<ContractView>(root))!.Status);
+            Assert.False((await Post(owner, root + "/holding-conversion", new HoldingConversionInput())).IsSuccessStatusCode);
+            Assert.Equal(binding, await bindingService.ReadAsync(holding.Id, default));
+            var expiryDb = expiryScope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
+            Assert.Equal(BHome.Domain.PropertyManagement.RoomStatus.Available, (await expiryDb.Set<BHome.Domain.PropertyManagement.Room>().AsNoTracking().SingleAsync(r => r.Id == Compact24SampleSeed.Id(40))).Status);
+            var repository = expiryScope.ServiceProvider.GetRequiredService<IContractRepository>();
+            var review = Assert.Single(await repository.SettlementReviewsAsync(holding.Id, default)); Assert.Equal("PendingManualReview", review.Decision);
+            Assert.Equal(holdingDeposit, await repository.DepositTotalAsync(holding.Id, default));
+            Assert.Equal(beforeSigned, await owner.GetByteArrayAsync(root + "/document"));
+            Assert.Equal(holdingDeposit, (await owner.GetFromJsonAsync<HoldingDepositStatus>(root + "/holding-deposit"))!.Verified);
             return;
         }
         if (cancellationCause is { } cause)
@@ -981,21 +990,23 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
             Assert.Equal(HttpStatusCode.Conflict, (await Post(owner, root + "/holding-conversion", new HoldingConversionInput(200000))).StatusCode);
             return;
         }
-        byte[]? originalHolding=null;
-        if(dynamicHolding) {
-            var records=(await owner.GetFromJsonAsync<ContractDocumentView[]>(root+"/previews"))!;
-            originalHolding=await owner.GetByteArrayAsync(root+$"/previews/{records[0].Id}");
-            await using var snapshotScope=host.Services.CreateAsyncScope();
-            var holdingBinding=await snapshotScope.ServiceProvider.GetRequiredService<BHome.Infrastructure.Contracts.DynamicMainTemplateBinding>().ReadAsync(holding.Id,default);
-            Assert.NotNull(holdingBinding); Assert.Equal("Holding",holdingBinding.ContractType);
-            var path=Path.Combine(Environment.GetEnvironmentVariable("BHOME_CONTRACT_QA_DIR")??Path.GetTempPath(),$"dynamic-holding-main-{dynamicMain}.pdf"); Directory.CreateDirectory(Path.GetDirectoryName(path)!); await File.WriteAllBytesAsync(path,originalHolding);
+        byte[]? originalHolding = null;
+        if (dynamicHolding)
+        {
+            var records = (await owner.GetFromJsonAsync<ContractDocumentView[]>(root + "/previews"))!;
+            originalHolding = await owner.GetByteArrayAsync(root + $"/previews/{records[0].Id}");
+            await using var snapshotScope = host.Services.CreateAsyncScope();
+            var holdingBinding = await snapshotScope.ServiceProvider.GetRequiredService<BHome.Infrastructure.Contracts.DynamicMainTemplateBinding>().ReadAsync(holding.Id, default);
+            Assert.NotNull(holdingBinding); Assert.Equal("Holding", holdingBinding.ContractType);
+            var path = Path.Combine(Environment.GetEnvironmentVariable("BHOME_CONTRACT_QA_DIR") ?? Path.GetTempPath(), $"dynamic-holding-main-{dynamicMain}.pdf"); Directory.CreateDirectory(Path.GetDirectoryName(path)!); await File.WriteAllBytesAsync(path, originalHolding);
         }
         var main = await Result<ContractId>(await Post(owner, root + "/holding-conversion", new HoldingConversionInput(RequireInitialPayment: qrPreview)));
         var convertedAgain = await Result<ContractId>(await Post(owner, root + "/holding-conversion", new HoldingConversionInput(RequireInitialPayment: qrPreview)));
         Assert.Equal(main.Id, convertedAgain.Id);
-        if(originalHolding is not null) {
-            var records=(await owner.GetFromJsonAsync<ContractDocumentView[]>(root+"/previews"))!;
-            Assert.Equal(originalHolding,await owner.GetByteArrayAsync(root+$"/previews/{records[0].Id}"));
+        if (originalHolding is not null)
+        {
+            var records = (await owner.GetFromJsonAsync<ContractDocumentView[]>(root + "/previews"))!;
+            Assert.Equal(originalHolding, await owner.GetByteArrayAsync(root + $"/previews/{records[0].Id}"));
         }
         var mainRoot = $"/api/v1/contracts/{main.Id}";
         var preview = await Result<ContractDocumentView>(await Post(assignedStaff, mainRoot + "/previews", new { }));
@@ -1003,13 +1014,14 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
         Assert.Contains(previews!, p => p.Id == preview.Id);
         var previewPdf = await assignedStaff.GetByteArrayAsync(mainRoot + $"/previews/{preview.Id}");
         Assert.StartsWith("%PDF-", System.Text.Encoding.ASCII.GetString(previewPdf));
-        if(dynamicMain) {
-            await using var boundScope=host.Services.CreateAsyncScope();
-            var bound=await boundScope.ServiceProvider.GetRequiredService<BHome.Infrastructure.Contracts.DynamicMainTemplateBinding>().ReadAsync(main.Id,default); Assert.NotNull(bound); Assert.Equal("SystemDefault",bound.TemplateSource);
-            using var pdf=new iText.Kernel.Pdf.PdfDocument(new iText.Kernel.Pdf.PdfReader(new MemoryStream(previewPdf)));
-            var text=string.Concat(Enumerable.Range(1,pdf.GetNumberOfPages()).Select(n=>iText.Kernel.Pdf.Canvas.Parser.PdfTextExtractor.GetTextFromPage(pdf.GetPage(n))));
-            Assert.Contains("Tiền giữ chỗ đã cấn trừ",text); Assert.DoesNotContain("BHOMEANCHOR",text);
-            var output=Path.Combine(Environment.GetEnvironmentVariable("BHOME_CONTRACT_QA_DIR")??Path.GetTempPath(),"dynamic-holding-to-main.pdf"); Directory.CreateDirectory(Path.GetDirectoryName(output)!); await File.WriteAllBytesAsync(output,previewPdf);
+        if (dynamicMain)
+        {
+            await using var boundScope = host.Services.CreateAsyncScope();
+            var bound = await boundScope.ServiceProvider.GetRequiredService<BHome.Infrastructure.Contracts.DynamicMainTemplateBinding>().ReadAsync(main.Id, default); Assert.NotNull(bound); Assert.Equal("SystemDefault", bound.TemplateSource);
+            using var pdf = new iText.Kernel.Pdf.PdfDocument(new iText.Kernel.Pdf.PdfReader(new MemoryStream(previewPdf)));
+            var text = string.Concat(Enumerable.Range(1, pdf.GetNumberOfPages()).Select(n => iText.Kernel.Pdf.Canvas.Parser.PdfTextExtractor.GetTextFromPage(pdf.GetPage(n))));
+            Assert.Contains("Tiền giữ chỗ đã cấn trừ", text); Assert.DoesNotContain("BHOMEANCHOR", text);
+            var output = Path.Combine(Environment.GetEnvironmentVariable("BHOME_CONTRACT_QA_DIR") ?? Path.GetTempPath(), "dynamic-holding-to-main.pdf"); Directory.CreateDirectory(Path.GetDirectoryName(output)!); await File.WriteAllBytesAsync(output, previewPdf);
         }
         Assert.Equal(System.Net.HttpStatusCode.Forbidden, (await assignedStaff.GetAsync(mainRoot + "/deposit-verifications")).StatusCode);
         if (deferredContacts)

@@ -9,7 +9,7 @@ using BHome.Infrastructure.Contracts.TemplateEngine;
 using BHome.Infrastructure.Persistence.Compact24;
 using Microsoft.EntityFrameworkCore;
 
-namespace BHome.Application.Contracts;
+namespace BHome.Infrastructure.Contracts;
 
 /// <summary>Resolves a location's confirmed template, using the immutable bundled default only when no assignment exists.</summary>
 public sealed class LocationContractTemplateResolver(Compact24DbContext db, IObjectStorage storage,
@@ -37,14 +37,14 @@ public sealed class LocationContractTemplateResolver(Compact24DbContext db, IObj
 
     public async Task<TemplateResolveView> ResolveAsync(Guid locationId, string type, CancellationToken token)
     {
-        return await ResolveCoreAsync(locationId,type,Owner,[Roles.Owner],token);
+        return await ResolveCoreAsync(locationId, type, Owner, [Roles.Owner], token);
     }
-    internal Task<TemplateResolveView> ResolveMainWorkflowAsync(Guid locationId,Guid owner,CancellationToken token) =>
-        ResolveCoreAsync(locationId,"Main",owner,[Roles.Owner,Roles.Staff],token);
-    internal Task<TemplateResolveView> ResolveWorkflowAsync(Guid locationId,string type,Guid owner,CancellationToken token) => ResolveCoreAsync(locationId,type,owner,[Roles.Owner,Roles.Staff],token);
-    private async Task<TemplateResolveView> ResolveCoreAsync(Guid locationId,string type,Guid owner,string[] roles,CancellationToken token)
+    internal Task<TemplateResolveView> ResolveMainWorkflowAsync(Guid locationId, Guid owner, CancellationToken token) =>
+        ResolveCoreAsync(locationId, "Main", owner, [Roles.Owner, Roles.Staff], token);
+    internal Task<TemplateResolveView> ResolveWorkflowAsync(Guid locationId, string type, Guid owner, CancellationToken token) => ResolveCoreAsync(locationId, type, owner, [Roles.Owner, Roles.Staff], token);
+    private async Task<TemplateResolveView> ResolveCoreAsync(Guid locationId, string type, Guid owner, string[] roles, CancellationToken token)
     {
-        var kind=Kind(type);
+        var kind = Kind(type);
         if (user.UserId is null || !await access.CanAccessAsync(new(locationId, null), roles, token)) throw ContractException.Missing();
         var activeLocation = await db.Database.SqlQuery<bool>($"SELECT EXISTS(SELECT 1 FROM public.locations WHERE id={locationId} AND is_active) AS \"Value\"").SingleAsync(token);
         if (!activeLocation) throw ContractException.Missing();

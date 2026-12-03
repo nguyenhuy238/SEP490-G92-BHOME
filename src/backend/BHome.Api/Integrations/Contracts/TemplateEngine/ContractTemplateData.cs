@@ -12,14 +12,23 @@ internal static class ContractTemplateData
 {
     private static Dictionary<string, object?> Common(Contract c, LessorProfile owner, IdentityConfirmation tenant, string? phone, DateOnly date) => new()
     {
-        ["Contract.Id"] = c.Id, ["Document.Date"] = date,
-        ["Owner.FullName"] = owner.FullName, ["Owner.CitizenNumber"] = owner.CitizenNumber,
-        ["Owner.IdentityIssueDate"] = owner.DateOfIssue, ["Owner.IdentityIssuePlace"] = owner.PlaceOfIssue,
-        ["Owner.Address"] = owner.Address, ["Owner.Phone"] = owner.Phone,
-        ["Tenant.FullName"] = tenant.FullName, ["Tenant.CitizenNumber"] = tenant.CitizenIdentityNumber,
-        ["Tenant.IdentityIssueDate"] = tenant.DateOfIssue, ["Tenant.Address"] = tenant.ResidentialAddress,
-        ["Tenant.Phone"] = phone, ["Contract.StartDate"] = c.StartDate, ["Contract.EndDate"] = c.EndDate,
-        ["Contract.MonthlyRent"] = c.RentAmount, ["Contract.Terms"] = c.Terms
+        ["Contract.Id"] = c.Id,
+        ["Document.Date"] = date,
+        ["Owner.FullName"] = owner.FullName,
+        ["Owner.CitizenNumber"] = owner.CitizenNumber,
+        ["Owner.IdentityIssueDate"] = owner.DateOfIssue,
+        ["Owner.IdentityIssuePlace"] = owner.PlaceOfIssue,
+        ["Owner.Address"] = owner.Address,
+        ["Owner.Phone"] = owner.Phone,
+        ["Tenant.FullName"] = tenant.FullName,
+        ["Tenant.CitizenNumber"] = tenant.CitizenIdentityNumber,
+        ["Tenant.IdentityIssueDate"] = tenant.DateOfIssue,
+        ["Tenant.Address"] = tenant.ResidentialAddress,
+        ["Tenant.Phone"] = phone,
+        ["Contract.StartDate"] = c.StartDate,
+        ["Contract.EndDate"] = c.EndDate,
+        ["Contract.MonthlyRent"] = c.RentAmount,
+        ["Contract.Terms"] = c.Terms
     };
 
     public static IReadOnlyDictionary<string, object?> ForMain(MainDraftRenderData data, DateOnly documentDate)

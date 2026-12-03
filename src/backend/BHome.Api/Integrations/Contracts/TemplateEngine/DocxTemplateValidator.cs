@@ -133,16 +133,16 @@ internal sealed class DocxTemplateValidator
             var recognizedPolicy = DocumentRecognitionPolicy.Applies(stories["word/document.xml"]);
             if (enforceRequiredPlaceholders) foreach (var field in ContractPlaceholderCatalog.All.Where(x => x.Kinds.Contains(kind) &&
                 (recognizedPolicy ? DocumentRecognitionPolicy.IsRequired(x, documentText) : x.RequiredInTemplate)))
-            {
-                var count = keys.Count(k => k == field.Key);
-                if (count == 0 && field.Type == PlaceholderType.Date &&
-                    keys.Contains(field.Key + ".Day") && keys.Contains(field.Key + ".Month") &&
-                    (keys.Contains(field.Key + ".Year") || keys.Contains(field.Key + ".YearAfter20"))) count = 1;
-                if (recognizedPolicy && field.Key.EndsWith(".DateOfBirth", StringComparison.Ordinal) && keys.Contains(field.Key + ".Year")) count = 1;
-                if (recognizedPolicy && field.Key == "Room.Number" && DocumentRecognitionPolicy.FixedRoom(documentText) is not null) count = 1;
-                if (count == 0) Error("placeholder_required", "Mẫu thiếu placeholder bắt buộc.", field.Key);
-                else if (field.Type == PlaceholderType.Signature && count != 1) Error("signature_anchor_duplicate", "Mỗi anchor ký chỉ được xuất hiện một lần.", field.Key);
-            }
+                {
+                    var count = keys.Count(k => k == field.Key);
+                    if (count == 0 && field.Type == PlaceholderType.Date &&
+                        keys.Contains(field.Key + ".Day") && keys.Contains(field.Key + ".Month") &&
+                        (keys.Contains(field.Key + ".Year") || keys.Contains(field.Key + ".YearAfter20"))) count = 1;
+                    if (recognizedPolicy && field.Key.EndsWith(".DateOfBirth", StringComparison.Ordinal) && keys.Contains(field.Key + ".Year")) count = 1;
+                    if (recognizedPolicy && field.Key == "Room.Number" && DocumentRecognitionPolicy.FixedRoom(documentText) is not null) count = 1;
+                    if (count == 0) Error("placeholder_required", "Mẫu thiếu placeholder bắt buộc.", field.Key);
+                    else if (field.Type == PlaceholderType.Signature && count != 1) Error("signature_anchor_duplicate", "Mỗi anchor ký chỉ được xuất hiện một lần.", field.Key);
+                }
         }
         catch (Exception ex) when (ex is InvalidDataException or XmlException or ArgumentException or IOException or OverflowException)
         { Error("docx_package_invalid", "Không đọc được cấu trúc ZIP/XML DOCX hợp lệ."); }

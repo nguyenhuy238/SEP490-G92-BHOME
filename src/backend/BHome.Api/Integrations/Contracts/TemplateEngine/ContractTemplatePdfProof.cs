@@ -22,7 +22,7 @@ internal static class ContractTemplatePdfProof
             foreach (var character in text.GetCharacterRenderInfos())
             {
                 var box = character.GetDescentLine().GetBoundingRectangle();
-                Glyphs.Add(new(character.GetText(), page, box.GetX(), box.GetY(), box.GetWidth(), character.GetAscentLine().GetBoundingRectangle().GetTop()-box.GetY(), width, height));
+                Glyphs.Add(new(character.GetText(), page, box.GetX(), box.GetY(), box.GetWidth(), character.GetAscentLine().GetBoundingRectangle().GetTop() - box.GetY(), width, height));
             }
         }
         public ICollection<EventType> GetSupportedEvents() => new[] { EventType.RENDER_TEXT };
@@ -66,12 +66,12 @@ internal static class ContractTemplatePdfProof
         var marked = await MainDraftRenderer.ConvertPdfAsync(configuration, stableBytes, token);
         var hints = new Dictionary<string, string>();
         using (var package = new ZipArchive(new MemoryStream(processed.Bytes)))
-        foreach (var p in DocxTemplateValidator.Stories(package)["word/document.xml"].Descendants(DocxTemplateValidator.W + "p"))
-        foreach (var (name, key) in new[] { ("ownerHeading", ContractSignatureSlots.Owner), ("tenantHeading", ContractSignatureSlots.Tenant) })
-            if ((string?)p.Attribute(DocumentRecognitionPolicy.Namespace + name) is { } heading)
-            {
-                if (!hints.TryAdd(key, heading)) Fail("signature_heading_duplicate");
-            }
+            foreach (var p in DocxTemplateValidator.Stories(package)["word/document.xml"].Descendants(DocxTemplateValidator.W + "p"))
+                foreach (var (name, key) in new[] { ("ownerHeading", ContractSignatureSlots.Owner), ("tenantHeading", ContractSignatureSlots.Tenant) })
+                    if ((string?)p.Attribute(DocumentRecognitionPolicy.Namespace + name) is { } heading)
+                    {
+                        if (!hints.TryAdd(key, heading)) Fail("signature_heading_duplicate");
+                    }
         var (slots, expected) = Resolve(marked, hints);
         using var clean = new MemoryStream(); clean.Write(stableBytes);
         using (var zip = new ZipArchive(clean, ZipArchiveMode.Update, true))
@@ -92,8 +92,8 @@ internal static class ContractTemplatePdfProof
         using (var b = new PdfDocument(new PdfReader(new MemoryStream(pdfBytes))))
             if (a.GetNumberOfPages() != b.GetNumberOfPages()) Fail("signature_layout_changed");
         if (expected.Length != actual.Length) throw new TemplateEngineException([new("signature_layout_changed", $"Số ký tự hiển thị thay đổi khi xóa ký hiệu kiểm tra ({expected.Length}/{actual.Length}).")]);
-        var differences = expected.Select((g,i)=>(Expected:g,Actual:actual[i])).Where(pair => pair.Expected.Text != pair.Actual.Text || pair.Expected.Page != pair.Actual.Page || Math.Abs(pair.Expected.X-pair.Actual.X)>.5 || Math.Abs(pair.Expected.Y-pair.Actual.Y)>.5 || pair.Expected.PageWidth != pair.Actual.PageWidth || pair.Expected.PageHeight != pair.Actual.PageHeight).ToArray();
-        if (differences.Length != 0) throw new TemplateEngineException([new("signature_layout_changed", $"Bố cục thay đổi ở {differences.Length} ký tự; độ lệch đầu tiên X={differences[0].Expected.X-differences[0].Actual.X:0.##}, Y={differences[0].Expected.Y-differences[0].Actual.Y:0.##}.")]);
+        var differences = expected.Select((g, i) => (Expected: g, Actual: actual[i])).Where(pair => pair.Expected.Text != pair.Actual.Text || pair.Expected.Page != pair.Actual.Page || Math.Abs(pair.Expected.X - pair.Actual.X) > .5 || Math.Abs(pair.Expected.Y - pair.Actual.Y) > .5 || pair.Expected.PageWidth != pair.Actual.PageWidth || pair.Expected.PageHeight != pair.Actual.PageHeight).ToArray();
+        if (differences.Length != 0) throw new TemplateEngineException([new("signature_layout_changed", $"Bố cục thay đổi ở {differences.Length} ký tự; độ lệch đầu tiên X={differences[0].Expected.X - differences[0].Actual.X:0.##}, Y={differences[0].Expected.Y - differences[0].Actual.Y:0.##}.")]);
         using var output = new MemoryStream();
         using (var pdf = new PdfDocument(new PdfReader(new MemoryStream(pdfBytes)), new PdfWriter(output)))
             foreach (var (key, slot) in slots) pdf.GetDocumentInfo().SetMoreInfo(key, slot.Format());
@@ -140,10 +140,11 @@ internal static class ContractTemplatePdfProof
         }
         var owner = slots[ContractSignatureSlots.Owner]; var tenant = slots[ContractSignatureSlots.Tenant];
         if (owner.Page == tenant.Page && owner.X < tenant.X + tenant.Width && owner.X + owner.Width > tenant.X && Math.Abs(owner.Y - tenant.Y) * glyphs[0].PageHeight < 110) Fail("signature_boxes_overlap");
-        var content=glyphs.Where(g=>!excluded.Contains(g) && !string.IsNullOrWhiteSpace(g.Text)).ToArray();
-        foreach(var slot in slots.Values) {
-            if(content.Any(g=>g.Page==slot.Page && g.X+g.Width>slot.X*g.PageWidth && g.X<(slot.X+slot.Width)*g.PageWidth &&
-                g.PageHeight-g.Y>slot.Y*g.PageHeight && g.PageHeight-g.Y-g.Height<slot.Y*g.PageHeight+110))
+        var content = glyphs.Where(g => !excluded.Contains(g) && !string.IsNullOrWhiteSpace(g.Text)).ToArray();
+        foreach (var slot in slots.Values)
+        {
+            if (content.Any(g => g.Page == slot.Page && g.X + g.Width > slot.X * g.PageWidth && g.X < (slot.X + slot.Width) * g.PageWidth &&
+                g.PageHeight - g.Y > slot.Y * g.PageHeight && g.PageHeight - g.Y - g.Height < slot.Y * g.PageHeight + 110))
                 Fail("signature_box_overlaps_content");
         }
         return (slots, content);

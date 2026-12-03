@@ -55,9 +55,16 @@ public sealed class DynamicContractTemplatePdfTests
         var template = File.ReadAllBytes(Path.Combine(root.FullName, "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/Templates", filename));
         var c = new Contract
         {
-            Kind = kind, RoomId = Guid.NewGuid(), OwnerSignerId = Guid.NewGuid(), RepresentativeResidentId = Guid.NewGuid(), RentAmount = 2300000m, RequiredDeposit = 2300000m,
-            StartDate = new(2026, 12, 1), EndDate = new(2027, 1, 1),
-            HoldingExpiryAt = new(2026, 12, 31, 17, 0, 0, TimeSpan.Zero), Terms = "Điều khoản tổng hợp kiểm thử",
+            Kind = kind,
+            RoomId = Guid.NewGuid(),
+            OwnerSignerId = Guid.NewGuid(),
+            RepresentativeResidentId = Guid.NewGuid(),
+            RentAmount = 2300000m,
+            RequiredDeposit = 2300000m,
+            StartDate = new(2026, 12, 1),
+            EndDate = new(2027, 1, 1),
+            HoldingExpiryAt = new(2026, 12, 31, 17, 0, 0, TimeSpan.Zero),
+            Terms = "Điều khoản tổng hợp kiểm thử",
             Room = new Room { RoomNumber = "TEST-01", Location = new Location("Cơ sở tổng hợp") { Address = "Địa chỉ tổng hợp" }, RoomType = new RoomType { AreaM2 = 23 } }
         };
         c.Stamp(new DateTimeOffset(2026, 12, 1, 3, 0, 0, TimeSpan.Zero), isNew: true);
@@ -158,9 +165,14 @@ public sealed class DynamicContractTemplatePdfTests
             Assert.Equal(hash, Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(Path.Combine(qa, filename + ".pdf")))));
             await File.WriteAllTextAsync(Path.Combine(qa, filename + ".verification.json"), JsonSerializer.Serialize(new
             {
-                syntheticData = true, signed = false, pages = pdf.GetNumberOfPages(), sha256 = hash,
-                ownerSlot = ContractSignatureSlots.Read(pdfBytes, true), tenantSlot = ContractSignatureSlots.Read(pdfBytes, false),
-                markerRemoved = true, reviewedGeometryPreserved = true
+                syntheticData = true,
+                signed = false,
+                pages = pdf.GetNumberOfPages(),
+                sha256 = hash,
+                ownerSlot = ContractSignatureSlots.Read(pdfBytes, true),
+                tenantSlot = ContractSignatureSlots.Read(pdfBytes, false),
+                markerRemoved = true,
+                reviewedGeometryPreserved = true
             }, new JsonSerializerOptions { WriteIndented = true }));
             var pages = new ContractSigningPages();
             for (var p = 1; p <= pdf.GetNumberOfPages(); p++)

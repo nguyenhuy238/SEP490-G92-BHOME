@@ -24,14 +24,16 @@ internal sealed class HoldingDepositRenderer(IConfiguration configuration, Dynam
 
     internal async Task<byte[]> PdfAsync(Contract contract, LessorProfile owner, IdentityConfirmation tenant, string? tenantPhone, CancellationToken token)
     {
-        if(dynamicTemplates is not null && await dynamicTemplates.ProcessContractAsync(contract,true,token) is { } processed) {
+        if (dynamicTemplates is not null && await dynamicTemplates.ProcessContractAsync(contract, true, token) is { } processed)
+        {
             byte[] source;
-            try { source=await TemplateEngine.ContractTemplatePdfProof.RenderAsync(configuration,processed,token); }
-            catch(TemplateEngine.TemplateEngineException error) { throw ContractException.Conflict("contract_template_"+error.Errors[0].Code); }
-            using var output=new MemoryStream();
-            using(var pdf=new iText.Kernel.Pdf.PdfDocument(new iText.Kernel.Pdf.PdfReader(new MemoryStream(source)),new iText.Kernel.Pdf.PdfWriter(output))) {
-                pdf.GetDocumentInfo().SetMoreInfo(MainTemplateSignatureSlots.SourceTemplate,TemplateId);
-                pdf.GetDocumentInfo().SetMoreInfo("BHomeRenderer","dynamic-holding-v1");
+            try { source = await TemplateEngine.ContractTemplatePdfProof.RenderAsync(configuration, processed, token); }
+            catch (TemplateEngine.TemplateEngineException error) { throw ContractException.Conflict("contract_template_" + error.Errors[0].Code); }
+            using var output = new MemoryStream();
+            using (var pdf = new iText.Kernel.Pdf.PdfDocument(new iText.Kernel.Pdf.PdfReader(new MemoryStream(source)), new iText.Kernel.Pdf.PdfWriter(output)))
+            {
+                pdf.GetDocumentInfo().SetMoreInfo(MainTemplateSignatureSlots.SourceTemplate, TemplateId);
+                pdf.GetDocumentInfo().SetMoreInfo("BHomeRenderer", "dynamic-holding-v1");
             }
             return output.ToArray();
         }

@@ -34,6 +34,16 @@ public sealed class Compact24ApiAuditTests
         try
         {
             var factory = fixture.Factory!;
+            // This audit calls the template routes too. Its SQL-bootstrapped
+            // fixture needs their extension schema in addition to the 24 public tables.
+            await using (var connection = new NpgsqlConnection(fixture.Connection))
+            {
+                await connection.OpenAsync();
+                await using var stream = typeof(Compact24DbContext).Assembly.GetManifestResourceStream("BHome.Compact24.ContractTemplateManagement.sql")!;
+                using var reader = new StreamReader(stream);
+                await using var command = new NpgsqlCommand(await reader.ReadToEndAsync(), connection);
+                await command.ExecuteNonQueryAsync();
+            }
             await Compact24SampleSeed.RunAsync(factory.Services, "Development", Password);
             using var client = factory.CreateClient();
             var actions = factory.Services.GetRequiredService<IActionDescriptorCollectionProvider>().ActionDescriptors.Items

@@ -66,12 +66,12 @@ internal sealed class DocxTemplateRecognitionEngine
                             if (ordered.Zip(ordered.Skip(1)).Any(pair => pair.First.End > pair.Second.Start))
                                 issues.Add(new("recognition_overlap", "Các vùng điền chồng lấn; hệ thống chưa thể điền an toàn.", part, index));
                             else foreach (var span in ordered.Reverse())
-                            {
-                                DocxPlaceholderProcessor.Replace(paragraph, span.Start, span.End - span.Start, "{{" + span.Key + "}}");
-                                var presentation = ContractPlaceholderAliases.Presentation(span.Key)!;
-                                recognized.Add(new(span.Key, presentation.Label, presentation.Group, part, index, span.Rule,
-                                    span.Start, span.End, span.RegionType, span.Format, span.Confidence, span.Role));
-                            }
+                                {
+                                    DocxPlaceholderProcessor.Replace(paragraph, span.Start, span.End - span.Start, "{{" + span.Key + "}}");
+                                    var presentation = ContractPlaceholderAliases.Presentation(span.Key)!;
+                                    recognized.Add(new(span.Key, presentation.Label, presentation.Group, part, index, span.Rule,
+                                        span.Start, span.End, span.RegionType, span.Format, span.Confidence, span.Role));
+                                }
                             continue;
                         }
                         var label = FindLabel(text, kind, context, roles);
@@ -483,24 +483,37 @@ internal sealed class DocxTemplateRecognitionEngine
     {
         ["Owner.FullName"] = ["Tên chủ nhà", "Họ tên chủ nhà", "Họ và tên chủ nhà", "Người cho thuê", "Bên cho thuê", "Đại diện bên cho thuê"],
         ["Owner.CitizenNumber"] = ["CCCD chủ nhà", "Số CCCD chủ nhà", "CCCD bên cho thuê", "Số CCCD bên cho thuê"],
-        ["Owner.DateOfBirth"] = ["Ngày sinh chủ nhà"], ["Owner.BirthYear"] = ["Năm sinh chủ nhà"],
-        ["Owner.IdentityIssueDate"] = ["Ngày cấp CCCD chủ nhà"], ["Owner.IdentityIssuePlace"] = ["Nơi cấp CCCD chủ nhà"],
-        ["Owner.Address"] = ["Địa chỉ thường trú chủ nhà"], ["Owner.Phone"] = ["Số điện thoại chủ nhà"],
+        ["Owner.DateOfBirth"] = ["Ngày sinh chủ nhà"],
+        ["Owner.BirthYear"] = ["Năm sinh chủ nhà"],
+        ["Owner.IdentityIssueDate"] = ["Ngày cấp CCCD chủ nhà"],
+        ["Owner.IdentityIssuePlace"] = ["Nơi cấp CCCD chủ nhà"],
+        ["Owner.Address"] = ["Địa chỉ thường trú chủ nhà"],
+        ["Owner.Phone"] = ["Số điện thoại chủ nhà"],
         ["Tenant.FullName"] = ["Tên người thuê", "Họ tên người thuê", "Họ và tên người thuê", "Khách thuê", "Người thuê phòng", "Bên thuê", "Đại diện bên thuê"],
         ["Tenant.CitizenNumber"] = ["CCCD người thuê", "Số CCCD người thuê", "CCCD bên thuê", "Số CCCD bên thuê"],
-        ["Tenant.DateOfBirth"] = ["Ngày sinh người thuê"], ["Tenant.BirthYear"] = ["Năm sinh người thuê"],
-        ["Tenant.IdentityIssueDate"] = ["Ngày cấp CCCD người thuê"], ["Tenant.IdentityIssuePlace"] = ["Nơi cấp CCCD người thuê"],
-        ["Tenant.Address"] = ["Địa chỉ thường trú người thuê"], ["Tenant.Phone"] = ["Số điện thoại người thuê"],
-        ["Contract.Id"] = ["Mã hợp đồng"], ["Document.Date"] = ["Ngày lập hợp đồng"],
-        ["Room.Number"] = ["Số phòng", "Phòng số", "Số hiệu phòng"], ["Location.Name"] = ["Tên cơ sở"],
-        ["Location.Address"] = ["Địa chỉ cơ sở", "Địa chỉ phòng thuê"], ["Room.Area"] = ["Diện tích phòng"],
-        ["Contract.StartDate"] = ["Ngày bắt đầu thuê", "Ngày bắt đầu hợp đồng"], ["Contract.EndDate"] = ["Ngày kết thúc thuê", "Ngày kết thúc hợp đồng"],
+        ["Tenant.DateOfBirth"] = ["Ngày sinh người thuê"],
+        ["Tenant.BirthYear"] = ["Năm sinh người thuê"],
+        ["Tenant.IdentityIssueDate"] = ["Ngày cấp CCCD người thuê"],
+        ["Tenant.IdentityIssuePlace"] = ["Nơi cấp CCCD người thuê"],
+        ["Tenant.Address"] = ["Địa chỉ thường trú người thuê"],
+        ["Tenant.Phone"] = ["Số điện thoại người thuê"],
+        ["Contract.Id"] = ["Mã hợp đồng"],
+        ["Document.Date"] = ["Ngày lập hợp đồng"],
+        ["Room.Number"] = ["Số phòng", "Phòng số", "Số hiệu phòng"],
+        ["Location.Name"] = ["Tên cơ sở"],
+        ["Location.Address"] = ["Địa chỉ cơ sở", "Địa chỉ phòng thuê"],
+        ["Room.Area"] = ["Diện tích phòng"],
+        ["Contract.StartDate"] = ["Ngày bắt đầu thuê", "Ngày bắt đầu hợp đồng"],
+        ["Contract.EndDate"] = ["Ngày kết thúc thuê", "Ngày kết thúc hợp đồng"],
         ["Contract.MonthlyRent"] = ["Giá thuê", "Tiền thuê", "Tiền phòng", "Đơn giá thuê", "Giá thuê hàng tháng", "Giá thuê tháng"],
         ["Contract.SecurityDeposit"] = ["Tiền đặt cọc thuê", "Tiền cọc thuê", "Tiền bảo đảm thuê"],
         ["Holding.DepositAmount"] = ["Tiền giữ chỗ", "Tiền đặt cọc giữ chỗ", "Tiền cọc giữ chỗ"],
-        ["Holding.ExpiresAt"] = ["Hạn giữ chỗ", "Ngày hết hạn giữ chỗ"], ["Contract.PaymentTerms"] = ["Điều kiện thanh toán"],
-        ["Utilities.ElectricityRate"] = ["Đơn giá điện"], ["Utilities.WaterRate"] = ["Đơn giá nước"],
-        ["Charges.Additional"] = ["Các khoản phí bổ sung"], ["Occupants.Names"] = ["Danh sách người cùng ở", "Người cùng ở"],
+        ["Holding.ExpiresAt"] = ["Hạn giữ chỗ", "Ngày hết hạn giữ chỗ"],
+        ["Contract.PaymentTerms"] = ["Điều kiện thanh toán"],
+        ["Utilities.ElectricityRate"] = ["Đơn giá điện"],
+        ["Utilities.WaterRate"] = ["Đơn giá nước"],
+        ["Charges.Additional"] = ["Các khoản phí bổ sung"],
+        ["Occupants.Names"] = ["Danh sách người cùng ở", "Người cùng ở"],
         ["Contract.Terms"] = ["Điều khoản hợp đồng", "Điều khoản bổ sung", "Nội quy đã thỏa thuận"],
         ["Document.DraftNotice"] = ["Nhãn bản nháp"],
         ["Signature.Owner"] = ["Chữ ký chủ nhà", "Chữ ký bên cho thuê", "Đại diện bên cho thuê ký", "Chủ nhà ký"],

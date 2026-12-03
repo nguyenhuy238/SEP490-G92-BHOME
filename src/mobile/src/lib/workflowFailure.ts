@@ -6,7 +6,10 @@ export function workflowFailure(workflow: 'identity' | 'main-draft', error: unkn
     console.warn('BHOME workflow request failed', {
       workflow,
       status: value?.status,
-      code: typeof value?.code === 'string' && /^[a-z0-9_]{1,100}$/i.test(value.code) ? value.code : undefined,
+      code:
+        typeof value?.code === 'string' && /^[a-z0-9_]{1,100}$/i.test(value.code)
+          ? value.code
+          : undefined,
       correlationId,
     });
 }

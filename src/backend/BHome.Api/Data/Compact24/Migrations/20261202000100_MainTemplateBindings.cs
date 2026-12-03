@@ -1,11 +1,11 @@
-﻿using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 namespace BHome.Infrastructure.Persistence.Compact24.Migrations;
-[DbContext(typeof(Compact24DbContext)),Migration("20261202000100_MainTemplateBindings")]
+[DbContext(typeof(Compact24DbContext)), Migration("20261202000100_MainTemplateBindings")]
 public sealed class MainTemplateBindingsMigration : Migration
 {
-    protected override void Up(MigrationBuilder builder)=>builder.Sql(Sql);
-    public const string Sql="""
+    protected override void Up(MigrationBuilder builder) => builder.Sql(Sql);
+    public const string Sql = """
         CREATE TABLE bhome_templates.main_bindings(
           contract_id uuid PRIMARY KEY REFERENCES public.contracts(id),
           owner_id uuid NOT NULL REFERENCES public.users(id),
@@ -23,5 +23,5 @@ public sealed class MainTemplateBindingsMigration : Migration
         CREATE TRIGGER guard_main_binding BEFORE UPDATE OR DELETE ON bhome_templates.main_bindings
         FOR EACH ROW EXECUTE FUNCTION bhome_templates.guard_main_binding();
         """;
-    protected override void Down(MigrationBuilder builder)=>throw new NotSupportedException("Retain historical Main template bindings.");
+    protected override void Down(MigrationBuilder builder) => throw new NotSupportedException("Retain historical Main template bindings.");
 }

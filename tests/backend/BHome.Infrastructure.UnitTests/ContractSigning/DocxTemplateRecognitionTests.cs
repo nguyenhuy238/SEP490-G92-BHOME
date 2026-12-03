@@ -15,11 +15,11 @@ public sealed class DocxTemplateRecognitionTests
     public void UploadNormalizesOrdinaryWordAndPreservesValidTemplateBytes(ContractKind kind, string shape)
     {
         var source = BuildSample(kind, shape);
-        var prepared = BHome.Application.Contracts.ContractTemplateManagementService.PrepareUpload(source, kind);
+        var prepared = BHome.Infrastructure.Contracts.ContractTemplateManagementService.PrepareUpload(source, kind);
         Assert.Empty(prepared.Issues);
         Assert.True(new DocxTemplateValidator().Validate(prepared.Bytes, kind).IsValid);
         Assert.Contains("{{Contract.MonthlyRent}}", ReadText(prepared.Bytes));
-        var repeated = BHome.Application.Contracts.ContractTemplateManagementService.PrepareUpload(prepared.Bytes, kind);
+        var repeated = BHome.Infrastructure.Contracts.ContractTemplateManagementService.PrepareUpload(prepared.Bytes, kind);
         Assert.Empty(repeated.Issues);
         Assert.Equal(prepared.Bytes, repeated.Bytes);
     }
@@ -31,7 +31,7 @@ public sealed class DocxTemplateRecognitionTests
     public void UploadKeepsUnresolvedOrUnsafeSourceUnchanged(string shape)
     {
         var source = BuildSample(ContractKind.Main, shape);
-        var prepared = BHome.Application.Contracts.ContractTemplateManagementService.PrepareUpload(source, ContractKind.Main);
+        var prepared = BHome.Infrastructure.Contracts.ContractTemplateManagementService.PrepareUpload(source, ContractKind.Main);
         Assert.NotEmpty(prepared.Issues);
         Assert.Equal(source, prepared.Bytes);
         Assert.DoesNotContain(prepared.Issues, x => x.Code == "placeholder_required");
@@ -232,20 +232,20 @@ public sealed class DocxTemplateRecognitionTests
             }
             Add("[Content_Types].xml", "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>");
             Add("_rels/.rels", $"<Relationships xmlns=\"{Rel}\"><Relationship Id=\"r1\" Type=\"{R}/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
-        var section = new XElement(W + "sectPr");
-        if (shape == "header-footer")
-        {
-            section.Add(new XElement(W + "headerReference", new XAttribute(W + "type", "default"), new XAttribute(R + "id", "header")));
-            section.Add(new XElement(W + "footerReference", new XAttribute(W + "type", "default"), new XAttribute(R + "id", "footer")));
-        }
-        body.Add(section);
-        Add("word/document.xml", new XElement(W + "document", body).ToString(SaveOptions.DisableFormatting));
-        if (shape == "header-footer")
-        {
-            Add("word/_rels/document.xml.rels", $"<Relationships xmlns=\"{Rel}\"><Relationship Id=\"header\" Type=\"{R}/header\" Target=\"header1.xml\"/><Relationship Id=\"footer\" Type=\"{R}/footer\" Target=\"footer1.xml\"/></Relationships>");
-            Add("word/header1.xml", new XElement(W + "hdr", P("Số điện thoại chủ nhà: ______")).ToString(SaveOptions.DisableFormatting));
-            Add("word/footer1.xml", new XElement(W + "ftr", P("Trang dành cho các bên ký hợp đồng.")).ToString(SaveOptions.DisableFormatting));
-        }
+            var section = new XElement(W + "sectPr");
+            if (shape == "header-footer")
+            {
+                section.Add(new XElement(W + "headerReference", new XAttribute(W + "type", "default"), new XAttribute(R + "id", "header")));
+                section.Add(new XElement(W + "footerReference", new XAttribute(W + "type", "default"), new XAttribute(R + "id", "footer")));
+            }
+            body.Add(section);
+            Add("word/document.xml", new XElement(W + "document", body).ToString(SaveOptions.DisableFormatting));
+            if (shape == "header-footer")
+            {
+                Add("word/_rels/document.xml.rels", $"<Relationships xmlns=\"{Rel}\"><Relationship Id=\"header\" Type=\"{R}/header\" Target=\"header1.xml\"/><Relationship Id=\"footer\" Type=\"{R}/footer\" Target=\"footer1.xml\"/></Relationships>");
+                Add("word/header1.xml", new XElement(W + "hdr", P("Số điện thoại chủ nhà: ______")).ToString(SaveOptions.DisableFormatting));
+                Add("word/footer1.xml", new XElement(W + "ftr", P("Trang dành cho các bên ký hợp đồng.")).ToString(SaveOptions.DisableFormatting));
+            }
         }
         return output.ToArray();
     }

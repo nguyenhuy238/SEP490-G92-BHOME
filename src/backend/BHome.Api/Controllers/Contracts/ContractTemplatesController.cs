@@ -1,5 +1,6 @@
 using BHome.Application.Contracts;
 using BHome.Domain.IdentityAccess;
+using BHome.Infrastructure.Contracts;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -10,7 +11,8 @@ namespace BHome.Api.Controllers;
 public sealed class ContractTemplatesController(ContractTemplateManagementService service, IConfiguration configuration) : ControllerBase
 {
     [HttpGet("runtime-status")]
-    public IActionResult RuntimeStatus() => Ok(new {
+    public IActionResult RuntimeStatus() => Ok(new
+    {
         MainEnabled = configuration.GetValue<bool>("MainDraft:DynamicTemplates:Enabled") && configuration.GetValue<bool>("MainDraft:DynamicTemplates:OwnerLegalContentApproved"),
         HoldingEnabled = configuration.GetValue<bool>("HoldingDraft:DynamicTemplates:Enabled") && configuration.GetValue<bool>("HoldingDraft:DynamicTemplates:OwnerLegalContentApproved")
     });
@@ -21,7 +23,7 @@ public sealed class ContractTemplatesController(ContractTemplateManagementServic
     [Consumes("multipart/form-data")]
     [RequestFormLimits(MultipartBodyLengthLimit = 6 * 1024 * 1024)]
     public async Task<ManagedContractTemplateView> Create([FromRoute] string type, [FromForm] string name,
-        [FromForm] IFormFile file, CancellationToken token)
+        IFormFile file, CancellationToken token)
     {
         if (file is null) throw ContractException.Invalid("docx_file_required");
         await using var stream = file.OpenReadStream();
@@ -37,7 +39,7 @@ public sealed class ContractTemplatesController(ContractTemplateManagementServic
     [HttpPost("{templateId:guid}/versions")]
     [Consumes("multipart/form-data")]
     [RequestFormLimits(MultipartBodyLengthLimit = 6 * 1024 * 1024)]
-    public async Task<ContractTemplateVersionView> AddVersion(Guid templateId, [FromForm] IFormFile file, CancellationToken token)
+    public async Task<ContractTemplateVersionView> AddVersion(Guid templateId, IFormFile file, CancellationToken token)
     {
         if (file is null) throw ContractException.Invalid("docx_file_required");
         await using var stream = file.OpenReadStream();

@@ -95,23 +95,23 @@ internal static class ContractPlaceholderCatalog
                 _ => throw new ArgumentException("Ngày không phù hợp tiền tố năm cố định.", field.Key)
             };
         return field.Type switch
-    {
-        PlaceholderType.Date when value is DateOnly date && date != default && field.Key != "Holding.ExpiresAt" => date.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
-        PlaceholderType.Date when value is DateTimeOffset date && field.Key == "Holding.ExpiresAt" => date.ToOffset(TimeSpan.FromHours(7)).ToString("HH:mm dd/MM/yyyy", CultureInfo.InvariantCulture),
-        PlaceholderType.Currency when value is decimal amount => amount.ToString("#,0.####", CultureInfo.GetCultureInfo("vi-VN")),
-        PlaceholderType.List when value is IReadOnlyList<string> list && list.All(x => x is not null) => string.Join('\n', list),
-        PlaceholderType.Text when field.Key == "Utilities.WaterUnit" && value is string unit => unit switch
         {
-            "person" => "người/tháng",
-            "room" => "phòng/tháng",
-            "metered" => "đồng hồ/chỉ số (m³)",
-            "fixed" => "mức cố định",
-            _ => throw new ArgumentException("Đơn vị nước chưa được hỗ trợ.", field.Key)
-        },
-        PlaceholderType.Text when value is string text => text,
-        PlaceholderType.Text when value is Guid id => id.ToString("D"),
-        PlaceholderType.Multiline when value is string text => text,
-        _ => throw new ArgumentException("Kiểu dữ liệu không phù hợp placeholder.", field.Key)
+            PlaceholderType.Date when value is DateOnly date && date != default && field.Key != "Holding.ExpiresAt" => date.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
+            PlaceholderType.Date when value is DateTimeOffset date && field.Key == "Holding.ExpiresAt" => date.ToOffset(TimeSpan.FromHours(7)).ToString("HH:mm dd/MM/yyyy", CultureInfo.InvariantCulture),
+            PlaceholderType.Currency when value is decimal amount => amount.ToString("#,0.####", CultureInfo.GetCultureInfo("vi-VN")),
+            PlaceholderType.List when value is IReadOnlyList<string> list && list.All(x => x is not null) => string.Join('\n', list),
+            PlaceholderType.Text when field.Key == "Utilities.WaterUnit" && value is string unit => unit switch
+            {
+                "person" => "người/tháng",
+                "room" => "phòng/tháng",
+                "metered" => "đồng hồ/chỉ số (m³)",
+                "fixed" => "mức cố định",
+                _ => throw new ArgumentException("Đơn vị nước chưa được hỗ trợ.", field.Key)
+            },
+            PlaceholderType.Text when value is string text => text,
+            PlaceholderType.Text when value is Guid id => id.ToString("D"),
+            PlaceholderType.Multiline when value is string text => text,
+            _ => throw new ArgumentException("Kiểu dữ liệu không phù hợp placeholder.", field.Key)
         };
     }
 }

@@ -10,7 +10,10 @@ namespace BHome.IntegrationTests.Contracts;
 public sealed class ContextualRecognitionPdfTests
 {
     [DynamicContractTemplatePdfTests.ConverterTheory]
-    [InlineData(0)] [InlineData(3)] [InlineData(5)] [InlineData(13)]
+    [InlineData(0)]
+    [InlineData(3)]
+    [InlineData(5)]
+    [InlineData(13)]
     public async Task OrdinaryWordProducesPreviewWithSafeRoleCorrectSignatureSlots(int variant)
     {
         var source = RecognitionCorpus.Fixture(variant);

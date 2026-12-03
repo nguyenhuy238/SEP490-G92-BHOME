@@ -6,7 +6,6 @@ using BHome.Application.IdentityAccess;
 using BHome.Application.Storage;
 using BHome.Domain.IdentityAccess;
 using BHome.Domain.TenantContracts;
-using BHome.Infrastructure.Contracts;
 using BHome.Infrastructure.Contracts.TemplateEngine;
 using BHome.Infrastructure.IdentityAccess;
 using BHome.Infrastructure.Persistence.Compact24;
@@ -15,7 +14,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 
-namespace BHome.Application.Contracts;
+namespace BHome.Infrastructure.Contracts;
 
 // Isolated management workflow. Deliberately not used by either production renderer in Phase 3.
 public sealed class ContractTemplateManagementService(Compact24DbContext db, IObjectStorage storage,
@@ -419,6 +418,7 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
 
     private async Task<byte[]> ReadDefaultAsync(string type, CancellationToken token)
     {
+        _ = Kind(type);
         await using var stream = typeof(DocxTemplateValidator).Assembly.GetManifestResourceStream(DefaultResource(type))
             ?? throw new ContractException(503, "contract_template_default_unavailable");
         using var output = new MemoryStream(); await stream.CopyToAsync(output, token); return output.ToArray();
@@ -441,13 +441,20 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
                 PlaceholderType.Multiline => key == "Contract.Terms" ? "ĐIỀU KHOẢN MINH HỌA — KHÔNG ÁP DỤNG THỰC TẾ" : "Dữ liệu minh họa",
                 _ => key switch
                 {
-                    "Contract.Id" => "PREVIEW-SYNTHETIC-0001", "Owner.FullName" => "Nguyễn Chủ Nhà (MINH HỌA)",
-                    "Tenant.FullName" => "Trần Người Thuê (MINH HỌA)", "Owner.CitizenNumber" or "Tenant.CitizenNumber" => "000000000000",
-                    "Owner.IdentityIssuePlace" => "Cơ quan minh họa", "Owner.Address" or "Tenant.Address" => "Địa chỉ minh họa, không có thật",
-                    "Location.Name" => "Cơ sở minh họa", "Location.Address" => "Địa chỉ cơ sở minh họa",
-                    "Document.SigningPlace" => "Địa chỉ cơ sở minh họa", "Utilities.WaterUnit" => "metered",
-                    "Room.Number" => "P-000", "Owner.Phone" or "Tenant.Phone" => "0000000000",
-                    "Tenant.IdentityIssuePlace" => "Cơ quan minh họa", "Room.Area" => "20",
+                    "Contract.Id" => "PREVIEW-SYNTHETIC-0001",
+                    "Owner.FullName" => "Nguyễn Chủ Nhà (MINH HỌA)",
+                    "Tenant.FullName" => "Trần Người Thuê (MINH HỌA)",
+                    "Owner.CitizenNumber" or "Tenant.CitizenNumber" => "000000000000",
+                    "Owner.IdentityIssuePlace" => "Cơ quan minh họa",
+                    "Owner.Address" or "Tenant.Address" => "Địa chỉ minh họa, không có thật",
+                    "Location.Name" => "Cơ sở minh họa",
+                    "Location.Address" => "Địa chỉ cơ sở minh họa",
+                    "Document.SigningPlace" => "Địa chỉ cơ sở minh họa",
+                    "Utilities.WaterUnit" => "metered",
+                    "Room.Number" => "P-000",
+                    "Owner.Phone" or "Tenant.Phone" => "0000000000",
+                    "Tenant.IdentityIssuePlace" => "Cơ quan minh họa",
+                    "Room.Area" => "20",
                     "Document.DraftNotice" => "BẢN XEM TRƯỚC — DỮ LIỆU GIẢ LẬP",
                     _ => "Nội dung minh họa"
                 }

@@ -35,7 +35,7 @@ internal sealed class MainDraftRenderer(IConfiguration configuration, TimeProvid
     public async Task<byte[]> DocxAsync(MainDraftRenderData data, CancellationToken t)
     {
         t.ThrowIfCancellationRequested();
-        if(dynamicTemplates is not null && await dynamicTemplates.ProcessAsync(data,t) is { } processed) return processed.Bytes;
+        if (dynamicTemplates is not null && await dynamicTemplates.ProcessAsync(data, t) is { } processed) return processed.Bytes;
         var owner = data.Settings.Owner; var tenant = data.Tenant;
         if (tenant.DateOfIssue is null || string.IsNullOrWhiteSpace(tenant.ResidentialAddress)) throw ContractException.Conflict("tenant_issue_date_and_address_required");
         using var source = typeof(MainDraftRenderer).Assembly.GetManifestResourceStream("BHome.Contracts.main-tenancy-original.docx") ?? throw new ContractException(503, "contract_template_not_found");
@@ -114,20 +114,22 @@ internal sealed class MainDraftRenderer(IConfiguration configuration, TimeProvid
         return output.ToArray();
     }
     public async Task<byte[]> PdfAsync(byte[] docx, CancellationToken t)
-        {
-        using var zip=new ZipArchive(new MemoryStream(docx));
-        using var reader=new StreamReader(zip.GetEntry("word/document.xml")!.Open());
-        if((await reader.ReadToEndAsync(t)).Contains(TemplateEngine.DocxPlaceholderProcessor.OwnerMarker,StringComparison.Ordinal))
-            try {
-                var source=await TemplateEngine.ContractTemplatePdfProof.RenderAsync(configuration,new(docx,[]),t);
-                using var output=new MemoryStream();
-                using(var pdf=new iText.Kernel.Pdf.PdfDocument(new iText.Kernel.Pdf.PdfReader(new MemoryStream(source)),new iText.Kernel.Pdf.PdfWriter(output))) {
-                    pdf.GetDocumentInfo().SetMoreInfo(MainTemplateSignatureSlots.SourceTemplate,MainTemplateSignatureSlots.TemplateId);
-                    pdf.GetDocumentInfo().SetMoreInfo("BHomeRenderer","dynamic-main-v1");
+    {
+        using var zip = new ZipArchive(new MemoryStream(docx));
+        using var reader = new StreamReader(zip.GetEntry("word/document.xml")!.Open());
+        if ((await reader.ReadToEndAsync(t)).Contains(TemplateEngine.DocxPlaceholderProcessor.OwnerMarker, StringComparison.Ordinal))
+            try
+            {
+                var source = await TemplateEngine.ContractTemplatePdfProof.RenderAsync(configuration, new(docx, []), t);
+                using var output = new MemoryStream();
+                using (var pdf = new iText.Kernel.Pdf.PdfDocument(new iText.Kernel.Pdf.PdfReader(new MemoryStream(source)), new iText.Kernel.Pdf.PdfWriter(output)))
+                {
+                    pdf.GetDocumentInfo().SetMoreInfo(MainTemplateSignatureSlots.SourceTemplate, MainTemplateSignatureSlots.TemplateId);
+                    pdf.GetDocumentInfo().SetMoreInfo("BHomeRenderer", "dynamic-main-v1");
                 }
                 return output.ToArray();
             }
-            catch(TemplateEngine.TemplateEngineException error) { throw ContractException.Conflict("contract_template_"+error.Errors[0].Code); }
+            catch (TemplateEngine.TemplateEngineException error) { throw ContractException.Conflict("contract_template_" + error.Errors[0].Code); }
         return MainTemplateSignatureSlots.Add(await ConvertPdfAsync(configuration, docx, t));
     }
 

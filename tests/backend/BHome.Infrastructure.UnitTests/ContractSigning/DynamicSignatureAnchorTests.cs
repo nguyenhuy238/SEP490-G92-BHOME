@@ -18,7 +18,7 @@ public sealed class DynamicSignatureAnchorTests
             void Text(string value, float x, float y) => canvas.BeginText().SetFontAndSize(font, 10).MoveText(x, y).ShowText(value).EndText();
             Text(DocxPlaceholderProcessor.OwnerMarker, ownerX, ownerY);
             if (tenant) Text(DocxPlaceholderProcessor.TenantMarker, 60, 600);
-            if (content) Text("Contract clause",ownerX,ownerY-25);
+            if (content) Text("Contract clause", ownerX, ownerY - 25);
             if (duplicate) Text(DocxPlaceholderProcessor.OwnerMarker, 320, 400);
         }
         return stream.ToArray();
@@ -34,8 +34,8 @@ public sealed class DynamicSignatureAnchorTests
     [Fact]
     public void RejectsSigningRegionThatWouldCoverContractText()
     {
-        var error=Assert.Throws<TemplateEngineException>(()=>ContractTemplatePdfProof.ResolveSlots(Pdf(content:true)));
-        Assert.Contains(error.Errors,e=>e.Code=="signature_box_overlaps_content");
+        var error = Assert.Throws<TemplateEngineException>(() => ContractTemplatePdfProof.ResolveSlots(Pdf(content: true)));
+        Assert.Contains(error.Errors, e => e.Code == "signature_box_overlaps_content");
     }
     [Theory]
     [InlineData(320, 600, false, false, "signature_anchor_unresolved")]
