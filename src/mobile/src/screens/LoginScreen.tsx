@@ -10,6 +10,7 @@ import { Box, ui } from '../components/WorkspaceKit';
 import { useSession } from '../lib/SessionProvider';
 import { checkApiConnection, errorMessage } from '../lib/api';
 import { localHttpEnabled } from '../lib/localHttp';
+import { canUseMeterLab } from '../services/meterLab';
 import { colors as c } from '../theme/theme';
 import {
   loginIdentifierError,
@@ -178,6 +179,11 @@ export function LoginScreen() {
               Đăng nhập
             </Button>
           </Box>
+          {canUseMeterLab(typeof __DEV__ !== 'undefined' && __DEV__, baseUrl) && (
+            <Button mode="outlined" disabled={busy} onPress={() => router.push('/meter-ocr-test')}>
+              Thử OCR công tơ (local)
+            </Button>
+          )}
           <View style={styles.footer}>
             <Icon
               source={localHttp ? 'alert-outline' : 'shield-check-outline'}

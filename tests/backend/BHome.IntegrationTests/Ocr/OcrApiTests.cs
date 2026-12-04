@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text.Encodings.Web;
 using BHome.Application.IdentityAccess;
 using BHome.Application.Ocr;
@@ -9,10 +10,12 @@ using BHome.Domain.IdentityAccess;
 using BHome.Infrastructure.Ocr;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -23,6 +26,330 @@ namespace BHome.IntegrationTests.Ocr;
 // Test-only principal/resource/assignment adapters, never shipped or used as production auth evidence.
 public sealed class OcrApiTests
 {
+    private const string FramedQuery = "roiX=0.25&roiY=0.125&roiWidth=0.5&roiHeight=0.5";
+
+    [Fact]
+    public async Task FramedTaskUsesServerProfileAndPrecisionAndRecordsOriginalHash()
+    {
+        using var root = new ApiFactory();
+        var resources = new TestResources { DecimalPlaces = 2 };
+        var engine = new TestEngine();
+        using var factory = Configure(root, resources, new TestAssignments { Assigned = true }, engine: engine);
+        using var client = factory.CreateClient();
+        var bytes = Image();
+        using var request = Request($"meter-tasks/{resources.TaskId}?{FramedQuery}&kind=MechanicalElectricity&decimalPlaces=0", Roles.Staff, bytes);
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(OcrDocumentKind.DigitalWater, engine.LastKind);
+        Assert.Equal(new MeterOcrRegion(.25, .125, .5, .5), engine.LastRegion);
+        Assert.Equal(1, engine.FramedCalls);
+        Assert.Equal(0, engine.FullCalls);
+        var recorded = Assert.Single(resources.Recorded);
+        Assert.Equal(resources.TaskId, recorded.TaskId);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(bytes)), recorded.Proposal.SourceImageHash);
+        Assert.Equal("0000000000.00", recorded.Proposal.ProposedFields["reading"]);
+        Assert.True(recorded.Proposal.RequiresConfirmation);
+        Assert.All(engine.Captured.ToArray(), value => Assert.Equal(0, value));
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("sourceImageHash", body);
+        Assert.DoesNotContain(recorded.Proposal.SourceImageHash!, body);
+        Assert.DoesNotContain("diagnostic", body, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(recorded.Proposal.LabDiagnostic);
+    }
+
+    [Theory]
+    [InlineData(null, true, true, HttpStatusCode.Unauthorized)]
+    [InlineData(Roles.Owner, true, true, HttpStatusCode.Forbidden)]
+    [InlineData(Roles.Tenant, true, true, HttpStatusCode.Forbidden)]
+    [InlineData(Roles.Staff, false, true, HttpStatusCode.NotFound)]
+    [InlineData(Roles.Staff, true, false, HttpStatusCode.Conflict)]
+    public async Task FramedTaskAuthorizationPrecedesInferenceAndPersistence(string? role, bool assigned, bool open, HttpStatusCode status)
+    {
+        using var root = new ApiFactory();
+        var resources = new TestResources { DecimalPlaces = 2, Open = open };
+        var engine = new TestEngine();
+        using var factory = Configure(root, resources, new TestAssignments { Assigned = assigned }, engine: engine);
+        using var client = factory.CreateClient();
+        using var request = Request($"meter-tasks/{resources.TaskId}?{FramedQuery}", role, []);
+        using var response = await client.SendAsync(request);
+        Assert.Equal(status, response.StatusCode);
+        Assert.Equal(0, engine.FramedCalls);
+        Assert.Equal(0, engine.FullCalls);
+        Assert.Empty(resources.Recorded);
+    }
+
+    [Theory]
+    [InlineData("roiX=0.25")]
+    [InlineData("roiX=0.25&roiX=0.25&roiY=0.125&roiWidth=0.5&roiHeight=0.5")]
+    [InlineData("roiX=NaN&roiY=0&roiWidth=0.5&roiHeight=0.5")]
+    [InlineData("roiX=0&roiY=0&roiWidth=Infinity&roiHeight=0.5")]
+    [InlineData("roiX=-0.1&roiY=0&roiWidth=0.5&roiHeight=0.5")]
+    [InlineData("roiX=0.8&roiY=0&roiWidth=0.5&roiHeight=0.5")]
+    [InlineData("roiX=0&roiY=0&roiWidth=0.01&roiHeight=0.5")]
+    [InlineData("roiX=0,25&roiY=0&roiWidth=0.5&roiHeight=0.5")]
+    public async Task MalformedFramedQueryRejectedOnTaskAndLab(string query)
+    {
+        using var root = new ApiFactory();
+        var resources = new TestResources { DecimalPlaces = 2 };
+        var engine = new TestEngine();
+        using var factory = Configure(root, resources, new TestAssignments { Assigned = true }, "Development", true, engine, labEnabled: true);
+        using var client = factory.CreateClient();
+        foreach (var (route, role) in new[] { ($"meter-tasks/{resources.TaskId}?{query}", Roles.Staff), ($"meter-lab/digital-water?{query}", (string?)null) })
+        {
+            using var request = Request(route, role, Image());
+            using var response = await client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Contains("invalid_meter_roi", await response.Content.ReadAsStringAsync());
+        }
+        Assert.Equal(0, resources.Lookups);
+        Assert.Empty(resources.Recorded);
+        Assert.Equal(0, engine.FramedCalls);
+        Assert.Equal(0, engine.FullCalls);
+    }
+
+    [Theory]
+    [InlineData("Production", true, true, true, false)]
+    [InlineData("Staging", true, true, true, false)]
+    [InlineData("Testing", true, true, true, false)]
+    [InlineData("Development", false, true, true, false)]
+    [InlineData("Development", true, false, true, false)]
+    [InlineData("Development", true, true, false, false)]
+    [InlineData("Development", true, true, true, true)]
+    public async Task AnonymousMeterLabRequiresAllFourSwitches(string environment, bool mobileEnabled, bool ocrEnabled, bool labEnabled, bool available)
+    {
+        using var root = new ApiFactory();
+        var resources = new TestResources();
+        var engine = new TestEngine();
+        using var factory = Configure(root, resources, new TestAssignments(), environment, mobileEnabled, engine,
+            meterRecognitionEnabled: false, labEnabled: labEnabled, ocrEnabled: ocrEnabled);
+        using var client = factory.CreateClient();
+        using var get = await client.GetAsync("/api/v1/ocr/meter-lab");
+        Assert.Equal(available ? HttpStatusCode.OK : HttpStatusCode.NotFound, get.StatusCode);
+        Assert.Contains("no-store", get.Headers.CacheControl!.ToString());
+        if (available) Assert.True((await get.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("available").GetBoolean());
+        using var post = Request($"meter-lab/digital-water?decimalPlaces=0&{FramedQuery}", null, Image());
+        using var response = await client.SendAsync(post);
+        Assert.Equal(available ? HttpStatusCode.OK : HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Contains("no-store", response.Headers.CacheControl!.ToString());
+        Assert.Equal(available ? 1 : 0, engine.LabRegionCalls);
+        Assert.Equal(0, engine.FullCalls);
+        Assert.Equal(0, engine.FramedCalls);
+        Assert.Equal(0, resources.Lookups);
+        Assert.Empty(resources.Recorded);
+    }
+
+    [Theory]
+    [InlineData("digital-electricity", OcrDocumentKind.DigitalElectricity)]
+    [InlineData("mechanical-water", OcrDocumentKind.MechanicalWater)]
+    [InlineData("digital-water", OcrDocumentKind.DigitalWater)]
+    public async Task MeterLabUsesExplicitProfilePrecisionAndFrameWithoutTaskPersistence(string profile, OcrDocumentKind kind)
+    {
+        using var root = new ApiFactory();
+        var resources = new TestResources();
+        var engine = new TestEngine();
+        using var factory = Configure(root, resources, new TestAssignments(), "Development", true, engine, labEnabled: true);
+        using var client = factory.CreateClient();
+        using var request = Request($"meter-lab/{profile}?decimalPlaces=2&{FramedQuery}", null, Image());
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        var raw = json.GetProperty("rawProposal");
+        var safe = json.GetProperty("proposal");
+        Assert.Equal("000000000000", raw.GetProperty("proposedFields").GetProperty("reading").GetString());
+        Assert.Equal("0000000000.00", safe.GetProperty("proposedFields").GetProperty("reading").GetString());
+        Assert.True(safe.GetProperty("requiresConfirmation").GetBoolean());
+        Assert.True(raw.GetProperty("requiresConfirmation").GetBoolean());
+        Assert.True(json.GetProperty("elapsedMilliseconds").GetInt64() >= 0);
+        Assert.Equal(kind, engine.LastKind);
+        Assert.Equal(new MeterOcrRegion(.25, .125, .5, .5), engine.LastRegion);
+        Assert.Equal(1, engine.LabRegionCalls);
+        Assert.Equal(0, engine.FramedCalls);
+        Assert.Equal(0, engine.FullCalls);
+        Assert.Equal(0, resources.Lookups);
+        Assert.Empty(resources.Recorded);
+        Assert.DoesNotContain("sourceImageHash", json.GetRawText());
+        var diagnostic = json.GetProperty("diagnostic");
+        Assert.Equal("reading_extracted", diagnostic.GetProperty("stage").GetString());
+        var line = Assert.Single(diagnostic.GetProperty("lines").EnumerateArray());
+        Assert.StartsWith("000000000000", line.GetProperty("text").GetString());
+        Assert.Equal(.9f, line.GetProperty("confidence").GetSingle());
+        Assert.False(line.TryGetProperty("bounds", out _));
+        Assert.False(raw.TryGetProperty("labDiagnostic", out _));
+    }
+
+    [Theory]
+    [InlineData("012345", "01234.5")]
+    [InlineData("000001", "00000.1")]
+    [InlineData("01234.5", "01234.5")]
+    [InlineData("01234", null)]
+    [InlineData("0123456", null)]
+    [InlineData("0123.45", null)]
+    public async Task MechanicalElectricityLabRequiresExactlySixWheels(string observed, string? expected)
+    {
+        using var root = new ApiFactory();
+        var resources = new TestResources();
+        var engine = new TestEngine { LabSelected = observed + " kWh" };
+        using var factory = Configure(root, resources, new TestAssignments(), "Development", true, engine, labEnabled: true);
+        using var client = factory.CreateClient();
+        using var request = Request($"meter-lab/mechanical-electricity?{FramedQuery}", null, Image());
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        var raw = json.GetProperty("rawProposal").GetProperty("proposedFields");
+        var safe = json.GetProperty("proposal").GetProperty("proposedFields");
+        Assert.Equal(expected, raw.TryGetProperty("reading", out var extracted) ? extracted.GetString() : null);
+        Assert.Equal(expected, safe.TryGetProperty("reading", out var proposed) ? proposed.GetString() : null);
+        var diagnostic = json.GetProperty("diagnostic");
+        Assert.Equal(observed + " kWh", Assert.Single(diagnostic.GetProperty("lines").EnumerateArray()).GetProperty("text").GetString());
+        Assert.Equal(expected is null ? "reading_not_extracted" : "reading_extracted", diagnostic.GetProperty("stage").GetString());
+        if (expected is null) Assert.Contains("lab_electricity_six_digits_required", diagnostic.GetProperty("warnings").EnumerateArray().Select(w => w.GetString()));
+        Assert.Equal(0, resources.Lookups);
+        Assert.Empty(resources.Recorded);
+    }
+
+    [Fact]
+    public async Task MeterLabReportsRawCandidateButSuppressesUnsafeSuggestion()
+    {
+        using var root = new ApiFactory();
+        var resources = new TestResources();
+        var engine = new TestEngine { Warnings = ["recognizer_conflict"] };
+        using var factory = Configure(root, resources, new TestAssignments(), "Development", true, engine, labEnabled: true);
+        using var client = factory.CreateClient();
+        using var request = Request($"meter-lab/digital-electricity?decimalPlaces=0&{FramedQuery}", null, Image());
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.Equal("000000000000", json.GetProperty("rawProposal").GetProperty("proposedFields").GetProperty("reading").GetString());
+        var safe = json.GetProperty("proposal");
+        Assert.False(safe.GetProperty("proposedFields").TryGetProperty("reading", out _));
+        Assert.True(safe.GetProperty("isFallback").GetBoolean());
+        Assert.True(safe.GetProperty("requiresConfirmation").GetBoolean());
+        Assert.Contains("meter_proposal_requires_manual_entry", safe.GetProperty("warnings").EnumerateArray().Select(w => w.GetString()));
+        Assert.Equal("needs_confirmation", json.GetProperty("diagnostic").GetProperty("stage").GetString());
+        Assert.Contains("recognizer_conflict", json.GetProperty("diagnostic").GetProperty("warnings").EnumerateArray().Select(w => w.GetString()));
+        Assert.Empty(resources.Recorded);
+        Assert.Equal(0, resources.Lookups);
+    }
+
+    [Theory]
+    [InlineData(false, "reading_not_extracted")]
+    [InlineData(true, "no_text")]
+    public async Task MeterLabExposesActualObservationsWhenParserCannotExtractReading(bool empty, string stage)
+    {
+        using var root = new ApiFactory();
+        var resources = new TestResources();
+        var engine = new TestEngine { LabLines = empty ? [] : [new("00000?", .62f), new("1/10", .85f)] };
+        using var factory = Configure(root, resources, new TestAssignments(), "Development", true, engine, labEnabled: true);
+        using var client = factory.CreateClient();
+        using var request = Request($"meter-lab/mechanical-electricity?{FramedQuery}", null, Image());
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.False(json.GetProperty("rawProposal").GetProperty("proposedFields").TryGetProperty("reading", out _));
+        var diagnostic = json.GetProperty("diagnostic");
+        Assert.Equal(stage, diagnostic.GetProperty("stage").GetString());
+        Assert.Equal(empty ? [] : new[] { "00000?", "1/10" }, diagnostic.GetProperty("lines").EnumerateArray().Select(l => l.GetProperty("text").GetString()).ToArray());
+        Assert.Empty(resources.Recorded);
+        Assert.Equal(0, resources.Lookups);
+    }
+
+    [Theory]
+    [InlineData("identity-front", "unsupported_profile")]
+    [InlineData("unknown", "unsupported_profile")]
+    [InlineData("digital-water?decimalPlaces=5", "invalid_meter_precision")]
+    [InlineData("mechanical-electricity?decimalPlaces=2", "invalid_meter_precision")]
+    [InlineData("digital-water?decimalPlaces=-1", "invalid_meter_precision")]
+    [InlineData("digital-water?decimalPlaces=1&decimalPlaces=1", "invalid_meter_precision")]
+    [InlineData("digital-water?decimalPlaces=01", "invalid_meter_precision")]
+    [InlineData("digital-water?decimalPlaces=2", "meter_roi_required")]
+    public async Task MeterLabRejectsInvalidProfileAndPrecisionBeforeInference(string route, string code)
+    {
+        using var root = new ApiFactory();
+        var resources = new TestResources();
+        var engine = new TestEngine();
+        using var factory = Configure(root, resources, new TestAssignments(), "Development", true, engine, labEnabled: true);
+        using var client = factory.CreateClient();
+        using var request = Request("meter-lab/" + route, null, Image());
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains(code, await response.Content.ReadAsStringAsync());
+        Assert.Equal(0, engine.FullCalls);
+        Assert.Equal(0, engine.FramedCalls);
+        Assert.Equal(0, engine.LabRegionCalls);
+        Assert.Equal(0, resources.Lookups);
+        Assert.Empty(resources.Recorded);
+    }
+
+    [Fact]
+    public async Task MeterLabLimitsPostsPerIpWithoutConsumingAvailabilityRequests()
+    {
+        using var root = new ApiFactory();
+        var resources = new TestResources();
+        var engine = new TestEngine();
+        using var factory = Configure(root, resources, new TestAssignments(), "Development", true, engine, labEnabled: true);
+        var bytes = Image();
+        async Task<HttpContext> Send(string ip, string method) => await factory.Server.SendAsync(context =>
+        {
+            context.Connection.RemoteIpAddress = IPAddress.Parse(ip);
+            context.Request.Host = new HostString("localhost");
+            context.Request.Method = method;
+            context.Request.Path = method == "POST" ? "/api/v1/ocr/meter-lab/digital-water" : "/api/v1/ocr/meter-lab";
+            if (method == "POST")
+            {
+                context.Request.QueryString = new QueryString($"?decimalPlaces=0&{FramedQuery}");
+                context.Request.ContentType = "image/png";
+                context.Request.ContentLength = bytes.Length;
+                context.Request.Body = new MemoryStream(bytes);
+            }
+        });
+        for (var i = 0; i < 12; i++)
+        {
+            Assert.Equal(200, (await Send("192.0.2.1", "GET")).Response.StatusCode);
+            Assert.Equal(200, (await Send("192.0.2.1", "POST")).Response.StatusCode);
+        }
+        var limited = await Send("192.0.2.1", "POST");
+        Assert.Equal(429, limited.Response.StatusCode);
+        Assert.True(limited.Response.Headers.ContainsKey("Retry-After"));
+        Assert.Equal(200, (await Send("192.0.2.1", "GET")).Response.StatusCode);
+        Assert.Equal(200, (await Send("192.0.2.2", "POST")).Response.StatusCode);
+        Assert.Equal(13, engine.LabRegionCalls);
+        Assert.Equal(0, engine.FullCalls);
+        Assert.Equal(0, engine.FramedCalls);
+        Assert.Equal(0, resources.Lookups);
+        Assert.Empty(resources.Recorded);
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public async Task MeterAvailabilityRequiresBothSwitchesAndStaffAuthorization(bool enabled, bool meterEnabled, bool expected)
+    {
+        using var root = new ApiFactory();
+        using var configured = Configure(root, new TestResources(), new TestAssignments());
+        using var factory = configured.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, config) =>
+            config.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Ocr:Enabled"] = enabled.ToString(),
+                ["Ocr:MeterRecognitionEnabled"] = meterEnabled.ToString()
+            })));
+        using var client = factory.CreateClient();
+        foreach (var role in new string?[] { null, Roles.Tenant, Roles.Owner, Roles.Staff })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/ocr/meter-availability");
+            if (role is not null) request.Headers.Add("X-Test-Role", role);
+            using var response = await client.SendAsync(request);
+            Assert.Equal(role is null ? HttpStatusCode.Unauthorized : role == Roles.Staff ? HttpStatusCode.OK : HttpStatusCode.Forbidden, response.StatusCode);
+            if (role == Roles.Staff)
+            {
+                using var json = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                Assert.Equal(expected, json.RootElement.GetProperty("available").GetBoolean());
+                Assert.Contains("no-store", response.Headers.CacheControl!.ToString());
+            }
+        }
+    }
+
     [LocalMeterModelsFact]
     public async Task RealModelsReadWaterThroughDiagnosticHttpAndResolveElectricLabelWithoutPersistence()
     {
@@ -380,15 +707,19 @@ public sealed class OcrApiTests
 
     private static Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> Configure(ApiFactory root, TestResources resources, TestAssignments assignments,
         string environment = "Testing", bool diagnosticEnabled = false, IOcrEngine? engine = null,
-        bool meterRecognitionEnabled = true)
+        bool meterRecognitionEnabled = true, bool labEnabled = false, bool ocrEnabled = true)
         => root.WithWebHostBuilder(builder => builder.UseTestEnvironment(environment)
         .ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["MobileDevelopment:Enabled"] = diagnosticEnabled.ToString(),
-            ["Ocr:MeterRecognitionEnabled"] = meterRecognitionEnabled.ToString()
+            ["Ocr:MeterRecognitionEnabled"] = meterRecognitionEnabled.ToString(),
+            ["Ocr:EnableAnonymousMeterLab"] = labEnabled.ToString(),
+            ["Ocr:Enabled"] = ocrEnabled.ToString()
         }))
         .ConfigureTestServices(services =>
         {
+            // In-memory HTTP/inference tests must not run database/storage jobs.
+            services.RemoveAll<IHostedService>();
             AddTestAuthentication(services);
             services.AddSingleton<IOcrWorkflowResources>(resources);
             services.AddSingleton<IStaffLocationAccess>(assignments);
@@ -427,11 +758,14 @@ public sealed class OcrApiTests
         public bool Open { get; set; } = true;
         public int? DecimalPlaces { get; set; }
         public int Lookups { get; private set; }
+        public List<(Guid TaskId, OcrProposal Proposal)> Recorded { get; } = [];
         private readonly Guid locationId = Guid.NewGuid();
         public Task<OcrWorkflowResource?> FindIdentityAsync(Guid id, CancellationToken token)
         { Lookups++; return Task.FromResult(id == ResidentId ? new OcrWorkflowResource(new(locationId, null), Open, OcrDocumentKind.IdentityFront) : null); }
         public Task<OcrWorkflowResource?> FindMeterTaskAsync(Guid id, CancellationToken token)
         { Lookups++; return Task.FromResult(id == TaskId ? new OcrWorkflowResource(new(locationId, null), Open, OcrDocumentKind.DigitalWater, DecimalPlaces) : null); }
+        public Task RecordMeterProposalAsync(Guid taskId, OcrProposal proposal, CancellationToken token)
+        { Recorded.Add((taskId, proposal)); return Task.CompletedTask; }
     }
 
     private sealed class TestAssignments : IStaffLocationAccess
@@ -451,10 +785,40 @@ public sealed class OcrApiTests
                 new("Họ và tên: NGƯỜI KIỂM THỬ", .99f), new("Ngày sinh: 01/02/2000", .99f)], "synthetic-test", [])));
         }
         public OcrDocumentKind? LastKind { get; private set; }
+        public MeterOcrRegion? LastRegion { get; private set; }
+        public int FullCalls { get; private set; }
+        public int FramedCalls { get; private set; }
+        public int LabRegionCalls { get; private set; }
+        public IReadOnlyList<string> Warnings { get; init; } = [];
+        public IReadOnlyList<OcrLine>? LabLines { get; init; }
+        public string? LabSelected { get; init; }
         public Task<OcrText> RecognizeAsync(ReadOnlyMemory<byte> image, OcrDocumentKind kind, CancellationToken token)
+        { FullCalls++; return Recognize(image, kind); }
+        public Task<OcrText> RecognizeFramedMeterAsync(ReadOnlyMemory<byte> image, OcrDocumentKind kind, MeterOcrRegion region, CancellationToken token)
+        { FramedCalls++; LastRegion = region; return Recognize(image, kind); }
+        public Task<OcrText> RecognizeMeterLabRegionAsync(ReadOnlyMemory<byte> image, OcrDocumentKind kind, MeterOcrRegion region, CancellationToken token)
+        {
+            LabRegionCalls++; LastRegion = region;
+            if (LabSelected is not null)
+            {
+                LastKind = kind; Captured = image;
+                return Task.FromResult(new OcrText([new(LabSelected, .9f)], "synthetic-test", Warnings));
+            }
+            if (LabLines is null) return Recognize(image, kind);
+            LastKind = kind; Captured = image;
+            return Task.FromResult(new OcrText([], "synthetic-test", Warnings) { LabObservedLines = LabLines });
+        }
+        private Task<OcrText> Recognize(ReadOnlyMemory<byte> image, OcrDocumentKind kind)
         {
             LastKind = kind;
-            return Task.FromResult(new OcrText([new("000000000000", .9f)], "synthetic-test", []));
+            Captured = image;
+            var text = kind switch
+            {
+                OcrDocumentKind.MechanicalElectricity or OcrDocumentKind.DigitalElectricity => "000000000000 kWh",
+                OcrDocumentKind.MechanicalWater or OcrDocumentKind.DigitalWater => "000000000000 m3",
+                _ => "000000000000"
+            };
+            return Task.FromResult(new OcrText([new(text, .9f)], "synthetic-test", Warnings));
         }
     }
     private sealed class TestAudit : ISecurityAudit

@@ -70,6 +70,17 @@ public sealed class OnnxOcrEngine : IOcrEngine, IOcrAnalysisEngine, IExperimenta
     public Task<OcrText> RecognizeAsync(ReadOnlyMemory<byte> image, OcrDocumentKind kind, CancellationToken cancellationToken)
         => Task.Run(() => Recognize(image, kind, cancellationToken), cancellationToken);
 
+    public Task<OcrText> RecognizeFramedMeterAsync(ReadOnlyMemory<byte> image, OcrDocumentKind kind, MeterOcrRegion region, CancellationToken cancellationToken)
+        => Task.Run(() => Recognize(image, kind, cancellationToken, region), cancellationToken);
+
+    public Task<OcrText> RecognizeMeterLabRegionAsync(ReadOnlyMemory<byte> image, OcrDocumentKind kind, MeterOcrRegion region, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(region);
+        if (kind is not (OcrDocumentKind.MechanicalElectricity or OcrDocumentKind.DigitalElectricity or
+            OcrDocumentKind.MechanicalWater or OcrDocumentKind.DigitalWater)) throw new OcrInputException("unsupported_profile");
+        return Task.Run(() => Recognize(image, kind, cancellationToken, region, labRegionOnly: true), cancellationToken);
+    }
+
     public Task<OcrImageAnalysis> AnalyzeAsync(ReadOnlyMemory<byte> image, CancellationToken token) =>
         Task.Run(() => Analyze(image, token), token);
 
@@ -230,14 +241,14 @@ public sealed class OnnxOcrEngine : IOcrEngine, IOcrAnalysisEngine, IExperimenta
         finally { CryptographicOperations.ZeroMemory(encoded); preview.SetTo(Scalar.All(0)); }
     }
 
-    private OcrText Recognize(ReadOnlyMemory<byte> image, OcrDocumentKind kind, CancellationToken token)
+    private OcrText Recognize(ReadOnlyMemory<byte> image, OcrDocumentKind kind, CancellationToken token, MeterOcrRegion? frame = null, bool labRegionOnly = false)
     {
         token.ThrowIfCancellationRequested();
         var timeoutMilliseconds = options.TimeoutFor(kind);
         // Preprocessing consumes the same request deadline as recognition. Do
         // not let a late decorative line discard identity fields already read.
         var clock = Stopwatch.StartNew();
-        using var prepared = preprocessor.Prepare(image, kind);
+        using var prepared = frame is null ? preprocessor.Prepare(image, kind) : preprocessor.PrepareFramedMeter(image, kind, frame);
         using var run = new RunOptions { LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_FATAL };
         using var registration = token.Register(() => run.Terminate = true);
         try
@@ -247,17 +258,98 @@ public sealed class OnnxOcrEngine : IOcrEngine, IOcrAnalysisEngine, IExperimenta
             using var localized = new Mat();
             var source = prepared.Image;
             IReadOnlyList<string> localizationWarnings = [];
-            if (kind is not (OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack))
+            List<OcrLine>? labObserved = labRegionOnly ? [] : null;
+            if (labRegionOnly)
             {
-                var check = MeterCategoryValidation.Check(categoryClassifier?.Classify(source, token), kind,
+                // The lab deliberately reads only the user-confirmed crop. No full-image
+                // category/scene inference, and no expansion or replacement of this ROI.
+                localizationWarnings = ["user_selected_reading_region", "reading_region_unverified", "lab_region_only"];
+                if (kind == OcrDocumentKind.MechanicalWater && options.MeterDetector.WaterDigitsEnabled && waterDigits is not null)
+                {
+                    var baseline = ReadPage(source, Detect(source, run, token), null, run, token, labObserved: labObserved);
+                    // Preserve the original water-specific model and fallback
+                    // semantics. The new PP wheel reader is electricity-only.
+                    var digits = waterDigits.Recognize(source, token);
+                    var fused = MeterRecognitionFusion.Combine(baseline with
+                    { Warnings = [.. prepared.Warnings, .. localizationWarnings, .. baseline.Warnings] }, digits);
+                    return fused with { LabObservedLines = [.. labObserved!,
+                        .. (digits.Digits is { } value && digits.Confidence is { } score
+                            ? new[] { new OcrLine(value, score) } : Array.Empty<OcrLine>())] };
+                }
+                if (kind == OcrDocumentKind.MechanicalElectricity)
+                {
+                    var baseline = ReadPage(source, Detect(source, run, token), null, run, token, labObserved: labObserved);
+                    var wheel = LabMechanicalWheelReader.Read(source, crop => ReadLine(crop, run, wideLine: true, allowWordSplit: false, digitsOnly: true), token,
+                        () => clock.ElapsedMilliseconds < timeoutMilliseconds - 750);
+                    // The installed water wheel checkpoint is not validated as
+                    // an electrical recognizer. Expose actual output only as
+                    // an explicitly experimental diagnostic, never a reading.
+                    var experimentalLines = new List<OcrLine>();
+                    var experimentalWarnings = new List<string>();
+                    if (wheel.Reading is null && options.MeterDetector.WaterDigitsEnabled && waterDigits is not null &&
+                        clock.ElapsedMilliseconds < timeoutMilliseconds - 1500)
+                    {
+                        var digits = waterDigits.Recognize(source, token);
+                        if (!digits.Warnings.Contains("digit_model_unavailable"))
+                        {
+                            experimentalWarnings.Add("lab_electricity_experimental_digit_model");
+                            if (digits.Digits is { Length: 6 } value && digits.Confidence is { } score)
+                                experimentalLines.Add(new(value, score));
+                        }
+                    }
+                    // Keep the complete observed lines for lab review, but never let
+                    // smaller scales/units or a serial become the selected reading.
+                    // Incomplete/ambiguous wheel rows require human entry.
+                    return new OcrText(wheel.Reading is { } reading ? [reading] : [], Version,
+                        [.. prepared.Warnings, .. localizationWarnings, .. baseline.Warnings, .. wheel.Warnings, .. experimentalWarnings])
+                    { LabObservedLines = [.. wheel.Observations.Take(5), .. experimentalLines, .. labObserved!, .. wheel.Observations.Skip(5)] };
+                }
+            }
+            else if (kind is not (OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack))
+            {
+                // An explicit crop is a user hint, never proof of meter identity.
+                // Check optional visual contradictions on the original image, since
+                // a classifier trained on full meters cannot reliably classify a crop.
+                using var full = frame is not null && (options.VisualClassifier.Enabled ||
+                    (options.MeterDetector.Enabled && meterDetector?.Supports(kind) == true))
+                    ? preprocessor.Prepare(image, kind) : null;
+                var check = MeterCategoryValidation.Check(categoryClassifier?.Classify(full?.Image ?? source, token), kind,
                     options.AutomaticClassificationMinConfidence);
                 if (!check.CanRecognize) return new([], Version, [.. prepared.Warnings, .. check.Warnings]);
-                var selection = MeterSceneSelection.Select(meterDetector is not null && meterDetector.Supports(kind) ? meterDetector.Detect(source, token) : null, source.Size(),
+                var sceneSource = full?.Image ?? source;
+                var selection = MeterSceneSelection.Select(meterDetector is not null && meterDetector.Supports(kind) ? meterDetector.Detect(sceneSource, token) : null, sceneSource.Size(),
                     kind, options.MeterDetectionMinConfidence);
                 localizationWarnings = [.. check.Warnings, .. selection.Warnings];
-                if (!selection.CanRecognize)
+                if (frame is not null)
+                {
+                    // A user-selected region may recover an undetected display but
+                    // must not bypass a detected contradiction or unclear digit.
+                    if (!selection.CanRecognize && selection.Warnings.Any(w => w is "multiple_meters" or "ambiguous_reading" or "meter_type_mismatch" or "unclear_digit" or "meter_region_invalid"))
+                        return new OcrText([], Version, [.. prepared.Warnings, .. localizationWarnings]);
+                    // A detected display entirely inside the selected frame may be
+                    // rectified without expanding the user's region. Never silently
+                    // replace the selected frame with a different display.
+                    var corroborated = full is not null && selection.CanRecognize &&
+                        options.Profiles[kind].ClockwiseQuarterTurns == 0 &&
+                        selection.OrientedCrop is { } pose && FrameContains(frame, pose, sceneSource.Size());
+                    if (corroborated)
+                    {
+                        using var aligned = Crop(sceneSource, selection.OrientedCrop!.Value);
+                        aligned.CopyTo(localized);
+                        source = localized;
+                    }
+                    localizationWarnings = [.. localizationWarnings, "user_selected_reading_region",
+                        corroborated ? "framed_region_detector_agree" : "reading_region_unverified"];
+                    if (kind == OcrDocumentKind.MechanicalWater && options.MeterDetector.WaterDigitsEnabled && waterDigits is not null)
+                    {
+                        var cropped = ReadPage(source, Detect(source, run, token), null, run, token);
+                        cropped = cropped with { Warnings = [.. prepared.Warnings, .. localizationWarnings, .. cropped.Warnings] };
+                        return MeterRecognitionFusion.Combine(cropped, waterDigits.Recognize(source, token));
+                    }
+                }
+                else if (!selection.CanRecognize)
                     return new OcrText([], Version, [.. prepared.Warnings, .. localizationWarnings]);
-                if (selection.Crop is { } rect)
+                if (frame is null && selection.Crop is { } rect)
                 {
                     if (selection.OrientedCrop is { } oriented) { using var crop = Crop(source, oriented); crop.CopyTo(localized); }
                     else { using var roi = new Mat(source, rect); roi.CopyTo(localized); }
@@ -340,7 +432,7 @@ public sealed class OnnxOcrEngine : IOcrEngine, IOcrAnalysisEngine, IExperimenta
                 identityClock: kind is OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack ? clock : null,
                 // On slower hosts leave a separate recovery window instead of
                 // spending the full deadline on decorative or low-value rows.
-                identityRecoveryReserve: timeoutMilliseconds > 9000 ? 2500 : 0);
+                identityRecoveryReserve: timeoutMilliseconds > 9000 ? 2500 : 0, labObserved: labObserved);
             if (earlyIdentity.Count > 0)
                 text = text with { IdentityObservations = earlyIdentity, Warnings = [.. text.Warnings, "identity_qr_read"] };
             var proposal = OcrFieldParser.Parse(text, kind);
@@ -365,7 +457,8 @@ public sealed class OnnxOcrEngine : IOcrEngine, IOcrAnalysisEngine, IExperimenta
                     Cv2.Rotate(source, reversed, RotateFlags.Rotate180);
                     var flipped = Detect(reversed, retryRun, retry.Token);
                     var alternative = ReadPage(reversed, flipped, kind, retryRun, retry.Token,
-                        identityClock: kind is OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack ? clock : null);
+                        identityClock: kind is OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack ? clock : null,
+                        labObserved: labObserved);
                     var alternativeProposal = OcrFieldParser.Parse(alternative, kind);
                     var conflicting = proposal.ProposedFields.Any(field => alternativeProposal.ProposedFields.TryGetValue(field.Key, out var value) && value != field.Value);
                     if (!conflicting && alternativeProposal.ProposedFields.Count > proposal.ProposedFields.Count)
@@ -386,6 +479,7 @@ public sealed class OnnxOcrEngine : IOcrEngine, IOcrAnalysisEngine, IExperimenta
             token.ThrowIfCancellationRequested();
             return text with
             {
+                LabObservedLines = labObserved,
                 Warnings = [.. prepared.Warnings, .. localizationWarnings, .. text.Warnings,
                 .. kind is OcrDocumentKind.DigitalElectricity or OcrDocumentKind.DigitalWater
                     ? new[] { "billing_register_unverified" } : Array.Empty<string>(),
@@ -484,7 +578,7 @@ public sealed class OnnxOcrEngine : IOcrEngine, IOcrAnalysisEngine, IExperimenta
 
     private OcrText ReadPage(Mat source, List<RotatedRect> regions, OcrDocumentKind? kind, RunOptions run, CancellationToken token,
         Dictionary<RotatedRect, OcrLine>? recognizedLines = null, Stopwatch? identityClock = null,
-        int identityRecoveryReserve = 0, long? identityAttemptDeadline = null)
+        int identityRecoveryReserve = 0, long? identityAttemptDeadline = null, List<OcrLine>? labObserved = null)
     {
         var lines = new List<OcrLine>();
         var warnings = new List<string>();
@@ -537,7 +631,7 @@ public sealed class OnnxOcrEngine : IOcrEngine, IOcrAnalysisEngine, IExperimenta
             }
             else
                 line = recognizedLines is not null && recognizedLines.TryGetValue(region, out var cached) && narrow
-                    ? cached : ReadLine(crop, run, wideLine: !meter);
+                    ? cached : ReadLine(crop, run, wideLine: !meter, observed: labObserved);
             recognizedLines?.TryAdd(region, line);
             // Read the number and its unit separately when a display's whitespace gives a
             // clear boundary. Identity-tuned CTC can otherwise swallow m³ into the digits.
@@ -550,12 +644,15 @@ public sealed class OnnxOcrEngine : IOcrEngine, IOcrAnalysisEngine, IExperimenta
                 using var unitCrop = new Mat(crop, new Rect(split, 0, crop.Width - split, crop.Height));
                 using var preparedNumber = MeterDisplaySplitter.PrepareSegment(numberCrop);
                 using var preparedUnit = MeterDisplaySplitter.PrepareSegment(unitCrop);
-                var number = ReadLine(preparedNumber, run);
-                var unit = ReadLine(preparedUnit, run);
+                var number = ReadLine(preparedNumber, run, observed: labObserved);
+                var unit = ReadLine(preparedUnit, run, observed: labObserved);
                 var combined = new OcrText([new($"{number.Text} {unit.Text}", Math.Min(number.Confidence, unit.Confidence))], Version, []);
-                if (MeterOcrLayout.IsCorrectUnit(unit.Text, profile) &&
-                    OcrFieldParser.Parse(combined, profile).ProposedFields.ContainsKey("reading"))
-                    line = combined.Lines[0];
+                if (MeterOcrLayout.IsCorrectUnit(unit.Text, profile))
+                {
+                    var selected = OcrNumericRefinement.SelectSplit(line, combined.Lines[0], profile);
+                    line = selected.Line;
+                    if (selected.Conflicting) warnings.Add("conflicting_reading");
+                }
             }
             if (line.Text.Length > 0)
             {
@@ -581,7 +678,7 @@ public sealed class OnnxOcrEngine : IOcrEngine, IOcrAnalysisEngine, IExperimenta
                 refinements++;
                 using var crop = Crop(source, lineRegions[index]);
                 using var binary = OcrNumericRefinement.Binarize(crop);
-                var candidate = ReadLine(binary, run);
+                var candidate = ReadLine(binary, run, observed: labObserved);
                 var result = OcrNumericRefinement.Select(line, candidate, profile);
                 if (result.Conflicting) warnings.Add("conflicting_reading");
                 else if (result.Changed) warnings.Add("reading_preprocessed");
@@ -639,6 +736,10 @@ public sealed class OnnxOcrEngine : IOcrEngine, IOcrAnalysisEngine, IExperimenta
         return boxes.OrderBy(b => Math.Round(b.Center.Y / 12)).ThenBy(b => b.Center.X).ToList();
     }
 
+    internal static bool FrameContains(MeterOcrRegion frame, RotatedRect region, Size image) =>
+        region.Points().All(point => point.X >= frame.X * image.Width && point.Y >= frame.Y * image.Height &&
+            point.X <= (frame.X + frame.Width) * image.Width && point.Y <= (frame.Y + frame.Height) * image.Height);
+
     internal static Mat Crop(Mat source, RotatedRect region, int? recognitionHeight = null)
     {
         // Order corners TL/TR/BR/BL, correct local text-line perspective/rotation.
@@ -692,7 +793,8 @@ public sealed class OnnxOcrEngine : IOcrEngine, IOcrAnalysisEngine, IExperimenta
         catch (OnnxRuntimeException) when (token.IsCancellationRequested) { throw new OperationCanceledException(token); }
     }
 
-    private OcrLine ReadLine(Mat crop, RunOptions run, bool wideLine = false, int tileDepth = 0)
+    private OcrLine ReadLine(Mat crop, RunOptions run, bool wideLine = false, int tileDepth = 0,
+        List<OcrLine>? observed = null, bool allowWordSplit = true, bool digitsOnly = false)
     {
         const int height = 48;
         // The pinned recognizer supports its trained 320/640 buckets. Compressing every long
@@ -700,12 +802,12 @@ public sealed class OnnxOcrEngine : IOcrEngine, IOcrAnalysisEngine, IExperimenta
         var naturalWidth = (int)Math.Ceiling(height * crop.Width / (double)crop.Height);
         // Bilingual identity labels + long values can still exceed the model's 640 bucket.
         // Split only at observed whitespace, never inside digits or by a guessed name/date.
-        if (wideLine && naturalWidth > 640 && tileDepth < 2 && OcrLineSegmentation.TryWordBoundary(crop, out var split))
+        if (wideLine && allowWordSplit && naturalWidth > 640 && tileDepth < 2 && OcrLineSegmentation.TryWordBoundary(crop, out var split))
         {
             using var left = new Mat(crop, new Rect(0, 0, split, crop.Height));
             using var right = new Mat(crop, new Rect(split, 0, crop.Width - split, crop.Height));
-            var first = ReadLine(left, run, true, tileDepth + 1);
-            var second = ReadLine(right, run, true, tileDepth + 1);
+            var first = ReadLine(left, run, true, tileDepth + 1, observed);
+            var second = ReadLine(right, run, true, tileDepth + 1, observed);
             return new($"{first.Text} {second.Text}".Trim(), Math.Min(first.Confidence, second.Confidence));
         }
         var width = wideLine && naturalWidth > 320 ? 640 : 320;
@@ -721,16 +823,36 @@ public sealed class OnnxOcrEngine : IOcrEngine, IOcrAnalysisEngine, IExperimenta
             throw new InvalidDataException("Recognizer dictionary contract mismatch.");
         var probabilities = scores.ToDenseTensor().Buffer.Span;
         var text = new StringBuilder(); var confidence = 0f; var count = 0; var last = 0;
+        // Restrict the CTC alphabet only for the electrical wheel Lab.
+        // Keep the original model probabilities, never renormalize away
+        // strong letter/other-class evidence or force a nonblank emission.
+        var digitClasses = digitsOnly ? Enumerable.Range(1, dictionary.Length - 1)
+            .Where(c => dictionary[c].Length == 1 && char.IsAsciiDigit(dictionary[c][0])).ToArray() : [];
         for (var step = 0; step < scores.Dimensions[1]; step++)
         {
             var best = 0;
             var offset = step * dictionary.Length;
-            for (var c = 1; c < dictionary.Length; c++) if (probabilities[offset + c] > probabilities[offset + best]) best = c;
+            if (digitsOnly)
+            {
+                foreach (var c in digitClasses)
+                    if (probabilities[offset + c] > probabilities[offset + best]) best = c;
+            }
+            else
+                for (var c = 1; c < dictionary.Length; c++) if (probabilities[offset + c] > probabilities[offset + best]) best = c;
             if (best != 0 && best != last)
-            { text.Append(dictionary[best]); confidence += probabilities[offset + best]; count++; }
+            {
+                text.Append(dictionary[best]);
+                // Minimum per-emission score prevents one weak digit being
+                // concealed by five strong ones. Ordinary OCR stays unchanged.
+                confidence = digitsOnly ? count == 0 ? probabilities[offset + best] : Math.Min(confidence, probabilities[offset + best])
+                    : confidence + probabilities[offset + best];
+                count++;
+            }
             last = best;
         }
-        return new(text.ToString().Trim(), count == 0 ? 0 : Math.Clamp(confidence / count, 0, 1));
+        var line = new OcrLine(text.ToString().Trim(), count == 0 ? 0 : Math.Clamp(digitsOnly ? confidence : confidence / count, 0, 1));
+        observed?.Add(line);
+        return line;
     }
 
     internal static DenseTensor<float> Tensor(Mat image, int width, int height, bool detection, CancellationToken token = default)

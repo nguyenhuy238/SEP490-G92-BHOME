@@ -93,7 +93,11 @@ public sealed class CaptureWorkflowTests : IClassFixture<CaptureFixture>
     {
         public List<OcrDocumentKind> Kinds { get; } = [];
         public Task<OcrText> RecognizeAsync(ReadOnlyMemory<byte> image, OcrDocumentKind kind, CancellationToken token)
-        { Kinds.Add(kind); return Task.FromResult(new OcrText([new("00012345", .99f)], "synthetic-profile-test", [])); }
+        {
+            Kinds.Add(kind);
+            var unit = kind is OcrDocumentKind.MechanicalElectricity or OcrDocumentKind.DigitalElectricity ? "kWh" : "m3";
+            return Task.FromResult(new OcrText([new($"00012345 {unit}", .99f)], "synthetic-profile-test", []));
+        }
     }
 
     internal async Task AssignedExperimentalModelsUseDatabaseProfileWithoutWritingProposals()
@@ -287,7 +291,8 @@ public sealed class CaptureWorkflowTests : IClassFixture<CaptureFixture>
     private sealed class DigitsEngine : IOcrEngine
     {
         public Task<OcrText> RecognizeAsync(ReadOnlyMemory<byte> image, OcrDocumentKind kind, CancellationToken token)
-            => Task.FromResult(new OcrText([new("00012345", .99f)], "synthetic", []));
+            => Task.FromResult(new OcrText([new(kind is OcrDocumentKind.MechanicalElectricity or OcrDocumentKind.DigitalElectricity
+                ? "00012345 kWh" : "00012345 m3", .99f)], "synthetic", []));
     }
 
     [Fact]

@@ -30,7 +30,7 @@ public sealed class OcrWorkflowService(IOcrWorkflowResources resources, Resource
         return await ocr.ExtractAsync(input, side, token);
     }
 
-    public async Task<OcrProposal> MeterAsync(Guid taskId, Stream input, CancellationToken token)
+    public async Task<OcrProposal> MeterAsync(Guid taskId, Stream input, CancellationToken token, MeterOcrRegion? region = null)
     {
         var resource = await resources.FindMeterTaskAsync(taskId, token);
         await AuthorizeAsync(resource, [Roles.Staff], token);
@@ -47,8 +47,10 @@ public sealed class OcrWorkflowService(IOcrWorkflowResources resources, Resource
             await resources.RecordMeterProposalAsync(taskId, fallback, token);
             return fallback;
         }
-        var proposal = await ocr.ExtractAsync(input, resource.Kind!.Value, token);
+        var proposal = region is null ? await ocr.ExtractAsync(input, resource.Kind!.Value, token) :
+            await ocr.ExtractFramedMeterAsync(input, resource.Kind!.Value, region, token);
         proposal = MeterReadingPrecision.Apply(proposal, resource.DecimalPlaces);
+        proposal = MeterProposalSafety.Apply(proposal, resource.DecimalPlaces);
         if (proposal.ProposedFields.TryGetValue("reading", out var reading) &&
             decimal.TryParse(reading, System.Globalization.NumberStyles.AllowDecimalPoint,
                 System.Globalization.CultureInfo.InvariantCulture, out var value) &&
