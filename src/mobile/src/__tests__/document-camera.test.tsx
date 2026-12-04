@@ -1362,6 +1362,10 @@ it('uses the measured live green frame on the prepared JPEG and rejects stale or
     expect(roi).toEqual({ x: 0.29, y: 0.32, width: 0.42, height: 0.36 });
   });
   native.bytes = new Uint8Array([255, 216, 255, 217]);
+  // Typed Android meter capture uses the native URI result, not PictureRef.
+  const sourceUri = 'cache://meter-original.jpg';
+  native.files.add(sourceUri);
+  native.take.mockResolvedValueOnce({ uri: sourceUri, width: 1200, height: 600 });
   render(
     <CameraCapture
       label="Chụp công tơ"
@@ -1387,6 +1391,8 @@ it('uses the measured live green frame on the prepared JPEG and rejects stale or
   await waitFor(() => expect(shutter.disabled).toBe(false));
   fireEvent.click(shutter);
   await screen.findByAltText('Ảnh công tơ đã chụp');
+  expect(native.take).toHaveBeenCalledWith({ quality: 1 });
+  expect(native.files.has(sourceUri)).toBe(false);
   const submit = screen.getByRole('button', { name: 'OCR vùng trong khung' }) as HTMLButtonElement;
   expect(submit.disabled).toBe(true);
   act(() => native.roiLayout?.({ nativeEvent: { layout: { width: 320, height: 320 } } }));
