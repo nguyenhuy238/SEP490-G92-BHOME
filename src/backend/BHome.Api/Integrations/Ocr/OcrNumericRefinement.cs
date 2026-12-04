@@ -54,6 +54,28 @@ internal static class OcrNumericRefinement
 
     public static bool HasReading(OcrLine line, OcrDocumentKind kind) => Value(line, kind) is not null;
 
+    // A separately read unit is useful evidence, but splitting the row is not
+    // permission to overwrite a conflicting complete numeric observation.
+    public static (OcrLine Line, bool Conflicting) SelectSplit(OcrLine original, OcrLine split, OcrDocumentKind kind)
+    {
+        if (!HasUnit(split, [], kind)) return (original, false);
+        var originalProposal = OcrFieldParser.Parse(new([original], "internal", []), kind);
+        if (originalProposal.Warnings.Any(w => w is "meter_type_mismatch" or "billing_register_unverified"))
+            return (original with { Text = "" }, true);
+        var before = originalProposal.ProposedFields.GetValueOrDefault("reading");
+        var after = Value(split, kind);
+        if (after is null) return (original, false);
+        if (before is null) return (split, false);
+        if (before.Replace(".", "") != after.Replace(".", "") ||
+            (before.Contains('.') && after.Contains('.') && before != after))
+            return (original with { Text = "" }, true);
+        // Prefer the independently observed unit, preserving an observed
+        // decimal separator and the lower of the two recognition scores.
+        var unit = Regex.Match(split.Text, $@"{MeterOcrLayout.UnitPattern}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
+        var reading = before.Contains('.') ? before : after;
+        return (split with { Text = $"{reading} {unit.Value}", Confidence = Math.Min(original.Confidence, split.Confidence) }, false);
+    }
+
     private static string? Value(OcrLine line, OcrDocumentKind kind) =>
         OcrFieldParser.Parse(new([line], "internal", []), kind).ProposedFields.GetValueOrDefault("reading");
 }

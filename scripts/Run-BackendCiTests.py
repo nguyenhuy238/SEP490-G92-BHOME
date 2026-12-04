@@ -6,6 +6,7 @@ import subprocess
 import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
+from backend_ci_collections import assert_reviewed_collections
 
 ROOT = Path(__file__).resolve().parents[1]
 SOLUTION = ROOT / 'src/backend/BHome.CI.slnf'
@@ -22,13 +23,7 @@ def projects():
 
 
 def assert_class_isolation():
-    # Default xUnit collections isolate classes. Explicit collections may share
-    # fixtures or serialize access: require a reviewed grouping before sharding.
-    sources = (ROOT / 'tests/backend/BHome.IntegrationTests').rglob('*.cs')
-    explicit = re.compile(r'\[\s*(?:global::)?(?:Xunit\.)?Collection(?:Definition)?(?:Attribute)?\s*(?:\(|\])')
-    for source in sources:
-        if explicit.search(source.read_text(encoding='utf-8-sig')):
-            raise ValueError('Review explicit xUnit collection before sharding: ' + str(source))
+    return assert_reviewed_collections(ROOT)
 
 
 def plan(discovered, weights, count=SHARD_COUNT):

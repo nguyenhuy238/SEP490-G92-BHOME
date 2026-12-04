@@ -1,5 +1,6 @@
 // Only explicit deployed-environment Metro launches may use a local browser relay.
-// Native and release builds always request the configured HTTPS API directly.
+// Native builds request the configured API directly; HTTP requires the local debug opt-in.
+// Release builds require HTTPS.
 export function mobileRequestUrl(base: string, path: string): string {
   const origin = typeof document !== 'undefined' ? globalThis.location?.origin : undefined;
   const staging = process.env.EXPO_PUBLIC_STAGING_WEB_PROXY === '1';

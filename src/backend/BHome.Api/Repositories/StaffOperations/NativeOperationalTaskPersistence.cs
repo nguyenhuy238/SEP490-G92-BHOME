@@ -59,7 +59,7 @@ internal static class NativeOperationalTaskPersistence
         return rows;
     }
 
-    internal sealed record ListKey(Guid Id, Guid? Responsible, DateTimeOffset? DueAt, DateTimeOffset CreatedAt, int Status, DateTimeOffset? ReinspectionRequestedAt);
+    internal sealed record ListKey(Guid Id, Guid? Responsible, DateTimeOffset? DueAt, DateTimeOffset CreatedAt, int Status, DateTimeOffset? ReinspectionRequestedAt, bool NotYetDue);
     internal static async Task<TaskPage<TaskView>> ListAsync(Compact24DbContext db, TaskQuery query, Guid? staffId,
         DateOnly date, DateTimeOffset now, CancellationToken t)
     {
@@ -82,7 +82,9 @@ internal static class NativeOperationalTaskPersistence
                     AND c.handover->'preparation'->>'status'='ReinspectionRequested'
                     THEN COALESCE((c.handover->'preparation'->'reinspectionHistory'->-1->>'requestedAt')::timestamptz,
                         (d.state->>'updatedAt')::timestamptz, (d.state->>'createdAt')::timestamptz)
-                    END AS "ReinspectionRequestedAt"
+                    END AS "ReinspectionRequestedAt",
+                COALESCE(k.kind=1 AND o.contract_id IS NOT NULL AND o.title LIKE 'Kiểm tra trả phòng%'
+                    AND o.status='0' AND (d.state->>'readingDate')::date>{date},false) AS "NotYetDue"
             FROM operational_tasks o JOIN locations l ON l.id=o.location_id
             LEFT JOIN contracts c ON c.id=o.contract_id
             CROSS JOIN LATERAL (SELECT o.task_data->'state' AS state) d
@@ -124,10 +126,11 @@ internal static class NativeOperationalTaskPersistence
                 AND (NOT {query.LatestActionable} OR (o.status IN ('0','1') AND (k.kind<>2 OR o.contract_id IS NULL)))
             """);
         var count = await rows.CountAsync(t);
-        var ordered = query.LatestActionable ? rows.OrderByDescending(x => x.CreatedAt)
-            : query.ActionableOnly ? rows.OrderBy(x => x.ReinspectionRequestedAt == null ? 1 : 0)
+        var byAvailability = rows.OrderBy(x => x.NotYetDue);
+        var ordered = query.LatestActionable ? byAvailability.ThenByDescending(x => x.CreatedAt)
+            : query.ActionableOnly ? byAvailability.ThenBy(x => x.ReinspectionRequestedAt == null ? 1 : 0)
                 .ThenBy(x => x.ReinspectionRequestedAt).ThenBy(x => x.Status == 1 ? 0 : 1).ThenBy(x => x.CreatedAt)
-            : rows.OrderBy(x => x.DueAt);
+            : byAvailability.ThenBy(x => x.DueAt);
         var page = await ordered.ThenBy(x => x.Id).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).ToArrayAsync(t);
         var ids = page.Select(x => x.Id).ToArray();
         var tasks = (await Roots(db).Where(x => ids.Contains(x.Id)).ToArrayAsync(t)).ToDictionary(x => x.Id, NativeCaptureReads.Task);
@@ -137,7 +140,9 @@ internal static class NativeOperationalTaskPersistence
             return new TaskView(task.Id, task.RequiredLocationId, task.Kind.ToString(), task.TaskTitle, task.Requirements, task.TaskPriority.ToString(),
                 task.DueAt, task.EvidenceRequired, task.MeterStatus.ToString(), task.IsOverdue(now), x.Responsible, task.AssignedStaffUserId,
                 x.Responsible != null, task.Result, task.Version, task.VerifiedByUserId, task.VerifiedAt, task.CreatedAt, task.UpdatedAt,
-                OperationalTaskService.TargetView(task), x.ReinspectionRequestedAt);
+                OperationalTaskService.TargetView(task), x.ReinspectionRequestedAt, x.NotYetDue,
+                task.Kind == OperationalTaskKind.AdHoc && task.ContractId is { } contractId && task.Id == ContractHandoverTaskIds.MoveOut(contractId)
+                    ? task.ReadingDate : null);
         }).ToArray(), query.Page, query.PageSize, count);
     }
 

@@ -41,7 +41,8 @@ public sealed partial class ContractLifecycleApiTests
     // Extend the shared scenario here, not the theory entry point, when adding optional scenario flags.
     internal async Task ExerciseVerifiedMoveOutQuoteAsync(
         int proposedFee, string expectedStatus, int expectedAmount, bool recoverPreviousConsent = false, bool earlyTermination = false,
-        bool verifiedInitialRent = false, bool sharedDeposit = false, bool revisedUnavailable = false)
+        bool verifiedInitialRent = false, bool sharedDeposit = false, bool revisedUnavailable = false, bool forced = false,
+        bool staffInitiated = false, bool recoverAfterClockReset = false)
     {
         BeginNoticePeriod();
         if (!await UsesCompact24()) return;
@@ -130,10 +131,12 @@ public sealed partial class ContractLifecycleApiTests
             await Success<ContractView>(await Post(w.Owner, Path(contractId, "activate")));
         }
         Guid? sharedAnchor = null;
+        Actor? previousTenant = null;
         if (sharedDeposit)
         {
             sharedAnchor = contractId;
             var first = w;
+            previousTenant = first.Tenant;
             var secondTenant = await User(BHome.Domain.IdentityAccess.Roles.Tenant);
             var secondResident = new Resident
             {
@@ -187,7 +190,15 @@ public sealed partial class ContractLifecycleApiTests
             Assert.Equal(RoomStatus.Occupied, (await Success<RoomDto>(await w.Owner.Client.GetAsync($"/api/v1/rooms/{w.Room}"))).Status);
         }
         var termination = new TerminationInput(returnDate, "Synthetic verified move-out quote");
-        if (earlyTermination)
+        if (forced)
+        {
+            AdvanceTo(returnDate);
+            var requested = await Success<MoveOutView>(await Post(staffInitiated ? w.Staff : w.Owner,
+                Path(contractId, staffInitiated ? "forced-move-out" : "owner-move-out"), termination));
+            Assert.Equal("Requested", requested.Status);
+            await Success<MoveOutView>(await Post(w.Owner, Path(contractId, "move-out/approve")));
+        }
+        else if (earlyTermination)
         {
             await Success<MoveOutView>(await Post(w.Tenant, Path(contractId, "termination-requests"), termination));
             if (verifiedInitialRent)
@@ -294,7 +305,7 @@ public sealed partial class ContractLifecycleApiTests
             await Success<MoveOutInspectionDraftView>(await w.Staff.Client.SendAsync(request));
         }
         await Success<MoveOutView>(await Post(w.Staff, Path(contractId, "move-out/inspection"), inspection));
-        if (verifiedInitialRent && expectedStatus == "Settled" && !sharedDeposit)
+        if (!forced && verifiedInitialRent && expectedStatus == "Settled" && !sharedDeposit)
         {
             // Even legacy Owner physical review cannot authorize a canonical
             // contract to close before its financial proposal.
@@ -336,6 +347,63 @@ public sealed partial class ContractLifecycleApiTests
             preview.InspectionVersion,
             [new MoveOutProposedCharge("RoomCheck", null, "cleanliness", null, manualFee,
                 "Synthetic Owner verified cleaning loss")]);
+        if (forced)
+        {
+            // This fixture has a verified initial-payment receipt covering the
+            // same month as final inspection. It must not be charged again.
+            Assert.DoesNotContain(automatic, row => row.Code == "RENT" && row.Amount > 0);
+            Assert.Equal(400000m, automatic.Sum(row => row.Amount!.Value));
+            Assert.True(manualFee > 0);
+            var closePath = Path(contractId, "move-out/receivables/forced-close");
+            Assert.Equal(HttpStatusCode.Conflict, (await Post(w.Owner, Path(contractId, "move-out/complete"),
+                new CompletionInput(Today, "Available"))).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await Post(w.Tenant, closePath, quoteInput)).StatusCode);
+            using var stale = await Post(w.Owner, closePath, quoteInput with { ExpectedReference = "stale" });
+            Assert.True(stale.StatusCode == HttpStatusCode.Conflict,
+                $"Stale forced close: {stale.StatusCode}, {await stale.Content.ReadAsStringAsync()}; " +
+                $"date={Today}; automatic={string.Join(",", automatic.Select(line => $"{line.Code}:{line.Amount}"))}; manual={manualFee}");
+            var keyForced = Guid.NewGuid();
+            var closed = await Success<SettlementFinancialClose>(await Post(w.Owner, closePath, quoteInput, keyForced));
+            Assert.Equal(closed.Id, (await Success<SettlementFinancialClose>(
+                await Post(w.Owner, closePath, quoteInput, keyForced))).Id);
+            var net = preview.AvailableDeposit - proposedFee - preview.ExistingOutstanding;
+            Assert.Equal(Math.Max(0, -net), closed.OutstandingAmount);
+            Assert.Equal(Math.Max(0, net), closed.RemainingDeposit);
+            Assert.Null(closed.RefundRequestId);
+            Assert.Equal(preview.InspectionId, closed.ForcedInspectionId);
+            var after = await Success<MoveOutChargeProposalPreview>(await w.Owner.Client.GetAsync(path));
+            Assert.Null(after.LatestProposal);
+            Assert.Equal(closed.Id, after.ForcedSettlement!.Id);
+            await Success<ContractView>(await Post(w.Owner, Path(contractId, "move-out/complete"),
+                new CompletionInput(Today, "Available")));
+            Assert.Equal("Terminated", (await Success<ContractView>(await w.Owner.Client.GetAsync(Path(contractId)))).Status);
+            Assert.Equal(RoomStatus.Available, (await Success<RoomDto>(await w.Owner.Client.GetAsync($"/api/v1/rooms/{w.Room}"))).Status);
+            var remaining = await Success<SettlementReceivablesView>(await w.Owner.Client.GetAsync(Path(contractId, "move-out/receivables")));
+            Assert.Equal(closed.RemainingDeposit, remaining.AvailableDeposit);
+            Assert.DoesNotContain(remaining.Receivables, row => row.Charge.FixedCharge?.ChargeCode == "RENT" && row.Charge.Amount > 0);
+            Assert.Equal(closed.OutstandingAmount, remaining.Receivables.Sum(row => row.Outstanding) +
+                (remaining.Invoices?.Sum(row => row.Outstanding) ?? 0));
+            var finalSummary = await Success<ContractSettlementSummary>(await w.Owner.Client.GetAsync(Path(contractId, "move-out/settlement-summary")));
+            Assert.True(ForcedMoveOutSettlementRules.CanClose(finalSummary), string.Join(",", finalSummary.UnresolvedItems));
+            if (closed.OutstandingAmount > 0 || closed.RemainingDeposit > 0)
+                Assert.False(finalSummary.Resolved);
+            // Actual isolated Test-mode receipts can still settle an approved
+            // receivable after physical release; no Tenant consent is fabricated.
+            using var forcedWebhook = sepayHost.CreateClient();
+            foreach (var row in remaining.Receivables.Where(row => row.Outstanding > 0))
+            {
+                var forcedInstructions = await Success<SettlementTransferInstructions>(await tenant.GetAsync(
+                    Path(contractId, $"move-out/receivables/{row.Charge.Id}/transfer-instructions")));
+                Assert.Equal("Available", forcedInstructions.Availability);
+                Assert.Equal(row.Outstanding, forcedInstructions.OutstandingAmount);
+                await SendVerifiedTestReceipt(forcedWebhook, secret, account, forcedInstructions.TransferReference, row.Outstanding);
+            }
+            var paid = await Success<SettlementReceivablesView>(await w.Owner.Client.GetAsync(Path(contractId, "move-out/receivables")));
+            Assert.All(paid.Receivables, row => Assert.Equal(0m, row.Outstanding));
+            Assert.Equal(closed.RemainingDeposit, paid.AvailableDeposit);
+            Assert.Equal("Terminated", (await Success<ContractView>(await w.Owner.Client.GetAsync(Path(contractId)))).Status);
+            return;
+        }
         MoveOutChargeProposal proposal;
         if (recoverPreviousConsent)
         {
@@ -441,13 +509,16 @@ public sealed partial class ContractLifecycleApiTests
         }
         else
         {
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
             accepted = await Success<MoveOutChargeProposalFeedback>(await Post(w.Tenant,
                 path + "/tenant-feedback", feedbackInput, key));
+            Console.WriteLine($"Tenant move-out acceptance endpoint elapsed {System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds:F0} ms (isolated test)");
             var replay = await Success<MoveOutChargeProposalFeedback>(await Post(w.Tenant,
                 path + "/tenant-feedback", feedbackInput, key));
             Assert.Equal(accepted.Id, replay.Id);
         }
-        Assert.Equal(expectedStatus, accepted.Settlement?.Status);
+        Assert.True(expectedStatus == accepted.Settlement?.Status,
+            $"Expected {expectedStatus}, received {accepted.Settlement?.Status}: {accepted.Settlement?.Reason}");
         // Agreement is not proof of payment. Never vacate the room while any
         // accepted settlement still requires a real verified transfer.
         var beforePayment = await Success<ContractView>(await w.Tenant.Client.GetAsync(
@@ -459,25 +530,65 @@ public sealed partial class ContractLifecycleApiTests
             await w.Tenant.Client.GetAsync(path))).Status);
         var view = await Success<SettlementReceivablesView>(await w.Owner.Client.GetAsync(
             Path(contractId, "move-out/receivables")));
-        Assert.Equal(2, view.Receivables.Count(row => row.Charge.Kind == "FinalUtility"));
-        var fixedCharge = Assert.Single(view.Receivables, row => row.Charge.Kind == "FinalFixed").Charge;
+        var charge = sharedDeposit
+            ? Assert.Single(view.Receivables, row => row.Charge.Kind == "TenantDamage")
+            : Assert.Single(view.Receivables, row => row.Charge.Kind == MoveOutProposalSettlementRules.ConsolidatedKind);
+        var lines = sharedDeposit ? view.Receivables.Select(row => row.Charge).ToArray()
+            : Assert.IsType<SettlementReceivable[]>(charge.Charge.Lines);
+        Assert.Equal(2, lines.Count(row => row.Kind == "FinalUtility"));
+        var fixedCharge = Assert.Single(lines, row => row.Kind == "FinalFixed");
         Assert.Equal(30000m, fixedCharge.Amount);
         Assert.True(fixedCharge.Evidence.Count > 5);
         Assert.Contains(fixedCharge.Evidence, file => file.Id == proof);
         Assert.Contains(fixedCharge.Evidence, file => file.Id == roomProof);
-        var charge = Assert.Single(view.Receivables, row => row.Charge.Kind == "TenantDamage");
-        Assert.Equal(manualFee, charge.Charge.Amount);
+        Assert.Equal(manualFee, Assert.Single(lines, row => row.Kind == "TenantDamage").Amount);
+        Assert.Equal(proposedFee, lines.Sum(line => line.Amount));
+        Assert.Equal(sharedDeposit ? 4 : earlyTermination ? 2 : 1, view.Receivables.Count);
+        if (sharedDeposit)
+        {
+            Assert.NotNull(previousTenant);
+            Assert.All(lines, line => Assert.Null(line.Lines));
+            Assert.Equal(new[] { w.Tenant.Id }, charge.Charge.RecipientUserIds);
+            var historical = lines.Where(line => line.Kind is "FinalUtility" or "FinalFixed").ToArray();
+            Assert.Contains(historical, line => line.RecipientUserIds.Contains(previousTenant.Id));
+            Assert.All(historical, line => Assert.Contains(w.Tenant.Id, line.RecipientUserIds));
+            var priorView = await Success<SettlementReceivablesView>(await previousTenant.Client.GetAsync(Path(contractId, "move-out/receivables")));
+            Assert.Equal(historical.Where(line => line.RecipientUserIds.Contains(previousTenant.Id)).Select(line => line.Id).Order(),
+                priorView.Receivables.Select(row => row.Charge.Id).Order());
+            Assert.Equal(HttpStatusCode.NotFound, (await previousTenant.Client.GetAsync(path)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await previousTenant.Client.GetAsync(
+                Path(contractId, $"move-out/receivables/{charge.Charge.Id}/payment-status"))).StatusCode);
+            Assert.All(view.Offsets, offset => Assert.Equal(sharedAnchor, offset.SourceDepositContractId));
+        }
+        if (expectedStatus == "Payable")
+        {
+            Assert.Equal(charge.Charge.Id, accepted.Settlement.PayableReceivableId);
+            var payable = Assert.Single(accepted.Settlement.PayableReceivables!);
+            Assert.Equal(charge.Charge.Id, payable.Id);
+            Assert.Equal(expectedAmount, payable.Amount);
+        }
         Assert.Equal(proposedFee + retainedDeposit, view.Receivables.Sum(row => row.Charge.Amount));
+        var paymentStatusPath = Path(contractId, $"move-out/receivables/{charge.Charge.Id}/payment-status");
+        var paymentStatus = await Success<SettlementPaymentStatus>(await tenant.GetAsync(paymentStatusPath));
+        Assert.Equal(contractId, paymentStatus.ContractId);
+        Assert.Equal(charge.Charge.Id, paymentStatus.ReceivableId);
+        Assert.Equal(charge.Outstanding, paymentStatus.OutstandingAmount);
+        Assert.Equal(charge.Status, paymentStatus.Status);
+        if (!sharedDeposit)
+            Assert.Equal(HttpStatusCode.NotFound, (await tenant.GetAsync(
+                Path(contractId, $"move-out/receivables/{lines[0].Id}/payment-status"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await w.Staff.Client.GetAsync(paymentStatusPath)).StatusCode);
         if (earlyTermination)
         {
             var retained = Assert.Single(view.Receivables, row => row.Charge.Kind == MoveOutProposalSettlementRules.EarlyTerminationDepositKind);
             Assert.Equal(retainedDeposit, retained.Charge.Amount);
+            Assert.Equal(fixedCharge.Evidence.OrderBy(e => e.Id).ToArray(), retained.Charge.Evidence.OrderBy(e => e.Id).ToArray());
             Assert.Equal(0m, retained.Outstanding);
             Assert.Equal(retainedDeposit, Assert.Single(view.Offsets).Amount);
             Assert.Equal(retained.Charge.Id, Assert.Single(view.Offsets).ReceivableId);
             Assert.Equal(0m, view.AvailableDeposit);
             Assert.Equal(proposedFee, view.Receivables.Sum(row => row.Outstanding));
-            Assert.Equal(manualFee, charge.Outstanding);
+            Assert.Equal(proposedFee, charge.Outstanding);
             Assert.Equal(0m, accepted.Settlement.RefundAmount);
             Assert.DoesNotContain(accepted.Settlement.PayableReceivables!, row => row.Id == retained.Charge.Id);
             Assert.Equal(HttpStatusCode.Conflict, (await Post(w.Tenant, "/api/v1/tenant/refund-requests",
@@ -486,7 +597,7 @@ public sealed partial class ContractLifecycleApiTests
             if (!verifiedInitialRent) return;
             using var earlyWebhook = sepayHost.CreateClient();
             var outstanding = view.Receivables.Where(r => r.Outstanding > 0).ToArray();
-            Assert.True(outstanding.Length > 1);
+            Assert.Single(outstanding);
             foreach (var row in outstanding)
             {
                 Assert.Equal("Active", (await Success<ContractView>(await tenant.GetAsync(Path(contractId)))).Status);
@@ -495,6 +606,9 @@ public sealed partial class ContractLifecycleApiTests
                 Assert.Equal(row.Outstanding, qr.OutstandingAmount);
                 await SendVerifiedTestReceipt(earlyWebhook, secret, account, qr.TransferReference!, row.Outstanding);
             }
+            var paidStatus = await Success<SettlementPaymentStatus>(await tenant.GetAsync(paymentStatusPath));
+            Assert.Equal("Paid", paidStatus.Status);
+            Assert.Equal(0m, paidStatus.OutstandingAmount);
             var settledEarly = await Success<ContractSettlementSummary>(await w.Owner.Client.GetAsync(Path(contractId, "move-out/settlement-summary")));
             Assert.True(settledEarly.Resolved, string.Join(",", settledEarly.UnresolvedItems));
             Assert.Equal(3000000m, settledEarly.Calculation!.DepositAllocated);
@@ -749,11 +863,27 @@ public sealed partial class ContractLifecycleApiTests
             request.Headers.Add("X-SePay-Signature", signature);
             return await unsigned.SendAsync(request);
         }
+        var approvedInspectionDate = Today;
+        if (recoverAfterClockReset) AdvanceTo(approvedInspectionDate.AddDays(-1));
         Assert.Equal(HttpStatusCode.OK, (await SendWebhook()).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await SendWebhook()).StatusCode);
         view = await Success<SettlementReceivablesView>(await w.Owner.Client.GetAsync(
             Path(contractId, "move-out/receivables")));
         Assert.All(view.Receivables, row => Assert.Equal(0, row.Outstanding));
+        var finalStatus = await Success<SettlementPaymentStatus>(await tenant.GetAsync(paymentStatusPath));
+        Assert.Equal("Paid", finalStatus.Status);
+        Assert.Equal(0m, finalStatus.OutstandingAmount);
+        var paidProposal = await Success<MoveOutChargeProposalPreview>(await tenant.GetAsync(
+            Path(contractId, "move-out/receivables/proposal")));
+        Assert.True(paidProposal.PayablePaid);
+        if (recoverAfterClockReset)
+        {
+            Assert.Equal("Active", (await Success<ContractView>(await tenant.GetAsync(Path(contractId)))).Status);
+            AdvanceTo(approvedInspectionDate);
+            await using var recovery = sepayHost.Services.CreateAsyncScope();
+            Assert.Equal(1, await recovery.ServiceProvider.GetRequiredService<SePayService>().RecoverPreviouslyVerifiedMoveOutsAsync(default));
+            Assert.Equal(0, await recovery.ServiceProvider.GetRequiredService<SePayService>().RecoverPreviouslyVerifiedMoveOutsAsync(default));
+        }
         await using var verification = sepayHost.Services.CreateAsyncScope();
         var dbVerified = verification.ServiceProvider.GetFixturePersistence();
         Assert.Equal(2, await dbVerified.Set<PaymentAllocation>().CountAsync(a =>

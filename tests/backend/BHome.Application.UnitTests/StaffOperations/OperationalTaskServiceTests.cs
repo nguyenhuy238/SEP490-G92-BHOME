@@ -54,6 +54,27 @@ public sealed class OperationalTaskServiceTests
     }
 
     [Fact]
+    public async Task FutureMoveOutIsReadOnlyWaitingUntilBusinessDate()
+    {
+        var r = new Rig();
+        var contract = Guid.NewGuid();
+        var task = new OperationalTask(ContractHandoverTaskIds.MoveOut(contract))
+        {
+            ContractId = contract,
+            Kind = OperationalTaskKind.AdHoc,
+            RequiredLocationId = r.Location,
+            ReadingDate = new DateOnly(2026, 11, 1)
+        };
+        r.Added.Add(task);
+        var waiting = await r.Service.GetAsync(task.Id, default);
+        Assert.True(waiting.NotYetDue);
+        Assert.Equal(task.ReadingDate, waiting.AvailableOn);
+        Assert.Equal("Assigned", waiting.Status);
+        r.Clock.Now = r.Clock.Now.AddDays(1);
+        Assert.False((await r.Service.GetAsync(task.Id, default)).NotYetDue);
+    }
+
+    [Fact]
     public void OwnerConfirmedAssetUnitIsPartOfTheImmutableBaseline()
     {
         var item = new LocationAssetInventoryItem(Guid.NewGuid(), Guid.NewGuid(), "P.101",

@@ -585,10 +585,9 @@ public sealed partial class ContractService
             throw ContractException.Conflict("handover_access_inventory_required");
         var reason = DraftText(input.Reason ?? "", 2000);
         var handlingPlan = DraftText(input.HandlingPlan ?? "", 2000);
-        await ValidateHandoverEvidence(contract, snapshot, token);
         var signature = await SignOwnerHandoverAsync(contract,
             view with { OwnerReadyReason = reason, OwnerHandlingPlan = handlingPlan },
-            input.Signature, input.Ink, token);
+            snapshot, input.Signature, input.Ink, token);
         var next = prior with
         {
             Version = prior.Version + 1,

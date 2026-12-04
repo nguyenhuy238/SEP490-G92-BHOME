@@ -8,6 +8,83 @@ namespace BHome.Application.UnitTests.Ocr;
 public sealed class OcrWorkflowTests
 {
     [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, true)]
+    public async Task UnverifiedSelectedRegionRequiresRecognizerAndFrameDetectorAgreement(bool recognizersAgree, bool frameDetectorAgrees, bool accepted)
+    {
+        var (service, resources, ocr, id) = MeterWorkflow(OcrDocumentKind.DigitalWater, 1, null);
+        using var input = new MemoryStream();
+        var region = new MeterOcrRegion(.25, .25, .5, .5);
+        var warnings = new List<string> { "reading_context_unverified", "user_selected_reading_region" };
+        if (recognizersAgree) warnings.Add("recognizers_agree");
+        if (frameDetectorAgrees) warnings.Add("framed_region_detector_agree");
+        var raw = new OcrProposal(new Dictionary<string, string> { ["reading"] = "00123" }, "test")
+        {
+            Confidence = new Dictionary<string, float> { ["reading"] = .95f },
+            Warnings = warnings,
+            SourceImageHash = "original-hash"
+        };
+        ocr.ExtractFramedMeterAsync(input, OcrDocumentKind.DigitalWater, region, Arg.Any<CancellationToken>()).Returns(raw);
+        var result = await service.MeterAsync(id, input, default, region);
+        Assert.Equal(accepted, result.ProposedFields.ContainsKey("reading"));
+        Assert.Equal(!accepted, result.IsFallback);
+        Assert.Equal("original-hash", result.SourceImageHash);
+        Assert.True(result.RequiresConfirmation);
+        if (accepted) Assert.Equal("0012.3", result.ProposedFields["reading"]);
+        else Assert.Contains("meter_proposal_requires_manual_entry", result.Warnings);
+        await resources.Received(1).RecordMeterProposalAsync(id, result, Arg.Any<CancellationToken>());
+        await ocr.Received(1).ExtractFramedMeterAsync(input, OcrDocumentKind.DigitalWater, region, Arg.Any<CancellationToken>());
+        await ocr.DidNotReceive().ExtractAsync(Arg.Any<Stream>(), Arg.Any<OcrDocumentKind>(), Arg.Any<CancellationToken>());
+        Assert.Equal("00123", raw.ProposedFields["reading"]);
+    }
+
+    [Theory]
+    [InlineData("low_confidence")]
+    [InlineData("blur_or_low_detail")]
+    [InlineData("reading_context_unverified")]
+    [InlineData("recognizer_conflict")]
+    [InlineData("stage2_only_review")]
+    [InlineData("digit_model_unavailable")]
+    public async Task UnsafeMeterObservationIsNotPersistedAsAnAcceptedProposal(string warning)
+    {
+        var (service, resources, ocr, id) = MeterWorkflow(OcrDocumentKind.MechanicalWater, 2, null);
+        using var input = new MemoryStream();
+        ocr.ExtractAsync(input, OcrDocumentKind.MechanicalWater, Arg.Any<CancellationToken>()).Returns(
+            new OcrProposal(new Dictionary<string, string> { ["reading"] = "00012345" }, "test")
+            {
+                Confidence = new Dictionary<string, float> { ["reading"] = .95f },
+                SourceImageHash = "test-hash",
+                Warnings = [warning]
+            });
+        var result = await service.MeterAsync(id, input, default);
+        Assert.True(result.IsFallback);
+        Assert.True(result.RequiresConfirmation);
+        Assert.Empty(result.ProposedFields);
+        Assert.Empty(result.Confidence);
+        Assert.Contains("reading", result.MissingFields);
+        Assert.Contains(warning, result.Warnings);
+        Assert.Contains("meter_proposal_requires_manual_entry", result.Warnings);
+        Assert.Equal("test-hash", result.SourceImageHash);
+        await resources.Received(1).RecordMeterProposalAsync(id, result, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void TrustedPrecisionAndAgreementPermitAHighConfidenceReadingWithoutInventingDigits()
+    {
+        var proposal = new OcrProposal(new Dictionary<string, string> { ["reading"] = "00123" }, "test")
+        {
+            Confidence = new Dictionary<string, float> { ["reading"] = .95f },
+            Warnings = ["reading_context_unverified", "recognizers_agree", "decimal_separator_unverified"]
+        };
+        Assert.True(MeterProposalSafety.Apply(proposal, null).IsFallback);
+        var result = MeterProposalSafety.Apply(MeterReadingPrecision.Apply(proposal, 1), 1);
+        Assert.Equal("0012.3", result.ProposedFields["reading"]);
+        Assert.True(result.RequiresConfirmation);
+    }
+
+    [Theory]
     [InlineData(OcrDocumentKind.MechanicalWater)]
     [InlineData(OcrDocumentKind.DigitalWater)]
     [InlineData(OcrDocumentKind.MechanicalElectricity)]
@@ -17,7 +94,8 @@ public sealed class OcrWorkflowTests
         var (service, resources, ocr, id) = MeterWorkflow(kind, 2, null);
         using var input = new MemoryStream();
         ocr.ExtractAsync(input, kind, Arg.Any<CancellationToken>()).Returns(
-            new OcrProposal(new Dictionary<string, string> { ["reading"] = "00012345" }, "synthetic"));
+            new OcrProposal(new Dictionary<string, string> { ["reading"] = "00012345" }, "synthetic")
+            { Confidence = new Dictionary<string, float> { ["reading"] = .99f } });
         var result = await service.MeterAsync(id, input, default);
         Assert.Equal("000123.45", result.ProposedFields["reading"]);
         Assert.True(result.RequiresConfirmation);
@@ -144,7 +222,8 @@ public sealed class OcrWorkflowTests
             new ResourceScope(Guid.NewGuid(), null), true, OcrDocumentKind.MechanicalWater, 1, 100m));
         var ocr = Substitute.For<IOcrService>();
         ocr.ExtractAsync(Arg.Any<Stream>(), OcrDocumentKind.MechanicalWater, Arg.Any<CancellationToken>()).Returns(
-            new OcrProposal(new Dictionary<string, string> { ["reading"] = reading }, "synthetic"));
+            new OcrProposal(new Dictionary<string, string> { ["reading"] = reading }, "synthetic")
+            { Confidence = new Dictionary<string, float> { ["reading"] = .99f } });
         var service = new OcrWorkflowService(resources, new ResourceAccess(user, assignments), ocr);
         using var input = new MemoryStream();
         var proposal = await service.MeterAsync(id, input, default);
@@ -187,7 +266,8 @@ public sealed class OcrWorkflowTests
             new ResourceScope(Guid.NewGuid(), null), true, OcrDocumentKind.DigitalElectricity, 1));
         var ocr = Substitute.For<IOcrService>();
         ocr.ExtractAsync(Arg.Any<Stream>(), OcrDocumentKind.DigitalElectricity, Arg.Any<CancellationToken>()).Returns(
-            new OcrProposal(new Dictionary<string, string> { ["reading"] = "032514" }, "synthetic"));
+            new OcrProposal(new Dictionary<string, string> { ["reading"] = "032514" }, "synthetic")
+            { Confidence = new Dictionary<string, float> { ["reading"] = .99f } });
         var service = new OcrWorkflowService(resources, new ResourceAccess(user, assignments), ocr);
         using var input = new MemoryStream();
         var proposal = await service.MeterAsync(id, input, default);

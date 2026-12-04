@@ -88,7 +88,7 @@ public sealed record DepositInput([Required, StringLength(150, MinimumLength = 1
 public sealed record TerminationRejection([Required, StringLength(2000)] string Reason, int? ExpectedVersion = null);
 public sealed record TerminationReview(string Status, int Version, string LocationName, string RoomNumber, string? TenantName,
     DateOnly StartDate, DateOnly EndDate, DateOnly ProposedDate, string Reason,
-    DateTimeOffset? DecidedAt, string? DecidedBy, string? RejectionReason);
+    DateTimeOffset? DecidedAt, string? DecidedBy, string? RejectionReason, bool IsForced = false);
 public sealed record TerminationInput(DateOnly ProposedDate,
     [Required, StringLength(2000, MinimumLength = 1)] string Reason);
 public sealed record MoveOutConsentInput(bool Confirmed, int ExpectedVersion);
@@ -146,12 +146,12 @@ public sealed record MoveOutView(Guid Id, string Status, DateOnly ProposedDate, 
     IReadOnlyList<Guid>? EvidenceIds = null, Guid? InspectionStaffId = null, int Version = 1,
     bool OwnerConfirmedInspection = false, string FinancialReviewStatus = "PendingReview",
     bool IsForced = false, int? RequiredConsents = null, int? ReceivedConsents = null,
-    bool CanConfirm = false, bool IsGroupPrimary = true, bool CanReject = false);
+    bool CanConfirm = false, bool IsGroupPrimary = true, bool CanReject = false, bool NotYetDue = false);
 public sealed record MoveOutHistoryView(int Version, string Action, Guid ActorId, DateTimeOffset OccurredAt, string Snapshot);
 public sealed record MoveOutAssignment(Guid ContractId, Guid RoomId, string RoomNumber, string LocationName, string Status, DateOnly ProposedDate, DateTimeOffset? ScheduledAt, int Version);
 public sealed record OwnerMoveOutInboxItem(Guid ContractId, string RoomNumber, Guid LocationId, string LocationName,
     string Status, DateOnly ProposedDate, DateTimeOffset? InspectedAt, bool OwnerConfirmedInspection,
-    string? ProposalStatus = null, string? ProposalSettlementStatus = null);
+    string? ProposalStatus = null, string? ProposalSettlementStatus = null, bool NotYetDue = false, string? PendingReason = null);
 public sealed record OwnerMoveOutInboxPage(IReadOnlyList<OwnerMoveOutInboxItem> Items, int Page, int PageSize, int TotalCount);
 public sealed record SettlementReviewView(Guid Id, string Decision, bool Settled, Guid ReviewedByUserId, DateTimeOffset ReviewedAt, string FinancialSnapshot = "{}");
 
@@ -244,6 +244,7 @@ public sealed record ContractSettlementSummary(Guid ContractId, Guid DepositCont
 public interface IContractSettlementDetails
 {
     Task<ContractSettlementSummary> SummaryAsync(Guid contractId, CancellationToken t);
+    Task<bool> VerifiedInitialRentCoveredAsync(Guid contractId, DateOnly period, decimal rent, CancellationToken t) => Task.FromResult(false);
 }
 
 public sealed record HoldingDepositApplication(Guid HoldingContractId, Guid RoomId, Guid? TenantUserId,

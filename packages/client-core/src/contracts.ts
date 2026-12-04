@@ -335,6 +335,7 @@ export interface HandoverChoices {
 }
 export interface TerminationReview {
   status: 'Requested' | 'Approved' | 'Rejected' | 'AwaitingConsent';
+  isForced?: boolean;
   version: number;
   locationName: string;
   roomNumber: string;
@@ -370,6 +371,7 @@ export interface MoveOut {
   canReject?: boolean;
   isGroupPrimary?: boolean;
   financialReviewStatus?: 'PendingReview' | 'OwnerReviewed';
+  notYetDue?: boolean;
 }
 export interface ContractExpiryNotice {
   id: string;
@@ -493,6 +495,8 @@ export interface DepositDeductionItem {
   evidenceIds: string[];
 }
 export interface SettlementReceivable {
+  /** Immutable component charges of a single MoveOutSettlement payment target. */
+  lines?: SettlementReceivable[] | null;
   fixedCharge?: FixedChargeSource | null;
   utility?: {
     meterId: string;
@@ -608,6 +612,8 @@ export interface DepositOffsetInput {
   humanConfirmed: boolean;
 }
 export interface SettlementTransferInstructions {
+  contractId: string;
+  receivableId: string;
   availability: string;
   bankIdentifier: string | null;
   accountNumber: string | null;
@@ -616,6 +622,13 @@ export interface SettlementTransferInstructions {
   transferReference: string;
   qrImageDataUri: string | null;
   isDevelopmentDemo: boolean;
+}
+
+export interface SettlementPaymentStatus {
+  contractId: string;
+  receivableId: string;
+  outstandingAmount: string;
+  status: 'Paid' | 'Unpaid' | 'PartiallyPaid';
 }
 
 export interface MoveOutProposalCharge {
@@ -676,6 +689,7 @@ export interface MoveOutProposalFeedback {
 }
 export interface MoveOutProposalPreview {
   contractId: string;
+  payablePaid?: boolean;
   reference: string;
   verifiedDeposit: string;
   availableDeposit: string;
@@ -1442,8 +1456,17 @@ export const labels: Record<string, string> = {
   personal_termination_completed: 'Đã chấm dứt hợp đồng cá nhân',
   move_out_waiting_members: 'Chờ tất cả thành viên đồng thuận',
   move_out_member_rejected: 'Có thành viên từ chối yêu cầu trả phòng',
+  forced_move_out_requested: 'Chờ Owner duyệt trả phòng bắt buộc',
+  forced_move_out_rejected: 'Yêu cầu trả phòng bắt buộc đã bị từ chối',
+  forced_move_out_invalid:
+    'Yêu cầu trả phòng bắt buộc cần hợp đồng đang hiệu lực, ngày nghiệp vụ hiện tại và lý do hợp lệ.',
   forced_move_out_inspection: 'Chờ kiểm tra trả phòng bắt buộc',
   forced_move_out_inspected: 'Đã lưu kết quả kiểm tra trả phòng bắt buộc',
+  forced_move_out_completed: 'Đã hoàn tất trả phòng bắt buộc',
+  forced_move_out_room_scope_requires_review:
+    'Phòng có hợp đồng khác đang hiệu lực hoặc đang ràng buộc phòng (chờ ký, chờ kích hoạt, giữ chỗ đã duyệt). Cần xử lý phạm vi hợp đồng trước khi tiếp tục trả phòng bắt buộc.',
+  forced_move_out_settlement_required:
+    'Cần hoàn tất quyết toán trả phòng bắt buộc trước khi kết thúc hợp đồng.',
   move_out_member_account_required: 'Mỗi thành viên cần có tài khoản khách thuê riêng để xác nhận.',
   move_out_residence_not_started:
     'Ngày nghiệp vụ hiện tại chưa tới ngày bắt đầu cư trú. Hãy kiểm tra ngày trên Demo Clock hoặc liên hệ chủ trọ.',
@@ -1635,6 +1658,7 @@ export function contractError(error: unknown): string {
     requestPath?: string;
     correlationId?: string;
     method?: string;
+    timeoutMilliseconds?: number;
     problem?: { code?: string };
   } | null;
   const code = e?.code ?? e?.problem?.code;
@@ -1643,7 +1667,7 @@ export function contractError(error: unknown): string {
   if (infrastructure) return infrastructure + diagnostic;
   if (code === 'request_timeout')
     return (
-      'Máy chủ không phản hồi trong 15 giây. Hãy tải lại để kiểm tra trước khi gửi lại.' +
+      `Máy chủ không phản hồi trong ${(e?.timeoutMilliseconds ?? 15000) / 1000} giây. Hãy tải lại để kiểm tra trước khi gửi lại.` +
       diagnostic
     );
   if (code === 'invalid_response')
@@ -1903,18 +1927,29 @@ export function contractActions(
       action(
         'forced-move-out',
         'Trả phòng bắt buộc',
-        proposedFields,
-        'Chỉ sử dụng khi xác minh tất cả khách thuê đã bỏ phòng. Chọn ngày hiện tại và ghi rõ lý do. Chỉ lưu kết quả kiểm tra, không tự quyết toán hoặc hoàn cọc.',
+        [{ name: 'reason', label: 'Lý do', type: 'multiline', max: 2000 }],
+        'Chỉ sử dụng khi xác minh tất cả khách thuê đã bỏ phòng. Gửi yêu cầu để Owner duyệt trước khi tạo nhiệm vụ kiểm tra trả phòng.',
       ),
     );
   if (owner && m?.status === 'Requested') {
-    result.push(action('move-out/approve', 'Duyệt yêu cầu chấm dứt hợp đồng'));
+    result.push(
+      action(
+        'move-out/approve',
+        'Duyệt yêu cầu chấm dứt hợp đồng',
+        [],
+        m.isForced
+          ? 'Sau khi duyệt, hệ thống tạo nhiệm vụ kiểm tra trả phòng cho Staff. Owner quyết toán sau khi kiểm tra, không cần người thuê phản hồi.'
+          : undefined,
+      ),
+    );
     result.push(
       action(
         'move-out/reject',
         'Từ chối yêu cầu',
         [{ name: 'reason', label: 'Lý do từ chối', type: 'multiline', max: 2000 }],
-        'Nêu rõ lý do để người thuê có thể điều chỉnh và gửi yêu cầu mới. Hợp đồng vẫn có hiệu lực.',
+        m.isForced
+          ? 'Nêu rõ lý do từ chối yêu cầu trả phòng bắt buộc. Hợp đồng vẫn có hiệu lực.'
+          : 'Nêu rõ lý do để người thuê có thể điều chỉnh và gửi yêu cầu mới. Hợp đồng vẫn có hiệu lực.',
       ),
     );
   }
@@ -2031,11 +2066,12 @@ export function actionPayload(
     body.cause = Number(values.cause);
     body.humanConfirmed = true;
   }
-  if (a.operation === 'expiry-move-out' || a.operation === 'owner-move-out') {
+  if (a.operation === 'expiry-move-out') {
     if (String(body.proposedDate) < businessToday())
       throw new UserFeedbackError('Ngày trả phòng không được trong quá khứ.');
-    if (a.operation === 'owner-move-out' && String(body.proposedDate) < c.startDate)
-      throw new UserFeedbackError('Ngày trả phòng phải từ ngày bắt đầu hợp đồng.');
+  }
+  if (['owner-move-out', 'forced-move-out'].includes(a.operation)) {
+    body.proposedDate = businessToday();
   }
   return body;
 }

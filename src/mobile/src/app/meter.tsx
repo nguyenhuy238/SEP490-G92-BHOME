@@ -23,12 +23,15 @@ import { errorMessage, type MeterTask } from '../lib/api';
 import { formatMeterReading } from '../../../../packages/client-core/src/localization';
 import type { ConfirmedReading } from '../../../../packages/client-core/src/meter';
 import { meterService } from '../services/meterService';
+import { meterProfile, type MeterRoi } from '../lib/meterRoi';
+import { meterOcrFeedback } from '../services/meterOcrFeedback';
 import { MeterRoomOverview } from '../screens/MeterRoomOverview';
 import { meterRoundLabel, roomMeterTasks } from '../features/workspace/roomMeterTasks';
 import { useWorkspace } from '../features/workspace/WorkspaceProvider';
 import { colors as c } from '../theme/theme';
 import {
   estimatedConsumption,
+  integerReadingInput,
   normalizedReading,
   readingDecreased,
   readingError,
@@ -299,7 +302,8 @@ export function MeterTaskScreen({
   const [checked, setChecked] = useState(false);
   const [step, setStep] = useState(1);
   const [error, setError] = useFeedbackState('error', false);
-  const [operation, setOperation] = useState<'upload' | 'save' | null>(null);
+  const [operation, setOperation] = useState<'upload' | 'ocr' | 'save' | null>(null);
+  const [ocrFeedback, setOcrFeedback] = useState('');
   const busy = operation !== null;
   const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
@@ -308,7 +312,11 @@ export function MeterTaskScreen({
   const lock = useRef(false);
   const abort = useRef<AbortController | null>(null);
   const mounted = useRef(true);
+  const photoGeneration = useRef(0);
   const clearPhoto = () => {
+    photoGeneration.current++;
+    abort.current?.abort();
+    setOcrFeedback('');
     setEvidence('');
     setReading('');
     setChecked(false);
@@ -379,7 +387,7 @@ export function MeterTaskScreen({
     (task.status < 2 ||
       (correcting && !!saved && task.canCorrect === true && task.version != null));
 
-  async function uploadPhoto(bytes: Uint8Array<ArrayBuffer>) {
+  async function uploadPhoto(bytes: Uint8Array<ArrayBuffer>, roi?: MeterRoi) {
     if (lock.current || !api || !editable) return;
     // Back/forward through an unchanged photo preserves the Staff's correction.
     if (evidence && step === 1) {
@@ -393,10 +401,13 @@ export function MeterTaskScreen({
     setEvidence('');
     setChecked(false);
     setReading('');
+    setOcrFeedback('');
+    const generation = photoGeneration.current;
+    const isCurrent = () => mounted.current && photoGeneration.current === generation;
     const controller = new AbortController();
     abort.current = controller;
     onBusyChange?.(true);
-    const timeout = setTimeout(() => controller.abort(), 45000);
+    let timeout = setTimeout(() => controller.abort(), 45000);
     try {
       const file = await api.image<{ id: string }>(
         `/api/v1/capture/meter-tasks/${encodeURIComponent(taskId)}/evidence`,
@@ -406,9 +417,44 @@ export function MeterTaskScreen({
       );
       if (controller.signal.aborted) throw new Error('Đã dừng tải ảnh.');
       if (!file.id) throw new Error('Máy chủ chưa xác nhận ảnh minh chứng.');
-      setEvidence(file.id);
+      if (!isCurrent()) return;
+      // Use exactly the uploaded image; the server selects the reader from the task.
+      // A missing/disabled capability or OCR failure must never require a second upload.
+      clearTimeout(timeout);
+      timeout = setTimeout(() => controller.abort(), 2500);
+      const client = meterService(api);
+      const available = await client.ocrAvailable(controller.signal).catch(() => false);
+      clearTimeout(timeout);
+      if (available && !controller.signal.aborted && isCurrent()) {
+        setOperation('ocr');
+        // The evidence upload is complete. Let Staff skip OCR or close the
+        // enclosing modal; keep the child locked until the OCR request settles.
+        onBusyChange?.(false);
+        setOcrFeedback('OCR chưa đọc được. Hãy nhập chỉ số thủ công.');
+        timeout = setTimeout(() => controller.abort(), 15000);
+        try {
+          const proposal = await client.suggest(taskId, bytes, controller.signal, roi);
+          if (!controller.signal.aborted && isCurrent()) {
+            const raw = proposal.proposedFields?.reading;
+            const suggested = typeof raw === 'string' ? integerReadingInput(raw) : '';
+            const valid = proposal.isFallback === false && !readingError(suggested);
+            const feedback = meterOcrFeedback(valid ? proposal : { ...proposal, isFallback: true });
+            setReading(valid ? suggested : '');
+            setOcrFeedback(
+              /^\d+\.\d*[1-9]\d*$/.test(suggested)
+                ? `${feedback} OCR trả về chỉ số có phần thập phân. Không tự làm tròn; hãy đối chiếu ảnh và nhập chỉ số nguyên.`
+                : feedback,
+            );
+          }
+        } catch {
+          // The evidence is already stored, so the human can continue independently.
+        }
+        if (isCurrent() && controller.signal.aborted)
+          setOcrFeedback('Đã dừng OCR. Hãy nhập chỉ số thủ công.');
+      }
+      if (isCurrent()) setEvidence(file.id);
     } catch (e) {
-      if (mounted.current) {
+      if (isCurrent()) {
         setStep(1);
         setError(controller.signal.aborted ? 'Đã dừng tải ảnh. Hãy thử lại.' : errorMessage(e));
       }
@@ -605,6 +651,14 @@ export function MeterTaskScreen({
             <CameraCapture
               label={captureLabel}
               presentation="meter"
+              meterProfile={meterProfile(task.utilityType, task.display)}
+              captureInstruction={
+                task.display === 1
+                  ? 'Căn rõ màn hình điện tử, toàn bộ chữ số, dấu thập phân và đơn vị. Chờ màn hình hiện tổng chỉ số dùng tính tiền, tránh lóa và không cắt sát màn hình.'
+                  : task.display === 0
+                    ? 'Căn rõ toàn bộ dãy bánh số công tơ cơ, kể cả ô số màu khác và đơn vị. Giữ thẳng camera, không cắt sát ô số.'
+                    : undefined
+              }
               meterCompact={embedded}
               meterStep={step}
               retainPreview
@@ -614,19 +668,27 @@ export function MeterTaskScreen({
               onPhotoCleared={clearPhoto}
               onCapture={uploadPhoto}
             />
-            {operation === 'upload' && !onBusyChange && (
+            {(operation === 'ocr' || (operation === 'upload' && !onBusyChange)) && (
               <View
                 style={{ gap: 8 }}
                 accessibilityRole="progressbar"
-                accessibilityLabel="Đang tải ảnh minh chứng"
+                accessibilityLabel={
+                  operation === 'ocr' ? 'Đang đọc chỉ số OCR' : 'Đang tải ảnh minh chứng'
+                }
               >
                 <ActivityIndicator size="small" />
-                <Text>Đang tải ảnh minh chứng…</Text>
+                <Text>
+                  {operation === 'ocr' ? 'Đang đọc chỉ số OCR…' : 'Đang tải ảnh minh chứng…'}
+                </Text>
+                {operation === 'ocr' && (
+                  <Button onPress={() => abort.current?.abort()}>Bỏ qua OCR, nhập tay</Button>
+                )}
               </View>
             )}
             {step >= 2 && !!evidence && (
               <Box style={{ padding: embedded ? 10 : 14, gap: embedded ? 8 : 10 }}>
                 <Text style={ui.muted}>Nhập chỉ số thực tế trên ảnh công tơ vừa chụp.</Text>
+                {!!ocrFeedback && <Text accessibilityLiveRegion="polite">{ocrFeedback}</Text>}
                 {!embedded && (
                   <Text>
                     Chỉ số trước:{' '}
@@ -691,7 +753,7 @@ export function MeterTaskScreen({
                 </Button>
               </Box>
             )}
-            {busy && !onBusyChange && (
+            {busy && operation !== 'ocr' && !onBusyChange && (
               <Button onPress={() => abort.current?.abort()}>Hủy yêu cầu</Button>
             )}
           </>

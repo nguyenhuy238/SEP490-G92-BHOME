@@ -28,6 +28,24 @@ namespace BHome.IntegrationTests.Compact24
     public sealed class MoveOutFinancialAcceptanceTests
     {
         [CompactPostgresTheory]
+        [InlineData(3500000, true)]
+        [InlineData(2800000, false)]
+        public async Task ForcedMoveOutClosesWithoutTenantConsentAndPreservesResidualBalances(int charges, bool staffInitiated)
+        {
+            var runtime = new PublicPhotoMinioFixture();
+            try
+            {
+                await runtime.InitializeAsync();
+                await runtime.AssertReadyAsync();
+                await using var fixture = new ContractFixture(runtime.Workflow.Capture, realSettlement: true);
+                await fixture.InitializeAsync();
+                await new ContractLifecycleApiTests(fixture).ExerciseVerifiedMoveOutQuoteAsync(
+                    charges, "Forced", 0, verifiedInitialRent: true, forced: true, staffInitiated: staffInitiated);
+            }
+            finally { await runtime.DisposeAsync(); }
+        }
+
+        [CompactPostgresTheory]
         [InlineData(2800000, "RefundEligible", 200000, true)]
         [InlineData(3000000, "Settled", 0, true)]
         [InlineData(3500000, "Payable", 500000, true)]
@@ -50,6 +68,22 @@ namespace BHome.IntegrationTests.Compact24
                     .ExerciseVerifiedMoveOutQuoteAsync(
                         charges, status, balance, earlyTermination: earlyTermination, verifiedInitialRent: verifiedInitialRent,
                         sharedDeposit: sharedDeposit, revisedUnavailable: revisedUnavailable);
+            }
+            finally { await runtime.DisposeAsync(); }
+        }
+
+        [CompactPostgresFact]
+        public async Task VerifiedMoveOutRecoversAfterBusinessClockResetWithoutAnotherPayment()
+        {
+            var runtime = new PublicPhotoMinioFixture();
+            try
+            {
+                await runtime.InitializeAsync();
+                await runtime.AssertReadyAsync();
+                await using var fixture = new ContractFixture(runtime.Workflow.Capture, realSettlement: true);
+                await fixture.InitializeAsync();
+                await new ContractLifecycleApiTests(fixture).ExerciseVerifiedMoveOutQuoteAsync(
+                    655000, "Payable", 655000, earlyTermination: true, verifiedInitialRent: true, recoverAfterClockReset: true);
             }
             finally { await runtime.DisposeAsync(); }
         }

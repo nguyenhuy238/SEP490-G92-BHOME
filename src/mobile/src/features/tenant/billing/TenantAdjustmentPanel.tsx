@@ -45,7 +45,7 @@ import { loadAdjustmentPage, loadTenantAdjustment } from '../../../services/tena
 import { ChoiceField } from '../../../components/WorkflowControls';
 import { CameraCapture } from '../../../components/CameraCapture';
 import { FloatingDemoPhotoButton } from '../../../components/FloatingDemoPhotoButton';
-import { canUseLocalMeterDemo, meterDemoJpegBytes } from '../../../lib/meterDemoCapture';
+import { useLocalSamplePhoto, samplePhotoBytes } from '../../../lib/localSamplePhoto';
 import { useSession } from '../../../lib/SessionProvider';
 import { useWorkspaceQuery } from '../../workspace/useWorkspaceQuery';
 import { colors } from '../../../theme/theme';
@@ -445,12 +445,7 @@ function RequestForm({
       resources.clear();
     };
   }, []);
-  const canUseSample = canUseLocalMeterDemo(
-    typeof __DEV__ !== 'undefined' && __DEV__,
-    Platform.OS,
-    globalThis.location?.hostname,
-    globalThis.location?.port,
-  );
+  const canUseSample = useLocalSamplePhoto() && Platform.OS === 'web';
   const photoDisabled = !checked || busy || uploading || evidence.length >= 5;
   const changed = () => {
     key.current = randomUUID();
@@ -529,21 +524,7 @@ function RequestForm({
     if (!canUseSample || photoDisabled || uploadLock.current || lock.current) return;
     let bytes: Uint8Array<ArrayBuffer> | undefined;
     try {
-      const canvas = document.createElement('canvas');
-      canvas.width = 800;
-      canvas.height = 480;
-      const context = canvas.getContext('2d');
-      if (!context) throw new Error();
-      context.fillStyle = '#edf2f9';
-      context.fillRect(0, 0, 800, 480);
-      context.fillStyle = '#172b4d';
-      context.font = 'bold 40px sans-serif';
-      context.fillText('BHOME - ẢNH MẪU DEV', 36, 160);
-      context.font = 'bold 28px sans-serif';
-      context.fillText('KHÔNG PHẢI BẰNG CHỨNG THỰC TẾ', 36, 240);
-      context.font = '24px sans-serif';
-      context.fillText('Chỉ dùng thử điều chỉnh hóa đơn', 36, 310);
-      bytes = meterDemoJpegBytes(canvas.toDataURL('image/jpeg', 0.85));
+      bytes = samplePhotoBytes();
       await uploadEvidence(bytes);
     } catch {
       setError('Không tạo được ảnh mẫu DEV. Hãy thử lại.');
@@ -600,6 +581,7 @@ function RequestForm({
       />
       <CameraCapture
         label="Chụp ảnh"
+        samplePhoto={!canUseSample}
         presentation="evidence"
         disabled={photoDisabled}
         reviewBeforeSubmit

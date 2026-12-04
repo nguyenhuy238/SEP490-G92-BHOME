@@ -5,6 +5,7 @@ import * as picker from 'expo-image-picker';
 import type { ImagePickerAsset } from 'expo-image-picker';
 import { Button, IconButton, Text } from 'react-native-paper';
 import { CameraCapture } from './CameraCapture';
+import { useLocalSamplePhoto, samplePhotoBytes } from '../lib/localSamplePhoto';
 import { randomUUID } from '../lib/randomUUID';
 import { validateIncidentPhoto, type IncidentPhoto } from '../services/incidents';
 import { ui } from './WorkspaceKit';
@@ -80,6 +81,7 @@ export function IncidentEvidencePicker({
   disabled?: boolean;
 }) {
   const [local, setLocal] = useState<IncidentPhoto[]>([]);
+  const localSample = useLocalSamplePhoto();
   const [error, setError] = useState(''),
     [picking, setPicking] = useState(false);
   const alive = useRef(true),
@@ -189,6 +191,27 @@ export function IncidentEvidencePicker({
           reviewActionLabel="Chọn ảnh này"
           onCapture={async (bytes) => add(bytes)}
         />
+      )}
+      {Platform.OS === 'web' && localSample && (
+        <Button
+          mode="outlined"
+          disabled={disabled || picking || photos.length >= 5}
+          onPress={() => {
+            if (!localSample || disabled || picking || current.current.length >= 5) return;
+            try {
+              const bytes = samplePhotoBytes();
+              try {
+                add(bytes);
+              } finally {
+                bytes.fill(0);
+              }
+            } catch {
+              setError('Không tạo được ảnh mẫu.');
+            }
+          }}
+        >
+          Tạo ảnh mẫu
+        </Button>
       )}
       <Button
         icon="image-outline"

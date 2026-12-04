@@ -57,7 +57,7 @@ Lưu ý: Develop còn điểm đảm bảo nhiệm vụ ở `ContractRepository`
 
 ## 4. Trả phòng và quyết toán (BF-04/06)
 
-1. Theo [quyết định 29/11/2026](../development/PERSONAL_TERMINATION_DECISION_2026-11-29.md), Tenant `POST /contracts/{id}/termination-requests` → `ContractService.RequestRoomTerminationAsync` (`RoomMoveOutConsent.cs`): báo trước ít nhất 30 ngày, chỉ hợp đồng Main/Renewal của mình đang hiệu lực và ngày đề nghị trước ngày hết hạn. Owner duyệt `POST /contracts/{id}/move-out/approve` → `SchedulePersonalTerminationAsync` hoặc từ chối qua `RejectTerminationAsync`. Không mở yêu cầu liên kết hoặc thu đồng thuận cả phòng; `POST .../move-out/consent` trả `410 move_out_consent_retired`. Nếu còn người tiếp tục ở, JOB-02 kết thúc cá nhân khi tới ngày và giữ trạng thái phòng/tài sản; người cuối mới có tác vụ kiểm tra trả phòng vật lý. Owner có các route `expiry-move-out`/`owner-move-out` với điều kiện hết hạn riêng, không thay Tenant gửi yêu cầu sớm. Staff có route `forced-move-out` với guard riêng. Duyệt yêu cầu trước ngày kết thúc không tự chấm dứt hợp đồng hoặc giải phóng phòng.
+1. Theo [quyết định 29/11/2026, cập nhật 03/12/2026](../development/PERSONAL_TERMINATION_DECISION_2026-11-29.md), Tenant `POST /contracts/{id}/termination-requests` dùng `ValidateEarlyMoveOutAsync`: báo trước ít nhất 30 ngày, Main/Renewal Active, đã bắt đầu thuê, không gia hạn đang xử lý, ngày đề nghị trước ngày hết hạn. Owner duyệt hoặc từ chối; `SchedulePersonalTerminationAsync` giữ phòng nếu còn người tiếp tục ở, chỉ người cuối kiểm tra vật lý. Không lấy đồng thuận cả phòng (`move-out/consent` trả 410). Owner `owner-move-out` và Staff `forced-move-out` dùng chung luồng bắt buộc khi người thuê đã bỏ đi: ngày nghiệp vụ hiện tại, Requested, Owner duyệt mới giao nhiệm vụ. Hiện chỉ hỗ trợ phòng một Main/Renewal Active, không binding khác. `expiry-move-out` vẫn dành cho hết hạn. Chính sách cọc Tenant tự nguyện không thay đổi.
 2. Staff cập nhật `PATCH/PUT /contracts/{id}/move-out/inspection-draft` → `SaveMoveOutInspectionDraftAsync` (`ContractMoveOutInspectionDraftService.cs`); nộp kiểm tra `POST /contracts/{id}/move-out/inspection` → `InspectAsync` (`ContractLifecycleService.cs`, `ContractFinalInspectionService.cs`). So sánh điện/nước, hiện trạng, tài sản, chìa khóa theo dữ liệu mở đầu; không tự tính hư hỏng từ baseline thiếu.
 3. Owner lập đề xuất `POST /contracts/{id}/move-out/receivables/proposal` → `SettlementReceivablesService.SendProposalAsync`; Tenant phản hồi `POST .../proposal/tenant-feedback` → `RespondToProposalAsync`. `SettlementReceivablesController` gọi service trong `MoveOutChargeProposal.cs` và `MoveOutChargeProposalSettlement.cs`; repository `MoveOutChargeProposalRepository.cs`, `SettlementReceivablesRepository.cs`. Kiểm tra phạm vi tenant, phiên bản/đề xuất và idempotency; chỉ xử lý tài chính từ trạng thái đã chấp nhận hợp lệ. Đọc thêm `SettlementFinalUtilities.cs`, `SettlementFinalFixedCharges.cs`, `SettlementBankAllocations.cs`, `SettlementFinancialClose.cs` để hiểu các khoản và ledger.
 4. Khoản còn phải thu đi qua đối soát tiền (mục 6); yêu cầu hoàn tiền đi qua `POST /tenant/refund-requests` và Owner `POST /owner/tenant-refund-requests/{id}/decision` → `TenantRefundPetitionService` trong `Services/Finance/TenantRefundPetitions.cs`. Không coi việc tạo QR, bấm đồng ý hay gửi đơn hoàn là tiền đã thực nhận/hoàn tất.
@@ -67,17 +67,20 @@ Bảng: `contracts.move_out/settlement/history`, `operational_tasks`, `meter_rea
 
 ```mermaid
 flowchart TD
-    A[Khách thuê yêu cầu] --> B[Đồng thuận các bên liên quan]
-    B --> C[Owner duyệt]
+    A[Tenant yêu cầu tự nguyện] --> C[Owner duyệt]
+    B[Owner hoặc Staff yêu cầu bắt buộc] --> C
     C --> D[Approved - giao nhiệm vụ kiểm tra]
     D --> E[Staff nộp kết quả - Inspected]
-    E --> F[Đề xuất và phản hồi quyết toán]
+    E --> F[Luồng thường: đề xuất và Tenant phản hồi]
+    E --> J[Forced: Owner quyết toán trực tiếp]
+    J --> G
+    J --> H
     F --> G[Kiểm tra điều kiện hoàn thành vật lý]
     F --> H[Theo dõi thu hoặc hoàn tiền]
     G --> I[Completed / Terminated nếu đủ điều kiện]
 ```
 
-Đây là đường chính; hết hạn/forced move-out, từ chối, yêu cầu xem xét lại và hợp đồng khác cùng phòng có nhánh riêng. Không suy luận thu/hoàn tiền đã hoàn thành chỉ từ trạng thái Completed của kiểm tra vật lý.
+Forced: Staff submit hoàn thành Task, Owner xác nhận chi phí qua `move-out/receivables/forced-close`, không tạo Tenant acceptance; cấn cọc đã xác thực, giữ nợ/cọc còn dư trên ledger. Owner chọn trạng thái phòng và gọi `move-out/complete` sau quyết toán, vẫn kiểm tra source, version, evidence và phạm vi. Hết hạn, từ chối, yêu cầu xem xét lại và kết thúc cá nhân có nhánh riêng. Không suy luận thu/hoàn tiền đã hoàn thành chỉ từ trạng thái Completed.
 
 ## 5. OCR, điện nước và hóa đơn (BF-05, JOB-09)
 

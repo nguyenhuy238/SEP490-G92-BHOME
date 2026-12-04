@@ -18,17 +18,23 @@ internal sealed class DepositDeductionEvidence(BHomePersistenceContext db, IObje
             : await db.Set<ContractInspectionEvidence>().AsNoTracking().Where(e => e.ContractId == contractId && e.IsLinked && ids.Contains(e.Id))
                 .OrderBy(e => e.Id).ToArrayAsync(token);
         if (files.Length != ids.Length) throw ContractException.Conflict("deduction_evidence_not_available");
-        var result = new List<DeductionEvidence>();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token); deadline.CancelAfter(TimeSpan.FromSeconds(30));
-        foreach (var file in files)
+        // Metadata and authorization have been resolved above. Only private
+        // object reads and byte validation run concurrently, never EF work.
+        using var slots = new SemaphoreSlim(2, 2);
+        return await Task.WhenAll(files.Select(async file =>
         {
-            using var content = new MemoryStream(); await storage.CopyToAsync(file.ObjectKey, content, deadline.Token);
-            if (content.Length > 5 * 1024 * 1024) throw ContractException.Conflict("deduction_evidence_integrity_failed");
-            var bytes = content.ToArray();
-            if (images.Validate(bytes) != file.ContentType) throw ContractException.Conflict("deduction_evidence_integrity_failed");
-            result.Add(new(file.Id, bytes.LongLength, Convert.ToHexString(SHA256.HashData(bytes))));
-        }
-        return result;
+            await slots.WaitAsync(deadline.Token);
+            try
+            {
+                using var content = new MemoryStream(); await storage.CopyToAsync(file.ObjectKey, content, deadline.Token);
+                if (content.Length > 5 * 1024 * 1024) throw ContractException.Conflict("deduction_evidence_integrity_failed");
+                var bytes = content.ToArray();
+                if (images.Validate(bytes) != file.ContentType) throw ContractException.Conflict("deduction_evidence_integrity_failed");
+                return new DeductionEvidence(file.Id, bytes.LongLength, Convert.ToHexString(SHA256.HashData(bytes)));
+            }
+            finally { slots.Release(); }
+        }));
     }
     public async Task VerifyAsync(DepositDeductionPlan plan, CancellationToken token)
     {

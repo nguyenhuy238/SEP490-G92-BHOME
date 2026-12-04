@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using BHome.Domain.IdentityAccess;
 using BHome.Domain.PaymentsDebt;
 
 namespace BHome.Application.Contracts;
@@ -7,6 +8,10 @@ public sealed record SettlementBankAllocationInput(string ExpectedReference, Gui
 public sealed record SettlementTransferInstructions(Guid ContractId, Guid ReceivableId, string Availability, string? BankIdentifier,
     string? AccountNumber, string? AccountHolder, [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal OutstandingAmount,
     string TransferReference, string? QrImageDataUri, bool IsDevelopmentDemo);
+public sealed record SettlementPaymentStatus(Guid ContractId, Guid ReceivableId,
+    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal OutstandingAmount,
+    string Status);
+public sealed record SettlementPaymentStatusSnapshot(decimal Amount, decimal Allocated, bool IsDevelopmentDemo);
 [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)]
 public sealed record SettlementBankAllocationResult(Guid Id, Guid ContractId, Guid ReceivableId, Guid TransferId,
     string Status, string Reason, decimal AllocatedAmount, decimal UnallocatedAmount, Guid? AllocationId,
@@ -14,12 +19,33 @@ public sealed record SettlementBankAllocationResult(Guid Id, Guid ContractId, Gu
 
 public sealed partial class SettlementReceivablesService
 {
+    private async Task<bool> VerifiedForcedPayableAsync(Guid id, Guid chargeId, MoveOutChargeProposalSource source,
+        CancellationToken token)
+    {
+        var close = await repository.LatestFinancialCloseAsync(id, token);
+        var review = await repository.ChargeReviewAsync(id, source.Context, token);
+        return source.Context.View.AvailableDeposit == 0 &&
+            close?.ForcedChargeIds?.Contains(chargeId) == true &&
+            ForcedMoveOutSettlementRules.MatchesApproval(close, source, review.Latest, review.SourceReference);
+    }
+
+    public async Task<SettlementPaymentStatus> PaymentStatusAsync(Guid id, Guid chargeId, CancellationToken token)
+    {
+        await AuthorizeAsync(id, false, token);
+        var snapshot = await repository.PaymentStatusAsync(id, chargeId, Actor, user.IsInRole(Roles.Owner), token)
+            ?? throw ContractException.Missing();
+        EnsureReadablePaymentMode(snapshot.IsDevelopmentDemo);
+        if (snapshot.Allocated < 0 || snapshot.Allocated > snapshot.Amount)
+            throw ContractException.Conflict("settlement_ledger_integrity_failed");
+        return new(id, chargeId, snapshot.Amount - snapshot.Allocated,
+            snapshot.Allocated == snapshot.Amount ? "Paid" : snapshot.Allocated == 0 ? "Unpaid" : "PartiallyPaid");
+    }
+
     public async Task<SettlementTransferInstructions> TransferInstructionsAsync(Guid id, Guid chargeId, CancellationToken token)
     {
-        var view = await GetAsync(id, token);
-        var locationId = await repository.LocationAsync(id, token);
-        if (paymentConnections is not null) await paymentConnections.ApplyLocationAsync(locationId, token);
-        var balance = view.Receivables.SingleOrDefault(r => r.Charge.Id == chargeId) ?? throw ContractException.Missing();
+        var context = await ReadContextAsync(id, token);
+        var balance = context.View.Receivables.SingleOrDefault(r => r.Charge.Id == chargeId &&
+            (user.IsInRole(Roles.Owner) || r.Charge.RecipientUserIds.Contains(Actor))) ?? throw ContractException.Missing();
         if (payments is null) throw new ContractException(503, "settlement_bank_allocation_unavailable");
         // A fully settled obligation must never display a new payable QR,
         // including after a verified SePay webhook or an Owner bank allocation.
@@ -36,13 +62,19 @@ public sealed partial class SettlementReceivablesService
                     balance.Outstanding, "", null, balance.Charge.IsDevelopmentDemo);
             accepted = answer.Settlement;
             if (accepted is null || !MoveOutProposalSettlementRules.IsQuotedPayable(accepted, chargeId) ||
-                !MoveOutProposalSettlementRules.MatchesApprovedLedger(proposal, answer, await repository.ProposalSourceAsync(id, token)))
+                !MoveOutProposalSettlementRules.MatchesApprovedLedger(proposal, answer, await repository.ProposalSourceAsync(id, context, token)))
                 return new(id, chargeId, "OwnerFinancialReviewRequired", null, null, null,
                     balance.Outstanding, "", null, balance.Charge.IsDevelopmentDemo);
         }
         // Deposits must be applied before exposing a payable amount; otherwise
         // a bank transfer would collect money that the verified deposit covers.
-        var context = await repository.ContextAsync(id, token);
+        if (proposal is null && context.ForcedMoveOut)
+        {
+            var source = await repository.ProposalSourceAsync(id, context, token);
+            if (!await VerifiedForcedPayableAsync(id, chargeId, source, token))
+                return new(id, chargeId, "OwnerFinancialReviewRequired", null, null, null,
+                    balance.Outstanding, "", null, balance.Charge.IsDevelopmentDemo);
+        }
         if (proposal is not null && (context.View.AvailableDeposit > 0 ||
             context.View.Receivables.Any(r => r.Outstanding > 0 &&
                 (accepted is null || !MoveOutProposalSettlementRules.IsQuotedPayable(accepted, r.Charge.Id))) ||
@@ -52,6 +84,8 @@ public sealed partial class SettlementReceivablesService
         // Never present a generic VietQR as an automatically reconciled SePay
         // payment for a Tenant-accepted move-out settlement if the provider or
         // immutable scoped payment-code registry is disabled.
+        var locationId = await repository.LocationAsync(id, token);
+        if (paymentConnections is not null) await paymentConnections.ApplyLocationAsync(locationId, token);
         if (proposal is not null && (sepay?.Enabled != true || paymentCodes is null))
             return new(id, chargeId, "AutomaticPaymentUnavailable", null, null, null,
                 balance.Outstanding, "", null, balance.Charge.IsDevelopmentDemo);
@@ -112,7 +146,15 @@ public sealed partial class SettlementReceivablesService
             var proposal = await repository.LatestProposalAsync(id, token);
             if (proposal is null)
             {
-                if (!context.InspectionConfirmed) throw ContractException.Conflict("settlement_charge_not_ready");
+                if (context.ForcedMoveOut)
+                {
+                    var source = await repository.ProposalSourceAsync(id, token);
+                    if (!await VerifiedForcedPayableAsync(id, chargeId, source, token))
+                        throw ContractException.Conflict("settlement_charge_not_ready");
+                    if (transfer.IsDevelopmentDemo != balance.Charge.IsDevelopmentDemo)
+                        throw ContractException.Conflict("sepay_environment_mismatch");
+                }
+                else if (!context.InspectionConfirmed) throw ContractException.Conflict("settlement_charge_not_ready");
             }
             else
             {

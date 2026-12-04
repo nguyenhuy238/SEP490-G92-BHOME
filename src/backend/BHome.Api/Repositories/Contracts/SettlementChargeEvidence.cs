@@ -50,23 +50,38 @@ internal sealed class SettlementChargeEvidence(BHomePersistenceContext db, IObje
                      }).ToArrayAsync(token);
         if (files.Length != points.Length) throw ContractException.Conflict("settlement_evidence_integrity_failed");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token); deadline.CancelAfter(TimeSpan.FromSeconds(30));
-        var captured = new List<DeductionEvidence>();
+        // Validate all database metadata first; the two private meter files
+        // can then be fetched independently without using the EF context.
         foreach (var file in files)
         {
             var expected = points.Single(p => p.ReadingId == file.Id);
             if (file.ConfirmedValue != expected.Value || file.ReadingDate != expected.Date || file.ProofId != expected.EvidenceId ||
                 file.ImageHash != expected.ImageHash || file.Length != expected.Length || file.Length is <= 0 or > 5 * 1024 * 1024)
                 throw ContractException.Conflict("settlement_evidence_integrity_failed");
+        }
+        var captured = await Task.WhenAll(files.Select(async file =>
+        {
+            var expected = points.Single(p => p.ReadingId == file.Id);
             using var content = new MemoryStream(); await storage.CopyToAsync(file.ObjectKey, content, deadline.Token);
             if (content.Length != file.Length) throw ContractException.Conflict("settlement_evidence_integrity_failed");
             var bytes = content.ToArray(); var hash = Convert.ToHexString(SHA256.HashData(bytes));
             if (hash != expected.ImageHash || images.Validate(bytes) != file.ContentType) throw ContractException.Conflict("settlement_evidence_integrity_failed");
-            captured.Add(new(file.ProofId, bytes.LongLength, hash));
-        }
+            return new DeductionEvidence(file.ProofId, bytes.LongLength, hash);
+        }));
         return captured.OrderBy(e => e.Id).ToArray();
     }
     public async Task VerifyAsync(SettlementReceivable charge, CancellationToken token)
     {
+        if (charge.Lines is not null)
+        {
+            if (!MoveOutProposalSettlementRules.ValidConsolidatedCharge(charge))
+                throw ContractException.Conflict("settlement_ledger_integrity_failed");
+            foreach (var line in charge.Lines) await VerifyAsync(line, token);
+            if (!charge.Lines.SelectMany(line => line.Evidence).Distinct().OrderBy(e => e.Id)
+                .SequenceEqual(charge.Evidence.OrderBy(e => e.Id)))
+                throw ContractException.Conflict("settlement_evidence_integrity_failed");
+            return;
+        }
         var ids = charge.Evidence.Select(e => e.Id).Order().ToArray();
         var current = charge.Utility is { } utility ? await CaptureUtilityAsync(charge.ContractId, utility, token) :
             charge.Kind is "FinalFixed" or MoveOutProposalSettlementRules.EarlyTerminationDepositKind

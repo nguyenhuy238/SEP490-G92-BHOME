@@ -30,7 +30,15 @@ const native = vi.hoisted(() => ({
   sizes: vi.fn(),
   allowMeterDemo: false,
   openSettings: vi.fn(),
+  gallery: vi.fn(),
+  roiLayout: undefined as
+    ((event: { nativeEvent: { layout: { width: number; height: number } } }) => void) | undefined,
+  liveLayout: undefined as
+    ((event: { nativeEvent: { layout: { width: number; height: number } } }) => void) | undefined,
+  roiLoad: undefined as
+    ((event: { nativeEvent: { source: { width: number; height: number } } }) => void) | undefined,
 }));
+vi.mock('expo-image-picker', () => ({ launchImageLibraryAsync: native.gallery }));
 vi.mock('../lib/cameraFocus', async (original) => ({
   ...(await original<typeof import('../lib/cameraFocus')>()),
   supportsNativeCameraFocus: () => native.focusExtension,
@@ -71,24 +79,69 @@ vi.mock('react-native', () => ({
     children,
     accessibilityLabel,
     style,
+    onLayout,
   }: {
     children?: React.ReactNode;
     accessibilityLabel?: string;
     style?: unknown;
-  }) => (
-    <div aria-label={accessibilityLabel} data-style={JSON.stringify(style)}>
-      {children}
-    </div>
-  ),
+    onLayout?: typeof native.roiLayout;
+  }) => {
+    useEffect(() => {
+      if (onLayout) {
+        if (accessibilityLabel === 'Khung chỉ số cố định trên ảnh') native.roiLayout = onLayout;
+        else native.liveLayout = onLayout;
+      }
+    }, [onLayout, accessibilityLabel]);
+    return (
+      <div aria-label={accessibilityLabel} data-style={JSON.stringify(style)}>
+        {children}
+      </div>
+    );
+  },
+  Pressable: ({
+    children,
+    accessibilityLabel,
+    disabled,
+    onLayout,
+    onPress,
+  }: {
+    children: React.ReactNode;
+    accessibilityLabel: string;
+    disabled: boolean;
+    onLayout: typeof native.roiLayout;
+    onPress: (event: { nativeEvent: { locationX: number; locationY: number } }) => void;
+  }) => {
+    useEffect(() => {
+      native.roiLayout = onLayout;
+    }, [onLayout]);
+    return (
+      <button
+        aria-label={accessibilityLabel}
+        disabled={disabled}
+        onClick={(event) =>
+          onPress({ nativeEvent: { locationX: event.clientX, locationY: event.clientY } })
+        }
+      >
+        {children}
+      </button>
+    );
+  },
   Image: ({
     accessibilityLabel,
     source,
     resizeMode,
+    onLoad,
   }: {
     accessibilityLabel: string;
     source: { uri: string };
     resizeMode: string;
-  }) => <img alt={accessibilityLabel} src={source.uri} data-resize={resizeMode} />,
+    onLoad?: typeof native.roiLoad;
+  }) => {
+    useEffect(() => {
+      native.roiLoad = onLoad;
+    }, [onLoad]);
+    return <img alt={accessibilityLabel} src={source.uri} data-resize={resizeMode} />;
+  },
 }));
 vi.mock('react-native-paper', () => {
   const Button = ({
@@ -122,10 +175,10 @@ vi.mock('react-native-safe-area-context', () => ({
 }));
 vi.mock('../components/Controls', () => ({ styles: {} }));
 vi.mock('../lib/captureFiles', () => ({ ownCapture: (uri: string) => uri }));
-vi.mock('../lib/meterDemoCapture', () => ({
-  canUseLocalMeterDemo: () => native.allowMeterDemo,
-  createMeterDemoJpeg: () => 'data:image/jpeg;base64,/9j/AAECAw==',
-  meterDemoJpegBytes: () => new Uint8Array([0xff, 0xd8, 0xff, 0, 1, 2, 3]),
+vi.mock('../lib/localSamplePhoto', () => ({
+  useLocalSamplePhoto: () => native.allowMeterDemo,
+  samplePhotoUri: () => 'data:image/jpeg;base64,/9j/AAECAw==',
+  samplePhotoBytes: () => new Uint8Array([0xff, 0xd8, 0xff, 0, 1, 2, 3]),
 }));
 vi.mock('expo-camera', () => ({
   useCameraPermissions: () => [{ granted: native.granted }, native.request],
@@ -194,6 +247,10 @@ beforeEach(() => {
   native.bytes = new Uint8Array([1, 2, 3]);
   native.request.mockResolvedValue({ granted: false });
   native.openSettings.mockResolvedValue(undefined);
+  native.gallery.mockResolvedValue({ canceled: true, assets: null });
+  native.roiLayout = undefined;
+  native.liveLayout = undefined;
+  native.roiLoad = undefined;
   native.take.mockResolvedValue({ width: 2000, height: 1200, release: native.release });
   native.render.mockResolvedValue({ saveAsync: native.save, release: native.release });
   native.save.mockImplementation(async () => {
@@ -1225,4 +1282,193 @@ it('clears the retained meter photo and opens the camera for a new evidence phot
   expect(await screen.findByTestId('native-camera')).toBeTruthy();
   expect(screen.queryByAltText('Ảnh công tơ đã chụp')).toBeNull();
   expect(capture).toHaveBeenCalledOnce();
+});
+
+it.each([false, true])(
+  'accepts an Android gallery return and sends the reviewed original JPEG with an explicit ROI (required=%s)',
+  async (requireMeterRoi) => {
+    native.gallery.mockImplementationOnce(async () => {
+      native.listeners.forEach((listener) => listener('background'));
+      native.listeners.forEach((listener) => listener('active'));
+      return {
+        canceled: false,
+        assets: [{ uri: 'library://meter.jpg', width: 1200, height: 600 }],
+      };
+    });
+    native.bytes = new Uint8Array([255, 216, 255, 217]);
+    const roiChanged = vi.fn();
+    const capture = vi.fn(async (bytes: Uint8Array, roi?: unknown) => {
+      expect([...bytes]).toEqual([255, 216, 255, 217]);
+      expect(roi).toEqual({ x: 0.25, y: 0.25, width: 0.5, height: 0.5 });
+    });
+    const view = render(
+      <CameraCapture
+        label="Chụp công tơ"
+        presentation="meter"
+        meterProfile="digital-water"
+        requireMeterRoi={requireMeterRoi}
+        allowGallery
+        reviewBeforeSubmit
+        retainPreview
+        disabled={false}
+        onCapture={capture}
+        onMeterRoiChange={roiChanged}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Chọn ảnh công tơ' }));
+    await screen.findByAltText('Ảnh công tơ đã chụp');
+    const actionName = requireMeterRoi ? 'OCR vùng đã chọn' : 'Dùng ảnh này';
+    const submit = screen.getByRole('button', { name: actionName }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(requireMeterRoi);
+    if (requireMeterRoi) {
+      fireEvent.click(submit);
+      expect(capture).not.toHaveBeenCalled();
+    }
+    act(() => {
+      native.roiLayout?.({ nativeEvent: { layout: { width: 320, height: 320 } } });
+      native.roiLoad?.({ nativeEvent: { source: { width: 1200, height: 600 } } });
+    });
+    const select = screen.getByRole('button', { name: 'Chọn hai góc vùng chỉ số OCR trên ảnh' });
+    fireEvent.click(select, { clientX: 80, clientY: 120 });
+    fireEvent.click(select, { clientX: 240, clientY: 200 });
+    expect(screen.getByText('Đã chọn vùng OCR.')).toBeTruthy();
+    if (requireMeterRoi) {
+      fireEvent.click(screen.getByRole('button', { name: 'Bỏ vùng chọn' }));
+      expect(submit.disabled).toBe(true);
+      fireEvent.click(select, { clientX: 80, clientY: 120 });
+      fireEvent.click(select, { clientX: 240, clientY: 200 });
+    }
+    expect(capture).not.toHaveBeenCalled();
+    expect(submit.disabled).toBe(false);
+    fireEvent.click(submit);
+    await waitFor(() => expect(capture).toHaveBeenCalledOnce());
+    expect([...native.bytes]).toEqual([0, 0, 0, 0]);
+    // Selecting a new region after recognition must notify the lab to discard
+    // the old OCR result/label without replacing the retained photo.
+    roiChanged.mockClear();
+    fireEvent.click(select, { clientX: 100, clientY: 120 });
+    expect(roiChanged).toHaveBeenCalledOnce();
+    expect(screen.getByAltText('Ảnh công tơ đã chụp')).toBeTruthy();
+    expect(capture).toHaveBeenCalledOnce();
+    if (requireMeterRoi) expect(submit.disabled).toBe(true);
+    view.unmount();
+    expect(native.files.size).toBe(0);
+  },
+);
+
+it('uses the measured live green frame on the prepared JPEG and rejects stale or missing dimensions', async () => {
+  const capture = vi.fn(async (bytes: Uint8Array, roi?: unknown) => {
+    expect([...bytes]).toEqual([255, 216, 255, 217]);
+    expect(roi).toEqual({ x: 0.29, y: 0.32, width: 0.42, height: 0.36 });
+  });
+  native.bytes = new Uint8Array([255, 216, 255, 217]);
+  // Typed Android meter capture uses the native URI result, not PictureRef.
+  const sourceUri = 'cache://meter-original.jpg';
+  native.files.add(sourceUri);
+  native.take.mockResolvedValueOnce({ uri: sourceUri, width: 1200, height: 600 });
+  render(
+    <CameraCapture
+      label="Chụp công tơ"
+      presentation="meter"
+      meterProfile="digital-water"
+      meterGuideOnly
+      requireMeterRoi
+      reviewBeforeSubmit
+      retainPreview
+      disabled={false}
+      onCapture={capture}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Chụp công tơ' }));
+  await screen.findByTestId('native-camera');
+  const shutter = screen.getByRole('button', { name: 'Chụp ảnh' }) as HTMLButtonElement;
+  expect(shutter.disabled).toBe(true);
+  fireEvent.click(shutter);
+  expect(native.take).not.toHaveBeenCalled();
+  act(() => native.liveLayout?.({ nativeEvent: { layout: { width: 0, height: 400 } } }));
+  expect(shutter.disabled).toBe(true);
+  act(() => native.liveLayout?.({ nativeEvent: { layout: { width: 400, height: 400 } } }));
+  await waitFor(() => expect(shutter.disabled).toBe(false));
+  fireEvent.click(shutter);
+  await screen.findByAltText('Ảnh công tơ đã chụp');
+  expect(native.take).toHaveBeenCalledWith({ quality: 1 });
+  expect(native.files.has(sourceUri)).toBe(false);
+  const submit = screen.getByRole('button', { name: 'OCR vùng trong khung' }) as HTMLButtonElement;
+  expect(submit.disabled).toBe(true);
+  act(() => native.roiLayout?.({ nativeEvent: { layout: { width: 320, height: 320 } } }));
+  expect(submit.disabled).toBe(true);
+  act(() => native.roiLoad?.({ nativeEvent: { source: { width: 1200, height: 600 } } }));
+  await waitFor(() => expect(submit.disabled).toBe(false));
+  expect(
+    screen.queryByRole('button', { name: 'Chọn hai góc vùng chỉ số OCR trên ảnh' }),
+  ).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Bỏ vùng chọn' })).toBeNull();
+  const box = screen.getByLabelText('Vùng OCR trong khung xanh');
+  const style = JSON.parse(box.getAttribute('data-style')!);
+  expect(style.left).toBeCloseTo(92.8);
+  expect(style.top).toBeCloseTo(131.2);
+  expect(style.width).toBeCloseTo(134.4);
+  expect(style.height).toBeCloseTo(57.6);
+  fireEvent.click(screen.getByLabelText('Khung chỉ số cố định trên ảnh'), {
+    clientX: 1,
+    clientY: 1,
+  });
+  expect(box.getAttribute('data-style')).toBe(JSON.stringify(style));
+  fireEvent.click(submit);
+  await waitFor(() => expect(capture).toHaveBeenCalledOnce());
+  const previousLayout = native.roiLayout;
+  const previousLoad = native.roiLoad;
+  fireEvent.click(screen.getByRole('button', { name: 'Chụp lại' }));
+  await screen.findByTestId('native-camera');
+  expect(screen.getByRole('button', { name: 'Chụp ảnh' })).toHaveProperty('disabled', true);
+  act(() => {
+    previousLayout?.({ nativeEvent: { layout: { width: 320, height: 320 } } });
+    previousLoad?.({ nativeEvent: { source: { width: 1200, height: 600 } } });
+  });
+  expect(screen.queryByRole('button', { name: 'OCR vùng trong khung' })).toBeNull();
+  expect(capture).toHaveBeenCalledOnce();
+});
+
+it('uses a deterministic fixed gallery frame and waits for the prepared JPEG layout', async () => {
+  native.gallery.mockResolvedValueOnce({
+    canceled: false,
+    assets: [{ uri: 'library://meter.jpg', width: 1200, height: 600 }],
+  });
+  const capture = vi.fn(async (_bytes: Uint8Array, roi?: unknown) => {
+    expect(roi).toEqual({ x: 0.08, y: 0.38, width: 0.84, height: 0.24 });
+  });
+  render(
+    <CameraCapture
+      label="Chụp công tơ"
+      presentation="meter"
+      meterProfile="mechanical-water"
+      meterGuideOnly
+      requireMeterRoi
+      allowGallery
+      reviewBeforeSubmit
+      retainPreview
+      disabled={false}
+      onCapture={capture}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Chọn ảnh công tơ' }));
+  await screen.findByAltText('Ảnh công tơ đã chụp');
+  const submit = screen.getByRole('button', { name: 'OCR vùng trong khung' }) as HTMLButtonElement;
+  act(() => native.roiLoad?.({ nativeEvent: { source: { width: 600, height: 1200 } } }));
+  expect(submit.disabled).toBe(true);
+  act(() => native.roiLayout?.({ nativeEvent: { layout: { width: 320, height: 320 } } }));
+  await waitFor(() => expect(submit.disabled).toBe(false));
+  expect(
+    screen.queryByRole('button', { name: 'Chọn hai góc vùng chỉ số OCR trên ảnh' }),
+  ).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Bỏ vùng chọn' })).toBeNull();
+  const style = JSON.parse(
+    screen.getByLabelText('Vùng OCR trong khung xanh').getAttribute('data-style')!,
+  );
+  expect(style.left).toBeCloseTo(92.8);
+  expect(style.top).toBeCloseTo(121.6);
+  expect(style.width).toBeCloseTo(134.4);
+  expect(style.height).toBeCloseTo(76.8);
+  fireEvent.click(submit);
+  await waitFor(() => expect(capture).toHaveBeenCalledOnce());
 });

@@ -129,6 +129,22 @@ public sealed class OcrRecognitionTests
         Assert.Equal(line.Bounds, result.Line.Bounds);
     }
 
+    [Theory]
+    [InlineData("003251.4 kWh", "0032514 kWh", "003251.4 kWh", false)]
+    [InlineData("0032514", "0032514 kWh", "0032514 kWh", false)]
+    [InlineData("0032514 kWh", "0032518 kWh", "", true)]
+    [InlineData("00325.14 kWh", "003251.4 kWh", "", true)]
+    [InlineData("0032514 kWh", "0032518 m3", "0032514 kWh", false)]
+    [InlineData("0032514 m3", "0032514 kWh", "", true)]
+    [InlineData("0032514 V", "0032514 kWh", "", true)]
+    public void MeterRowSplittingCannotOverrideConflictingDigits(string original, string split, string expected, bool conflict)
+    {
+        var result = OcrNumericRefinement.SelectSplit(new(original, .91f), new(split, .99f), OcrDocumentKind.DigitalElectricity);
+        Assert.Equal(expected, result.Line.Text);
+        Assert.Equal(conflict, result.Conflicting);
+        Assert.True(result.Line.Confidence <= .91f);
+    }
+
     [Fact]
     public void UnitAndConflictArePreservedThroughRefinementAndParsing()
     {

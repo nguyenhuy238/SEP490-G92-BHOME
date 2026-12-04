@@ -53,7 +53,7 @@ it('still bounds conversion requests to 60 seconds and never replays a timed-out
   expect(await result).toMatchObject({ code: 'request_timeout' });
   expect(transport).toHaveBeenCalledTimes(1);
 });
-it('keeps authenticated handover signing at 15 seconds without automatically resending a potentially committed signature', async () => {
+it('allows slow authenticated handover signing without automatically resending a potentially committed signature', async () => {
   vi.useFakeTimers();
   const { api, transport } = setup(20000);
   const result = api
@@ -61,9 +61,23 @@ it('keeps authenticated handover signing at 15 seconds without automatically res
       method: 'POST',
     })
     .catch((error) => error);
-  await vi.advanceTimersByTimeAsync(15000);
-  expect(await result).toMatchObject({ code: 'request_timeout' });
+  await vi.advanceTimersByTimeAsync(20000);
+  expect(await result).toEqual({});
   expect(transport).toHaveBeenCalledTimes(1);
+});
+it('allows a slow move-out tenant decision but bounds it to 60s with no replay', async () => {
+  vi.useFakeTimers();
+  const path = `/api/v1/contracts/${id}/move-out/receivables/proposal/tenant-feedback`;
+  const fast = setup(20000);
+  const response = fast.api.request(path, { method: 'POST' });
+  await vi.advanceTimersByTimeAsync(20000);
+  await expect(response).resolves.toEqual({});
+  expect(fast.transport).toHaveBeenCalledTimes(1);
+  const slow = setup(65000);
+  const timed = slow.api.request(path, { method: 'POST' }).catch((error) => error);
+  await vi.advanceTimersByTimeAsync(60000);
+  expect(await timed).toMatchObject({ code: 'request_timeout', timeoutMilliseconds: 60000 });
+  expect(slow.transport).toHaveBeenCalledTimes(1);
 });
 it.each([
   `/api/v1/operational-tasks/${id}/location-asset-handover/document`,
