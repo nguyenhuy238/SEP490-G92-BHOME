@@ -163,6 +163,71 @@ Kết quả kiểm thử thực chạy và các giới hạn môi trường ph�
 
 ## Kiểm chứng backend đã thực chạy
 
+### Triển khai Staging ngày 04/12/2026
+
+Người dùng đã duyệt kiểm tra và áp migration còn thiếu sau PR #222.
+Staging trước nâng cấp chạy `e4e70e3d`, bootstrap SQL không có EF history;
+hai migration template đã hiện diện, PA1 chưa có. Chỉ áp nội dung migration
+`20261203000100_AdvanceRentPayment` từ commit đã merge
+`8260d18bede220415935320e286419c6ab24d707`; không chạy baseline EF, không
+chèn history và không áp Production.
+
+Gói operator xác minh target database, SHA-256 SQL, schema nguồn/đích và giữ khóa
+release chung/Staging. Trên PostgreSQL 16 disposable, nâng cấp khớp source,
+sai target/áp lặp bị từ chối; kiểm tra schema đích thất bại rollback toàn bộ DDL.
+Trong transaction thực, schema đích được so sánh trước COMMIT. Gói apply có hash
+`64ed7581b2dcab3760a8e9c8dcbd696656d24ef4ba1a3506270277f654866e6c`.
+
+Backup private được restore thử; số dòng và SHA-256 toàn bộ dữ liệu ở 24 bảng
+public cũ và bốn bảng template khớp trước/sau restore và trước/sau migration.
+Lượt kiểm restore đầu dừng trước DDL và khởi động lại API cũ: PostgreSQL deparse
+ép kiểu mảng varchar thành text theo từng phần tử. Đã đối chiếu biểu thức và chỉ
+chuẩn hóa cách viết tương đương này trên database restore; kiểm tra schema
+Staging trước/sau vẫn so sánh nguyên bản với source đã review.
+
+Baseline public schema Staging cập nhật sau khi xác minh:
+`7a01b7a4617c0b095bf49c9fa2307605b298efb099dfbaf0f532aa20d3274f5a` →
+`e70cd1567e99ab81428fe62468e782c09769cbf96f94a5cbd6d32f95cbd98466`.
+Bốn bảng PA1 mới rỗng sau migration, không tạo giao dịch tài chính kiểm thử thật.
+
+[CI 47155392932, attempt 2](https://github.com/nguyenhuy238/SEP490-G92-BHOME/actions/runs/47155392932/attempts/2)
+đã PASS backend/frontend/quality và build ba image. Attempt 1 có một test
+`PhysicalReleaseRegressionTests.OtherOccupancyRemains` trả 409 vào
+00:00:00,352 Asia/Ho_Chi_Minh; test đọc ngày hiện tại qua nhiều bước nên có dấu
+hiệu lệch ngày khi qua nửa đêm. Nhóm bốn test chạy lại local PASS 4/4; shard CI
+retry cũng PASS, không sửa code nghiệp vụ hoặc bỏ assertion.
+
+Job release attempt 2 ban đầu dừng đúng checksum schema, exit 5. GitHub API sau
+đó trả 502 từ local và VPS. Operator lấy chính SHA/ba digest từ identity root-owned
+đã được CI gửi qua SSH, xác minh revision image và tiếp tục worker release cũ;
+không build image khác. Giữ log/status cũ, không sửa trạng thái check GitHub.
+
+Worker release sau nâng cấp: `DEPLOY_PASS`, exit 0, Staging chạy đúng ba digest
+của commit `8260d18b`, hoàn tất **08:28:56 ngày 04/12/2026** giờ Việt Nam.
+Readiness nội bộ PASS; HTTPS/public/auth/CORS/webhook rejection và synthetic
+login/refresh/logout PASS. Owner tổng hợp đọc Main contracts/invoices/bank
+transfers, mẫu Main/Holding và assignment theo cơ sở đều HTTP 200. Không tạo
+thanh toán, hợp đồng hay gán mẫu để smoke test. Snapshot container/cấu hình được
+bảo vệ không đổi; Production không thay đổi.
+
+Evidence root-only trên VPS:
+`/opt/bhome-backups/staging-advance-rent-20261204-JET2O8/` (backup/migration),
+`/opt/bhome-backups/staging-cd-20261204T012800-8260d18bede2-P5hp/` (release).
+Gói operator: `/opt/bhome-deploy/repairs/20261203-advance-rent/`.
+Hai worker đều exit 0; database restore tạm đã được dọn. Không commit backup,
+token, credential hoặc dữ liệu Tenant. Attempt 2 ghi job release thất bại ban đầu;
+kết quả operator trên VPS là bằng chứng lần triển khai thủ công thành công.
+
+Theo yêu cầu commit và chạy lại CI/CD, biên bản được commit/push trên
+`member/QHuy` tại `6eac099f`. Sau khi đối chiếu PA1 và baseline đã khớp, operator
+retry job release qua GitHub, không áp lại migration đã thực thi.
+[CI 47155392932, attempt 3](https://github.com/nguyenhuy238/SEP490-G92-BHOME/actions/runs/47155392932/attempts/3)
+đã **SUCCESS**; job Staging `DEPLOY_PASS`, exit 0. Staging `current.json` xác nhận
+commit `8260d18b` và run `47155392932-3`, dùng lại đúng immutable images đã qua CI.
+Smoke HTTP hợp đồng/hóa đơn/giao dịch/mẫu/assignment đều 200; session tổng hợp đã
+logout. Evidence release mới:
+`/opt/bhome-backups/staging-cd-20261204T013903-8260d18bede2-jxMd/`.
+
 Đã chạy cục bộ các lệnh CI backend trên Windows, .NET SDK `8.0.427`, PostgreSQL
 `16.15` trong bốn container riêng theo shard, chỉ dùng dữ liệu tổng hợp. Restore
 và Release build toàn `src/backend/BHome.sln` PASS, `0` warning/error;

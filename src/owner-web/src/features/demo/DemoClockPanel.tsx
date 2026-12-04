@@ -168,7 +168,14 @@ export function DemoClockWorkspace({ children }: { children: ReactNode }) {
     }
   }
 
-  if (disabled && !applied) return <>{children}</>;
+  // Polling errors must not unmount a form/dialog. Only an applied business-date
+  // version change resets the workspace; the optional-clock fallback keeps its tree.
+  const workspace = (
+    <Box key={applied ? `${applied.version}:${applied.businessDate}` : 'default'}>
+      {(!!applied || (query.isFetched && !query.data?.enabled)) && children}
+    </Box>
+  );
+  if (disabled && !applied) return <>{workspace}</>;
   const synced =
     !!applied &&
     !!query.data?.enabled &&
@@ -211,7 +218,7 @@ export function DemoClockWorkspace({ children }: { children: ReactNode }) {
   const addDays = (days: number) => addDemoDays(value.slice(0, 10), days) + value.slice(10);
   return (
     <>
-      {synced && <Box key={`${applied.version}:${applied.businessDate}`}>{children}</Box>}
+      {workspace}
       <Portal>
         <Box
           ref={floating}
