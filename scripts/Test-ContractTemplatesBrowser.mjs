@@ -8,19 +8,50 @@ import { chromium } from 'playwright-core';
 const config = JSON.parse(await fs.readFile(process.argv[2], 'utf8'));
 assert.equal(new URL(config.api).hostname, '127.0.0.1');
 const req = createRequire(path.join(config.root, 'src/owner-web/package.json'));
-const { createServer } = await import(pathToFileURL(req.resolve('vite')).href);
-process.env.VITE_API_BASE_URL = config.api;
+const { build, preview } = await import(pathToFileURL(req.resolve('vite')).href);
+// Keep deploy URL validation intact; the isolated preview proxies to the fixture.
+process.env.VITE_API_BASE_URL = 'https://api.example.com';
 process.env.VITE_API_MODE = 'api';
-const vite = await createServer({
+await fs.mkdir(config.output, { recursive: true });
+// A built bundle cannot be interrupted by development dependency/HMR reloads.
+// Each fixture owns its output, including when other browser tests run concurrently.
+const buildDir = await fs.mkdtemp(
+  path.join(config.root, 'src/owner-web/node_modules/.vite-template-browser-'),
+);
+const webConfig = {
   root: path.join(config.root, 'src/owner-web'),
   configFile: path.join(config.root, 'src/owner-web/vite.config.ts'),
-  server: { host: '127.0.0.1', port: Number(new URL(config.web).port), strictPort: true },
-});
+  define: { 'import.meta.env.DEV': 'true' },
+  build: { outDir: buildDir, emptyOutDir: false },
+  preview: {
+    host: '127.0.0.1',
+    port: Number(new URL(config.web).port),
+    strictPort: true,
+    proxy: { '/api': { target: config.api, changeOrigin: true } },
+  },
+};
 const shots = path.join(config.output, 'screenshots');
 await fs.mkdir(shots, { recursive: true });
-let browser, page;
+let browser, page, activePage, web;
+let stage = 'owner-login';
+const errors = [];
+const assetFailures = [];
+const navigations = [];
+function observe(target) {
+  target.on('framenavigated', (frame) => {
+    if (frame === target.mainFrame())
+      navigations.push({ stage, pathname: new URL(frame.url()).pathname });
+  });
+  target.on('pageerror', (e) => errors.push(e.message));
+  target.on('response', (response) => {
+    const pathname = new URL(response.url()).pathname;
+    if (response.status() >= 400 && /\.(?:[cm]?js|tsx?)$/.test(pathname))
+      assetFailures.push({ status: response.status(), pathname });
+  });
+}
 try {
-  await vite.listen();
+  await build(webConfig);
+  web = await preview(webConfig);
   browser = await chromium.launch({
     // The headless shell does not load the native PDF iframe used by this workflow.
     channel: 'chromium',
@@ -33,8 +64,8 @@ try {
   });
   page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
   page.setDefaultTimeout(120000);
-  const errors = [];
-  page.on('pageerror', (e) => errors.push(e.message));
+  activePage = page;
+  observe(page);
   await page.goto(config.web);
   await page.locator('#login-identifier').fill(config.email);
   await page.locator('#login-password').fill(config.password);
@@ -45,6 +76,7 @@ try {
   const token = (await (await loginResult).json()).accessToken;
   const headers = { Authorization: 'Bearer ' + token };
   await page.waitForURL('**/dashboard');
+  stage = 'owner-template-workflow';
   await page.getByRole('link', { name: 'Mẫu hợp đồng', exact: true }).click();
   const shot = async (name) => {
     await page.waitForFunction(() => !document.querySelector('[role=progressbar]'));
@@ -107,8 +139,18 @@ try {
         ).ok(),
         true,
       );
+    const failedPreview =
+      kind === 'Main'
+        ? page.waitForResponse(
+            (r) =>
+              r.url().includes('/api/v1/contract-templates/versions/') &&
+              r.url().endsWith('/preview') &&
+              r.request().method() === 'POST',
+          )
+        : undefined;
     await dialog.getByRole('button', { name: 'Tải lên và kiểm tra' }).click();
     if (kind === 'Main') {
+      assert.equal((await failedPreview).status(), 503);
       await dialog.getByRole('button', { name: 'Tạo / thử lại PDF xem trước' }).waitFor();
       await page.waitForFunction(() => !document.querySelector('[role=progressbar]'));
       assert.equal(await dialog.locator('iframe').count(), 0);
@@ -121,7 +163,20 @@ try {
         ).ok(),
         true,
       );
-      await dialog.getByRole('button', { name: 'Tạo / thử lại PDF xem trước' }).click();
+      const recoveredPreview = page.waitForResponse(
+        (r) =>
+          r.url().includes('/api/v1/contract-templates/versions/') &&
+          r.url().endsWith('/preview') &&
+          r.request().method() === 'POST',
+      );
+      // Removing the progress/error content changes the dialog's position.
+      // Activate the explicitly focused retry button without a stale pointer target.
+      const retry = dialog.getByRole('button', { name: 'Tạo / thử lại PDF xem trước' });
+      await retry.focus();
+      await retry.press('Space');
+      const recovered = await recoveredPreview;
+      const problemCode = recovered.ok() ? undefined : (await recovered.json()).code;
+      assert.equal(recovered.status(), 200, problemCode);
     }
     await dialog.locator('iframe').waitFor();
     await shot('05-validation-result.png');
@@ -277,15 +332,31 @@ try {
   assert.equal(await dialog.getByRole('button', { name: 'Tiếp tục xác nhận' }).count(), 0);
   await dialog.getByRole('button', { name: 'Đóng', exact: true }).click();
   for (const email of [config.staffEmail, config.tenantEmail]) {
+    stage = email === config.staffEmail ? 'staff-access-denied' : 'tenant-access-denied';
     const context = await browser.newContext();
+    context.setDefaultTimeout(120000);
     const denied = await context.newPage();
+    activePage = denied;
+    observe(denied);
     await denied.goto(config.web + '/configuration/contract-templates');
     await denied.locator('#login-identifier').fill(email);
     await denied.locator('#login-password').fill(config.password);
+    const deniedLogin = denied.waitForResponse(
+      (r) => r.url().endsWith('/api/v1/auth/login') && r.request().method() === 'POST',
+    );
+    const deniedLogout = denied.waitForResponse(
+      (r) => r.url().endsWith('/api/v1/auth/logout') && r.request().method() === 'POST',
+    );
     await denied.locator('button[type=submit]').click();
-    await denied.waitForTimeout(1500);
+    assert.equal((await deniedLogin).status(), 200);
+    // Session changes deliberately remount the portal's private-data scope.
+    // Assert durable revocation/login state rather than transient component text.
+    assert.equal((await deniedLogout).status(), 204);
+    await denied.locator('#login-identifier').waitFor({ state: 'visible' });
+    assert.equal(new URL(denied.url()).pathname, '/login');
     assert.equal(await denied.getByRole('button', { name: 'Thêm mẫu', exact: true }).count(), 0);
     await context.close();
+    activePage = page;
     const apiContext = await browser.newContext();
     const login = await apiContext.request.post(config.api + '/api/v1/auth/login', {
       data: { email, password: config.password },
@@ -307,6 +378,7 @@ try {
     false,
   );
   assert.deepEqual(errors, []);
+  assert.deepEqual(assetFailures, []);
   await fs.writeFile(
     path.join(config.output, 'browser-result.json'),
     JSON.stringify(
@@ -320,9 +392,29 @@ try {
     ),
   );
 } catch (error) {
-  await page?.screenshot({ path: path.join(shots, 'failure.png'), fullPage: true });
+  const failed = activePage && !activePage.isClosed() ? activePage : page;
+  await fs.writeFile(
+    path.join(config.output, 'browser-failure.json'),
+    JSON.stringify(
+      {
+        stage,
+        pathname: failed ? new URL(failed.url()).pathname : null,
+        errors,
+        assetFailures,
+        navigations,
+      },
+      null,
+      2,
+    ),
+  );
+  await failed?.screenshot({ path: path.join(shots, 'failure.png'), fullPage: true });
   throw error;
 } finally {
   await browser?.close();
-  await vite.close();
+  if (web)
+    await new Promise((resolve, reject) => {
+      web.httpServer.close((error) => (error ? reject(error) : resolve()));
+      web.httpServer.closeAllConnections();
+    });
+  await fs.rm(buildDir, { recursive: true, force: true });
 }

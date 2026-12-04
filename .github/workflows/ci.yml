@@ -242,6 +242,7 @@ jobs:
           name: contract-template-browser-${{ matrix.shard }}
           path: |
             artifacts/phase6/browser.log
+            artifacts/phase6/browser-failure.json
             artifacts/phase6/screenshots/failure.png
           if-no-files-found: ignore
           retention-days: 7
