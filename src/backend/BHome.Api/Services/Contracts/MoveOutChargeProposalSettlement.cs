@@ -129,7 +129,13 @@ public sealed partial class SettlementReceivablesService
         }
         var fixedContext = await repository.FinalFixedAsync(id, token, context);
         var availableRent = await repository.PrepaidRentAsync(id, fixedContext.Period, token);
-        foreach (var preview in await FixedPreviewAsync(id, token, staffProposal: true, servicesOnly: !ownerForced && availableRent <= 0, context: context))
+        // Initial checkout payment is not represented by a periodic invoice
+        // line. Reuse the authoritative settlement coverage proof before
+        // pricing forced final rent, otherwise the same month is charged twice.
+        var initialRentCovered = ownerForced && settlementLedger is IContractSettlementDetails details &&
+            await details.VerifiedInitialRentCoveredAsync(id, fixedContext.Period, fixedContext.MonthlyRent, token);
+        foreach (var preview in await FixedPreviewAsync(id, token, staffProposal: true,
+            servicesOnly: initialRentCovered || !ownerForced && availableRent <= 0, context: context))
         {
             var line = new MoveOutAutomaticCharge("FinalFixed", preview.ChargeCode, preview.Name,
                 preview.ExistingReceivableId is null ? preview.Amount : 0, preview.Reference,

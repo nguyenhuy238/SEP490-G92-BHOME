@@ -56,9 +56,10 @@ public sealed partial class SettlementReceivablesService
             // but never persist this temporary pricing plan as a Tenant proposal.
             var total = items.Sum(item => item.Amount) + source.AutomaticCharges.Sum(row => row.Amount!.Value);
             var existing = context.View.Receivables.Sum(row => row.Outstanding) + (context.View.Invoices?.Sum(row => row.Outstanding) ?? 0);
+            var prepaid = source.AutomaticCharges.Sum(row => row.PrepaidRentApplied);
             var plan = new MoveOutChargeProposal(Guid.NewGuid(), id, source.Reference, context.InspectionId,
                 context.InspectionVersion, items, context.VerifiedDeposit, context.View.AvailableDeposit,
-                total, context.View.AvailableDeposit - total - existing, normalized.Note, Actor, clock.GetUtcNow(),
+                total, context.View.AvailableDeposit - total - existing + prepaid, normalized.Note, Actor, clock.GetUtcNow(),
                 context.RecipientUserIds.Order().ToArray(), key, fingerprint, context.IsDevelopmentDemo,
                 ExistingOutstanding: existing, PhysicalReference: source.PhysicalReference, AutomaticCharges: source.AutomaticCharges);
             var materialized = await MaterializeAcceptedProposalAsync(id, plan, source, token, ownerForced: true);
@@ -81,7 +82,8 @@ public sealed partial class SettlementReceivablesService
             var outstanding = current.View.Receivables.Sum(row => row.Outstanding) + (current.View.Invoices?.Sum(row => row.Outstanding) ?? 0);
             // The net settlement must reconcile. No automatic refund is sent to
             // an absent tenant and no unpaid receivable is written off.
-            if (outstanding != Math.Max(0, -plan.SignedBalance) || current.View.AvailableDeposit != Math.Max(0, plan.SignedBalance))
+            if (current.View.Receivables.Where(row => materialized.CreatedReceivableIds.Contains(row.Charge.Id)).Sum(row => row.PrepaidRentApplied) != prepaid ||
+                outstanding != Math.Max(0, -plan.SignedBalance) || current.View.AvailableDeposit != Math.Max(0, plan.SignedBalance))
                 throw ContractException.Conflict("move_out_net_settlement_integrity_failed");
             var closed = new SettlementFinancialClose(plan.Id, id, current.View.Reference, materialized.DepositOffsetIds,
                 null, null, outstanding, current.View.AvailableDeposit, Actor, clock.GetUtcNow(), key, fingerprint,

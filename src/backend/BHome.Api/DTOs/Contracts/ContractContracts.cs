@@ -244,6 +244,7 @@ public sealed record ContractSettlementSummary(Guid ContractId, Guid DepositCont
 public interface IContractSettlementDetails
 {
     Task<ContractSettlementSummary> SummaryAsync(Guid contractId, CancellationToken t);
+    Task<bool> VerifiedInitialRentCoveredAsync(Guid contractId, DateOnly period, decimal rent, CancellationToken t) => Task.FromResult(false);
 }
 
 public sealed record HoldingDepositApplication(Guid HoldingContractId, Guid RoomId, Guid? TenantUserId,

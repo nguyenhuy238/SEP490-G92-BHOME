@@ -349,12 +349,19 @@ public sealed partial class ContractLifecycleApiTests
                 "Synthetic Owner verified cleaning loss")]);
         if (forced)
         {
+            // This fixture has a verified initial-payment receipt covering the
+            // same month as final inspection. It must not be charged again.
+            Assert.DoesNotContain(automatic, row => row.Code == "RENT" && row.Amount > 0);
+            Assert.Equal(400000m, automatic.Sum(row => row.Amount!.Value));
+            Assert.True(manualFee > 0);
             var closePath = Path(contractId, "move-out/receivables/forced-close");
             Assert.Equal(HttpStatusCode.Conflict, (await Post(w.Owner, Path(contractId, "move-out/complete"),
                 new CompletionInput(Today, "Available"))).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await Post(w.Tenant, closePath, quoteInput)).StatusCode);
-            Assert.Equal(HttpStatusCode.Conflict, (await Post(w.Owner, closePath,
-                quoteInput with { ExpectedReference = "stale" })).StatusCode);
+            using var stale = await Post(w.Owner, closePath, quoteInput with { ExpectedReference = "stale" });
+            Assert.True(stale.StatusCode == HttpStatusCode.Conflict,
+                $"Stale forced close: {stale.StatusCode}, {await stale.Content.ReadAsStringAsync()}; " +
+                $"date={Today}; automatic={string.Join(",", automatic.Select(line => $"{line.Code}:{line.Amount}"))}; manual={manualFee}");
             var keyForced = Guid.NewGuid();
             var closed = await Success<SettlementFinancialClose>(await Post(w.Owner, closePath, quoteInput, keyForced));
             Assert.Equal(closed.Id, (await Success<SettlementFinancialClose>(
@@ -373,6 +380,7 @@ public sealed partial class ContractLifecycleApiTests
             Assert.Equal(RoomStatus.Available, (await Success<RoomDto>(await w.Owner.Client.GetAsync($"/api/v1/rooms/{w.Room}"))).Status);
             var remaining = await Success<SettlementReceivablesView>(await w.Owner.Client.GetAsync(Path(contractId, "move-out/receivables")));
             Assert.Equal(closed.RemainingDeposit, remaining.AvailableDeposit);
+            Assert.DoesNotContain(remaining.Receivables, row => row.Charge.FixedCharge?.ChargeCode == "RENT" && row.Charge.Amount > 0);
             Assert.Equal(closed.OutstandingAmount, remaining.Receivables.Sum(row => row.Outstanding) +
                 (remaining.Invoices?.Sum(row => row.Outstanding) ?? 0));
             var finalSummary = await Success<ContractSettlementSummary>(await w.Owner.Client.GetAsync(Path(contractId, "move-out/settlement-summary")));

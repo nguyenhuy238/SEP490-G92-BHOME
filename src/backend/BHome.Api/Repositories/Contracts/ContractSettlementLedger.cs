@@ -101,6 +101,20 @@ internal sealed class ContractSettlementLedger(BHomePersistenceContext db, ICont
         catch (JsonException) { return false; }
     }
 
+    public async Task<bool> VerifiedInitialRentCoveredAsync(Guid id, DateOnly period, decimal rent, CancellationToken token)
+    {
+        var current = await NativeSettlementReads.ContractAsync(db, id, token) ?? throw ContractException.Missing();
+        var root = current;
+        var visited = new HashSet<Guid> { id };
+        while (root.PreviousContractId is { } parent)
+        {
+            if (!visited.Add(parent) || visited.Count > 100) throw ContractException.Conflict("contract_version_integrity_failed");
+            root = await NativeSettlementReads.ContractAsync(db, parent, token) ?? throw new InvalidOperationException("Missing previous contract.");
+            if (root.RoomId != current.RoomId || root.TenantUserId != current.TenantUserId) throw ContractException.Conflict("contract_version_integrity_failed");
+        }
+        return await InitialRentCoveredAsync(root, period, rent, token);
+    }
+
     private async Task<bool> InitialRentCoveredAsync(Contract root, DateOnly period, decimal rent, CancellationToken token)
     {
         if (initialPayments is null || root.StartDate.Year != period.Year || root.StartDate.Month != period.Month) return false;
