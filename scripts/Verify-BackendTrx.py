@@ -47,6 +47,7 @@ ALLOWED_SKIPS = {
     # Offline pinned evaluation artifacts, explicitly supplied by the operator.
     'BHome.IntegrationTests.Ocr.LabMechanicalWheelTests.ExistingVerifiedWaterDigitModelKeepsItsPositiveControlInLab': 'fdd5dba8-32fc-5cbd-845a-ca567fc3565c',
     'BHome.IntegrationTests.Ocr.LabMechanicalWheelTests.RealPinnedRecognizerComparesSyntheticAndPublicWheelCrops': '78c87c99-1714-17cc-ba59-37423ef13588',
+    'BHome.IntegrationTests.Ocr.LocalOcrTests.MeterLabRealModelsIgnoreEverythingOutsideSelectedRegion': '69a22a82-c5a1-d5da-6645-7c90e68fe3cf',
     # Real training runtimes or imported local seed workspace, never provisioned by CI.
     'BHome.IntegrationTests.Ocr.MeterTrainingTests.ConfirmedSamplesAutomaticallyTrainPredictAndFineTuneOnlyTheSameProfile': '5354d169-82bd-9d87-f95a-3848b0af4b70',
     'BHome.IntegrationTests.Ocr.MeterTrainingTests.ImportedPpModelIsPrimaryForLocalLabAndRetainsNewPhotoCount': 'df175a2c-c92f-b3c0-6f0d-7b69983aba3d',

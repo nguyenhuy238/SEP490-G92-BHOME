@@ -1520,17 +1520,28 @@ public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFi
                 Assert.Equal("Payable", accepted.Settlement?.Status);
                 Assert.Equal(0m, accepted.Settlement!.RefundAmount);
                 Assert.Equal(-revision.SignedBalance, accepted.Settlement.PayableAmount);
-                Assert.Null(accepted.Settlement?.PayableReceivableId);
                 Assert.Equal("Accepted", (await Success<MoveOutChargeProposalPreview>(
                     await w.Tenant.Client.GetAsync(proposalPath))).Status);
                 var posted = await Success<SettlementReceivablesView>(await w.Owner.Client.GetAsync(
                     Path(id, "move-out/receivables")));
                 Assert.Equal(revision.TotalCharges, posted.Receivables.Sum(row => row.Charge.Amount));
-                var damage = Assert.Single(posted.Receivables, row => row.Charge.Kind == "TenantDamage");
-                Assert.Equal(90000m, damage.Charge.Amount);
-                Assert.Equal("cleanliness", damage.Charge.RoomCheckCode);
-                Assert.NotEmpty(damage.Charge.Evidence);
+                var invoice = Assert.Single(posted.Receivables, row => row.Charge.Kind == MoveOutProposalSettlementRules.ConsolidatedKind);
+                Assert.Equal(invoice.Charge.Id, accepted.Settlement.PayableReceivableId);
+                var payable = Assert.Single(accepted.Settlement.PayableReceivables!);
+                Assert.Equal(invoice.Charge.Id, payable.Id);
+                Assert.Equal(invoice.Outstanding, payable.Amount);
+                Assert.Equal(accepted.Settlement.PayableAmount, payable.Amount);
+                var lines = Assert.IsType<SettlementReceivable[]>(invoice.Charge.Lines);
+                Assert.Equal(invoice.Charge.Amount, lines.Sum(line => line.Amount));
+                Assert.Equal(2, lines.Count(line => line.Kind == "FinalUtility"));
+                var damage = Assert.Single(lines, line => line.Kind == "TenantDamage");
+                Assert.Equal(90000m, damage.Amount);
+                Assert.Equal("cleanliness", damage.RoomCheckCode);
+                Assert.NotEmpty(damage.Evidence);
+                Assert.Equal(HttpStatusCode.NotFound, (await w.Tenant.Client.GetAsync(
+                    Path(id, $"move-out/receivables/{damage.Id}/payment-status"))).StatusCode);
                 var retained = Assert.Single(posted.Receivables, row => row.Charge.Kind == MoveOutProposalSettlementRules.EarlyTerminationDepositKind);
+                Assert.Equal(2, posted.Receivables.Count);
                 Assert.Equal(3000000m, retained.Charge.Amount);
                 Assert.Equal(0m, retained.Outstanding);
                 Assert.Equal(0m, posted.AvailableDeposit);

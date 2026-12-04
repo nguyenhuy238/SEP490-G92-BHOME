@@ -121,6 +121,7 @@ class BackendTrxTests(unittest.TestCase):
         local_cases = {
             '.LabMechanicalWheelTests.ExistingVerifiedWaterDigitModelKeepsItsPositiveControlInLab': 'fdd5dba8-32fc-5cbd-845a-ca567fc3565c',
             '.LabMechanicalWheelTests.RealPinnedRecognizerComparesSyntheticAndPublicWheelCrops': '78c87c99-1714-17cc-ba59-37423ef13588',
+            '.LocalOcrTests.MeterLabRealModelsIgnoreEverythingOutsideSelectedRegion': '69a22a82-c5a1-d5da-6645-7c90e68fe3cf',
             '.MeterTrainingTests.ConfirmedSamplesAutomaticallyTrainPredictAndFineTuneOnlyTheSameProfile': '5354d169-82bd-9d87-f95a-3848b0af4b70',
             '.MeterTrainingTests.ImportedPpModelIsPrimaryForLocalLabAndRetainsNewPhotoCount': 'df175a2c-c92f-b3c0-6f0d-7b69983aba3d',
             '.MeterTrainingTests.RealPpOcrElectricityTrainingAndDotNetCandidateComparisonOnSyntheticSixWheelImages': '7a035f85-9565-d3ec-54ad-1f26ee527515',
@@ -140,6 +141,7 @@ class BackendTrxTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, 'unexpectedly skipped test'):
                             guard.verify(directory)
             for method in ('LabMechanicalWheelTests.GeometryFindsDominantAlignedRowAndRejectsComparableSecondRow',
+                           'LocalOcrTests.FramedMeterCropsExactOriginalPixelsBeforeProfileRotation',
                            'MeterTrainingPpCandidateTests.PpCandidateRequiresPinnedManifestReportCheckpointAndDictionary',
                            'MeterTrainingTests.AutomaticLearningDoesNotLaunchBeforeTwelveUniquePhotosForEachProfile',
                            'MeterTrainingTests.PollingAndDuplicateSaveNeverLaunchEligibleBatchWhenRuntimeBecomesAvailable'):
