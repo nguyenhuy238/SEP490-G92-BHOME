@@ -384,7 +384,7 @@ it('requires a refreshed server snapshot on conflict and retains the key for an 
     postCalls()[0]![1].headers['Idempotency-Key'],
   );
 });
-it('exposes no proposal GET or POST to Staff, Tenant or forced move-out', () => {
+it('exposes no proposal GET or POST to Staff or Tenant', () => {
   state.role = 'Staff';
   const first = mount();
   expect(state.request).not.toHaveBeenCalled();
@@ -393,9 +393,66 @@ it('exposes no proposal GET or POST to Staff, Tenant or forced move-out', () => 
   const second = mount();
   expect(state.request).not.toHaveBeenCalled();
   second.unmount();
-  state.role = 'Owner';
-  mount(quote, { forced: true });
-  expect(state.request).not.toHaveBeenCalled();
+});
+it('allows Owner to confirm forced settlement without creating a Tenant proposal', async () => {
+  mount({ ...quote, forced: true }, { forced: true });
+  await price();
+  expect(screen.queryByText(sendLabel)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Hoàn tất trả phòng' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận quyết toán bắt buộc' }));
+  await waitFor(() => expect(postCalls()).toHaveLength(1));
+  expect(postCalls()[0]![0]).toBe('/api/v1/contracts/' + id + '/move-out/receivables/forced-close');
+  expect(JSON.parse(postCalls()[0]![1].body)).toMatchObject({
+    expectedReference: 'ref1',
+    inspectionId,
+    inspectionVersion: 3,
+  });
+});
+it('allows forced completion only after server-confirmed settlement even with unpaid balance', async () => {
+  mount(
+    {
+      ...quote,
+      forced: true,
+      forcedSettlement: {
+        contractId: id,
+        reference: 'forced-close-ref',
+        outstandingAmount: '100000',
+        remainingDeposit: '200000',
+        forcedInspectionId: inspectionId,
+        forcedInspectionVersion: 3,
+      },
+    },
+    { forced: true, summary: { ...completeSummary, resolved: false } },
+  );
+  const button = await screen.findByRole('button', { name: 'Hoàn tất trả phòng' });
+  expect(screen.queryByText(sendLabel)).toBeNull();
+  expect(screen.queryByText('Xác nhận quyết toán bắt buộc')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Trạng thái phòng sau trả phòng'), {
+    target: { value: 'Available' },
+  });
+  fireEvent.click(screen.getByLabelText('Tôi xác nhận hoàn tất trả phòng và kết thúc hợp đồng'));
+  fireEvent.click(button);
+  await waitFor(() => expect(state.changed).toHaveBeenCalledOnce());
+  expect(postCalls()[0]![0]).toBe('/api/v1/contracts/' + id + '/move-out/complete');
+});
+it('rejects a forced settlement from a different inspection version', async () => {
+  mount(
+    {
+      ...quote,
+      forced: true,
+      forcedSettlement: {
+        contractId: id,
+        reference: 'forced-close-ref',
+        outstandingAmount: '100000',
+        remainingDeposit: '200000',
+        forcedInspectionId: inspectionId,
+        forcedInspectionVersion: 2,
+      },
+    },
+    { forced: true, summary: completeSummary },
+  );
+  await screen.findByText('Owner đã xác nhận quyết toán');
+  expect(screen.queryByRole('button', { name: 'Hoàn tất trả phòng' })).toBeNull();
 });
 it('hides the proposal form if the preview request fails', async () => {
   mount(quote, { fetchError: { status: 403 } });

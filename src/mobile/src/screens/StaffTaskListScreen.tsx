@@ -548,8 +548,10 @@ export function TaskCard({
         : task.kind === 'LocationAssetHandover'
           ? 'Kiểm kê và nhận bàn giao cơ sở'
           : 'Công việc');
-  const status =
-    compactHandover && task.reinspectionRequestedAt
+  const waiting = task.notYetDue === true;
+  const status = waiting
+    ? 'Chưa đến ngày làm nhiệm vụ'
+    : compactHandover && task.reinspectionRequestedAt
       ? 'Kiểm tra lại'
       : (taskStatusLabels[task.status] ?? task.status);
   const due =
@@ -559,15 +561,17 @@ export function TaskCard({
       <TouchableRipple
         accessibilityRole="button"
         accessibilityLabel={`Xem chi tiết: ${title}`}
-        onPress={onPress}
-        style={styles.card}
+        disabled={waiting}
+        accessibilityState={{ disabled: waiting }}
+        onPress={waiting ? undefined : onPress}
+        style={[styles.card, waiting && styles.waitingCard]}
       >
         <View style={styles.cardContent}>
           <View style={styles.cardTop}>
             <Text variant="titleMedium" style={styles.taskTitle}>
               {title}
             </Text>
-            <TaskBadge status={task.status} label={status} />
+            <TaskBadge status={waiting ? 'NotYetDue' : task.status} label={status} />
           </View>
           <View style={styles.cardFooter}>
             {due ? (
@@ -577,12 +581,16 @@ export function TaskCard({
             ) : (
               <View />
             )}
-            <View style={styles.open}>
-              <Text variant="labelMedium" style={styles.link}>
-                Mở nhiệm vụ
+            {waiting ? (
+              <Text variant="labelMedium" style={styles.muted}>
+                {task.availableOn ? `Bắt đầu từ ${task.availableOn.split('-').reverse().join('/')}` : 'Chưa thể bắt đầu'}
               </Text>
-              <Icon source="chevron-right" size={18} color={c.blue} />
-            </View>
+            ) : (
+              <View style={styles.open}>
+                <Text variant="labelMedium" style={styles.link}>Mở nhiệm vụ</Text>
+                <Icon source="chevron-right" size={18} color={c.blue} />
+              </View>
+            )}
           </View>
         </View>
       </TouchableRipple>
@@ -604,7 +612,7 @@ export function TaskCard({
           >
             {title}
           </Text>
-          <TaskBadge status={task.status} label={status} />
+          <TaskBadge status={waiting ? 'NotYetDue' : task.status} label={status} />
         </View>
         <View style={styles.dueRow}>
           <Icon source="map-marker-outline" size={15} color={c.muted} />
@@ -674,7 +682,7 @@ function TaskBadge({ status, label }: { status: string; label: string }) {
     >
       <Text
         variant="labelMedium"
-        style={{ color: pending ? c.amber : completed ? c.green : c.primary }}
+        style={{ color: status === 'NotYetDue' ? c.muted : pending ? c.amber : completed ? c.green : c.primary }}
       >
         {label}
       </Text>
@@ -719,6 +727,7 @@ const styles = StyleSheet.create({
     backgroundColor: c.white,
     overflow: 'hidden',
   },
+  waitingCard: { backgroundColor: c.soft, opacity: 0.72 },
   cardContent: { padding: 12, gap: 4 },
   cardTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   taskTitle: { flex: 1, minWidth: 0, color: c.ink },

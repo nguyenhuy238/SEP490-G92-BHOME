@@ -20,6 +20,18 @@ Chỉ dùng `-- --metro-only` khi đã tự chuẩn bị/chạy API; cờ này b
 Expo online/tài khoản. `--check` chỉ kiểm tra Expo, không xác nhận API BHOME sẵn sàng.
 Xem [lỗi đăng nhập do API/TLS/migration](MOBILE_LOGIN_CONNECTION_FIX.md).
 
+### HTTP local tùy chọn cho Expo Go
+
+Nếu Expo Go trên Android không tin CA do người dùng cài đặt, thêm `BHOME_MOBILE_LOCAL_HTTP=true`
+vào file `.env` local (không commit file này), rồi dừng Metro cũ và chạy lại `npm.cmd run mobile:dev`.
+Supervisor vẫn kiểm tra HTTPS bình thường, kiểm tra thêm `/health/ready` trên HTTP cổng 5240,
+và quảng bá đúng IP LAN của máy. Chỉ bản JavaScript Development với cờ opt-in và đúng origin
+do launcher cung cấp được chấp nhận HTTP; release, staging và production vẫn yêu cầu HTTPS.
+Browser localhost mặc định vẫn dùng HTTPS 7240. Chỉ dùng tài khoản và dữ liệu kiểm thử giả lập
+trên LAN tin cậy: HTTP không mã hóa mật khẩu, token hay ảnh. Không bật tunnel hoặc port forwarding.
+Xóa dòng opt-in hoặc đổi thành `false` rồi khởi động lại Metro để trở về HTTPS. Cấu hình hostname
+API tường minh vẫn giữ HTTPS. Không cần thay đổi Backend, chứng chỉ, firewall hay database.
+
 Quét QR hoặc mở URL Expo do terminal in ra trên điện thoại cùng LAN/Wi-Fi. Không nhập IP,
 không sửa `.env.local`, không dùng IP của máy thành viên khác. Giữ terminal này chạy.
 Đăng nhập BHOME bằng email; tài khoản và database thuộc backend đang phục vụ QR đó.

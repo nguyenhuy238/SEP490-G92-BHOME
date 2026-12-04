@@ -57,6 +57,14 @@ beforeEach(() => {
   mocks.rooms.mockReset().mockResolvedValue([{ id: 'room-1', label: 'P.101' }]);
 });
 
+it('shows a neutral waiting-date status for an approved future task', async () => {
+  mocks.transport.mockResolvedValue({ items: [{ contractId: 'future', roomNumber: 'P.101', locationId: 'location-1', locationName: 'Cơ sở Trường Vũ', proposedDate: '2027-01-08', status: 'Approved', notYetDue: true }], page: 1, pageSize: 10, totalCount: 1 });
+  mount();
+  const labels = await screen.findAllByText('Chưa đến ngày làm nhiệm vụ');
+  expect(labels[0].closest('[data-status-tone]')).toHaveAttribute('data-status-tone', 'neutral');
+  expect(screen.queryByText('Nhân viên đang xử lý')).toBeNull();
+});
+
 it('loads the authorized MoveOut queue, opens its detail and preserves the contract link', async () => {
   mount();
   expect(await screen.findByText('1 yêu cầu trả phòng phù hợp')).toBeInTheDocument();

@@ -13,6 +13,7 @@ import {
 } from 'react-native-paper';
 import { useWorkspace } from '../features/workspace/WorkspaceProvider';
 import { CameraCapture } from './CameraCapture';
+import { useLocalSamplePhoto } from '../lib/localSamplePhoto';
 import { MoneyTextInput } from './MoneyTextInput';
 import { Action, Box, Heading, Pill, Row, ui } from './WorkspaceKit';
 import { colors as c } from '../theme/theme';
@@ -241,21 +242,22 @@ export function EvidenceInput({
   onChange: (count: number) => void;
 }) {
   const { preview } = useWorkspace();
+  const localSample = useLocalSamplePhoto();
   const [error, setError] = useFeedbackState();
   const [revision, setRevision] = useState(0);
   return (
     <View style={{ gap: 8 }}>
       <Heading title={label} detail={`${count}/5 ảnh • Tối đa 5 MB/ảnh`} />
-      {preview ? (
+      {preview ? (localSample ? (
         <Button
           mode="outlined"
           icon="image-plus-outline"
           disabled={count >= 5}
           onPress={() => onChange(count + 1)}
         >
-          Thêm ảnh mẫu (không tải lên)
+          Tạo ảnh mẫu (không tải lên)
         </Button>
-      ) : (
+      ) : null) : (
         <CameraCapture
           key={revision}
           label="Chụp ảnh minh chứng"

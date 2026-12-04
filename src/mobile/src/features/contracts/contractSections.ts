@@ -20,11 +20,10 @@ export function ownerMoveOutAction(
     operation: 'owner-move-out',
     label: 'Trả phòng',
     fields: [
-      { name: 'proposedDate', label: 'Ngày bàn giao trả phòng', type: 'date' },
       { name: 'reason', label: 'Lý do', type: 'multiline', max: 2000 },
     ],
     warning:
-      'Ngày bàn giao không được trước ngày hết hạn hợp đồng. Máy chủ kiểm tra điều kiện và tạo nhiệm vụ trả phòng; chưa kết thúc hợp đồng.',
+      'Chỉ sử dụng khi xác minh tất cả khách thuê đã bỏ phòng. Gửi yêu cầu trả phòng bắt buộc; cần Owner phê duyệt trước khi tạo nhiệm vụ kiểm tra.',
   };
 }
 

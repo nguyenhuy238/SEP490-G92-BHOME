@@ -1,4 +1,5 @@
 import { ValidatedInput } from '../../../components/common/ValidatedForm';
+import { LocalSamplePhotoButton } from '../../../components/common/LocalSamplePhotoButton';
 import { TextField } from '../../../components/common/ValidatedForm';
 import { useRef, useState, type ReactNode } from 'react';
 import {
@@ -705,6 +706,7 @@ function TenantRefundRequestDetails({
                         updateFields();
                       }}
                     />
+                    <LocalSamplePhotoButton disabled={busy} onSelect={file => {setFile(file);updateFields();}} />
                     {file && <Typography variant="caption">Đã chọn: {file.name}</Typography>}
                   </Stack>
                 </>

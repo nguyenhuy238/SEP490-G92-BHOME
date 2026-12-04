@@ -44,7 +44,7 @@ import { FloatingDemoPhotoButton } from '../../../components/FloatingDemoPhotoBu
 import { useWorkspace } from '../../workspace/WorkspaceProvider';
 import { conciseMessage } from '../../../lib/toast';
 import { randomUUID } from '../../../lib/randomUUID';
-import { canUseLocalMeterDemo, meterDemoJpegBytes } from '../../../lib/meterDemoCapture';
+import { useLocalSamplePhoto, samplePhotoBytes } from '../../../lib/localSamplePhoto';
 import {
   canStaffEditMoveIn,
   hasCompleteRoomInspection,
@@ -231,21 +231,7 @@ const wizardStyles = StyleSheet.create({
 
 // Synthetic test-only artwork; it never depicts a real room or a meter reading.
 function handoverDemoJpeg(): Uint8Array<ArrayBuffer> {
-  const canvas = document.createElement('canvas');
-  canvas.width = 960;
-  canvas.height = 540;
-  const context = canvas.getContext('2d');
-  if (!context) throw new UserFeedbackError('Không tạo được ảnh mẫu trên trình duyệt.');
-  context.fillStyle = '#f1f5f9';
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.fillStyle = '#991b1b';
-  context.font = 'bold 44px sans-serif';
-  context.fillText('BHOME - ẢNH GIẢ LẬP DEV', 36, 190);
-  context.font = 'bold 29px sans-serif';
-  context.fillText('KHÔNG PHẢI HIỆN TRẠNG THỰC TẾ', 36, 264);
-  context.font = '23px sans-serif';
-  context.fillText('Chỉ dùng thử luồng ảnh bàn giao phòng', 36, 340);
-  return meterDemoJpegBytes(canvas.toDataURL('image/jpeg', 0.85));
+  return samplePhotoBytes();
 }
 
 export function MoveInDraftHandoverPanel({
@@ -431,15 +417,11 @@ export function MoveInDraftHandoverPanel({
       ...(draft?.roomChecks ?? []).flatMap((check) => check.evidenceIds ?? []),
     ]),
   ];
+  const localSampleEnabled = useLocalSamplePhoto();
   const canUploadSample =
     staff &&
     contract.isDevelopmentDemo === true &&
-    canUseLocalMeterDemo(
-      typeof __DEV__ !== 'undefined' && __DEV__,
-      Platform.OS,
-      globalThis.location?.hostname,
-      globalThis.location?.port,
-    );
+    localSampleEnabled && Platform.OS === 'web';
   const set = (name: string, value: string) => {
     if (name.endsWith('.checked') && value === 'true') clearFieldError('assetCheck');
     setValues((previous) => ({ ...previous, [name]: value }));
@@ -991,6 +973,7 @@ export function MoveInDraftHandoverPanel({
         {inlineError('photo')}
         <CameraCapture
           label="Chụp ảnh"
+          samplePhoto={!canUploadSample}
           presentation="evidence"
           reviewBeforeSubmit
           reviewActionLabel="Dùng ảnh này"

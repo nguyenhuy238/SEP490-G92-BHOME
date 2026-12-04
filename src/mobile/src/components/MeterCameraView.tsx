@@ -140,7 +140,7 @@ export function MeterCameraView({
             Tạo ảnh mẫu
           </Button>
           <Text variant="bodySmall" style={{ color: c.muted }}>
-            Chỉ kiểm thử trên web local. Ảnh mẫu có dấu DEMO, không phải ảnh công tơ thực tế.
+            Chỉ kiểm thử local. Ảnh mẫu có dấu DEV TEST, không phải ảnh công tơ thực tế.
           </Text>
         </View>
       )}

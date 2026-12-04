@@ -1,10 +1,13 @@
+import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { ContractNotice } from './ContractNotice';
 import {
   displayContractDate,
   formatContractMoney,
+  contractError,
   type ContractClient,
+  type FinalInspection,
   type MoveOut,
 } from '../../../../../packages/client-core/src/contracts';
 import {
@@ -22,67 +25,93 @@ import { ContractEvidence } from './ContractEvidence';
 import { TenantMoveOutProposalPanel } from './moveOut/TenantMoveOutProposalPanel';
 import { TenantMoveOutInspectionSummary } from './moveOut/TenantMoveOutInspectionSummary';
 
-export function ContractLifecyclePanel({
-  api,
-  id,
-  role,
-  moveOut,
-  initialPaymentRequired,
-  onChanged,
-}: {
+type LifecycleProps = {
   api: ContractClient;
   id: string;
   role: string;
   moveOut: MoveOut;
   initialPaymentRequired?: boolean;
   onChanged: () => void;
-}) {
-  const q = useContractLifecycle(api, id, role, !!moveOut.isForced);
+  onPaymentStatusChanged?: (paid: boolean) => void;
+};
+
+function TenantLifecyclePanel({ api, id, moveOut, onChanged, onPaymentStatusChanged }: LifecycleProps) {
+  const [snapshot, setSnapshot] = useState<{
+    api: ContractClient;
+    id: string;
+    inspections: FinalInspection[];
+    error: string;
+  } | null>(null);
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    void api.inspections(id, controller.signal).then(
+      (inspections) => {
+        if (!controller.signal.aborted) setSnapshot({ api, id, inspections, error: '' });
+      },
+      (error) => {
+        if (!controller.signal.aborted)
+          setSnapshot({ api, id, inspections: [], error: contractError(error) });
+      },
+    );
+    return () => controller.abort();
+  }, [api, id, moveOut.version, moveOut.status, revision]);
+  const current = snapshot?.api === api && snapshot.id === id ? snapshot : null;
+  const latest = current?.inspections[0];
+  const proposalReady = ['Inspected', 'PendingSettlement', 'Settled', 'Completed'].includes(moveOut.status);
+  return (
+    <View style={{ gap: 14, minWidth: 0 }}>
+      {!current && (
+        <Box><Text style={ui.muted}>Đang tải kết quả trả phòng…</Text></Box>
+      )}
+      {!!current?.error && (
+        <Box>
+          <Text style={ui.red}>{current.error}</Text>
+          <Action secondary onPress={() => setRevision((value) => value + 1)}>Tải lại kết quả kiểm tra</Action>
+        </Box>
+      )}
+      {!!latest && (
+        <Box><TenantMoveOutInspectionSummary api={api} contractId={id} inspection={latest} /></Box>
+      )}
+      {current && !current.error && !latest && (
+        <Box>
+          <Heading title="Kiểm tra trả phòng" />
+          <Text style={ui.muted}>Staff chưa gửi kết quả kiểm kê cho hợp đồng này.</Text>
+        </Box>
+      )}
+      {!current?.error && (!!latest || proposalReady) && (
+        <TenantMoveOutProposalPanel api={api} contractId={id} onChanged={onChanged} moveOutStatus={moveOut.status} onPaymentStatusChanged={onPaymentStatusChanged} />
+      )}
+    </View>
+  );
+}
+
+export function ContractLifecyclePanel(props: LifecycleProps) {
+  return props.role === 'Tenant' ? <TenantLifecyclePanel {...props} /> : <OwnerStaffLifecyclePanel {...props} />;
+}
+
+function OwnerStaffLifecyclePanel({
+  api,
+  id,
+  role,
+  moveOut,
+  initialPaymentRequired,
+  onChanged,
+}: LifecycleProps) {
+  const forcedOwnerReview =
+    role === 'Owner' &&
+    !!moveOut.isForced &&
+    ['Inspected', 'PendingSettlement', 'Settled', 'Completed'].includes(moveOut.status);
+  const q = useContractLifecycle(api, id, role, !!moveOut.isForced && !forcedOwnerReview);
   const summary = moveOut.isForced ? null : q.summary;
   const money = (v: string | null) => (v === null ? 'Chờ xác minh' : formatContractMoney(v));
-
-  if (role === 'Tenant') {
-    const latest = q.inspections[0];
-    return (
-      <View style={{ gap: 14, minWidth: 0 }}>
-        {q.loading && (
-          <Box>
-            <Text style={ui.muted}>Đang tải kết quả trả phòng…</Text>
-          </Box>
-        )}
-        {!!q.error && (
-          <Box>
-            <Text style={ui.red}>{q.error}</Text>
-          </Box>
-        )}
-        {!!latest && (
-          <Box>
-            <TenantMoveOutInspectionSummary api={api} contractId={id} inspection={latest} />
-          </Box>
-        )}
-        {!q.loading && !q.error && !latest && (
-          <Box>
-            <Heading title="Kiểm tra trả phòng" />
-            <Text style={ui.muted}>Staff chưa gửi kết quả kiểm kê cho hợp đồng này.</Text>
-          </Box>
-        )}
-        {!!latest && (
-          <TenantMoveOutProposalPanel
-            api={api}
-            contractId={id}
-            onChanged={() => {
-              q.reload();
-              onChanged();
-            }}
-          />
-        )}
-      </View>
-    );
-  }
 
   return (
     <Box>
       <Heading title="Kết quả kiểm tra trả phòng" />
+      {role === 'Owner' && moveOut.notYetDue && (
+        <Text style={ui.muted}>Chưa đến ngày làm nhiệm vụ. Nhân viên có thể bắt đầu từ {displayContractDate(moveOut.proposedDate)}.</Text>
+      )}
       <Action secondary disabled={q.loading} onPress={q.reload}>
         Tải lại kết quả và quyết toán
       </Action>
@@ -237,7 +266,7 @@ export function ContractLifecyclePanel({
           )}
         </>
       )}
-      {role === 'Owner' && !moveOut.isForced && (
+      {role === 'Owner' && (!moveOut.isForced || forcedOwnerReview) && (
         <>
           {!q.loading && !q.sectionErrors.inspections && (
             <OwnerMoveOutDecisions
@@ -246,7 +275,7 @@ export function ContractLifecyclePanel({
               id={id}
               moveOut={moveOut}
               inspection={q.inspections[0]}
-              summary={!q.sectionErrors.summary ? summary : null}
+              summary={!q.sectionErrors.summary ? q.summary : null}
               initialPaymentRequired={initialPaymentRequired}
               onChanged={() => {
                 q.reload();

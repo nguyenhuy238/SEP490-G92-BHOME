@@ -12,7 +12,7 @@ import { DocumentCameraGuide, DocumentCameraView } from './DocumentCameraView';
 import { MeterCameraView } from './MeterCameraView';
 import { TaskEvidenceCameraView } from './TaskEvidenceCameraView';
 import { useFocusEffect } from 'expo-router';
-import { canUseLocalMeterDemo, createMeterDemoJpeg } from '../lib/meterDemoCapture';
+import { useLocalSamplePhoto, samplePhotoBytes, samplePhotoUri } from '../lib/localSamplePhoto';
 
 // Only URIs created by this component in the application's cache are accepted for deletion.
 function remove(uri: string) {
@@ -43,6 +43,7 @@ export function CameraCapture({
   retryOnly = false,
   uploadError = '',
   lensPreferenceRef,
+  samplePhoto = true,
 }: {
   label: string;
   buttonMode?: 'outlined' | 'contained';
@@ -64,6 +65,7 @@ export function CameraCapture({
   onManual?: () => void;
   onPhotoCaptured?: () => void;
   onPhotoCleared?: () => void;
+  samplePhoto?: boolean;
 }) {
   const [permission, requestPermission] = useCameraPermissions();
   const camera = useRef<CameraView>(null);
@@ -78,6 +80,7 @@ export function CameraCapture({
   const [cameraPermissionBlocked, setCameraPermissionBlocked] = useState(false);
   const files = useRef(new Set<string>());
   const pending = useRef('');
+  const pendingSample = useRef(false);
   const alive = useRef(true);
   const generation = useRef(0);
   const workingLock = useRef(false);
@@ -91,14 +94,7 @@ export function CameraCapture({
     clearCallback.current = onPhotoCleared;
   }, [onPhotoCleared]);
   const [requestingPermission, setRequestingPermission] = useState(false);
-  const localMeterDemo =
-    presentation === 'meter' &&
-    canUseLocalMeterDemo(
-      typeof __DEV__ !== 'undefined' && __DEV__,
-      Platform.OS,
-      globalThis.location?.hostname,
-      globalThis.location?.port,
-    );
+  const localSample = useLocalSamplePhoto() && samplePhoto;
   useEffect(() => {
     permissionAccess.current = { permission, requestPermission };
   }, [permission, requestPermission]);
@@ -106,6 +102,7 @@ export function CameraCapture({
     for (const uri of files.current) remove(uri);
     files.current.clear();
     pending.current = '';
+    pendingSample.current = false;
     clearCallback.current?.();
   }, []);
   useFocusEffect(
@@ -196,14 +193,14 @@ export function CameraCapture({
     };
   }, [clearFiles]);
   useEffect(() => {
-    // Local Web testers must be able to choose the demo photo without a camera
+    // Local testers must be able to choose the sample photo without a camera
     // permission prompt racing with/clearing the generated preview.
-    if (presentation !== 'document' && !(presentation === 'meter' && autoOpen && !localMeterDemo))
+    if (localSample || (presentation !== 'document' && !(presentation === 'meter' && autoOpen)))
       return;
     // Let the modal mount before requesting the native camera permission/view.
     const start = setTimeout(() => void openCamera(), 0);
     return () => clearTimeout(start);
-  }, [presentation, openCamera, autoOpen, localMeterDemo]);
+  }, [presentation, openCamera, autoOpen, localSample]);
   const take = async () => {
     if (!camera.current || workingLock.current || disabled || !readyAccess.current) return;
     workingLock.current = true;
@@ -283,6 +280,12 @@ export function CameraCapture({
   };
   const submitPending = async () => {
     if (!pending.current || workingLock.current || disabled) return;
+    if (pendingSample.current && !localSample) {
+      clearFiles();
+      setPreview('');
+      setEvidenceVisible(false);
+      return;
+    }
     workingLock.current = true;
     const uri = pending.current;
     const epoch = generation.current;
@@ -378,18 +381,38 @@ export function CameraCapture({
     setSession(generation.current);
     setOpen(true);
   };
-  const selectDemoMeterPhoto = () => {
-    if (!localMeterDemo || disabled || workingLock.current || permissionLock.current) return;
+  const selectDemoPhoto = async () => {
+    if (!localSample || disabled || retryOnly || workingLock.current || permissionLock.current) return;
+    workingLock.current = true;
+    setWorking(true);
+    let bytes: Uint8Array<ArrayBuffer> | undefined;
     try {
-      const uri = createMeterDemoJpeg();
+      bytes = samplePhotoBytes();
+      const uri = samplePhotoUri(bytes);
       resetCapture();
-      pending.current = uri;
-      setPreview(uri);
-      onPhotoCaptured?.();
+      if (reviewBeforeSubmit || presentation === 'meter' || presentation === 'document' || presentation === 'evidence') {
+        pending.current = uri;
+        pendingSample.current = true;
+        setPreview(uri);
+        if (presentation === 'evidence') setEvidenceVisible(true);
+        onPhotoCaptured?.();
+      } else {
+        if (retainPreview) setPreview(uri);
+        await onCapture(bytes);
+      }
     } catch {
-      setError('Không tạo được ảnh mẫu. Hãy thử lại.');
+      if (alive.current) setError('Không tạo hoặc xử lý được ảnh mẫu. Hãy thử lại.');
+    } finally {
+      bytes?.fill(0);
+      workingLock.current = false;
+      if (alive.current) setWorking(false);
     }
   };
+  const sampleButton = localSample && (!preview || (presentation === 'inline' && !reviewBeforeSubmit)) && !retryOnly ? (
+    <Button mode="outlined" disabled={disabled || working || requestingPermission} onPress={() => void selectDemoPhoto()}>
+      Tạo ảnh mẫu
+    </Button>
+  ) : null;
   if (presentation === 'evidence') {
     const close = () => {
       if (workingLock.current) return;
@@ -410,6 +433,7 @@ export function CameraCapture({
         >
           {label}
         </Button>
+        {sampleButton}
         <TaskEvidenceCameraView
           visible={evidenceVisible}
           camera={liveCamera}
@@ -424,6 +448,7 @@ export function CameraCapture({
           onUse={() => void submitPending()}
           onOpen={() => void openCamera()}
           onRetake={retake}
+          onUseDemo={localSample && !preview && !retryOnly ? () => void selectDemoPhoto() : undefined}
         />
       </>
     );
@@ -446,7 +471,7 @@ export function CameraCapture({
         onClose={closeCamera}
         onUse={() => void submitPending()}
         onRetake={retake}
-        onUseDemo={localMeterDemo && !preview ? selectDemoMeterPhoto : undefined}
+        onUseDemo={localSample && !preview ? () => void selectDemoPhoto() : undefined}
       />
     );
   if (presentation === 'document')
@@ -463,6 +488,7 @@ export function CameraCapture({
         onTake={() => void take()}
         onUse={() => void submitPending()}
         onRetake={retake}
+        onUseDemo={localSample && !preview ? () => void selectDemoPhoto() : undefined}
         onRequestPermission={() => void openCamera()}
         showSettings={cameraPermissionBlocked}
         onOpenSettings={() => {
@@ -487,6 +513,7 @@ export function CameraCapture({
       >
         {label}
       </Button>
+      {sampleButton}
       {open && (
         <>
           <View style={{ height: 460, overflow: 'hidden', borderRadius: 12 }}>

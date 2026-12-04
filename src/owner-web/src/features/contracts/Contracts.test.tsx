@@ -4,6 +4,7 @@ import { ThemeProvider } from '@mui/material';
 import { MemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import {
+  businessToday,
   contractActions,
   contractError,
   contractClient,
@@ -276,12 +277,12 @@ function setup(c = draft, ready = false, m: MoveOut | null = null) {
     ),
   };
 }
-it('opens the Owner return form from an active lease and creates the task with one request', async () => {
+it('opens the Owner forced return form and submits a single request for approval', async () => {
   const { api, request } = setup({ ...draft, status: 'Active', endDate: '2100-12-31' });
   const original = request.getMockImplementation()!;
   request.mockImplementation(async (path, init, type) => {
     if (path.endsWith('/owner-move-out') && init?.method === 'POST')
-      return { id, status: 'Approved' } as never;
+      return { id, status: 'Requested', isForced: true } as never;
     return original(path, init, type);
   });
   mount(
@@ -290,20 +291,19 @@ it('opens the Owner return form from an active lease and creates the task with o
     </MemoryRouter>,
   );
   fireEvent.click(await screen.findByRole('button', { name: /^Trả phòng$/ }));
-  const submit = screen.getByRole('button', { name: 'Tạo nhiệm vụ trả phòng' });
-  fireEvent.change(screen.getByLabelText('Ngày bàn giao trả phòng'), {
-    target: { value: '2099-11-24' },
-  });
+  const submit = screen.getByRole('button', { name: 'Gửi yêu cầu trả phòng' });
+  expect(screen.queryByLabelText('Ngày bàn giao trả phòng')).toBeNull();
   fireEvent.click(submit);
   expect(request.mock.calls.filter(([path]) => path.endsWith('/owner-move-out'))).toHaveLength(0);
   fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: '  Kiểm thử trả phòng  ' } });
   fireEvent.click(submit);
   fireEvent.click(submit);
-  expect(await screen.findByText('Đã tạo nhiệm vụ kiểm tra trả phòng.')).toBeInTheDocument();
+  expect(await screen.findByText('Đã gửi yêu cầu trả phòng bắt buộc. Chờ phê duyệt.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^Trả phòng$/ })).toBeNull();
   const calls = request.mock.calls.filter(([path]) => path.endsWith('/owner-move-out'));
   expect(calls).toHaveLength(1);
   expect(JSON.parse(String(calls[0][1]?.body))).toEqual({
-    proposedDate: '2099-11-24',
+    proposedDate: businessToday(),
     reason: 'Kiểm thử trả phòng',
   });
   expect(new Headers(calls[0][1]?.headers).get('Idempotency-Key')).toBeTruthy();

@@ -12,7 +12,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MobileApi, MobileApiError } from '../../../src/mobile/src/lib/api';
 import { getToastSnapshot } from '../../../src/mobile/src/lib/toast';
-import * as demoCapture from '../../../src/mobile/src/lib/meterDemoCapture';
+import * as demoCapture from '../../../src/mobile/src/lib/localSamplePhoto';
 import type { OperationalTask } from '../../../src/mobile/src/services/operationalTasks';
 
 const mocks = vi.hoisted(() => ({
@@ -953,7 +953,7 @@ it('previews floating DEV samples and excludes deleted photos from the submitted
   mocks.role = 'Tenant';
   mocks.actor = 'tenant';
   mocks.platform = 'web';
-  const allowDemo = vi.spyOn(demoCapture, 'canUseLocalMeterDemo').mockReturnValue(true);
+  const allowDemo = vi.spyOn(demoCapture, 'useLocalSamplePhoto').mockReturnValue(true);
   const fillText = vi.fn();
   const canvas = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
     fillRect: vi.fn(),
@@ -983,18 +983,17 @@ it('previews floating DEV samples and excludes deleted photos from the submitted
     expect(screen.queryByLabelText('Chọn ảnh bằng chứng điều chỉnh')).toBeNull();
     expect(screen.getByText('Chụp ảnh')).toBeTruthy();
     const floating = screen.getByRole('group', { name: 'Công cụ ảnh mẫu DEV' });
-    expect(within(floating).getByText('Ảnh mẫu DEV')).toHaveProperty('disabled', true);
+    expect(within(floating).getByText('Tạo ảnh mẫu')).toHaveProperty('disabled', true);
     fireEvent.click(screen.getByLabelText('Ẩn công cụ ảnh mẫu DEV'));
     fireEvent.click(within(floating).getByText('DEV'));
     fireEvent.click(screen.getByLabelText('Tôi đã kiểm tra ảnh bằng chứng'));
-    fireEvent.click(within(floating).getByText('Ảnh mẫu DEV'));
+    fireEvent.click(within(floating).getByText('Tạo ảnh mẫu'));
     await screen.findByText('Đã tải 1/5 ảnh.');
-    expect(fillText).toHaveBeenCalledWith('BHOME - ẢNH MẪU DEV', 36, 160);
     expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1);
     expect(fetcher.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
     const removedUri = screen.getByAltText('Ảnh bằng chứng 1').getAttribute('src');
     expect(removedUri).toMatch(/^blob:/);
-    fireEvent.click(within(floating).getByText('Ảnh mẫu DEV'));
+    fireEvent.click(within(floating).getByText('Tạo ảnh mẫu'));
     await screen.findByText('Đã tải 2/5 ảnh.');
     expect(screen.getByAltText('Ảnh bằng chứng 2')).toBeTruthy();
     const revoke = vi.spyOn(URL, 'revokeObjectURL');

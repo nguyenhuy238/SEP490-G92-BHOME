@@ -11,6 +11,7 @@ import { QueryCache } from './queryCache';
 import { mutationTags } from './queryPolicies';
 import type { TokenSession } from '../../../../packages/client-core/src/jwtSession';
 import { mobileRequestUrl } from './mobileRequestUrl';
+import { isAllowedLocalHttp, localHttpEnabled } from './localHttp';
 export { mobileRequestUrl };
 
 export interface Session extends TokenSession {
@@ -54,6 +55,7 @@ export class MobileApiError extends Error {
     public correlationId?: string,
     public method = 'GET',
     public problem?: ApiProblem,
+    public timeoutMilliseconds?: number,
   ) {
     super(getUserFriendlyMessage({ status, code, problem }));
     this.name = 'MobileApiError';
@@ -91,6 +93,7 @@ export async function mobileResponse<T>(
   decode: (response: Response) => Promise<T>,
   timeoutMilliseconds = 15000,
 ): Promise<T> {
+  base = apiBaseUrl(base);
   const controller = new AbortController();
   const cancel = () => controller.abort();
   const caller = init.signal;
@@ -104,6 +107,7 @@ export async function mobileResponse<T>(
   try {
     const response = await transport(mobileRequestUrl(base, path), {
       ...init,
+      ...(base.startsWith('http://') ? { redirect: 'error' as const } : {}),
       signal: controller.signal,
       credentials: 'omit',
       cache: 'no-store',
@@ -145,6 +149,8 @@ export async function mobileResponse<T>(
       path,
       undefined,
       init.method ?? 'GET',
+      undefined,
+      timedOut ? timeoutMilliseconds : undefined,
     );
   } finally {
     clearTimeout(timeout);
@@ -175,7 +181,7 @@ export async function checkApiConnection(input: string, transport: typeof fetch 
     await checkPublic();
   }
 }
-export function apiBaseUrl(input: string): string {
+export function apiBaseUrl(input: string, allowLocalHttp = true): string {
   let url: URL;
   try {
     url = new URL(input.trim());
@@ -183,7 +189,7 @@ export function apiBaseUrl(input: string): string {
     throw new Error('Cần địa chỉ gốc HTTPS của BHOME API.');
   }
   if (
-    url.protocol !== 'https:' ||
+    (url.protocol !== 'https:' && !(allowLocalHttp && isAllowedLocalHttp(url))) ||
     url.username ||
     url.password ||
     url.search ||
@@ -226,8 +232,7 @@ export function errorMessage(error: unknown): string {
     resident_email_required: 'Mỗi người ở cần một email riêng hợp lệ.',
     secure_storage_unavailable:
       'Không truy cập được kho bảo mật của thiết bị. Hãy mở khóa thiết bị và thử đăng nhập lại.',
-    request_timeout:
-      'Máy chủ không phản hồi trong 15 giây. Kết quả chưa được xác nhận; hãy tải lại trước khi gửi lại.',
+    request_timeout: `Máy chủ không phản hồi trong ${(error.timeoutMilliseconds ?? 15000) / 1000} giây. Kết quả chưa được xác nhận; hãy tải lại trước khi gửi lại.`,
     invalid_response:
       'Phản hồi máy chủ không đúng định dạng BHOME. Kiểm tra địa chỉ API và phiên bản ứng dụng.',
     invalid_credentials: invalidCredentialsMessage,
@@ -278,7 +283,9 @@ export function errorMessage(error: unknown): string {
     ((error.code && messages[error.code]) ||
       (
         {
-          0: 'Kết nối tới máy chủ đang gián đoạn. Hãy kiểm tra mạng rồi thử lại. API nội bộ cần cùng mạng với máy chủ và chứng chỉ HTTPS được tin cậy; dùng API HTTPS công khai để kết nối qua mạng khác hoặc 4G/5G.',
+          0: localHttpEnabled()
+            ? 'Kết nối tới máy chủ đang gián đoạn. Hãy kiểm tra cùng mạng Wi-Fi, địa chỉ API và cổng local. Nếu dùng HTTPS, chứng chỉ phải được tin cậy.'
+            : 'Kết nối tới máy chủ đang gián đoạn. Hãy kiểm tra mạng rồi thử lại. API nội bộ cần cùng mạng với máy chủ và chứng chỉ HTTPS được tin cậy; dùng API HTTPS công khai để kết nối qua mạng khác hoặc 4G/5G.',
           400: 'Dữ liệu chưa hợp lệ. Hãy kiểm tra các trường rồi thử lại.',
           401: 'Phiên đăng nhập hết hạn. Hãy đăng nhập lại.',
           403: 'Tài khoản không được phép thực hiện thao tác này.',
@@ -323,7 +330,9 @@ function identityOcrRequest(path: string): boolean {
 function requestTimeout(path: string): number {
   if (identityOcrRequest(path)) return identityOcrRequestTimeoutMilliseconds;
   if (locationAssetHandoverDocumentTimeout(path)) return 60000;
-  if (/^\/api\/v1\/contracts\/[a-f0-9-]{36}\/move-out\/inspection$/i.test(path)) return 60000;
+  // Complex, authenticated workflows have storage/ledger work; allow a bounded
+  // response window without delaying a fast response or replaying a mutation.
+  if (/^\/api\/v1\/contracts\/[a-f0-9-]{36}\/(?:handover\/draft\/(?:ready|tenant-sign\/session|submit|resubmit)|move-out\/(?:inspection|inspection-draft|settlement|complete|receivables\/(?:proposal(?:\/(?:tenant-feedback|reconcile))?|forced-close)))$/i.test(path)) return 60000;
   return contractDocumentTimeout(path);
 }
 export class MobileApi {

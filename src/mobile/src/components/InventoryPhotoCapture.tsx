@@ -10,26 +10,10 @@ import { randomUUID } from '../lib/randomUUID';
 import { operationalTasks } from '../services/operationalTasks';
 import type { MobileApi } from '../lib/api';
 import { colors } from '../theme/theme';
-import { canUseLocalMeterDemo, meterDemoJpegBytes } from '../lib/meterDemoCapture';
+import { useLocalSamplePhoto, samplePhotoBytes } from '../lib/localSamplePhoto';
 
 function createInventoryDemoPhoto(): Uint8Array<ArrayBuffer> {
-  const canvas = document.createElement('canvas');
-  canvas.width = 800;
-  canvas.height = 480;
-  const context = canvas.getContext('2d');
-  if (!context) throw new Error('Không tạo được ảnh mẫu DEV trên trình duyệt.');
-  context.fillStyle = '#edf2f9';
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.fillStyle = '#172b4d';
-  context.fillRect(36, 36, 728, 408);
-  context.fillStyle = '#ffffff';
-  context.font = 'bold 44px sans-serif';
-  context.fillText('BHOME - ANH MAU DEV', 66, 172);
-  context.font = 'bold 29px sans-serif';
-  context.fillText('KHONG PHAI TAI SAN THUC TE', 66, 248);
-  context.font = '23px sans-serif';
-  context.fillText('Chi dung thu kiem ke va tai anh', 66, 323);
-  return meterDemoJpegBytes(canvas.toDataURL('image/jpeg', 0.85));
+  return samplePhotoBytes();
 }
 
 function SavedThumbnail({ api, taskId, id }: { api: MobileApi; taskId: string; id: string }) {
@@ -79,14 +63,10 @@ export function InventoryPhotoCapture({
 }) {
   const [captureError, setCaptureError] = useState('');
   const count = savedIds.length + photos.length;
+  const localSampleEnabled = useLocalSamplePhoto();
   const canUseSample =
     developmentDemo &&
-    canUseLocalMeterDemo(
-      typeof __DEV__ !== 'undefined' && __DEV__,
-      Platform.OS,
-      globalThis.location?.hostname,
-      globalThis.location?.port,
-    );
+    localSampleEnabled && Platform.OS === 'web';
   return (
     <View style={{ gap: 8 }}>
       <Text variant="labelMedium" style={{ color: error ? colors.red : colors.navy }}>
@@ -94,6 +74,7 @@ export function InventoryPhotoCapture({
       </Text>
       <CameraCapture
         label="Chụp ảnh"
+        samplePhoto={!canUseSample}
         presentation="evidence"
         disabled={disabled || count >= 5}
         reviewBeforeSubmit

@@ -91,6 +91,7 @@ export function ContractDetailPanel({
   const signingMethods = useSigningMethods(api);
   const cache = useQueryClient();
   const [action, setAction] = useState<ContractAction | null>(null);
+  const [returnSubmitted, setReturnSubmitted] = useState<string | null>(null);
   const [tab, setTab] = useState(0);
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const [copied, setCopied] = useState(false);
@@ -136,6 +137,7 @@ export function ContractDetailPanel({
     );
   if (!detail.data) return null;
   const { contract: c, moveOut: m, readiness: r, history } = detail.data;
+  const returnIdentity = `${id}:${m ? `${m.id}:${m.version}` : 'new'}`;
   if (c.onboardingDraft)
     return (
       <MainDraftDetailPanel
@@ -362,16 +364,18 @@ export function ContractDetailPanel({
               onMoveOut={
                 c.status === 'Active' &&
                 (c.kind === 'Main' || c.kind === 'Renewal') &&
+                !detail.refreshError &&
+                returnSubmitted !== returnIdentity &&
                 (!m || m.status === 'Rejected')
                   ? () =>
                       showAction({
                         operation: 'owner-move-out',
                         label: 'Trả phòng',
                         fields: [
-                          { name: 'proposedDate', label: 'Ngày bàn giao trả phòng', type: 'date' },
                           { name: 'reason', label: 'Lý do', type: 'multiline', max: 2000 },
                         ],
-                        warning: '',
+                        warning:
+                          'Chỉ sử dụng khi xác minh tất cả khách thuê đã bỏ phòng. Gửi yêu cầu trả phòng bắt buộc; cần Owner phê duyệt trước khi tạo nhiệm vụ kiểm tra.',
                       })
                   : undefined
               }
@@ -686,9 +690,8 @@ export function ContractDetailPanel({
             {!m && c.kind !== 'Holding' && c.status === 'Active' && (
               <ChartCard title="Kết thúc hợp đồng">
                 <Typography color="text.secondary">
-                  Chưa có hồ sơ trả phòng. Chọn “Lập yêu cầu trả phòng” trong các thao tác hợp đồng
-                  để mở nhiệm vụ kiểm tra cho Staff tại cơ sở, dù trả phòng trước hay sau ngày hết
-                  hạn.
+                  Chưa có hồ sơ trả phòng. Nếu đã xác minh tất cả khách thuê bỏ phòng, chọn “Trả phòng”
+                  để gửi yêu cầu trả phòng bắt buộc. Owner cần phê duyệt trước khi tạo nhiệm vụ kiểm tra.
                 </Typography>
               </ChartCard>
             )}
@@ -759,13 +762,14 @@ export function ContractDetailPanel({
             onSuccess={(next) => {
               void cache.invalidateQueries({ queryKey: ['contract-workflow', id] });
               if (action.operation === 'owner-move-out') {
+                setReturnSubmitted(returnIdentity);
                 void cache.invalidateQueries({ queryKey: ['move-out-inbox'] });
                 void cache.invalidateQueries({ queryKey: ['move-out-inbox-locations'] });
               }
               setAction(null);
               setNotice(
                 action.operation === 'owner-move-out'
-                  ? 'Đã tạo nhiệm vụ kiểm tra trả phòng.'
+                  ? 'Đã gửi yêu cầu trả phòng bắt buộc. Chờ phê duyệt.'
                   : 'Máy chủ đã ghi nhận thao tác. Trạng thái đang được tải lại.',
               );
               detail.reload();

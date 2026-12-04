@@ -122,10 +122,10 @@ vi.mock('react-native-safe-area-context', () => ({
 }));
 vi.mock('../components/Controls', () => ({ styles: {} }));
 vi.mock('../lib/captureFiles', () => ({ ownCapture: (uri: string) => uri }));
-vi.mock('../lib/meterDemoCapture', () => ({
-  canUseLocalMeterDemo: () => native.allowMeterDemo,
-  createMeterDemoJpeg: () => 'data:image/jpeg;base64,/9j/AAECAw==',
-  meterDemoJpegBytes: () => new Uint8Array([0xff, 0xd8, 0xff, 0, 1, 2, 3]),
+vi.mock('../lib/localSamplePhoto', () => ({
+  useLocalSamplePhoto: () => native.allowMeterDemo,
+  samplePhotoUri: () => 'data:image/jpeg;base64,/9j/AAECAw==',
+  samplePhotoBytes: () => new Uint8Array([0xff, 0xd8, 0xff, 0, 1, 2, 3]),
 }));
 vi.mock('expo-camera', () => ({
   useCameraPermissions: () => [{ granted: native.granted }, native.request],

@@ -77,13 +77,13 @@ internal sealed class SePayRepository(BHomePersistenceContext db, IPaymentReposi
          join c in PaymentObligationQueries.ContractModes(db) on i.ContractId equals c.Id
          where i.Id == id
          select c.PaymentMode == "Test" || c.PaymentMode == null && c.IsDevelopmentDemo).SingleAsync(token);
-    private sealed record SePaySettlementRow(Guid ContractId, Guid LocationId, SettlementReceivable Charge);
+    private sealed record SePaySettlementRow(Guid ContractId, Guid LocationId, SettlementReceivable Charge, string? MoveOutReason);
     public async Task<SePaySettlementTarget?> SettlementAsync(Guid receivableId, CancellationToken token)
     {
         if (db is not Compact24DbContext) return null;
         var json = await db.Database.SqlQuery<string>($"""
             SELECT jsonb_build_object('contractId',c.id,'locationId',r.location_id,
-                'charge',item.value->'state')::text AS "Value"
+                'charge',item.value->'state','moveOutReason',c.move_out->'current'->>'pendingReason')::text AS "Value"
             FROM contracts c JOIN rooms r ON r.id=c.room_id
             CROSS JOIN LATERAL jsonb_array_elements(c.history) item(value)
             WHERE item.value->>'recordType'='SettlementReceivableV1'
@@ -106,6 +106,7 @@ internal sealed class SePayRepository(BHomePersistenceContext db, IPaymentReposi
             ORDER BY h.pos DESC LIMIT 1
             """).SingleOrDefaultAsync(token);
         var allowed = false;
+        var forcedApproved = false;
         MoveOutProposalSettlement? accepted = null;
         var blocker = "owner_approved_move_out_settlement_required";
         if (latest is not null)
@@ -129,21 +130,36 @@ internal sealed class SePayRepository(BHomePersistenceContext db, IPaymentReposi
         }
         else
         {
-            // Legacy Owner-reviewed settlement has no Tenant proposal workflow.
-            var closed = await db.Database.SqlQuery<bool>($"""
-                SELECT EXISTS (SELECT 1 FROM contracts c
-                  CROSS JOIN LATERAL jsonb_array_elements(c.history) h
-                  WHERE c.id={source.ContractId} AND h->>'recordType'='SettlementFinancialCloseV1') AS "Value"
-                """).SingleAsync(token);
-            allowed = closed;
+            if (ContractService.IsForcedReason(source.MoveOutReason))
+            {
+                if (settlementRecords is not null)
+                {
+                    var proposalSource = await settlementRecords.ProposalSourceAsync(source.ContractId, token);
+                    var close = await settlementRecords.LatestFinancialCloseAsync(source.ContractId, token);
+                    var review = await settlementRecords.ChargeReviewAsync(source.ContractId, token);
+                    forcedApproved = close?.ForcedChargeIds?.Contains(receivableId) == true &&
+                        ForcedMoveOutSettlementRules.MatchesApproval(close, proposalSource, review.Latest, review.SourceReference);
+                }
+                allowed = forcedApproved;
+            }
+            else
+            {
+                // Legacy Owner-reviewed settlement has no Tenant proposal workflow.
+                var closed = await db.Database.SqlQuery<bool>($"""
+                    SELECT EXISTS (SELECT 1 FROM contracts c
+                      CROSS JOIN LATERAL jsonb_array_elements(c.history) h
+                      WHERE c.id={source.ContractId} AND h->>'recordType'='SettlementFinancialCloseV1') AS "Value"
+                    """).SingleAsync(token);
+                allowed = closed;
+            }
         }
         if (allowed && settlementRecords is not null)
         {
             var context = await settlementRecords.ContextAsync(source.ContractId, token);
-            allowed = context.View.AvailableDeposit == 0 &&
-                (accepted is null ? context.View.Receivables.Count(r => r.Outstanding > 0) == 1 :
+            allowed = context.View.AvailableDeposit == 0 && (forcedApproved ||
+                ((accepted is null ? context.View.Receivables.Count(r => r.Outstanding > 0) == 1 :
                     context.View.Receivables.All(r => r.Outstanding <= 0 || MoveOutProposalSettlementRules.IsQuotedPayable(accepted, r.Charge.Id))) &&
-                context.View.Invoices?.Any(i => i.Outstanding > 0) != true;
+                context.View.Invoices?.Any(i => i.Outstanding > 0) != true));
             if (!allowed) blocker = "move_out_settlement_balance_changed";
         }
         return new(source.ContractId, source.LocationId, source.Charge, source.Charge.Amount - paid,
@@ -214,7 +230,7 @@ internal sealed class SePayRepository(BHomePersistenceContext db, IPaymentReposi
               AND p.provider_code={mode} AND p.status='VERIFIED' AND p.verification_method='AUTO'
               AND (CAST({options.OwnerUserId} AS uuid) IS NULL OR c.owner_signer_id={options.OwnerUserId})
               AND c.status={(short)ContractStatus.Active}
-              AND c.move_out->'current'->>'status'={((int)MoveOutStatus.Inspected).ToString()}
+              AND c.move_out->'current'->>'status' IN ({((int)MoveOutStatus.Inspected).ToString()}, {((int)MoveOutStatus.PendingSettlement).ToString()}, {((int)MoveOutStatus.Settled).ToString()})
               AND EXISTS(SELECT 1 FROM operational_tasks e WHERE e.task_type='COMMAND'
                 AND e.task_data->>'recordType'='SePayEventV1'
                 AND e.task_data->>'transferId'=p.id::text

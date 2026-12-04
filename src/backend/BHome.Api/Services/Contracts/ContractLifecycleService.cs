@@ -23,7 +23,7 @@ public sealed partial class ContractService
         {
             ChargeReview = summary.ChargeReview is { } review ? review with { OperationKey = Guid.Empty, Fingerprint = "", ChargeIds = summary.Receivables?.Where(r => r.Charge.RecipientUserIds.Contains(Actor)).Select(r => r.Charge.Id).ToArray() ?? [] } : null,
             Receivables = summary.Receivables?.Where(r => r.Charge.RecipientUserIds.Contains(Actor))
-                .Select(r => r with { Charge = r.Charge with { RecipientUserIds = [], OperationKey = Guid.Empty, Fingerprint = "" } }).ToArray()
+                .Select(r => r with { Charge = r.Charge.TenantView() }).ToArray()
         };
     }, t);
     private void MoveOutEvent(ContractMoveOut m, string action, string? rejectionReason = null,
@@ -58,7 +58,8 @@ public sealed partial class ContractService
         return new(status, move.Version, contract.Room.Location.Name, contract.Room.RoomNumber, tenant, contract.StartDate, contract.EndDate,
             move.ProposedDate, move.Reason, rejected?.OccurredAt ?? move.ApprovedAt,
             actor is { } actorId ? await repository.DecisionActorNameAsync(actorId, t) : null,
-            rejected is null ? null : System.Text.Json.JsonSerializer.Deserialize<RejectedMoveOutSnapshot>(rejected.Snapshot)?.Reason);
+            rejected is null ? null : System.Text.Json.JsonSerializer.Deserialize<RejectedMoveOutSnapshot>(rejected.Snapshot)?.Reason,
+            Forced(move));
     }
 
     public Task<MoveOutView> RejectTerminationAsync(Guid id, TerminationRejection input, Guid key, CancellationToken t)
@@ -75,7 +76,7 @@ public sealed partial class ContractService
                 input.ExpectedVersion is { } version && move.Version != version)
                 throw ContractException.Conflict("move_out_not_pending_approval");
             move.Status = MoveOutStatus.Rejected;
-            move.PendingReason = reason;
+            move.PendingReason = Forced(move) ? ForcedRejected : reason;
             move.Version++;
             MoveOutEvent(move, "Rejected", reason);
             Audit("ContractMoveOutRejected", id);
@@ -85,7 +86,7 @@ public sealed partial class ContractService
     }
     public Task<IReadOnlyList<MoveOutAssignment>> AssignmentsAsync(CancellationToken t)
     { Role(Roles.Staff); return repository.AssignmentsAsync(Actor, Today, t); }
-    public Task<OwnerMoveOutInboxPage> OwnerMoveOutInboxAsync(int page, int pageSize,
+    public async Task<OwnerMoveOutInboxPage> OwnerMoveOutInboxAsync(int page, int pageSize,
         Guid? locationId, string? status, string? room, CancellationToken t,
         Guid? roomId = null, string? stage = null)
     {
@@ -100,7 +101,10 @@ public sealed partial class ContractService
                 throw ContractException.Invalid("invalid_move_out_status");
             state = parsed;
         }
-        return repository.OwnerMoveOutInboxAsync(page, pageSize, locationId, state, room?.Trim(), t, roomId, stage);
+        var result = await repository.OwnerMoveOutInboxAsync(page, pageSize, locationId, state, room?.Trim(), t, roomId, stage);
+        var today = Today;
+        return result with { Items = result.Items.Select(item => item with
+        { NotYetDue = item.Status == nameof(MoveOutStatus.Approved) && item.PendingReason != PersonalTerminationScheduled && item.ProposedDate > today }).ToArray() };
     }
     public Task<IReadOnlyList<ContractChoice>> MoveOutInboxRoomsAsync(Guid locationId, CancellationToken t)
     {
@@ -132,7 +136,7 @@ public sealed partial class ContractService
             if (await Replay(key, expiry ? "expiry" : "terminate-request", new { id, x }, t) is not null) return View((await repository.MoveOutAsync(id, t))!);
             if (c.Status != ContractStatus.Active || await repository.OpenRenewalAsync(id, t)) throw ContractException.Conflict("contract_not_terminable");
             // This legacy expiry route only recovers an actual expired contract.
-            // Owner-initiated early return uses the separate audited route.
+            // Owner-initiated abandonment uses the separate audited forced route.
             if (Today < c.EndDate) throw new ContractException(403, "owner_move_out_initiation_forbidden");
             if (x.ProposedDate < Today || x.ProposedDate < c.EndDate || x.ProposedDate < c.StartDate)
                 throw ContractException.Invalid("invalid_move_out_date");
@@ -159,44 +163,8 @@ public sealed partial class ContractService
             return View(m);
         }, t);
     }
-    public Task<MoveOutView> RequestOwnerMoveOutAsync(Guid id, TerminationInput input, Guid key, CancellationToken t)
-    {
-        Validate(input);
-        if (string.IsNullOrWhiteSpace(input.Reason)) throw ContractException.Invalid("invalid_contract_input");
-        return Mutate(id, [Roles.Owner], async contract =>
-        {
-            var fingerprint = new { id, input };
-            if (await Replay(key, "owner-move-out", fingerprint, t) is not null)
-                return View(await repository.MoveOutAsync(id, t) ?? throw ContractException.Missing());
-            if (contract.Status != ContractStatus.Active || contract.Kind is not (ContractKind.Main or ContractKind.Renewal) ||
-                await repository.OpenRenewalAsync(id, t))
-                throw ContractException.Conflict("contract_not_terminable");
-            if (input.ProposedDate < Today || input.ProposedDate < contract.EndDate || input.ProposedDate < contract.StartDate)
-                throw ContractException.Invalid("invalid_move_out_date");
-            // Physical room inspection and settlement must not overlap another active lease.
-            var active = await repository.RoomActiveContractsAsync(contract.RoomId, t);
-            if (active.Any(c => c.Id != id))
-                throw ContractException.Conflict("owner_move_out_multiple_active_contracts");
-            var previous = await repository.MoveOutAsync(id, t);
-            if (previous is not null && previous.Status != MoveOutStatus.Rejected)
-                throw ContractException.Conflict("move_out_already_requested");
-            var move = previous ?? new ContractMoveOut { ContractId = id };
-            move.ProposedDate = input.ProposedDate;
-            move.Reason = input.Reason.Trim();
-            move.RequestedByUserId = Actor;
-            move.IsExpiry = input.ProposedDate >= contract.EndDate;
-            move.Status = MoveOutStatus.Approved;
-            move.ApprovedByUserId = Actor;
-            move.ApprovedAt = clock.GetUtcNow();
-            move.PendingReason = "inspection_and_financial_dependencies";
-            if (previous is null) repository.Add(move); else move.Version++;
-            await SchedulePersonalTerminationAsync(contract, move, t);
-            MoveOutEvent(move, "OwnerMoveOutOpened");
-            Audit("ContractOwnerMoveOutOpened", id);
-            Remember(key, "owner-move-out", fingerprint, move.Id);
-            return View(move);
-        }, t);
-    }
+    public Task<MoveOutView> RequestOwnerMoveOutAsync(Guid id, TerminationInput input, Guid key, CancellationToken t) =>
+        RequestForcedRoomMoveOutAsync(id, input, key, Roles.Owner, "owner-move-out", t);
     public async Task<MoveOutView> GetMoveOutAsync(Guid id, CancellationToken t)
     {
         var contract = await Load(id, [Roles.Owner, Roles.Staff, Roles.Tenant], t);
@@ -205,10 +173,14 @@ public sealed partial class ContractService
             throw ContractException.Missing();
         var view = View(move);
         var inspection = (await repository.FinalInspectionsAsync(id, t)).FirstOrDefault();
+        var forcedClose = Forced(move) && settlementRecords is not null
+            ? await settlementRecords.LatestFinancialCloseAsync(id, t) : null;
         view = view with
         {
             OwnerConfirmedInspection = inspection?.OwnerDecision == "Confirmed",
-            FinancialReviewStatus = move.SettlementApprovedAt is null ? "PendingReview" : "OwnerReviewed"
+            NotYetDue = move.Status == MoveOutStatus.Approved && move.PendingReason != PersonalTerminationScheduled && move.ProposedDate > Today,
+            FinancialReviewStatus = move.SettlementApprovedAt is not null || forcedClose?.ForcedInspectionId is not null
+                ? "OwnerReviewed" : "PendingReview"
         };
         return view with { EvidenceIds = (await repository.InspectionEvidenceAsync(id, t)).Where(e => e.IsLinked || e.UploadedByUserId == Actor).Select(e => e.Id).ToArray() };
     }
@@ -217,15 +189,25 @@ public sealed partial class ContractService
         var m = await repository.MoveOutAsync(id, t) ?? throw ContractException.Missing();
         object fingerprint = expectedVersion is null ? id : new { id, expectedVersion };
         if (await Replay(key, "terminate-approve", fingerprint, t) is not null) return View(m);
+        var forced = m.PendingReason == ForcedApprovalPending;
         if (c.Status != ContractStatus.Active || m.Status != MoveOutStatus.Requested ||
-            c.TenantUserId != m.RequestedByUserId || await repository.OpenRenewalAsync(c.Id, t) ||
+            (!forced && c.TenantUserId != m.RequestedByUserId) || await repository.OpenRenewalAsync(c.Id, t) ||
             expectedVersion is { } version && m.Version != version)
             throw ContractException.Conflict("move_out_not_pending_approval");
+        if (forced) await RequireForcedRoomScopeAsync(c, t);
         m.Status = MoveOutStatus.Approved;
         m.ApprovedByUserId = Actor;
         m.ApprovedAt = clock.GetUtcNow();
         m.Version++;
-        await SchedulePersonalTerminationAsync(c, m, t);
+        if (forced)
+        {
+            m.PendingReason = ForcedInspectionPending;
+            // An abandoned room can be checked as soon as approval is recorded.
+            m.InspectionScheduledAt = clock.BusinessUtcNow();
+            if (handoverRepository is not null)
+                await handoverRepository.EnsureMoveOutTaskAsync(c, m, Actor, clock.BusinessUtcNow(), t);
+        }
+        else await SchedulePersonalTerminationAsync(c, m, t);
         MoveOutEvent(m, m.Status == MoveOutStatus.Completed ? "PersonalTerminationCompletedByOwner" : "Approved");
         Audit("ContractMoveOutApproved", id); Remember(key, "terminate-approve", fingerprint, m.Id); return View(m);
     }, t);
@@ -234,6 +216,8 @@ public sealed partial class ContractService
         var m = await repository.MoveOutAsync(id, t) ?? throw ContractException.Missing();
         if (await Replay(key, "inspection-schedule", new { id, x }, t) is not null) return View(m);
         if (m.Status != MoveOutStatus.Approved || m.PendingReason == PersonalTerminationScheduled || x.ScheduledAt < clock.BusinessUtcNow() || x.ScheduledAt.Offset != TimeSpan.Zero) throw ContractException.Invalid("invalid_inspection_schedule");
+        if (Forced(m) && (m.ApprovedAt is null || m.ApprovedByUserId is null))
+            throw ContractException.Conflict("owner_termination_approval_required");
         if (x.ExpectedVersion is { } version && version != m.Version) throw ContractException.Conflict("move_out_version_changed");
         var staff = x.StaffUserId ?? (user.IsInRole(Roles.Staff) ? Actor : (Guid?)null);
         if (staff == Guid.Empty || staff is { } assignee && (!await repository.ActiveUserInRoleAsync(assignee, Roles.Staff, t) || !await repository.StaffAssignedAsync(assignee, c.Room.LocationId, Today, t))) throw ContractException.Invalid("inspection_staff_not_assigned");
@@ -250,6 +234,12 @@ public sealed partial class ContractService
             if (await Replay(key, "inspection", new { id, x }, t) is not null) return View(m);
             if (m.Status != MoveOutStatus.Approved || m.PendingReason == PersonalTerminationScheduled || Today < m.ProposedDate)
                 throw ContractException.Conflict("move_out_not_ready_for_inspection");
+            if (Forced(m))
+            {
+                if (m.ApprovedAt is null || m.ApprovedByUserId is null)
+                    throw ContractException.Conflict("owner_termination_approval_required");
+                await RequireForcedRoomScopeAsync(c, t);
+            }
             if (m.InspectionStaffId is { } staff && staff != Actor) throw ContractException.Missing();
             if (x.ExpectedVersion is { } expected && expected != m.Version) throw ContractException.Conflict("move_out_version_changed");
             if (handoverRepository is not null)
@@ -327,12 +317,26 @@ public sealed partial class ContractService
     {
         if (await Replay(key, "complete", new { id, x }, t) is not null) return View(c);
         var m = await repository.MoveOutAsync(id, t) ?? throw ContractException.Missing();
-        if (Forced(m)) throw ContractException.Conflict("forced_move_out_read_only");
+        var forced = Forced(m);
         if (c.Status != ContractStatus.Active || m.Status is not (MoveOutStatus.Inspected or MoveOutStatus.PendingSettlement or MoveOutStatus.Settled) || m.InspectedAt is null ||
             x.ActualEndDate < m.ProposedDate || x.ActualEndDate != DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(m.InspectedAt.Value, "Asia/Ho_Chi_Minh").DateTime) || x.ActualEndDate > Today)
             throw ContractException.Conflict("move_out_handover_required");
         var inspection = (await repository.FinalInspectionsAsync(id, t)).FirstOrDefault();
         var proposal = settlementRecords is null ? null : await settlementRecords.LatestProposalAsync(id, t);
+        SettlementFinancialClose? forcedClose = null;
+        if (forced)
+        {
+            await RequireForcedRoomScopeAsync(c, t);
+            if (m.ApprovedAt is null || m.ApprovedByUserId is null || inspection is null || proposal is not null || settlementRecords is null ||
+                ledger is not IContractSettlementDetails forcedDetails)
+                throw ContractException.Conflict("forced_move_out_settlement_required");
+            forcedClose = await settlementRecords.LatestFinancialCloseAsync(id, t);
+            var source = await settlementRecords.ProposalSourceAsync(id, t);
+            var review = await settlementRecords.ChargeReviewAsync(id, t);
+            if (!ForcedMoveOutSettlementRules.MatchesApproval(forcedClose, source, review.Latest, review.SourceReference) ||
+                !ForcedMoveOutSettlementRules.CanClose(await forcedDetails.SummaryAsync(id, t)))
+                throw ContractException.Conflict("forced_move_out_settlement_required");
+        }
         // A contract released by the initial-payment workflow (including its
         // renewals) cannot opt back into the archived physical-only close
         // operation just by omitting the financial proposal.
@@ -346,11 +350,11 @@ public sealed partial class ContractService
             if (paymentRoot.RoomId != c.RoomId || paymentRoot.TenantUserId != c.TenantUserId)
                 throw ContractException.Conflict("contract_version_integrity_failed");
         }
-        if (proposal is null && (c.InitialPaymentRequired || paymentRoot.InitialPaymentRequired))
+        if (!forced && proposal is null && (c.InitialPaymentRequired || paymentRoot.InitialPaymentRequired))
             throw ContractException.Conflict("move_out_proposal_confirmation_required");
         // The current proposal workflow must never use the historical physical
         // completion route to bypass consent or outstanding money/refunds.
-        if (inspection is null || (proposal is null && inspection.OwnerDecision != "Confirmed"))
+        if (inspection is null || (!forced && proposal is null && inspection.OwnerDecision != "Confirmed"))
             throw ContractException.Conflict("owner_confirmed_inspection_required");
         // BR-23 keeps legacy physical handover separate from financial settlement.
         // Contracts requiring initial payment (including renewals) already require a proposal above.
@@ -366,6 +370,20 @@ public sealed partial class ContractService
         if (observed.Date != x.ActualEndDate || observed.Electricity.Id != m.ElectricityReadingId || observed.Water.Id != m.WaterReadingId)
             throw ContractException.Conflict("inspection_snapshot_invalid");
         await VerifyFinalMoveOutReadingsAsync(c, observed, x.ActualEndDate, t);
+        if (forced)
+        {
+            // Recheck the linked Staff Final photos at completion, even when
+            // no damage charge was priced from a particular photo.
+            var photos = await repository.InspectionEvidenceAsync(id, t);
+            foreach (var (photoId, hash) in observed.EvidenceHashes ?? new Dictionary<Guid, string>())
+            {
+                var photo = photos.SingleOrDefault(e => e.Id == photoId && e.IsLinked)
+                    ?? throw ContractException.Conflict("inspection_evidence_integrity_failed");
+                using var bytes = new MemoryStream();
+                await storage.CopyToAsync(photo.ObjectKey, bytes, t);
+                if (FileHash(bytes) != hash) throw ContractException.Conflict("inspection_evidence_integrity_failed");
+            }
+        }
         c.Status = ContractStatus.Terminated; c.ActualEndDate = x.ActualEndDate;
         var otherActive = await repository.HasOtherActiveContractsAsync(c.RoomId, c.Id, t);
         if (!otherActive && handoverInventory is not null && x.RoomDisposition is not ("Available" or "Unavailable"))
@@ -375,6 +393,12 @@ public sealed partial class ContractService
         {
             await handoverInventory.SynchronizeAfterVerifiedSettlementAsync(c.RoomId, id, inspection.Version, observed, proposal.OwnerUserId, t);
             await handoverInventory.MarkForReviewAfterVerifiedSettlementAsync(c.RoomId, id, inspection.Version, proposal.OwnerUserId, t);
+        }
+        if (forcedClose is not null && handoverInventory is not null && inspection.OwnerDecision is null)
+        {
+            // This request has a live Owner authorization, not a payment webhook.
+            await handoverInventory.SynchronizeAsync(c.RoomId, id, inspection.Version, observed, Actor, t);
+            await handoverInventory.MarkForReviewAsync(c.RoomId, id, inspection.Version, Actor, t);
         }
         ChangeRoomStatus(c, otherActive ? RoomStatus.Occupied : x.RoomDisposition == "Unavailable" ? RoomStatus.Unavailable : c.Room.Status == RoomStatus.Occupied ? RoomStatus.Available : c.Room.Status,
             RoomTransitionSource.ContractTermination, otherActive);
@@ -389,6 +413,14 @@ public sealed partial class ContractService
             m.SettlementApprovedAt = clock.GetUtcNow();
             m.SettlementLedgerReference = verifiedSummary.Reference;
             m.PendingReason = "";
+        }
+        if (forcedClose is not null)
+        {
+            m.SettlementDecision = "OwnerApprovedForcedMoveOutOutstandingBalancesPreserved";
+            m.SettlementApprovedByUserId = forcedClose.ApprovedByUserId;
+            m.SettlementApprovedAt = forcedClose.ApprovedAt;
+            m.SettlementLedgerReference = forcedClose.Reference;
+            m.PendingReason = ForcedCompleted;
         }
         m.Status = MoveOutStatus.Completed; m.Version++; MoveOutEvent(m, "Completed");
         foreach (var r in c.Residents) r.ResidenceTo = x.ActualEndDate;

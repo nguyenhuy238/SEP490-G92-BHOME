@@ -1094,6 +1094,137 @@ public sealed class ContractServiceTests
         Assert.Equal(ContractStatus.Active, c.Status);
         Assert.Empty(r.Moves);
     }
+    [Theory]
+    [InlineData(Roles.Owner, -1)]
+    [InlineData(Roles.Owner, 1)]
+    [InlineData(Roles.Owner, 30)]
+    [InlineData(Roles.Staff, -1)]
+    [InlineData(Roles.Staff, 1)]
+    [InlineData(Roles.Staff, 30)]
+    public async Task ForcedMoveOutRequiresCurrentBusinessDate(string role, int days)
+    {
+        var r = new Rig(); var c = await r.Ready(); c.Status = ContractStatus.Active;
+        r.Room.Status = RoomStatus.Occupied;
+        r.User.Role = role; r.User.UserId = role == Roles.Owner ? c.OwnerSignerId : Guid.NewGuid();
+        r.Staff.IsAssignedAsync(default, default, default).ReturnsForAnyArgs(true);
+        var input = new TerminationInput(Today.AddDays(days), "Synthetic abandonment");
+        var error = await Assert.ThrowsAsync<ContractException>(() => ForcedRequest(r, c, role, input, Guid.NewGuid()));
+        Assert.Equal("forced_move_out_invalid", error.Code);
+        Assert.Empty(r.Moves);
+        await r.Handovers.DidNotReceiveWithAnyArgs().EnsureMoveOutTaskAsync(default!, default!, default, default, default);
+        Assert.Equal(ContractStatus.Active, c.Status);
+        Assert.Equal(RoomStatus.Occupied, r.Room.Status);
+    }
+
+    private static Task<MoveOutView> ForcedRequest(Rig r, Contract c, string role, TerminationInput input, Guid key) =>
+        role == Roles.Owner ? r.Service.RequestOwnerMoveOutAsync(c.Id, input, key, default)
+            : r.Service.RequestForcedMoveOutAsync(c.Id, input, key, default);
+
+    [Theory]
+    [InlineData(Roles.Owner)]
+    [InlineData(Roles.Staff)]
+    public async Task ForcedMoveOutRequiresExplicitVersionedOwnerApprovalAndCreatesOneTask(string role)
+    {
+        var r = new Rig(); var c = await r.Ready(); c.Status = ContractStatus.Active;
+        r.Room.Status = RoomStatus.Occupied;
+        var requester = role == Roles.Owner ? c.OwnerSignerId : Guid.NewGuid();
+        r.Staff.IsAssignedAsync(default, default, default).ReturnsForAnyArgs(true);
+        r.User.Role = Roles.Tenant; r.User.UserId = c.TenantUserId;
+        var input = new TerminationInput(Today, "  Synthetic abandonment  ");
+        var key = Guid.NewGuid();
+        await Assert.ThrowsAsync<ContractException>(() => ForcedRequest(r, c, role, input, key));
+        r.User.Role = role; r.User.UserId = requester;
+        var requested = await ForcedRequest(r, c, role, input, key);
+        var move = Assert.Single(r.Moves);
+        Assert.Equal("Requested", requested.Status);
+        Assert.True(requested.IsForced);
+        Assert.Equal(Today, requested.ProposedDate);
+        Assert.Equal("Synthetic abandonment", requested.Reason);
+        Assert.Equal("forced_move_out_requested", move.PendingReason);
+        Assert.False(move.IsExpiry);
+        Assert.Equal(requester, move.RequestedByUserId);
+        Assert.Null(move.ApprovedByUserId);
+        Assert.Null(move.InspectionScheduledAt);
+        Assert.Null(requested.RequiredConsents);
+        Assert.Equal(requested.Id, (await ForcedRequest(r, c, role, input, key)).Id);
+        await Assert.ThrowsAsync<ContractException>(() => ForcedRequest(r, c, role, input, Guid.NewGuid()));
+        await Assert.ThrowsAsync<ContractException>(() => ForcedRequest(r, c, role, input with { Reason = "Changed" }, key));
+        r.User.Role = Roles.Staff; r.User.UserId = Guid.NewGuid();
+        await Assert.ThrowsAsync<ContractException>(() => r.Service.ApproveTerminationAsync(c.Id, Guid.NewGuid(), default, requested.Version));
+        r.User.Role = Roles.Owner; r.User.UserId = c.OwnerSignerId;
+        var version = requested.Version;
+        await Assert.ThrowsAsync<ContractException>(() => r.Service.ApproveTerminationAsync(c.Id, Guid.NewGuid(), default, version + 1));
+        await r.Handovers.DidNotReceiveWithAnyArgs().EnsureMoveOutTaskAsync(default!, default!, default, default, default);
+        var approvalKey = Guid.NewGuid();
+        var approved = await r.Service.ApproveTerminationAsync(c.Id, approvalKey, default, version);
+        Assert.Equal("Approved", approved.Status);
+        Assert.True(approved.IsForced);
+        Assert.Equal(version + 1, approved.Version);
+        Assert.Equal("forced_move_out_inspection", move.PendingReason);
+        Assert.Equal(c.OwnerSignerId, move.ApprovedByUserId);
+        Assert.NotNull(move.InspectionScheduledAt);
+        Assert.Equal(approved.Id, (await r.Service.ApproveTerminationAsync(c.Id, approvalKey, default, version)).Id);
+        await Assert.ThrowsAsync<ContractException>(() => r.Service.ApproveTerminationAsync(c.Id, Guid.NewGuid(), default, approved.Version));
+        await r.Handovers.Received(1).EnsureMoveOutTaskAsync(c, move, c.OwnerSignerId, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+        Assert.Single(r.MoveHistory, h => h.Action == "ForcedRequested");
+        Assert.Single(r.MoveHistory, h => h.Action == "Approved");
+        Assert.Equal(ContractStatus.Active, c.Status);
+        Assert.Equal(RoomStatus.Occupied, r.Room.Status);
+    }
+
+    [Theory]
+    [InlineData(Roles.Owner, false)]
+    [InlineData(Roles.Owner, true)]
+    [InlineData(Roles.Staff, false)]
+    [InlineData(Roles.Staff, true)]
+    public async Task ForcedMoveOutRejectsOtherActiveOrBindingContractsAtRequestAndApproval(string role, bool binding)
+    {
+        var r = new Rig(); var c = await r.Ready(); c.Status = ContractStatus.Active;
+        r.Room.Status = RoomStatus.Occupied;
+        r.User.Role = role; r.User.UserId = role == Roles.Owner ? c.OwnerSignerId : Guid.NewGuid();
+        r.Staff.IsAssignedAsync(default, default, default).ReturnsForAnyArgs(true);
+        var other = new Contract { RoomId = c.RoomId, Room = c.Room, Kind = ContractKind.Main, Status = ContractStatus.Active };
+        void SetScope(bool blocked)
+        {
+            if (binding)
+                r.Repo.BindingContractsAsync(default, default, default, default, default).ReturnsForAnyArgs(blocked ? new[] { other } : Array.Empty<Contract>());
+            else
+                r.Repo.HasOtherActiveContractsAsync(default, default, default).ReturnsForAnyArgs(blocked);
+        }
+        var input = new TerminationInput(Today, "Synthetic abandonment");
+        SetScope(true);
+        Assert.Equal("forced_move_out_room_scope_requires_review", (await Assert.ThrowsAsync<ContractException>(() => ForcedRequest(r, c, role, input, Guid.NewGuid()))).Code);
+        Assert.Empty(r.Moves);
+        SetScope(false);
+        var request = await ForcedRequest(r, c, role, input, Guid.NewGuid());
+        SetScope(true);
+        r.User.Role = Roles.Owner; r.User.UserId = c.OwnerSignerId;
+        Assert.Equal("forced_move_out_room_scope_requires_review", (await Assert.ThrowsAsync<ContractException>(() => r.Service.ApproveTerminationAsync(c.Id, Guid.NewGuid(), default, request.Version))).Code);
+        Assert.Equal(MoveOutStatus.Requested, Assert.Single(r.Moves).Status);
+        await r.Handovers.DidNotReceiveWithAnyArgs().EnsureMoveOutTaskAsync(default!, default!, default, default, default);
+        Assert.Equal(ContractStatus.Active, c.Status);
+        Assert.Equal(RoomStatus.Occupied, r.Room.Status);
+    }
+
+    [Fact]
+    public async Task ForcedMoveOutRejectedRetainsMarkerAndCanReopenWithNewVersion()
+    {
+        var r = new Rig(); var c = await r.Ready(); c.Status = ContractStatus.Active;
+        r.Room.Status = RoomStatus.Occupied;
+        var input = new TerminationInput(Today, "Synthetic abandonment");
+        var request = await r.Service.RequestOwnerMoveOutAsync(c.Id, input, Guid.NewGuid(), default);
+        var rejected = await r.Service.RejectTerminationAsync(c.Id, new("Synthetic rejection", request.Version), Guid.NewGuid(), default);
+        Assert.True(rejected.IsForced);
+        Assert.Equal("Rejected", rejected.Status);
+        Assert.Equal("forced_move_out_rejected", rejected.PendingReason);
+        var reopened = await r.Service.RequestOwnerMoveOutAsync(c.Id, input, Guid.NewGuid(), default);
+        Assert.Equal(rejected.Id, reopened.Id);
+        Assert.Equal(rejected.Version + 1, reopened.Version);
+        Assert.True(reopened.IsForced);
+        Assert.Equal("Requested", reopened.Status);
+        await Assert.ThrowsAsync<ContractException>(() => r.Service.ApproveTerminationAsync(c.Id, Guid.NewGuid(), default, request.Version));
+        await r.Handovers.DidNotReceiveWithAnyArgs().EnsureMoveOutTaskAsync(default!, default!, default, default, default);
+    }
     [Fact]
     public async Task RoomMoveOutUsesDemoBusinessDateForResidencyAndProposedDate()
     {
@@ -1141,8 +1272,11 @@ public sealed class ContractServiceTests
         r.Contracts.Add(second);
         r.Repo.ResidentsAsync(default, default!, default).ReturnsForAnyArgs(call => new[] { r.Resident, member }
             .Where(x => call.Arg<Guid[]>().Contains(x.Id)).ToArray());
-        r.User.Role = Roles.Tenant; r.User.UserId = c.TenantUserId;
-        var first = await r.Service.RequestTerminationAsync(c.Id, new(Today.AddDays(30), "Personal termination"), Guid.NewGuid(), false, default);
+        r.Room.Status = RoomStatus.Occupied;
+        var input = new TerminationInput(Today.AddDays(30), "Personal termination");
+        r.User.Role = Roles.Tenant;
+        r.User.UserId = c.TenantUserId;
+        var first = await r.Service.RequestTerminationAsync(c.Id, input, Guid.NewGuid(), false, default);
         Assert.Equal("Requested", first.Status);
         Assert.Null(first.RequiredConsents); Assert.Null(first.ReceivedConsents);
         Assert.Single(r.Moves);
@@ -1152,7 +1286,10 @@ public sealed class ContractServiceTests
         var approved = await r.Service.ApproveTerminationAsync(c.Id, Guid.NewGuid(), default);
         Assert.Equal("Approved", approved.Status);
         Assert.Equal("personal_termination_scheduled", Assert.Single(r.Moves).PendingReason);
+        Assert.Equal(c.TenantUserId, Assert.Single(r.Moves).RequestedByUserId);
+        Assert.Equal(ContractStatus.Active, c.Status);
         Assert.Equal(ContractStatus.Active, second.Status);
+        Assert.Equal(RoomStatus.Occupied, r.Room.Status);
         await r.Handovers.DidNotReceiveWithAnyArgs().EnsureMoveOutTaskAsync(default!, default!, default, default, default);
     }
     [Fact]

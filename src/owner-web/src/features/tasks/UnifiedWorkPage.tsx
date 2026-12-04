@@ -615,7 +615,9 @@ export function UnifiedWorkPage() {
                       size="small"
                       label={item.status}
                       color={
-                        item.phase === 'needsOwner'
+                        item.status === 'Chưa đến ngày làm nhiệm vụ'
+                          ? 'default'
+                          : item.phase === 'needsOwner'
                           ? 'warning'
                           : item.phase === 'active'
                             ? 'info'

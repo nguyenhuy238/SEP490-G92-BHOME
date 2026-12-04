@@ -192,7 +192,8 @@ internal sealed partial class SettlementReceivablesRepository(BHomePersistenceCo
             legacy is not null, ContractPaymentModes.IsTest(contract), issueAssets, issueRoomChecks,
             observed?.RoomChecks is { Length: > 0 }, position.Received,
             MoveOutProposalSettlementRules.IsTenantEarlyTermination(contract.TenantUserId, move?.RequestedByUserId,
-                move?.ApprovedAt is not null, observed?.Date, contract.EndDate));
+                move?.ApprovedAt is not null, observed?.Date, contract.EndDate),
+            move is not null && ContractService.Forced(move));
     }
     private async Task<T?> OperationAsync<T>(Guid actor, Guid key, string kind, CancellationToken token)
     {
@@ -211,9 +212,27 @@ internal sealed partial class SettlementReceivablesRepository(BHomePersistenceCo
     public async Task<SettlementFinancialClose?> LatestFinancialCloseAsync(Guid contractId, CancellationToken token) =>
         (await SettlementChargeRecords.ReadAsync<SettlementFinancialClose>(db, contractId,
             SettlementChargeRecords.FinancialCloseKind, token)).OrderByDescending(c => c.ApprovedAt).FirstOrDefault();
-    public async Task<SettlementChargeReviewContext> ChargeReviewAsync(Guid id, CancellationToken token)
+    public async Task<SettlementPaymentStatusSnapshot?> PaymentStatusAsync(Guid id, Guid chargeId, Guid actor, bool owner, CancellationToken token)
     {
-        var context = await ContextAsync(id, token);
+        if (db is not Compact24DbContext) throw new ContractException(503, "settlement_receivables_unavailable");
+        // One statement reads the immutable obligation and authoritative allocation
+        // total in the same database snapshot, without loading the deposit chain.
+        return await db.Database.SqlQuery<SettlementPaymentStatusSnapshot>($"""
+            SELECT (h->'state'->>'amount')::numeric AS "Amount",
+                COALESCE((SELECT SUM(a.amount) FROM payment_allocations a
+                    WHERE a.target_settlement_contract_id=c.id AND a.settlement_receivable_id={chargeId}),0) AS "Allocated",
+                bhome24_contract_payment_mode(c.id)='Test' AS "IsDevelopmentDemo"
+            FROM contracts c CROSS JOIN LATERAL jsonb_array_elements(c.history) h
+            WHERE c.id={id} AND h->>'recordType'={SettlementChargeRecords.ChargeKind}
+                AND h->'state'->>'id'={chargeId.ToString()}
+                AND ({owner} OR h->'state'->'recipientUserIds' @> jsonb_build_array({actor.ToString()}))
+            """).SingleOrDefaultAsync(token);
+    }
+    public async Task<SettlementChargeReviewContext> ChargeReviewAsync(Guid id, CancellationToken token) =>
+        await ChargeReviewAsync(id, await ContextAsync(id, token), token);
+    public async Task<SettlementChargeReviewContext> ChargeReviewAsync(Guid id, SettlementChargeContext context, CancellationToken token)
+    {
+        if (context.View.ContractId != id) throw ContractException.Conflict("settlement_ledger_integrity_failed");
         var inspection = await NativeSettlementReads.InspectionAsync(db, id, token);
         var reference = SettlementChargeReviewRules.Reference(id, inspection, context.View.Receivables.Select(r => r.Charge));
         var latest = (await SettlementChargeRecords.ReadAsync<SettlementChargeReview>(db, id, SettlementChargeRecords.ReviewKind, token)).OrderByDescending(r => r.ApprovedAt).FirstOrDefault();
@@ -268,11 +287,15 @@ internal sealed partial class SettlementReceivablesRepository(BHomePersistenceCo
     }
     public async Task SaveChargeAsync(SettlementReceivable charge, CancellationToken token)
     {
-        if ((charge.Utility?.PricePolicyId ?? charge.FixedCharge?.PolicyId) is { } policyId)
+        if (charge.Lines is not null && !MoveOutProposalSettlementRules.ValidConsolidatedCharge(charge))
+            throw ContractException.Conflict("settlement_ledger_integrity_failed");
+        foreach (var line in charge.ChargeLines().DistinctBy(line =>
+            (line.Utility?.PricePolicyId ?? line.FixedCharge?.PolicyId, line.Utility?.PricePolicyVersion ?? line.FixedCharge?.PolicyVersion)))
         {
+            if ((line.Utility?.PricePolicyId ?? line.FixedCharge?.PolicyId) is not { } policyId) continue;
             var native = (Compact24DbContext)db;
             var row = await native.Set<BHome.Domain.PropertyManagement.BillingPolicy>().AsNoTracking().SingleAsync(p => p.Id == policyId, token);
-            if (row.Version != (charge.Utility?.PricePolicyVersion ?? charge.FixedCharge?.PolicyVersion)) throw ContractException.Conflict("settlement_policy_changed");
+            if (row.Version != (line.Utility?.PricePolicyVersion ?? line.FixedCharge?.PolicyVersion)) throw ContractException.Conflict("settlement_policy_changed");
             if (row.FirstUsedAt is null)
             {
                 var policy = NativePolicyPersistence.Read(row);

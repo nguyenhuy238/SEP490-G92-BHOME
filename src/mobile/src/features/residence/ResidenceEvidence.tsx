@@ -9,6 +9,7 @@ import {
   type ResidenceTask,
 } from '../../../../../packages/client-core/src/residence';
 import { readResidencePhoto } from '../../services/residencePhoto';
+import { useLocalSamplePhoto, samplePhotoBytes, samplePhotoUri } from '../../lib/localSamplePhoto';
 
 export function ResidenceEvidence({
   api,
@@ -25,6 +26,7 @@ export function ResidenceEvidence({
   upload: (bytes: Uint8Array<ArrayBuffer>) => Promise<boolean>;
   reviewRequired: boolean;
 }) {
+  const localSample = useLocalSamplePhoto();
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0),
     [large, setLarge] = useState(false);
@@ -193,6 +195,20 @@ export function ResidenceEvidence({
               {picked || task.hasEvidence ? 'Thay ảnh' : 'Chọn ảnh'}
             </Button>
           </View>
+          {localSample && (
+            <Button mode="outlined" disabled={disabled || picking} onPress={() => {
+              if (!localSample || lock.current || disabled || (task.ownerConfirmed && !approved)) return;
+              try {
+                const bytes = samplePhotoBytes();
+                const photo = { bytes, uri: samplePhotoUri(bytes), dispose: () => {} };
+                selected.current?.bytes.fill(0);
+                selected.current?.dispose();
+                selected.current = photo;
+                setPicked(photo);
+                setError('');
+              } catch { setError('Không tạo được ảnh mẫu.'); }
+            }}>Tạo ảnh mẫu</Button>
+          )}
           {!!picked && (
             <>
               <Image

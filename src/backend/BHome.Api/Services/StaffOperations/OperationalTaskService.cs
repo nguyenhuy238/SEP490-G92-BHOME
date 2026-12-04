@@ -98,7 +98,13 @@ public sealed partial class OperationalTaskService(IOperationalTaskRepository re
             ? new(null, null, null, "Toàn bộ cơ sở · phòng và khu vực chung", task.ContractId)
             : null
         : new(task.TargetRoomId, task.TargetAssetId, task.TargetCommonArea, task.TargetLabel, task.ContractId);
-    private TaskView CurrentView(OperationalTask task, TaskResponsibility? responsible) => View(task, responsible) with { IsOverdue = task.IsOverdue(Now) };
+    internal static bool IsNotYetDue(OperationalTask task, DateOnly today) =>
+        IsMoveOutTask(task) && task.MeterStatus == MeterTaskStatus.Assigned && task.ReadingDate > today;
+    private TaskView CurrentView(OperationalTask task, TaskResponsibility? responsible) => View(task, responsible) with
+    {
+        IsOverdue = task.IsOverdue(Now), NotYetDue = IsNotYetDue(task, Today),
+        AvailableOn = IsMoveOutTask(task) ? task.ReadingDate : null
+    };
 
     public async Task<TaskPage<TaskView>> ListAsync(TaskQuery query, CancellationToken t)
     {

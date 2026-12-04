@@ -1,13 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Image } from 'react-native';
 import { Text } from 'react-native-paper';
-import {
-  formatContractMoney,
-  type SettlementTransferInstructions,
-} from '../../../../../../packages/client-core/src/contracts';
+import { formatContractMoney } from '../../../../../../packages/client-core/src/contracts';
 import { Action, Box, ui } from '../../../components/WorkspaceKit';
 import { sameAmount } from './paymentPresentation';
-import { useWorkspaceQuery } from '../../workspace/useWorkspaceQuery';
+import { useSettlementPayment } from './useSettlementPayment';
 
 export function TenantSettlementTransfer({
   contractId,
@@ -15,6 +12,7 @@ export function TenantSettlementTransfer({
   changed,
   autoOpen = false,
   expectedOutstanding,
+  balanceVerified = true,
 }: {
   contractId: string;
   chargeId: string;
@@ -22,37 +20,53 @@ export function TenantSettlementTransfer({
   autoOpen?: boolean;
   /** Verified balance from this receivable's authenticated detail, not a quote. */
   expectedOutstanding?: string;
+  balanceVerified?: boolean;
 }) {
   const [open, setOpen] = useState(autoOpen);
-  const query = useWorkspaceQuery<SettlementTransferInstructions>(
-    open
-      ? `/api/v1/contracts/${encodeURIComponent(contractId)}/move-out/receivables/${encodeURIComponent(chargeId)}/transfer-instructions`
-      : null,
-    { notifyError: false },
-  );
-  // The parent detail polls the verified receivable balance. Do not also poll
-  // transfer instructions: reloading these clears the QR and doubles requests.
   if (!open)
     return (
       <Action secondary onPress={() => setOpen(true)}>
         Xem thông tin chuyển khoản cho khoản phải thu
       </Action>
     );
+  return <TransferContent key={`${contractId}:${chargeId}`} contractId={contractId} chargeId={chargeId} changed={changed} expectedOutstanding={expectedOutstanding} balanceVerified={balanceVerified} close={() => setOpen(false)} />;
+}
+
+function TransferContent({ contractId, chargeId, changed, expectedOutstanding, balanceVerified, close }: {
+  contractId: string;
+  chargeId: string;
+  changed: () => void;
+  expectedOutstanding?: string;
+  balanceVerified: boolean;
+  close: () => void;
+}) {
+  const query = useSettlementPayment(contractId, chargeId);
   const data = query.data;
   const transferMatchesBalance =
     !!data &&
     (expectedOutstanding === undefined || sameAmount(expectedOutstanding, data.outstandingAmount));
+  // Refresh the full detail only on a payment event or verification failure.
+  // Keep this component mounted during the refresh so a routine poll never
+  // destroys and recreates the transfer request.
+  const lastRefresh = useRef('');
+  useEffect(() => {
+    if (query.loading) return;
+    const event = query.paid ? 'paid' : query.error ? 'error' : data && !transferMatchesBalance ? `balance:${data.outstandingAmount}` : '';
+    if (event && event !== lastRefresh.current) changed();
+    lastRefresh.current = event;
+  }, [query.paid, query.error, query.loading, data, transferMatchesBalance, changed]);
+  if (!balanceVerified) return null;
   return (
     <Box>
       {query.loading && <Text>Đang tải thông tin chuyển khoản…</Text>}
-      {!!query.error && <Text style={ui.red}>{query.error}</Text>}
+      {query.error && <Text style={ui.red}>Chưa xác minh được thông tin thanh toán. Vui lòng thử lại.</Text>}
       {data?.availability === 'ReceivingAccountUnavailable' && (
         <Text>
           Owner chưa cấu hình tài khoản nhận tiền phù hợp. Chờ Owner cập nhật trước khi chuyển
           khoản.
         </Text>
       )}
-      {data?.availability === 'Settled' && (
+      {query.paid && (
         <Text>Máy chủ xác nhận khoản phải thu đã được thanh toán đủ.</Text>
       )}
       {data?.availability === 'TenantConfirmationRequired' && (
@@ -86,6 +100,7 @@ export function TenantSettlementTransfer({
         )}
       {data &&
         transferMatchesBalance &&
+        !!data.accountNumber && !!data.transferReference &&
         ['Available', 'InstructionsOnly'].includes(data.availability) && (
           <>
             {data.isDevelopmentDemo && (
@@ -115,13 +130,13 @@ export function TenantSettlementTransfer({
         secondary
         disabled={query.loading}
         onPress={() => {
-          query.reload();
+          query.retry();
           changed();
         }}
       >
         Kiểm tra lại trạng thái khoản phải thu
       </Action>
-      <Action secondary onPress={() => setOpen(false)}>
+      <Action secondary onPress={close}>
         Ẩn thông tin chuyển khoản
       </Action>
     </Box>

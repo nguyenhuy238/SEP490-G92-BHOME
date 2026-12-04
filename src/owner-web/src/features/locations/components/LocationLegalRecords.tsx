@@ -1,4 +1,5 @@
 import { ValidatedInput } from '../../../components/common/ValidatedForm';
+import { LocalSamplePhotoButton, selectSampleFile } from '../../../components/common/LocalSamplePhotoButton';
 import { TextField, ValidatedForm } from '../../../components/common/ValidatedForm';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -244,12 +245,14 @@ function LegalRecordForm({
             <Typography component="label">
               {record ? 'Tệp thay thế nếu có' : 'Tệp tài liệu'} (PDF, PNG, JPEG, tối đa 5 MB)
               <ValidatedInput
+                id="location-legal-document-file"
                 name="file"
                 type="file"
                 accept="application/pdf,image/png,image/jpeg"
                 required={!record}
               />
             </Typography>
+            <LocalSamplePhotoButton disabled={mutation.isPending} onSelect={file => selectSampleFile(document.getElementById('location-legal-document-file') as HTMLInputElement | null,file)} />
           </Stack>
         </DialogContent>
         <DialogActions>

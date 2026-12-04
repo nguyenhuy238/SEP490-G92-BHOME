@@ -7,7 +7,7 @@ import {
   hasActiveRoomRental,
   TenantContractAccessGate,
 } from '../features/tenant/room/TenantContractAccessGate';
-import { useTenantCurrentRental } from '../features/tenant/room/TenantCurrentRentalContext';
+import { useTenantCurrentRental, useTenantRentalRefresh } from '../features/tenant/room/TenantCurrentRentalContext';
 
 const state = vi.hoisted(() => ({
   role: 'Tenant',
@@ -101,6 +101,11 @@ function RentalProbe() {
   const rental = useTenantCurrentRental();
   return <div data-testid="verified-rental">{rental?.id ?? 'missing'}</div>;
 }
+
+function RentalRefreshProbe() {
+  const refresh = useTenantRentalRefresh();
+  return <button onClick={() => refresh?.()}>Kiểm tra hợp đồng hiện tại</button>;
+}
 beforeEach(() => {
   state.role = 'Tenant';
   state.preview = false;
@@ -133,6 +138,18 @@ it('never mounts Tenant tabs or direct links for an empty or terminated-only ten
   expect(request.request.mock.calls.every(([path]) => path.startsWith('/api/v1/contracts'))).toBe(
     true,
   );
+});
+
+it('rechecks the server immediately on a closure notification instead of waiting a minute', async () => {
+  let active = true;
+  const request = api(async () => page(active ? [main] : []));
+  render(<TenantContractAccessGate><RentalRefreshProbe /></TenantContractAccessGate>);
+  const refresh = await screen.findByText('Kiểm tra hợp đồng hiện tại');
+  active = false;
+  fireEvent.click(refresh);
+  await screen.findByText('Bạn hiện không có phòng đang thuê');
+  expect(screen.getByText('Xem lịch sử hợp đồng')).toBeTruthy();
+  expect(request.request).toHaveBeenCalledTimes(2);
 });
 
 it('only opens read-only contract detail, without actions or financial endpoints', async () => {

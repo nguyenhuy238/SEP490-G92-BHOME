@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Image, Modal, Platform, View } from 'react-native';
 import { Button, IconButton, Text, TouchableRipple } from 'react-native-paper';
 import { randomUUID } from '../lib/randomUUID';
+import { useLocalSamplePhoto, samplePhotoBytes, samplePhotoUri } from '../lib/localSamplePhoto';
 import { validateIncidentPhoto, type IncidentPhoto } from '../services/incidents';
 import { reportColors as c, reportUi as s } from '../features/incidents/TenantIncidentStyle';
 import type { ImagePickerAsset } from 'expo-image-picker';
@@ -74,6 +75,7 @@ export function TenantIncidentPhotos({
   disabled: boolean;
   onBusyChange: (busy: boolean) => void;
 }) {
+  const localSample = useLocalSamplePhoto();
   const [error, setError] = useState(''),
     [picking, setPicking] = useState(false),
     [preview, setPreview] = useState<TenantIncidentPhoto | null>(null);
@@ -173,6 +175,20 @@ export function TenantIncidentPhotos({
           Thư viện
         </Button>
       </View>
+      {localSample && (
+        <Button mode="outlined" disabled={disabled || picking || value.length >= 5} onPress={() => {
+          if (!localSample || disabled || lock.current || current.current.length >= 5) return;
+          try {
+            const bytes = samplePhotoBytes();
+            const problem = validateIncidentPhoto(bytes);
+            if (problem) throw new Error(problem);
+            const next: TenantIncidentPhoto[] = [...current.current, {id: randomUUID(), bytes, contentType: 'image/jpeg', previewUri: samplePhotoUri(bytes)}];
+            current.current = next;
+            onChange(next);
+            setError('');
+          } catch { setError('Không tạo được ảnh mẫu.'); }
+        }}>Tạo ảnh mẫu</Button>
+      )}
       {!!error && (
         <Text accessibilityRole="alert" style={s.error}>
           {error}

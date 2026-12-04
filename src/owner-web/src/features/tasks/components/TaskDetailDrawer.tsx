@@ -68,9 +68,9 @@ export function TaskStatus({ task }: { task: OwnerTask }) {
     <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap', gap: 0.5 }}>
       <Chip
         size="small"
-        label={superseded ? 'Đã chuyển giao' : (taskStatus[task.status] ?? task.status)}
+        label={task.notYetDue ? 'Chưa đến ngày làm nhiệm vụ' : superseded ? 'Đã chuyển giao' : (taskStatus[task.status] ?? task.status)}
         color={
-          superseded
+          task.notYetDue ? 'default' : superseded
             ? 'info'
             : task.status === 'Completed'
               ? 'success'

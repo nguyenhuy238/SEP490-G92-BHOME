@@ -150,6 +150,9 @@ it('Tenant reads inspection results without any MoveOut report, signing or conse
     screen.queryByRole('button', { name: 'Xem tình trạng tiền cọc và quyết toán' }),
   ).toBeNull();
   expect(request.mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true);
+  expect(request.mock.calls.map(([path]) => path)).toEqual([
+    '/api/v1/contracts/tenant-contract/move-out/inspections',
+  ]);
 });
 const id = '00000000-0000-0000-0000-000000000001';
 const data: SettlementSummary = {
@@ -213,7 +216,8 @@ function setup(summary = data, fail = false) {
 it('Tenant does not show the separate deposit card or financial actions', async () => {
   const { request, panel } = setup();
   render(panel('Tenant'));
-  await waitFor(() => expect(request.mock.calls.length).toBeGreaterThan(1));
+  await waitFor(() => expect(screen.queryByText(/Đang tải kết quả trả phòng/)).toBeNull());
+  expect(request.mock.calls.map(([path]) => path)).toEqual([`/api/v1/contracts/${id}/move-out/inspections`]);
   expect(
     screen.queryByRole('button', { name: 'Xem tình trạng tiền cọc và quyết toán' }),
   ).toBeNull();
@@ -223,6 +227,14 @@ it('Tenant does not show the separate deposit card or financial actions', async 
   expect(screen.queryByText(/đủ điều kiện xem xét hoàn tất/)).toBeNull();
   expect(request.mock.calls.some(([path]) => path.endsWith('/inspection-preparation'))).toBe(false);
   expect(request.mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true);
+});
+it('starts the fee panel for a server-inspected move-out while the inspection result is still loading', () => {
+  const request = vi.fn<ContractRequest>(<T,>() => new Promise<T>(() => {}));
+  const api = contractClient(<T,>(path: string, init?: RequestInit) => request(path, init) as Promise<T>);
+  render(<ContractLifecyclePanel api={api} id={id} role="Tenant" moveOut={{ status: 'Inspected' } as MoveOut} onChanged={vi.fn()} />);
+  expect(screen.getByText(/Đang tải kết quả trả phòng/)).toBeTruthy();
+  expect(screen.getByText(/Owner chưa gửi đề xuất quyết toán/)).toBeTruthy();
+  expect(request.mock.calls.map(([path]) => path)).toEqual([`/api/v1/contracts/${id}/move-out/inspections`]);
 });
 it('Owner can monitor settlement without legacy mutations or a proposal before a Staff inspection', async () => {
   const { request, panel } = setup();

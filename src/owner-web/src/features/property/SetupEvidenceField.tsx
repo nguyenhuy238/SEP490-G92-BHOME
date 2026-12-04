@@ -1,4 +1,5 @@
 import { ValidatedInput } from '../../components/common/ValidatedForm';
+import { LocalSamplePhotoButton } from '../../components/common/LocalSamplePhotoButton';
 import { useState } from 'react';
 import { Alert, Button, Stack, Typography } from '@mui/material';
 
@@ -34,6 +35,7 @@ export function SetupEvidenceField({
           }}
         />
       </Button>
+      <LocalSamplePhotoButton onSelect={file => {onChange(file);setError('');}} />
       {value && <Typography>{value.name}</Typography>}
       {error && <Alert severity="error">{error}</Alert>}
     </Stack>

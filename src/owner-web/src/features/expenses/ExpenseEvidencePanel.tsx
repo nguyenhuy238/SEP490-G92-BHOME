@@ -1,4 +1,5 @@
 import { ValidatedInput } from '../../components/common/ValidatedForm';
+import { LocalSamplePhotoButton } from '../../components/common/LocalSamplePhotoButton';
 import { useRef, useState } from 'react';
 import { Alert, Button, Stack, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
@@ -120,6 +121,7 @@ export function ExpenseEvidencePanel({
           setNotice('');
         }}
       />
+      <LocalSamplePhotoButton disabled={busy || disabled || files.isPending || !!files.error} onSelect={file => {setFile(file);setError('');setNotice('');}} />
       <Button
         type="button"
         disabled={!file || busy || disabled || files.isPending || !!files.error}

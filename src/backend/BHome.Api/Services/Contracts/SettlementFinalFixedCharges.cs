@@ -18,10 +18,10 @@ public sealed record FinalFixedChargeApproval(string ChargeCode, string Expected
 public sealed partial class SettlementReceivablesService
 {
     private async Task<IReadOnlyList<FinalFixedChargePreview>> FixedPreviewAsync(Guid id, CancellationToken token,
-        bool staffProposal = false, bool servicesOnly = false)
+        bool staffProposal = false, bool servicesOnly = false, SettlementChargeContext? context = null)
     {
         if (fixedCoverage is null) throw new ContractException(503, "fixed_charge_pricing_unavailable");
-        var source = await repository.FinalFixedAsync(id, token); var missing = source.MissingInputs.ToList();
+        var source = await repository.FinalFixedAsync(id, token, context); var missing = source.MissingInputs.ToList();
         if (!staffProposal && !source.Context.InspectionConfirmed) missing.Add("owner_confirmed_inspection_required");
         if (source.Context.HasLegacyDeductions) missing.Add("legacy_deduction_requires_migration_review");
         if (source.Context.IsDevelopmentDemo && mode?.AllowDevelopmentDemo != true && mode?.AllowSandboxReceivingAccounts != true) throw ContractException.Conflict("development_payment_unavailable");
@@ -39,13 +39,13 @@ public sealed partial class SettlementReceivablesService
             FixedChargeResult calculated;
             try { calculated = FixedChargeCalculation.Calculate(source.Period, policy, schedule, source.SignedContractHash, source.OccupiedDays, coverage, source.People); }
             catch (Exception error) when (error is OverflowException or ArgumentOutOfRangeException) { throw ContractException.Invalid("settlement_amount_out_of_range"); }
-            var existing = source.Context.View.Receivables.FirstOrDefault(r => r.Charge.FixedCharge == calculated.Source)?.Charge.Id;
+            var existing = source.Context.View.Receivables.FirstOrDefault(r => r.Charge.ChargeLines().Any(line => line.FixedCharge == calculated.Source))?.Charge.Id;
             // The latest cumulative source remains authoritative after a zero acknowledgement.
             if (existing is null && calculated.Amount == 0)
-                existing = source.Context.View.Receivables.FirstOrDefault(r => r.Charge.FixedCharge is { } prior &&
+                existing = source.Context.View.Receivables.FirstOrDefault(r => r.Charge.ChargeLines().Any(line => line.FixedCharge is { } prior &&
                     prior.BillingPeriod == source.Period && prior.ChargeCode == policy.ChargeCode && prior.PolicyReference == calculated.Source.PolicyReference &&
                     prior.CumulativePricedAmount == calculated.Source.CumulativePricedAmount && prior.OccupiedDays == source.OccupiedDays &&
-                    prior.ResidentCount == calculated.Source.ResidentCount && prior.PersonDays == calculated.Source.PersonDays)?.Charge.Id;
+                    prior.ResidentCount == calculated.Source.ResidentCount && prior.PersonDays == calculated.Source.PersonDays))?.Charge.Id;
             var row = new FinalFixedChargePreview(policy.ChargeCode, policy.Name, source.Period, "", calculated.Amount, calculated.Source, existing, calculated.MissingInputs);
             result.Add(row with { Reference = "FIXED-" + Fingerprint(id, new { source.Context.View.Reference, source.HandoverDate, source.RecipientUserIds, row }) });
         }
@@ -80,12 +80,13 @@ public sealed partial class SettlementReceivablesService
         }, token);
     }
     private async Task<SettlementReceivable> BuildFinalFixedChargeAsync(Guid id, FinalFixedChargePreview row,
-        Guid owner, Guid key, string fingerprint, string? channel, CancellationToken token)
+        Guid owner, Guid key, string fingerprint, string? channel, CancellationToken token,
+        SettlementChargeContext? settlementContext = null, IReadOnlyList<DeductionEvidence>? verifiedProofs = null)
     {
         if (row.MissingInputs.Count > 0 || row.Amount is null || row.Calculation is null || row.ExistingReceivableId is not null)
             throw ContractException.Conflict("fixed_charge_inputs_required");
-        var context = await repository.FinalFixedAsync(id, token);
-        var proofs = await SettlementInspectionEvidence.CaptureAsync(evidence, id, context.Context.EvidenceIds, token);
+        var context = await repository.FinalFixedAsync(id, token, settlementContext);
+        var proofs = verifiedProofs ?? await SettlementInspectionEvidence.CaptureAsync(evidence, id, context.Context.EvidenceIds, token);
         return new SettlementReceivable(Guid.NewGuid(), id, context.Context.View.RoomId, "FinalFixed",
             $"fixed:{id:N}:{row.BillingPeriod:yyyyMM}:{row.ChargeCode}:{Fingerprint(id, row.Calculation)}",
             context.Context.InspectionId, context.Context.InspectionVersion, null, row.Amount.Value, row.Name,

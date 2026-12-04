@@ -60,7 +60,7 @@ import { mobileContractActions } from './contractSections';
 import { OwnerMainContractFlow } from '../owner/OwnerMainContractFlow';
 import { OwnerWebNotice } from '../../components/OwnerWebNotice';
 import { ContractLoading } from './ContractLoading';
-import { useTenantCurrentRental } from '../tenant/room/TenantCurrentRentalContext';
+import { useTenantCurrentRental, useTenantRentalRefresh } from '../tenant/room/TenantCurrentRentalContext';
 
 export function ContractScreen({
   prepare = false,
@@ -512,6 +512,12 @@ function LiveContractDetail({
     role === 'Tenant' && !tenantHandoverOnly && ['overview', 'signing'].includes(section);
   const detail = useContractDetail(api, id, role, 5000, section !== 'handover', tenantOverview);
   const currentContract = detail.data?.contract;
+  const refreshRental = useTenantRentalRefresh();
+  useEffect(() => {
+    // Only a server-confirmed termination can prompt the root access gate to
+    // recheck all active contracts. A paid invoice alone cannot revoke access.
+    if (role === 'Tenant' && currentContract?.status === 'Terminated') refreshRental?.();
+  }, [role, currentContract?.status, refreshRental]);
   const simpleTenantDetail = tenantOverview && isTenantActiveContract(currentContract, role);
   const [handoverRevision, setHandoverRevision] = useState(0);
   const reload = detail.reload;
@@ -555,6 +561,8 @@ function LiveContractDetail({
       : null,
   );
   const [terminationRequested, setTerminationRequested] = useState(false);
+  const [paidMoveOut, setPaidMoveOut] = useState<string | null>(null);
+  const onMoveOutPaymentStatus = useCallback((paid: boolean) => setPaidMoveOut(paid ? id : null), [id]);
   const [keys] = useState(() => mutationKeys(randomUUID));
   const [evidence, setEvidence] = useState<string[]>([]);
   const [evidenceText, setEvidenceText] = useState(''),
@@ -678,6 +686,8 @@ function LiveContractDetail({
       : undefined;
   const actions = mobileContractActions(c, m, role, actorId, signingMethods?.methods).filter(
     (item) =>
+      (item.operation !== 'forced-move-out' ||
+        (!detail.refreshError && returnSubmitted !== returnIdentity)) &&
       (!['move-out/approve', 'move-out/reject'].includes(item.operation) ||
         (decisionSubmitted !== review.data?.version &&
           !detail.refreshError &&
@@ -1082,7 +1092,9 @@ function LiveContractDetail({
             detail={
               m.pendingReason === 'personal_termination_scheduled'
                 ? 'Đã duyệt · Chờ ngày chấm dứt'
-                : text(m.status)
+                : role === 'Tenant' && paidMoveOut === id
+                  ? 'Đã thanh toán'
+                  : text(m.status)
             }
           />
           <Text>Ngày chấm dứt dự kiến: {displayContractDate(m.proposedDate)}</Text>
@@ -1092,8 +1104,14 @@ function LiveContractDetail({
               Hợp đồng sẽ tự chấm dứt vào ngày đã duyệt. Các hợp đồng khác trong phòng vẫn tiếp tục.
             </Text>
           )}
-          {m.isForced && (
-            <Text>Hồ sơ kiểm tra hiện trạng, không xác nhận quyết toán hoặc thanh toán.</Text>
+          {m.isForced && role !== 'Tenant' && (
+            <Text>
+              {m.status === 'Requested'
+                ? 'Yêu cầu trả phòng bắt buộc đang chờ Owner phê duyệt.'
+                : m.status === 'Rejected'
+                  ? 'Yêu cầu trả phòng bắt buộc đã bị từ chối.'
+                  : 'Staff kiểm tra trả phòng; Owner xử lý quyết toán và hoàn tất hồ sơ mà không cần người thuê phản hồi.'}
+            </Text>
           )}
           {role !== 'Tenant' && m.inspectionScheduledAt && (
             <Text>Lịch kiểm tra: {formatInstant(m.inspectionScheduledAt)} (giờ Việt Nam)</Text>
@@ -1239,6 +1257,7 @@ function LiveContractDetail({
             role={role}
             moveOut={m}
             initialPaymentRequired={c.initialPaymentRequired}
+            onPaymentStatusChanged={onMoveOutPaymentStatus}
             onChanged={() => {
               setEvidence([]);
               detail.reload();
@@ -1287,7 +1306,8 @@ function LiveContractDetail({
             detail.reload();
           }}
           onSuccess={(next) => {
-            if (action.operation === 'owner-move-out') {
+            const forcedRequest = ['owner-move-out', 'forced-move-out'].includes(action.operation);
+            if (forcedRequest) {
               setReturnSubmitted(returnIdentity);
               setSection('lifecycle');
             }
@@ -1296,7 +1316,11 @@ function LiveContractDetail({
               review.reload();
             }
             setSelectedAction('');
-            setNotice('Máy chủ đã ghi nhận thao tác. Trạng thái đang được đồng bộ tự động.');
+            setNotice(
+              forcedRequest
+                ? 'Đã gửi yêu cầu trả phòng bắt buộc. Chờ phê duyệt.'
+                : 'Máy chủ đã ghi nhận thao tác. Trạng thái đang được đồng bộ tự động.',
+            );
             detail.reload();
             if (next) onNext(next);
           }}

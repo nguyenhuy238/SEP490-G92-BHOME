@@ -10,9 +10,10 @@ namespace BHome.Infrastructure.Contracts;
 
 internal sealed partial class SettlementReceivablesRepository
 {
-    public async Task<FinalFixedChargeContext> FinalFixedAsync(Guid id, CancellationToken token)
+    public async Task<FinalFixedChargeContext> FinalFixedAsync(Guid id, CancellationToken token,
+        SettlementChargeContext? context = null)
     {
-        var context = await ContextAsync(id, token); var missing = new List<string>();
+        context ??= await ContextAsync(id, token); var missing = new List<string>();
         var contract = await NativeSettlementReads.ContractAsync(db, id, token) ?? throw ContractException.Missing();
         var inspection = await NativeSettlementReads.InspectionAsync(db, id, token);
         var snapshot = inspection is null ? null : JsonSerializer.Deserialize<HandoverSnapshot>(inspection.ObservedSnapshot);
