@@ -215,8 +215,18 @@ Evidence root-only trên VPS:
 `/opt/bhome-backups/staging-cd-20261204T012800-8260d18bede2-P5hp/` (release).
 Gói operator: `/opt/bhome-deploy/repairs/20261203-advance-rent/`.
 Hai worker đều exit 0; database restore tạm đã được dọn. Không commit backup,
-token, credential hoặc dữ liệu Tenant. Badge CI attempt 2 vẫn ghi job release
-thất bại ban đầu; kết quả operator trên VPS là bằng chứng triển khai thành công.
+token, credential hoặc dữ liệu Tenant. Attempt 2 ghi job release thất bại ban đầu;
+kết quả operator trên VPS là bằng chứng lần triển khai thủ công thành công.
+
+Theo yêu cầu commit và chạy lại CI/CD, biên bản được commit/push trên
+`member/QHuy` tại `6eac099f`. Sau khi đối chiếu PA1 và baseline đã khớp, operator
+retry job release qua GitHub, không áp lại migration đã thực thi.
+[CI 47155392932, attempt 3](https://github.com/nguyenhuy238/SEP490-G92-BHOME/actions/runs/47155392932/attempts/3)
+đã **SUCCESS**; job Staging `DEPLOY_PASS`, exit 0. Staging `current.json` xác nhận
+commit `8260d18b` và run `47155392932-3`, dùng lại đúng immutable images đã qua CI.
+Smoke HTTP hợp đồng/hóa đơn/giao dịch/mẫu/assignment đều 200; session tổng hợp đã
+logout. Evidence release mới:
+`/opt/bhome-backups/staging-cd-20261204T013903-8260d18bede2-jxMd/`.
 
 Đã chạy cục bộ các lệnh CI backend trên Windows, .NET SDK `8.0.427`, PostgreSQL
 `16.15` trong bốn container riêng theo shard, chỉ dùng dữ liệu tổng hợp. Restore
