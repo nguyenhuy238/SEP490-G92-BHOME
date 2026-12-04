@@ -131,10 +131,12 @@ public sealed partial class ContractLifecycleApiTests
             await Success<ContractView>(await Post(w.Owner, Path(contractId, "activate")));
         }
         Guid? sharedAnchor = null;
+        Actor? previousTenant = null;
         if (sharedDeposit)
         {
             sharedAnchor = contractId;
             var first = w;
+            previousTenant = first.Tenant;
             var secondTenant = await User(BHome.Domain.IdentityAccess.Roles.Tenant);
             var secondResident = new Resident
             {
@@ -507,7 +509,8 @@ public sealed partial class ContractLifecycleApiTests
                 path + "/tenant-feedback", feedbackInput, key));
             Assert.Equal(accepted.Id, replay.Id);
         }
-        Assert.Equal(expectedStatus, accepted.Settlement?.Status);
+        Assert.True(expectedStatus == accepted.Settlement?.Status,
+            $"Expected {expectedStatus}, received {accepted.Settlement?.Status}: {accepted.Settlement?.Reason}");
         // Agreement is not proof of payment. Never vacate the room while any
         // accepted settlement still requires a real verified transfer.
         var beforePayment = await Success<ContractView>(await w.Tenant.Client.GetAsync(
@@ -519,8 +522,11 @@ public sealed partial class ContractLifecycleApiTests
             await w.Tenant.Client.GetAsync(path))).Status);
         var view = await Success<SettlementReceivablesView>(await w.Owner.Client.GetAsync(
             Path(contractId, "move-out/receivables")));
-        var charge = Assert.Single(view.Receivables, row => row.Charge.Kind == MoveOutProposalSettlementRules.ConsolidatedKind);
-        var lines = Assert.IsType<SettlementReceivable[]>(charge.Charge.Lines);
+        var charge = sharedDeposit
+            ? Assert.Single(view.Receivables, row => row.Charge.Kind == "TenantDamage")
+            : Assert.Single(view.Receivables, row => row.Charge.Kind == MoveOutProposalSettlementRules.ConsolidatedKind);
+        var lines = sharedDeposit ? view.Receivables.Select(row => row.Charge).ToArray()
+            : Assert.IsType<SettlementReceivable[]>(charge.Charge.Lines);
         Assert.Equal(2, lines.Count(row => row.Kind == "FinalUtility"));
         var fixedCharge = Assert.Single(lines, row => row.Kind == "FinalFixed");
         Assert.Equal(30000m, fixedCharge.Amount);
@@ -528,8 +534,24 @@ public sealed partial class ContractLifecycleApiTests
         Assert.Contains(fixedCharge.Evidence, file => file.Id == proof);
         Assert.Contains(fixedCharge.Evidence, file => file.Id == roomProof);
         Assert.Equal(manualFee, Assert.Single(lines, row => row.Kind == "TenantDamage").Amount);
-        Assert.Equal(proposedFee, charge.Charge.Amount);
-        Assert.Equal(earlyTermination ? 2 : 1, view.Receivables.Count);
+        Assert.Equal(proposedFee, lines.Sum(line => line.Amount));
+        Assert.Equal(sharedDeposit ? 4 : earlyTermination ? 2 : 1, view.Receivables.Count);
+        if (sharedDeposit)
+        {
+            Assert.NotNull(previousTenant);
+            Assert.All(lines, line => Assert.Null(line.Lines));
+            Assert.Equal(new[] { w.Tenant.Id }, charge.Charge.RecipientUserIds);
+            var historical = lines.Where(line => line.Kind is "FinalUtility" or "FinalFixed").ToArray();
+            Assert.Contains(historical, line => line.RecipientUserIds.Contains(previousTenant.Id));
+            Assert.All(historical, line => Assert.Contains(w.Tenant.Id, line.RecipientUserIds));
+            var priorView = await Success<SettlementReceivablesView>(await previousTenant.Client.GetAsync(Path(contractId, "move-out/receivables")));
+            Assert.Equal(historical.Where(line => line.RecipientUserIds.Contains(previousTenant.Id)).Select(line => line.Id).Order(),
+                priorView.Receivables.Select(row => row.Charge.Id).Order());
+            Assert.Equal(HttpStatusCode.NotFound, (await previousTenant.Client.GetAsync(path)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await previousTenant.Client.GetAsync(
+                Path(contractId, $"move-out/receivables/{charge.Charge.Id}/payment-status"))).StatusCode);
+            Assert.All(view.Offsets, offset => Assert.Equal(sharedAnchor, offset.SourceDepositContractId));
+        }
         if (expectedStatus == "Payable")
         {
             Assert.Equal(charge.Charge.Id, accepted.Settlement.PayableReceivableId);
@@ -544,8 +566,9 @@ public sealed partial class ContractLifecycleApiTests
         Assert.Equal(charge.Charge.Id, paymentStatus.ReceivableId);
         Assert.Equal(charge.Outstanding, paymentStatus.OutstandingAmount);
         Assert.Equal(charge.Status, paymentStatus.Status);
-        Assert.Equal(HttpStatusCode.NotFound, (await tenant.GetAsync(
-            Path(contractId, $"move-out/receivables/{lines[0].Id}/payment-status"))).StatusCode);
+        if (!sharedDeposit)
+            Assert.Equal(HttpStatusCode.NotFound, (await tenant.GetAsync(
+                Path(contractId, $"move-out/receivables/{lines[0].Id}/payment-status"))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await w.Staff.Client.GetAsync(paymentStatusPath)).StatusCode);
         if (earlyTermination)
         {

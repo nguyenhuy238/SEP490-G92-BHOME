@@ -272,12 +272,15 @@ public sealed partial class SettlementReceivablesService
         {
             var lines = created.Where(charge => charge.Kind != MoveOutProposalSettlementRules.EarlyTerminationDepositKind)
                 .OrderBy(charge => charge.Amount).ThenBy(charge => charge.Id).ToArray();
-            if (lines.Length > 0)
+            // An accepted final-room quote can include historical shared room
+            // utility/service liabilities. Their recipients include former
+            // occupants who must not gain access to the current Tenant's damage
+            // charge. Preserve the standalone immutable obligations in that
+            // case, as for advance rent. Never union or narrow their rosters.
+            if (lines.Any(line => !proposal.RecipientUserIds.ToHashSet().IsSubsetOf(line.RecipientUserIds)))
+                return NeedsReview("move_out_payment_recipient_scope_mismatch");
+            if (lines.Length > 0 && lines.All(line => line.RecipientUserIds.ToHashSet().SetEquals(proposal.RecipientUserIds)))
             {
-                // One transfer cannot safely combine debts belonging to
-                // different recipient scopes. Never broaden access to evidence.
-                if (lines.Any(line => !line.RecipientUserIds.ToHashSet().SetEquals(proposal.RecipientUserIds)))
-                    return NeedsReview("move_out_payment_recipient_scope_mismatch");
                 var key = SettlementFinancialCloseRules.ChildKey(proposal.OperationKey, proposal.Id, "settlement-invoice");
                 var invoice = new SettlementReceivable(Guid.NewGuid(), id, context.View.RoomId,
                     MoveOutProposalSettlementRules.ConsolidatedKind, $"move-out-proposal:{proposal.Id:N}",
