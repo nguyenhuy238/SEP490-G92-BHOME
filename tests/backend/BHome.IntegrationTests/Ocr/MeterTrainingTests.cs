@@ -16,6 +16,8 @@ namespace BHome.IntegrationTests.Ocr;
 public sealed class MeterTrainingTests : IDisposable
 {
     private readonly string workspace = Path.Combine(Path.GetTempPath(), "bhome-training-test-" + Guid.NewGuid().ToString("N"));
+    private string? inertPython;
+    private string? inertScript;
     private string Root => Path.Combine(workspace, ".tools", "ocr-training");
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
     private static byte[] Image(string text = "001.23")
@@ -36,8 +38,8 @@ public sealed class MeterTrainingTests : IDisposable
             ["Ocr:EnableAnonymousMeterLab"] = "true",
             ["Ocr:LabTraining:Enabled"] = enabled.ToString(),
             ["Ocr:LabTraining:Root"] = Root,
-            ["Ocr:LabTraining:PythonExecutable"] = actualPython ? Environment.GetEnvironmentVariable("BHOME_OCR_TRAINING_TEST_PYTHON") : null,
-            ["Ocr:LabTraining:ScriptPath"] = actualPython || ppocr ? Environment.GetEnvironmentVariable("BHOME_OCR_TRAINING_TEST_SCRIPT") : null,
+            ["Ocr:LabTraining:PythonExecutable"] = actualPython ? inertPython ?? Environment.GetEnvironmentVariable("BHOME_OCR_TRAINING_TEST_PYTHON") : null,
+            ["Ocr:LabTraining:ScriptPath"] = actualPython || ppocr ? inertScript ?? Environment.GetEnvironmentVariable("BHOME_OCR_TRAINING_TEST_SCRIPT") : null,
             ["Ocr:LabTraining:PpOcrPythonExecutable"] = ppocr ? Environment.GetEnvironmentVariable("BHOME_OCR_PPOCR_TEST_PYTHON") : null,
             ["Ocr:LabTraining:PpOcrBundle"] = ppocr ? Environment.GetEnvironmentVariable("BHOME_OCR_PPOCR_TEST_BUNDLE") : null
         }).Build();
@@ -191,6 +193,17 @@ public sealed class MeterTrainingTests : IDisposable
 
     private string[] RunDirectories() => Directory.GetDirectories(Path.Combine(Root, "runs"));
 
+    private void ConfigureInertRuntime()
+    {
+        // These tests exercise readiness and must never launch a process. The
+        // markers satisfy the file checks without any external Python runtime.
+        Directory.CreateDirectory(workspace);
+        inertPython = Path.Combine(workspace, "not-an-executable");
+        inertScript = Path.Combine(workspace, "train_lab_meter.py");
+        File.WriteAllText(inertPython, "inert test marker");
+        File.WriteAllText(inertScript, "# inert test marker");
+    }
+
     [Fact]
     public async Task VirginStatusDoesNotCreateTrainingWorkspace()
     {
@@ -307,9 +320,10 @@ public sealed class MeterTrainingTests : IDisposable
         }
     }
 
-    [LocalTrainingPythonFact]
+    [Fact]
     public async Task AutomaticLearningDoesNotLaunchBeforeTwelveUniquePhotosForEachProfile()
     {
+        ConfigureInertRuntime();
         // Eleven distinct photos and duplicate retries cannot launch training.
         for (var index = 0; index < 11; index++)
         {
@@ -354,12 +368,13 @@ public sealed class MeterTrainingTests : IDisposable
         Assert.Equal(0, (await Learning("mechanical-water")).SampleCount);
     }
 
-    [LocalTrainingPythonFact]
+    [Fact]
     public async Task PollingAndDuplicateSaveNeverLaunchEligibleBatchWhenRuntimeBecomesAvailable()
     {
         // Save while runtime is unavailable, then configure it. GET and idempotent
         // retries must not initiate a new process or rewrite the existing samples.
         for (var index = 0; index < 12; index++) await SaveSynthetic(index);
+        ConfigureInertRuntime();
         var before = Directory.GetFiles(Root, "*", SearchOption.AllDirectories)
             .ToDictionary(path => path, path => (File.GetLastWriteTimeUtc(path), Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)))));
         for (var poll = 0; poll < 3; poll++)

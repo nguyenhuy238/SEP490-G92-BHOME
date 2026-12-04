@@ -18,8 +18,8 @@ PROJECTS = (
 )
 ASSEMBLIES = {f'{project}.dll'.casefold(): project for project in PROJECTS}
 SKIP_OUTCOMES = {'NotExecuted', 'Skipped'}
-# CI run #339's accepted baseline: opt-in local OCR/model, browser, email
-# and replaced legacy tests. Fewer skips are allowed; any new skip fails CI.
+# CI run #339's accepted baseline and individually reviewed local OCR opt-ins.
+# Fewer skips are allowed; any unreviewed name/ID fails CI.
 ALLOWED_SKIPS = {
     'BHome.IntegrationTests.Compact24.AuthenticationBrowserTests.OwnerRefreshesANestedPageWithTheSameOriginSecureCookieAndRealApi': '91b5967e-8de2-f6ab-8781-e8ac1ddb994e',
     'BHome.IntegrationTests.Compact24.Compact24NotificationMvpTests.DevelopmentWorkerSendsInvitationsCredentialsVerificationAndNotificationsOutsideStaleAllowlist': 'b99ec0ff-92cd-eca2-98c1-911c9b31ad1e',
@@ -44,6 +44,13 @@ ALLOWED_SKIPS = {
     'BHome.IntegrationTests.Ocr.ExperimentalMeterRuntimeTests.RealOnnxRunsThroughAspNetDiagnosticsForPositiveInvalidAndUnknownImages': 'f80a09bd-fb5a-1277-9c46-c947626be874',
     'BHome.IntegrationTests.Ocr.ExperimentalMeterRuntimeTests.SameFrozenFullFramesAreMeasuredThroughBothAspNetRoutes': '2df1f371-fff2-1737-0771-4810a8f50c69',
     'BHome.IntegrationTests.Ocr.ExperimentalMeterRuntimeTests.UnitRefinementRecoversConsumptionWithoutAcceptingInvalidFullFrames': '9f235c9c-8847-7c33-db5c-f3a4a32b2af6',
+    # Offline pinned evaluation artifacts, explicitly supplied by the operator.
+    'BHome.IntegrationTests.Ocr.LabMechanicalWheelTests.ExistingVerifiedWaterDigitModelKeepsItsPositiveControlInLab': 'fdd5dba8-32fc-5cbd-845a-ca567fc3565c',
+    'BHome.IntegrationTests.Ocr.LabMechanicalWheelTests.RealPinnedRecognizerComparesSyntheticAndPublicWheelCrops': '78c87c99-1714-17cc-ba59-37423ef13588',
+    # Real training runtimes or imported local seed workspace, never provisioned by CI.
+    'BHome.IntegrationTests.Ocr.MeterTrainingTests.ConfirmedSamplesAutomaticallyTrainPredictAndFineTuneOnlyTheSameProfile': '5354d169-82bd-9d87-f95a-3848b0af4b70',
+    'BHome.IntegrationTests.Ocr.MeterTrainingTests.ImportedPpModelIsPrimaryForLocalLabAndRetainsNewPhotoCount': 'df175a2c-c92f-b3c0-6f0d-7b69983aba3d',
+    'BHome.IntegrationTests.Ocr.MeterTrainingTests.RealPpOcrElectricityTrainingAndDotNetCandidateComparisonOnSyntheticSixWheelImages': '7a035f85-9565-d3ec-54ad-1f26ee527515',
     'BHome.IntegrationTests.Ocr.NewSourceClassifierRuntimeTests.AdditionalLcdTechnologyHeadMatchesRealOnnxReferencesWithoutBypassingInputValidation': '006f62b4-fea9-aef7-fd48-c37b1f6899a3',
     'BHome.IntegrationTests.Ocr.NewSourceClassifierRuntimeTests.NewSourceClassifierIsMeasuredWithoutThresholdRetuning': 'ab9e9a90-c717-2136-5515-c6b4e10428ed',
     'BHome.IntegrationTests.Ocr.OcrApiTests.RealModelsReadWaterThroughDiagnosticHttpAndResolveElectricLabelWithoutPersistence': '36fb51c8-701e-3272-bca3-ba479650863a',

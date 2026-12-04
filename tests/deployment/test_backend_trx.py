@@ -116,6 +116,38 @@ class BackendTrxTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'unexpectedly skipped test'):
                 guard.verify(directory)
 
+    def test_reviewed_ocr_local_artifact_skips_require_exact_method_and_id(self):
+        project = 'BHome.IntegrationTests'
+        local_cases = {
+            '.LabMechanicalWheelTests.ExistingVerifiedWaterDigitModelKeepsItsPositiveControlInLab': 'fdd5dba8-32fc-5cbd-845a-ca567fc3565c',
+            '.LabMechanicalWheelTests.RealPinnedRecognizerComparesSyntheticAndPublicWheelCrops': '78c87c99-1714-17cc-ba59-37423ef13588',
+            '.MeterTrainingTests.ConfirmedSamplesAutomaticallyTrainPredictAndFineTuneOnlyTheSameProfile': '5354d169-82bd-9d87-f95a-3848b0af4b70',
+            '.MeterTrainingTests.ImportedPpModelIsPrimaryForLocalLabAndRetainsNewPhotoCount': 'df175a2c-c92f-b3c0-6f0d-7b69983aba3d',
+            '.MeterTrainingTests.RealPpOcrElectricityTrainingAndDotNetCandidateComparisonOnSyntheticSixWheelImages': '7a035f85-9565-d3ec-54ad-1f26ee527515',
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            self.complete(directory)
+            for suffix, test_id in local_cases.items():
+                name = project + '.Ocr' + suffix
+                with self.subTest(name=name):
+                    self.assertEqual(guard.ALLOWED_SKIPS.get(name), test_id)
+                    report = self.report(directory, project, ('Passed', 'NotExecuted'), skip_name=name)
+                    self.assertEqual(guard.verify(directory)[project], (1, 1))
+                    original = report.read_text()
+                    for invalid in (original.replace(test_id, 'different-id'),
+                                    original.replace(name.rsplit('.', 1)[1], 'UnreviewedMethod')):
+                        report.write_text(invalid)
+                        with self.assertRaisesRegex(ValueError, 'unexpectedly skipped test'):
+                            guard.verify(directory)
+            for method in ('LabMechanicalWheelTests.GeometryFindsDominantAlignedRowAndRejectsComparableSecondRow',
+                           'MeterTrainingPpCandidateTests.PpCandidateRequiresPinnedManifestReportCheckpointAndDictionary',
+                           'MeterTrainingTests.AutomaticLearningDoesNotLaunchBeforeTwelveUniquePhotosForEachProfile',
+                           'MeterTrainingTests.PollingAndDuplicateSaveNeverLaunchEligibleBatchWhenRuntimeBecomesAvailable'):
+                with self.subTest(mandatory=method):
+                    self.report(directory, project, ('Passed', 'NotExecuted'), skip_name=project + '.Ocr.' + method)
+                    with self.assertRaisesRegex(ValueError, 'unexpectedly skipped test'):
+                        guard.verify(directory)
+
     def test_vstest_zero_skip_counter_and_inventory(self):
         with tempfile.TemporaryDirectory() as directory:
             self.complete(directory)
