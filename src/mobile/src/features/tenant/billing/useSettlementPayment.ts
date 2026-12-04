@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import type { SettlementPaymentStatus, SettlementTransferInstructions } from '../../../../../../packages/client-core/src/contracts';
+import type {
+  SettlementPaymentStatus,
+  SettlementTransferInstructions,
+} from '../../../../../../packages/client-core/src/contracts';
 import { useSession } from '../../../lib/SessionProvider';
 import { positiveAmount, sameAmount } from './paymentPresentation';
 
@@ -16,7 +19,13 @@ export function useSettlementPayment(contractId: string, chargeId: string) {
   const { api, session } = useSession();
   const userId = session?.userId;
   const allowed = !!session?.roles.includes('Tenant');
-  const [snapshot, setSnapshot] = useState<{ api: typeof api; userId: typeof userId; contractId: string; chargeId: string; view: PaymentView } | null>(null);
+  const [snapshot, setSnapshot] = useState<{
+    api: typeof api;
+    userId: typeof userId;
+    contractId: string;
+    chargeId: string;
+    view: PaymentView;
+  } | null>(null);
   const retryRef = useRef<() => void>(() => {});
   useEffect(() => {
     if (!api || !userId || !allowed || !contractId || !chargeId) return;
@@ -38,15 +47,21 @@ export function useSettlementPayment(contractId: string, chargeId: string) {
       publish({ data: null, paid: true, loading: false, error: false });
     };
     async function instructions(expected?: string) {
-      const data = await api!.request<SettlementTransferInstructions>(`${root}/transfer-instructions`, { signal });
+      const data = await api!.request<SettlementTransferInstructions>(
+        `${root}/transfer-instructions`,
+        { signal },
+      );
       if (signal.aborted) return;
-      if (!data || !validIdentity(data) || typeof data.outstandingAmount !== 'string') throw new Error('Invalid payment identity or balance');
+      if (!data || !validIdentity(data) || typeof data.outstandingAmount !== 'string')
+        throw new Error('Invalid payment identity or balance');
       if (data.availability === 'Settled' && sameAmount(data.outstandingAmount, '0')) {
         markPaid();
         return;
       }
-      if (!positiveAmount(data.outstandingAmount) || data.availability === 'Settled') throw new Error('Invalid payment balance');
-      if (expected !== undefined && !sameAmount(expected, data.outstandingAmount)) throw new Error('Changed payment balance');
+      if (!positiveAmount(data.outstandingAmount) || data.availability === 'Settled')
+        throw new Error('Invalid payment balance');
+      if (expected !== undefined && !sameAmount(expected, data.outstandingAmount))
+        throw new Error('Changed payment balance');
       latest = data;
       publish({ data, paid: false, loading: false, error: false });
     }
@@ -61,12 +76,18 @@ export function useSettlementPayment(contractId: string, chargeId: string) {
           publish(initial);
           await instructions();
         } else {
-          const status = await api!.request<SettlementPaymentStatus>(`${root}/payment-status`, { signal });
+          const status = await api!.request<SettlementPaymentStatus>(`${root}/payment-status`, {
+            signal,
+          });
           if (signal.aborted) return;
-          if (!status || !validIdentity(status) || typeof status.outstandingAmount !== 'string') throw new Error('Invalid payment identity or balance');
+          if (!status || !validIdentity(status) || typeof status.outstandingAmount !== 'string')
+            throw new Error('Invalid payment identity or balance');
           if (status.status === 'Paid' && sameAmount(status.outstandingAmount, '0')) {
             markPaid();
-          } else if (!['Unpaid', 'PartiallyPaid'].includes(status.status) || !positiveAmount(status.outstandingAmount)) {
+          } else if (
+            !['Unpaid', 'PartiallyPaid'].includes(status.status) ||
+            !positiveAmount(status.outstandingAmount)
+          ) {
             throw new Error('Invalid payment balance');
           } else if (!sameAmount(status.outstandingAmount, latest.outstandingAmount)) {
             latest = null;
@@ -80,10 +101,13 @@ export function useSettlementPayment(contractId: string, chargeId: string) {
         publish({ data: null, paid: false, loading: false, error: true });
       } finally {
         running = false;
-        if (!signal.aborted && !paid && !accessLost) timer = setTimeout(() => void run(false), 5000);
+        if (!signal.aborted && !paid && !accessLost)
+          timer = setTimeout(() => void run(false), 5000);
       }
     }
-    retryRef.current = () => { void run(true); };
+    retryRef.current = () => {
+      void run(true);
+    };
     void run(true);
     return () => {
       controller.abort();
@@ -91,8 +115,15 @@ export function useSettlementPayment(contractId: string, chargeId: string) {
       retryRef.current = () => {};
     };
   }, [api, userId, allowed, contractId, chargeId]);
-  const view = allowed && api && userId && snapshot?.api === api && snapshot.userId === userId && snapshot.contractId === contractId && snapshot.chargeId === chargeId
-    ? snapshot.view
-    : initial;
+  const view =
+    allowed &&
+    api &&
+    userId &&
+    snapshot?.api === api &&
+    snapshot.userId === userId &&
+    snapshot.contractId === contractId &&
+    snapshot.chargeId === chargeId
+      ? snapshot.view
+      : initial;
   return { ...view, retry: () => retryRef.current() };
 }

@@ -58,8 +58,13 @@ public sealed class OperationalTaskServiceTests
     {
         var r = new Rig();
         var contract = Guid.NewGuid();
-        var task = new OperationalTask(ContractHandoverTaskIds.MoveOut(contract)) { ContractId = contract,
-            Kind = OperationalTaskKind.AdHoc, RequiredLocationId = r.Location, ReadingDate = new DateOnly(2026, 11, 1) };
+        var task = new OperationalTask(ContractHandoverTaskIds.MoveOut(contract))
+        {
+            ContractId = contract,
+            Kind = OperationalTaskKind.AdHoc,
+            RequiredLocationId = r.Location,
+            ReadingDate = new DateOnly(2026, 11, 1)
+        };
         r.Added.Add(task);
         var waiting = await r.Service.GetAsync(task.Id, default);
         Assert.True(waiting.NotYetDue);

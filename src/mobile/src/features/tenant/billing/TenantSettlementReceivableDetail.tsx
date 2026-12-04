@@ -102,11 +102,19 @@ export function TenantSettlementReceivableDetail({
                     <Text style={{ flex: 1 }}>{line.description}</Text>
                     <Text style={{ fontWeight: '700' }}>{formatContractMoney(line.amount)}</Text>
                   </View>
-                  {line.utility && <Text style={ui.muted}>Chỉ số: {formatMeterReading(line.utility.baseline.value)} → {formatMeterReading(line.utility.final.value)} · Tiêu thụ: {formatMeterReading(line.utility.quantity)}</Text>}
+                  {line.utility && (
+                    <Text style={ui.muted}>
+                      Chỉ số: {formatMeterReading(line.utility.baseline.value)} →{' '}
+                      {formatMeterReading(line.utility.final.value)} · Tiêu thụ:{' '}
+                      {formatMeterReading(line.utility.quantity)}
+                    </Text>
+                  )}
                 </View>
               ))}
             </Box>
-          ) : <Text>{row.charge.description}</Text>}
+          ) : (
+            <Text>{row.charge.description}</Text>
+          )}
           <Text>Tổng khoản phải thu: {formatContractMoney(row.charge.amount)}</Text>
           {row.prepaidRentApplied &&
             /^\d+(?:\.0+)?$/.test(row.prepaidRentApplied) &&
@@ -136,17 +144,20 @@ export function TenantSettlementReceivableDetail({
           ) : null}
         </>
       )}
-      {!query.error && cachedRow && cachedRow.status !== 'Paid' && hasOutstanding(cachedRow.outstanding) && (
-        <TenantSettlementTransfer
-          key={`${contractId}:${chargeId}`}
-          contractId={contractId}
-          chargeId={chargeId}
-          autoOpen
-          expectedOutstanding={cachedRow.outstanding}
-          balanceVerified={!!row}
-          changed={reload}
-        />
-      )}
+      {!query.error &&
+        cachedRow &&
+        cachedRow.status !== 'Paid' &&
+        hasOutstanding(cachedRow.outstanding) && (
+          <TenantSettlementTransfer
+            key={`${contractId}:${chargeId}`}
+            contractId={contractId}
+            chargeId={chargeId}
+            autoOpen
+            expectedOutstanding={cachedRow.outstanding}
+            balanceVerified={!!row}
+            changed={reload}
+          />
+        )}
       <Action secondary disabled={query.loading || !allowed || !valid} onPress={reload}>
         Cập nhật trạng thái thanh toán
       </Action>

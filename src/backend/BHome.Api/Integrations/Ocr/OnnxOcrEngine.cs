@@ -272,9 +272,12 @@ public sealed class OnnxOcrEngine : IOcrEngine, IOcrAnalysisEngine, IExperimenta
                     var digits = waterDigits.Recognize(source, token);
                     var fused = MeterRecognitionFusion.Combine(baseline with
                     { Warnings = [.. prepared.Warnings, .. localizationWarnings, .. baseline.Warnings] }, digits);
-                    return fused with { LabObservedLines = [.. labObserved!,
+                    return fused with
+                    {
+                        LabObservedLines = [.. labObserved!,
                         .. (digits.Digits is { } value && digits.Confidence is { } score
-                            ? new[] { new OcrLine(value, score) } : Array.Empty<OcrLine>())] };
+                            ? new[] { new OcrLine(value, score) } : Array.Empty<OcrLine>())]
+                    };
                 }
                 if (kind == OcrDocumentKind.MechanicalElectricity)
                 {

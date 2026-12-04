@@ -599,7 +599,13 @@ export function RecordTransferForm({
                 }}
               />
             </Button>
-            <LocalSamplePhotoButton disabled={busy} onSelect={file => {replaceEvidence(file);setEvidenceError('');}} />
+            <LocalSamplePhotoButton
+              disabled={busy}
+              onSelect={(file) => {
+                replaceEvidence(file);
+                setEvidenceError('');
+              }}
+            />
             {evidence && (
               <Stack spacing={1} sx={{ mt: 1.5, minWidth: 0 }}>
                 <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>

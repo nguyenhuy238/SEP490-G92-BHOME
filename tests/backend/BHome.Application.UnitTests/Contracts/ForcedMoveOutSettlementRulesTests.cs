@@ -37,11 +37,17 @@ public sealed class ForcedMoveOutSettlementRulesTests
         Assert.False(Matches(source with { Context = context with { View = view with { AvailableDeposit = 1 } } }));
         Assert.False(Matches(source with { Context = context with { View = view with { Invoices = [invoice with { Outstanding = 301 }] } } }));
         Assert.False(ForcedMoveOutSettlementRules.MatchesApproval(closed, source, review, "stale"));
-        Assert.True(Matches(source with { Context = context with { View = view with
+        Assert.True(Matches(source with
         {
-            Invoices = [invoice with { Allocated = 300, Outstanding = 200 }],
-            Receivables = [balance with { Allocated = 200, Outstanding = 200 }]
-        } } }));
+            Context = context with
+            {
+                View = view with
+                {
+                    Invoices = [invoice with { Allocated = 300, Outstanding = 200 }],
+                    Receivables = [balance with { Allocated = 200, Outstanding = 200 }]
+                }
+            }
+        }));
     }
 
     [Theory]

@@ -435,29 +435,37 @@ function EvidencePhotos({
             filename={`${opening ? 'ban-giao' : 'tra-phong'}-${position + 1}.jpg`}
             fetchBlob={(signal) =>
               inventoryTaskId
-                ? api.transport<Blob>(`/api/v1/operational-tasks/${encodeURIComponent(inventoryTaskId)}/evidence/${encodeURIComponent(evidenceId)}`, { signal }, 'blob')
+                ? api.transport<Blob>(
+                    `/api/v1/operational-tasks/${encodeURIComponent(inventoryTaskId)}/evidence/${encodeURIComponent(evidenceId)}`,
+                    { signal },
+                    'blob',
+                  )
                 : opening
-                ? fromDraft
-                  ? api.transport<Blob>(
-                      `/api/v1/contracts/${encodeURIComponent(contractId)}/handover/draft/evidence/${encodeURIComponent(evidenceId)}`,
-                      { signal },
-                      'blob',
-                    )
-                  : api.handoverEvidence(contractId, evidenceId, signal)
-                : api.evidence(contractId, evidenceId, signal)
+                  ? fromDraft
+                    ? api.transport<Blob>(
+                        `/api/v1/contracts/${encodeURIComponent(contractId)}/handover/draft/evidence/${encodeURIComponent(evidenceId)}`,
+                        { signal },
+                        'blob',
+                      )
+                    : api.handoverEvidence(contractId, evidenceId, signal)
+                  : api.evidence(contractId, evidenceId, signal)
             }
             fetchImageVariant={(signal, variant) =>
               inventoryTaskId
-                ? api.transport<Blob>(`/api/v1/operational-tasks/${encodeURIComponent(inventoryTaskId)}/evidence/${encodeURIComponent(evidenceId)}?variant=${variant}`, { signal }, 'blob')
+                ? api.transport<Blob>(
+                    `/api/v1/operational-tasks/${encodeURIComponent(inventoryTaskId)}/evidence/${encodeURIComponent(evidenceId)}?variant=${variant}`,
+                    { signal },
+                    'blob',
+                  )
                 : opening
-                ? fromDraft
-                  ? api.transport<Blob>(
-                      `/api/v1/contracts/${encodeURIComponent(contractId)}/handover/draft/evidence/${encodeURIComponent(evidenceId)}?variant=${variant}`,
-                      { signal },
-                      'blob',
-                    )
-                  : api.handoverEvidence(contractId, evidenceId, signal, variant)
-                : api.evidence(contractId, evidenceId, signal, variant)
+                  ? fromDraft
+                    ? api.transport<Blob>(
+                        `/api/v1/contracts/${encodeURIComponent(contractId)}/handover/draft/evidence/${encodeURIComponent(evidenceId)}?variant=${variant}`,
+                        { signal },
+                        'blob',
+                      )
+                    : api.handoverEvidence(contractId, evidenceId, signal, variant)
+                  : api.evidence(contractId, evidenceId, signal, variant)
             }
             errorMessage={contractError}
             previewButtonLabel={ids.length === 1 ? 'Xem ảnh' : `Xem ảnh ${position + 1}`}
@@ -796,7 +804,7 @@ export function OwnerMoveOutReviewPanel({
     queryKey: ['owner-move-out-financial-proposal', id, latest?.id, latest?.version],
     enabled: inspectionReady,
     retry: false,
-    refetchInterval: (query) => query.state.data?.status === 'PendingTenant' ? 10000 : false,
+    refetchInterval: (query) => (query.state.data?.status === 'PendingTenant' ? 10000 : false),
     queryFn: ({ signal }) =>
       api.transport<ProposalPreview>(
         '/api/v1/contracts/' + encodeURIComponent(id) + '/move-out/receivables/proposal',
@@ -830,15 +838,15 @@ export function OwnerMoveOutReviewPanel({
   const progress = moveOut.data?.notYetDue
     ? { label: 'Chưa đến ngày làm nhiệm vụ', color: 'default' as const }
     : forced
-    ? {
-        label: completed
-          ? 'Đã trả phòng bắt buộc'
-          : forcedSettlement
-            ? 'Owner đã xác nhận quyết toán'
-            : 'Trả phòng bắt buộc',
-        color: 'warning' as const,
-      }
-    : moveOutProgress(inspectionReady, data, moveOut.data?.status);
+      ? {
+          label: completed
+            ? 'Đã trả phòng bắt buộc'
+            : forcedSettlement
+              ? 'Owner đã xác nhận quyết toán'
+              : 'Trả phòng bắt buộc',
+          color: 'warning' as const,
+        }
+      : moveOutProgress(inspectionReady, data, moveOut.data?.status);
   const disputedItems =
     data?.status === 'Disputed' ? (data.latestProposal?.tenantFeedback?.disputedItems ?? []) : [];
   const disputedByKey = new Map(disputedItems.map((item) => [sourceKey(item), item.reason]));
@@ -860,16 +868,34 @@ export function OwnerMoveOutReviewPanel({
       ),
   });
   const openingDraftPhotoSource =
-    openingDraft.data?.contractId === handoverPhotoContractId && openingDraft.data?.status === 'Confirmed' ? openingDraft.data : undefined;
+    openingDraft.data?.contractId === handoverPhotoContractId &&
+    openingDraft.data?.status === 'Confirmed'
+      ? openingDraft.data
+      : undefined;
   const openingInventoryTaskId = openingDraftPhotoSource?.moveInTask?.inventoryTaskId;
   const openingInventory = useQuery({
-    queryKey: ['owner-move-out-original-inventory-photos', handoverPhotoContractId, openingInventoryTaskId],
-    enabled: !!openingInventoryTaskId && openingDraftPhotoSource?.moveInTask?.inventoryStatus === 'Completed',
+    queryKey: [
+      'owner-move-out-original-inventory-photos',
+      handoverPhotoContractId,
+      openingInventoryTaskId,
+    ],
+    enabled:
+      !!openingInventoryTaskId &&
+      openingDraftPhotoSource?.moveInTask?.inventoryStatus === 'Completed',
     retry: false,
     staleTime: 60000,
-    queryFn: ({ signal }) => api.transport<OpeningInventoryPhotos>(`/api/v1/operational-tasks/${encodeURIComponent(openingInventoryTaskId!)}/move-in-inventory`, { signal }),
+    queryFn: ({ signal }) =>
+      api.transport<OpeningInventoryPhotos>(
+        `/api/v1/operational-tasks/${encodeURIComponent(openingInventoryTaskId!)}/move-in-inventory`,
+        { signal },
+      ),
   });
-  const openingInventorySource = openingInventory.data?.contractId === handoverPhotoContractId && openingInventory.data?.taskId === openingInventoryTaskId && openingInventory.data?.status === 'Completed' ? openingInventory.data : undefined;
+  const openingInventorySource =
+    openingInventory.data?.contractId === handoverPhotoContractId &&
+    openingInventory.data?.taskId === openingInventoryTaskId &&
+    openingInventory.data?.status === 'Completed'
+      ? openingInventory.data
+      : undefined;
   const [charges, setCharges] = useState<Record<string, { amount: string; reason: string }>>({});
   const initializedReference = useRef<string | null>(null);
   const [target, setTarget] = useState<ProposalSource | null>(null);
@@ -1288,12 +1314,14 @@ export function OwnerMoveOutReviewPanel({
               {contractError(workingDraft.error ?? preparation.error)}
             </Alert>
           )}
-          {workingEligible && <WorkingInspectionDetails
-            api={api}
-            id={id}
-            draft={workingDraft.data}
-            preparation={preparation.data}
-          />}
+          {workingEligible && (
+            <WorkingInspectionDetails
+              api={api}
+              id={id}
+              draft={workingDraft.data}
+              preparation={preparation.data}
+            />
+          )}
         </>
       )}
       {!working && !latest && !inspection.isPending && !inspection.error && (
@@ -1400,10 +1428,17 @@ export function OwnerMoveOutReviewPanel({
                       const recordedIssue = hasInspectionIssue(item, latest);
                       const comparison = comparisonDetails(item, latest);
                       const draftPhotoIds = openingPhotosFromDraft(item, openingDraftPhotoSource);
-                      const inventoryPhotoIds = item.kind === 'Asset' ? openingInventorySource?.items.find((asset) => asset.id === item.assetId)?.evidenceIds ?? [] : [];
+                      const inventoryPhotoIds =
+                        item.kind === 'Asset'
+                          ? (openingInventorySource?.items.find(
+                              (asset) => asset.id === item.assetId,
+                            )?.evidenceIds ?? [])
+                          : [];
                       const baselinePhotos = draftPhotoIds.length
                         ? draftPhotoIds
-                        : inventoryPhotoIds.length ? inventoryPhotoIds : openingPhotoIds(item, latest);
+                        : inventoryPhotoIds.length
+                          ? inventoryPhotoIds
+                          : openingPhotoIds(item, latest);
                       const baselineContractId = draftPhotoIds.length
                         ? handoverPhotoContractId
                         : snapshotPhotoContractId;
@@ -1467,9 +1502,19 @@ export function OwnerMoveOutReviewPanel({
                                         label={item.label}
                                         opening
                                         fromDraft={draftPhotoIds.length > 0}
-                                        inventoryTaskId={!draftPhotoIds.length && inventoryPhotoIds.length ? openingInventoryTaskId ?? undefined : undefined}
+                                        inventoryTaskId={
+                                          !draftPhotoIds.length && inventoryPhotoIds.length
+                                            ? (openingInventoryTaskId ?? undefined)
+                                            : undefined
+                                        }
                                       />
-                                    ) : <Typography variant="caption" color="text.secondary">{openingDraft.isFetching || openingInventory.isFetching ? 'Đang tải ảnh bàn giao…' : 'Không có ảnh bàn giao được ghi nhận'}</Typography>
+                                    ) : (
+                                      <Typography variant="caption" color="text.secondary">
+                                        {openingDraft.isFetching || openingInventory.isFetching
+                                          ? 'Đang tải ảnh bàn giao…'
+                                          : 'Không có ảnh bàn giao được ghi nhận'}
+                                      </Typography>
+                                    )
                                   }
                                 />
                                 <ComparisonColumn

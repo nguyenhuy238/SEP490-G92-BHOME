@@ -35,7 +35,13 @@ type LifecycleProps = {
   onPaymentStatusChanged?: (paid: boolean) => void;
 };
 
-function TenantLifecyclePanel({ api, id, moveOut, onChanged, onPaymentStatusChanged }: LifecycleProps) {
+function TenantLifecyclePanel({
+  api,
+  id,
+  moveOut,
+  onChanged,
+  onPaymentStatusChanged,
+}: LifecycleProps) {
   const [snapshot, setSnapshot] = useState<{
     api: ContractClient;
     id: string;
@@ -58,20 +64,28 @@ function TenantLifecyclePanel({ api, id, moveOut, onChanged, onPaymentStatusChan
   }, [api, id, moveOut.version, moveOut.status, revision]);
   const current = snapshot?.api === api && snapshot.id === id ? snapshot : null;
   const latest = current?.inspections[0];
-  const proposalReady = ['Inspected', 'PendingSettlement', 'Settled', 'Completed'].includes(moveOut.status);
+  const proposalReady = ['Inspected', 'PendingSettlement', 'Settled', 'Completed'].includes(
+    moveOut.status,
+  );
   return (
     <View style={{ gap: 14, minWidth: 0 }}>
       {!current && (
-        <Box><Text style={ui.muted}>Đang tải kết quả trả phòng…</Text></Box>
+        <Box>
+          <Text style={ui.muted}>Đang tải kết quả trả phòng…</Text>
+        </Box>
       )}
       {!!current?.error && (
         <Box>
           <Text style={ui.red}>{current.error}</Text>
-          <Action secondary onPress={() => setRevision((value) => value + 1)}>Tải lại kết quả kiểm tra</Action>
+          <Action secondary onPress={() => setRevision((value) => value + 1)}>
+            Tải lại kết quả kiểm tra
+          </Action>
         </Box>
       )}
       {!!latest && (
-        <Box><TenantMoveOutInspectionSummary api={api} contractId={id} inspection={latest} /></Box>
+        <Box>
+          <TenantMoveOutInspectionSummary api={api} contractId={id} inspection={latest} />
+        </Box>
       )}
       {current && !current.error && !latest && (
         <Box>
@@ -80,14 +94,24 @@ function TenantLifecyclePanel({ api, id, moveOut, onChanged, onPaymentStatusChan
         </Box>
       )}
       {!current?.error && (!!latest || proposalReady) && (
-        <TenantMoveOutProposalPanel api={api} contractId={id} onChanged={onChanged} moveOutStatus={moveOut.status} onPaymentStatusChanged={onPaymentStatusChanged} />
+        <TenantMoveOutProposalPanel
+          api={api}
+          contractId={id}
+          onChanged={onChanged}
+          moveOutStatus={moveOut.status}
+          onPaymentStatusChanged={onPaymentStatusChanged}
+        />
       )}
     </View>
   );
 }
 
 export function ContractLifecyclePanel(props: LifecycleProps) {
-  return props.role === 'Tenant' ? <TenantLifecyclePanel {...props} /> : <OwnerStaffLifecyclePanel {...props} />;
+  return props.role === 'Tenant' ? (
+    <TenantLifecyclePanel {...props} />
+  ) : (
+    <OwnerStaffLifecyclePanel {...props} />
+  );
 }
 
 function OwnerStaffLifecyclePanel({
@@ -110,7 +134,10 @@ function OwnerStaffLifecyclePanel({
     <Box>
       <Heading title="Kết quả kiểm tra trả phòng" />
       {role === 'Owner' && moveOut.notYetDue && (
-        <Text style={ui.muted}>Chưa đến ngày làm nhiệm vụ. Nhân viên có thể bắt đầu từ {displayContractDate(moveOut.proposedDate)}.</Text>
+        <Text style={ui.muted}>
+          Chưa đến ngày làm nhiệm vụ. Nhân viên có thể bắt đầu từ{' '}
+          {displayContractDate(moveOut.proposedDate)}.
+        </Text>
       )}
       <Action secondary disabled={q.loading} onPress={q.reload}>
         Tải lại kết quả và quyết toán

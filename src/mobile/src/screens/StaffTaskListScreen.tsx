@@ -583,11 +583,15 @@ export function TaskCard({
             )}
             {waiting ? (
               <Text variant="labelMedium" style={styles.muted}>
-                {task.availableOn ? `Bắt đầu từ ${task.availableOn.split('-').reverse().join('/')}` : 'Chưa thể bắt đầu'}
+                {task.availableOn
+                  ? `Bắt đầu từ ${task.availableOn.split('-').reverse().join('/')}`
+                  : 'Chưa thể bắt đầu'}
               </Text>
             ) : (
               <View style={styles.open}>
-                <Text variant="labelMedium" style={styles.link}>Mở nhiệm vụ</Text>
+                <Text variant="labelMedium" style={styles.link}>
+                  Mở nhiệm vụ
+                </Text>
                 <Icon source="chevron-right" size={18} color={c.blue} />
               </View>
             )}
@@ -682,7 +686,10 @@ function TaskBadge({ status, label }: { status: string; label: string }) {
     >
       <Text
         variant="labelMedium"
-        style={{ color: status === 'NotYetDue' ? c.muted : pending ? c.amber : completed ? c.green : c.primary }}
+        style={{
+          color:
+            status === 'NotYetDue' ? c.muted : pending ? c.amber : completed ? c.green : c.primary,
+        }}
       >
         {label}
       </Text>

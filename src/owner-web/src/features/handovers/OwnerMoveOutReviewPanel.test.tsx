@@ -358,18 +358,69 @@ it('uses the same stored handover draft photos as the Bàn giao tab even when fi
 });
 
 it('loads original completed inventory evidence from the opening contract, not the renewal draft', async () => {
-  const asset = { id: 'bed', name: 'Giường', checked: true, observedCondition: 'Good', observedQuantity: 1, evidenceIds: [] };
-  vi.mocked(api.inspections).mockResolvedValue([{ ...inspection, baselineContractId: 'original-contract', observed: { ...inspection.observed, assets: [asset] } }] as never);
+  const asset = {
+    id: 'bed',
+    name: 'Giường',
+    checked: true,
+    observedCondition: 'Good',
+    observedQuantity: 1,
+    evidenceIds: [],
+  };
+  vi.mocked(api.inspections).mockResolvedValue([
+    {
+      ...inspection,
+      baselineContractId: 'original-contract',
+      observed: { ...inspection.observed, assets: [asset] },
+    },
+  ] as never);
   vi.mocked(api.transport).mockImplementation(async (path) => {
-    if (path.includes('/evidence/')) return new Blob([new Uint8Array([255, 216, 255, 224, 0, 16, 74, 70])], { type: 'image/jpeg' }) as never;
-    if (path === '/api/v1/contracts/original-contract/handover/draft') return { contractId: 'original-contract', status: 'Confirmed', assets: [], moveInTask: { inventoryTaskId: 'inventory-1', inventoryStatus: 'Completed' } } as never;
-    if (path === '/api/v1/operational-tasks/inventory-1/move-in-inventory') return { taskId: 'inventory-1', contractId: 'original-contract', status: 'Completed', items: [{ id: 'bed', evidenceIds: ['original-bed-photo'] }] } as never;
-    return { ...review, baselineContractId: 'original-contract', items: [{ kind: 'Asset', assetId: 'bed', label: 'Giường', baseline: 'Tốt', observed: 'Tốt', chargeable: true, evidenceIds: [], baselineEvidenceIds: [] }] } as never;
+    if (path.includes('/evidence/'))
+      return new Blob([new Uint8Array([255, 216, 255, 224, 0, 16, 74, 70])], {
+        type: 'image/jpeg',
+      }) as never;
+    if (path === '/api/v1/contracts/original-contract/handover/draft')
+      return {
+        contractId: 'original-contract',
+        status: 'Confirmed',
+        assets: [],
+        moveInTask: { inventoryTaskId: 'inventory-1', inventoryStatus: 'Completed' },
+      } as never;
+    if (path === '/api/v1/operational-tasks/inventory-1/move-in-inventory')
+      return {
+        taskId: 'inventory-1',
+        contractId: 'original-contract',
+        status: 'Completed',
+        items: [{ id: 'bed', evidenceIds: ['original-bed-photo'] }],
+      } as never;
+    return {
+      ...review,
+      baselineContractId: 'original-contract',
+      items: [
+        {
+          kind: 'Asset',
+          assetId: 'bed',
+          label: 'Giường',
+          baseline: 'Tốt',
+          observed: 'Tốt',
+          chargeable: true,
+          evidenceIds: [],
+          baselineEvidenceIds: [],
+        },
+      ],
+    } as never;
   });
   mount();
   await screen.findByRole('img', { name: 'Ảnh bàn giao · Giường · 1' });
-  expect(api.transport).toHaveBeenCalledWith('/api/v1/operational-tasks/inventory-1/evidence/original-bed-photo?variant=thumbnail', expect.objectContaining({ signal: expect.anything() }), 'blob');
-  expect(vi.mocked(api.transport).mock.calls.some(([path]) => path === '/api/v1/contracts/contract-1/handover/draft')).toBe(false);
+  expect(api.transport).toHaveBeenCalledWith(
+    '/api/v1/operational-tasks/inventory-1/evidence/original-bed-photo?variant=thumbnail',
+    expect.objectContaining({ signal: expect.anything() }),
+    'blob',
+  );
+  expect(
+    vi
+      .mocked(api.transport)
+      .mock.calls.some(([path]) => path === '/api/v1/contracts/contract-1/handover/draft'),
+  ).toBe(false);
 });
 
 it('allows pricing Staff-inspected items and sending fees without a second Owner inspection approval', async () => {

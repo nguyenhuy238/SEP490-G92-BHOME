@@ -64,9 +64,7 @@ export function InventoryPhotoCapture({
   const [captureError, setCaptureError] = useState('');
   const count = savedIds.length + photos.length;
   const localSampleEnabled = useLocalSamplePhoto();
-  const canUseSample =
-    developmentDemo &&
-    localSampleEnabled && Platform.OS === 'web';
+  const canUseSample = developmentDemo && localSampleEnabled && Platform.OS === 'web';
   return (
     <View style={{ gap: 8 }}>
       <Text variant="labelMedium" style={{ color: error ? colors.red : colors.navy }}>

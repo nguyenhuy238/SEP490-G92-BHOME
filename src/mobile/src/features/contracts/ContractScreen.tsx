@@ -61,7 +61,10 @@ import { mobileContractActions } from './contractSections';
 import { OwnerMainContractFlow } from '../owner/OwnerMainContractFlow';
 import { OwnerWebNotice } from '../../components/OwnerWebNotice';
 import { ContractLoading } from './ContractLoading';
-import { useTenantCurrentRental, useTenantRentalRefresh } from '../tenant/room/TenantCurrentRentalContext';
+import {
+  useTenantCurrentRental,
+  useTenantRentalRefresh,
+} from '../tenant/room/TenantCurrentRentalContext';
 
 export function ContractScreen({
   prepare = false,
@@ -563,7 +566,10 @@ function LiveContractDetail({
   );
   const [terminationRequested, setTerminationRequested] = useState(false);
   const [paidMoveOut, setPaidMoveOut] = useState<string | null>(null);
-  const onMoveOutPaymentStatus = useCallback((paid: boolean) => setPaidMoveOut(paid ? id : null), [id]);
+  const onMoveOutPaymentStatus = useCallback(
+    (paid: boolean) => setPaidMoveOut(paid ? id : null),
+    [id],
+  );
   const [keys] = useState(() => mutationKeys(randomUUID));
   const [evidence, setEvidence] = useState<string[]>([]);
   const [evidenceText, setEvidenceText] = useState(''),

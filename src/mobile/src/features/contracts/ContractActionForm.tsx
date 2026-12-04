@@ -107,9 +107,7 @@ export function ContractActionForm({
       if (action.operation === 'move-out/approve') body = {};
     } catch (e) {
       const message = (e as Error).message;
-      setError(
-        earlyTermination ? message.replace('dd/MM/yyyy', 'dd-MM-yyyy') : message,
-      );
+      setError(earlyTermination ? message.replace('dd/MM/yyyy', 'dd-MM-yyyy') : message);
       return;
     }
     lock.current = true;

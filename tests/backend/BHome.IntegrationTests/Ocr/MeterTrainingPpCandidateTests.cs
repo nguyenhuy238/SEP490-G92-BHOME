@@ -85,9 +85,14 @@ public sealed class MeterTrainingPpCandidateTests : IDisposable
         var characters = Encoding.UTF8.GetString(dictionary).Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Append(" ").ToArray();
         var report = JsonSerializer.SerializeToElement(new
         {
-            architecture = MeterTrainingCandidate.PpArchitecture, profile = "mechanical-electricity", runId = id,
-            labelFormat = "six-visible-digits-v1", runtimeEnabled = false, parityPassed = true,
-            modelSha256 = Hash(modelBytes), pretrainedModel = MeterTrainingCandidate.PpPretrainedModel,
+            architecture = MeterTrainingCandidate.PpArchitecture,
+            profile = "mechanical-electricity",
+            runId = id,
+            labelFormat = "six-visible-digits-v1",
+            runtimeEnabled = false,
+            parityPassed = true,
+            modelSha256 = Hash(modelBytes),
+            pretrainedModel = MeterTrainingCandidate.PpPretrainedModel,
             pretrainedSha256 = MeterTrainingCandidate.PpPretrainedSha256,
             sourceRevision = MeterTrainingCandidate.PpSourceRevision,
             configSha256 = MeterTrainingCandidate.PpConfigSha256,
@@ -97,18 +102,31 @@ public sealed class MeterTrainingPpCandidateTests : IDisposable
         File.WriteAllText(reportPath, report.GetRawText());
         var manifest = JsonSerializer.SerializeToNode(new
         {
-            architecture = MeterTrainingCandidate.PpArchitecture, profile = "mechanical-electricity", runId = id,
-            labelFormat = "six-visible-digits-v1", runtimeEnabled = false, pretrainedModel = MeterTrainingCandidate.PpPretrainedModel,
-            pretrainedSha256 = MeterTrainingCandidate.PpPretrainedSha256, sourceRevision = MeterTrainingCandidate.PpSourceRevision,
-            configSha256 = MeterTrainingCandidate.PpConfigSha256, dictionarySha256 = MeterTrainingCandidate.PpDictionarySha256,
+            architecture = MeterTrainingCandidate.PpArchitecture,
+            profile = "mechanical-electricity",
+            runId = id,
+            labelFormat = "six-visible-digits-v1",
+            runtimeEnabled = false,
+            pretrainedModel = MeterTrainingCandidate.PpPretrainedModel,
+            pretrainedSha256 = MeterTrainingCandidate.PpPretrainedSha256,
+            sourceRevision = MeterTrainingCandidate.PpSourceRevision,
+            configSha256 = MeterTrainingCandidate.PpConfigSha256,
+            dictionarySha256 = MeterTrainingCandidate.PpDictionarySha256,
             checkpointFormat = "safetensors-numpy-v1",
             inputNormalization = MeterTrainingCandidate.PpInputNormalization,
-            blankIndex = 0, characters, inputType = "float32", inputName = "image", outputName = "probabilities",
-            alphabet = string.Concat(characters), outputType = "probabilities",
-            inputShape = new[] { 1, 3, 48, 320 }, outputShape = new[] { 1, 40, 438 },
+            blankIndex = 0,
+            characters,
+            inputType = "float32",
+            inputName = "image",
+            outputName = "probabilities",
+            alphabet = string.Concat(characters),
+            outputType = "probabilities",
+            inputShape = new[] { 1, 3, 48, 320 },
+            outputShape = new[] { 1, 40, 438 },
             files = new Dictionary<string, string>
             {
-                ["recognition.onnx"] = Hash(modelBytes), ["best.pdparams"] = Hash(checkpointBytes),
+                ["recognition.onnx"] = Hash(modelBytes),
+                ["best.pdparams"] = Hash(checkpointBytes),
                 ["report.json"] = Hash(File.ReadAllBytes(reportPath))
             }
         })!;

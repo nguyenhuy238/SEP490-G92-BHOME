@@ -248,16 +248,18 @@ export function EvidenceInput({
   return (
     <View style={{ gap: 8 }}>
       <Heading title={label} detail={`${count}/5 ảnh • Tối đa 5 MB/ảnh`} />
-      {preview ? (localSample ? (
-        <Button
-          mode="outlined"
-          icon="image-plus-outline"
-          disabled={count >= 5}
-          onPress={() => onChange(count + 1)}
-        >
-          Tạo ảnh mẫu (không tải lên)
-        </Button>
-      ) : null) : (
+      {preview ? (
+        localSample ? (
+          <Button
+            mode="outlined"
+            icon="image-plus-outline"
+            disabled={count >= 5}
+            onPress={() => onChange(count + 1)}
+          >
+            Tạo ảnh mẫu (không tải lên)
+          </Button>
+        ) : null
+      ) : (
         <CameraCapture
           key={revision}
           label="Chụp ảnh minh chứng"

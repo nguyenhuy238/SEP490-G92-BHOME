@@ -332,7 +332,12 @@ function requestTimeout(path: string): number {
   if (locationAssetHandoverDocumentTimeout(path)) return 60000;
   // Complex, authenticated workflows have storage/ledger work; allow a bounded
   // response window without delaying a fast response or replaying a mutation.
-  if (/^\/api\/v1\/contracts\/[a-f0-9-]{36}\/(?:handover\/draft\/(?:ready|tenant-sign\/session|submit|resubmit)|move-out\/(?:inspection|inspection-draft|settlement|complete|receivables\/(?:proposal(?:\/(?:tenant-feedback|reconcile))?|forced-close)))$/i.test(path)) return 60000;
+  if (
+    /^\/api\/v1\/contracts\/[a-f0-9-]{36}\/(?:handover\/draft\/(?:ready|tenant-sign\/session|submit|resubmit)|move-out\/(?:inspection|inspection-draft|settlement|complete|receivables\/(?:proposal(?:\/(?:tenant-feedback|reconcile))?|forced-close)))$/i.test(
+      path,
+    )
+  )
+    return 60000;
   return contractDocumentTimeout(path);
 }
 export class MobileApi {

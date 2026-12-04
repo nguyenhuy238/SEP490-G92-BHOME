@@ -291,7 +291,13 @@ afterEach(() => cleanup());
 
 it('disables a future handover and displays its available date', () => {
   const open = vi.fn();
-  render(<TaskCard compactHandover task={{ ...task('future', loc1), notYetDue: true, availableOn: '2027-01-08' }} onPress={open} />);
+  render(
+    <TaskCard
+      compactHandover
+      task={{ ...task('future', loc1), notYetDue: true, availableOn: '2027-01-08' }}
+      onPress={open}
+    />,
+  );
   expect(screen.getByText('Chưa đến ngày làm nhiệm vụ')).toBeTruthy();
   expect(screen.getByText('Bắt đầu từ 08/01/2027')).toBeTruthy();
   expect(screen.queryByText('Mở nhiệm vụ')).toBeNull();

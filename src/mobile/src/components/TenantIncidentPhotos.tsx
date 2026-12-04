@@ -176,18 +176,34 @@ export function TenantIncidentPhotos({
         </Button>
       </View>
       {localSample && (
-        <Button mode="outlined" disabled={disabled || picking || value.length >= 5} onPress={() => {
-          if (!localSample || disabled || lock.current || current.current.length >= 5) return;
-          try {
-            const bytes = samplePhotoBytes();
-            const problem = validateIncidentPhoto(bytes);
-            if (problem) throw new Error(problem);
-            const next: TenantIncidentPhoto[] = [...current.current, {id: randomUUID(), bytes, contentType: 'image/jpeg', previewUri: samplePhotoUri(bytes)}];
-            current.current = next;
-            onChange(next);
-            setError('');
-          } catch { setError('Không tạo được ảnh mẫu.'); }
-        }}>Tạo ảnh mẫu</Button>
+        <Button
+          mode="outlined"
+          disabled={disabled || picking || value.length >= 5}
+          onPress={() => {
+            if (!localSample || disabled || lock.current || current.current.length >= 5) return;
+            try {
+              const bytes = samplePhotoBytes();
+              const problem = validateIncidentPhoto(bytes);
+              if (problem) throw new Error(problem);
+              const next: TenantIncidentPhoto[] = [
+                ...current.current,
+                {
+                  id: randomUUID(),
+                  bytes,
+                  contentType: 'image/jpeg',
+                  previewUri: samplePhotoUri(bytes),
+                },
+              ];
+              current.current = next;
+              onChange(next);
+              setError('');
+            } catch {
+              setError('Không tạo được ảnh mẫu.');
+            }
+          }}
+        >
+          Tạo ảnh mẫu
+        </Button>
       )}
       {!!error && (
         <Text accessibilityRole="alert" style={s.error}>

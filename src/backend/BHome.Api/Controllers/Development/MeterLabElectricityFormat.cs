@@ -30,8 +30,11 @@ internal static class MeterLabElectricityFormat
         if (normalized is not null)
         {
             fields["reading"] = normalized;
-            return raw with { ProposedFields = fields,
-                Warnings = normalized == reading ? raw.Warnings : [.. raw.Warnings, "decimal_places_applied"] };
+            return raw with
+            {
+                ProposedFields = fields,
+                Warnings = normalized == reading ? raw.Warnings : [.. raw.Warnings, "decimal_places_applied"]
+            };
         }
         fields.Remove("reading");
         return raw with

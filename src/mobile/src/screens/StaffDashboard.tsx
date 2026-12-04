@@ -64,10 +64,10 @@ export function StaffDashboard() {
           status: task.notYetDue
             ? 'Chưa đến ngày làm nhiệm vụ'
             : task.isOverdue
-            ? 'Quá hạn'
-            : task.status === 'InProgress'
-              ? 'Đang xử lý'
-              : 'Cần làm',
+              ? 'Quá hạn'
+              : task.status === 'InProgress'
+                ? 'Đang xử lý'
+                : 'Cần làm',
           open: () =>
             isMainMoveInWork(task)
               ? go('move-in', { contractId: task.target!.contractId!, section: 'handover' })
@@ -178,7 +178,13 @@ export function StaffDashboard() {
                 onPress={item.status === 'Chưa đến ngày làm nhiệm vụ' ? undefined : item.open}
                 accessibilityRole="button"
                 accessibilityLabel={`${item.title}, ${item.detail}`}
-                style={[styles.priorityCard, item.status === 'Chưa đến ngày làm nhiệm vụ' && { opacity: 0.65, backgroundColor: c.soft }]}
+                style={[
+                  styles.priorityCard,
+                  item.status === 'Chưa đến ngày làm nhiệm vụ' && {
+                    opacity: 0.65,
+                    backgroundColor: c.soft,
+                  },
+                ]}
               >
                 <View style={styles.priority}>
                   <View style={styles.priorityIcon}>
@@ -211,7 +217,9 @@ export function StaffDashboard() {
                       {item.status}
                     </Text>
                   </View>
-                  {item.status !== 'Chưa đến ngày làm nhiệm vụ' && <Icon source="chevron-right" size={18} color={h.ink} />}
+                  {item.status !== 'Chưa đến ngày làm nhiệm vụ' && (
+                    <Icon source="chevron-right" size={18} color={h.ink} />
+                  )}
                 </View>
               </TouchableRipple>
             ))}

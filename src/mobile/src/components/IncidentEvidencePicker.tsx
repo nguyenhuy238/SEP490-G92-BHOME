@@ -193,11 +193,25 @@ export function IncidentEvidencePicker({
         />
       )}
       {Platform.OS === 'web' && localSample && (
-        <Button mode="outlined" disabled={disabled || picking || photos.length >= 5} onPress={() => {
-          if (!localSample || disabled || picking || current.current.length >= 5) return;
-          try { const bytes = samplePhotoBytes(); try { add(bytes); } finally { bytes.fill(0); } }
-          catch { setError('Không tạo được ảnh mẫu.'); }
-        }}>Tạo ảnh mẫu</Button>
+        <Button
+          mode="outlined"
+          disabled={disabled || picking || photos.length >= 5}
+          onPress={() => {
+            if (!localSample || disabled || picking || current.current.length >= 5) return;
+            try {
+              const bytes = samplePhotoBytes();
+              try {
+                add(bytes);
+              } finally {
+                bytes.fill(0);
+              }
+            } catch {
+              setError('Không tạo được ảnh mẫu.');
+            }
+          }}
+        >
+          Tạo ảnh mẫu
+        </Button>
       )}
       <Button
         icon="image-outline"

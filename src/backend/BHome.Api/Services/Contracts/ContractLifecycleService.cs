@@ -103,8 +103,11 @@ public sealed partial class ContractService
         }
         var result = await repository.OwnerMoveOutInboxAsync(page, pageSize, locationId, state, room?.Trim(), t, roomId, stage);
         var today = Today;
-        return result with { Items = result.Items.Select(item => item with
-        { NotYetDue = item.Status == nameof(MoveOutStatus.Approved) && item.PendingReason != PersonalTerminationScheduled && item.ProposedDate > today }).ToArray() };
+        return result with
+        {
+            Items = result.Items.Select(item => item with
+            { NotYetDue = item.Status == nameof(MoveOutStatus.Approved) && item.PendingReason != PersonalTerminationScheduled && item.ProposedDate > today }).ToArray()
+        };
     }
     public Task<IReadOnlyList<ContractChoice>> MoveOutInboxRoomsAsync(Guid locationId, CancellationToken t)
     {

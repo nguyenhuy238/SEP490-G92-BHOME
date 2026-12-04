@@ -135,7 +135,12 @@ export function DocumentCameraView(props: Props) {
           )
         )}
         {props.onUseDemo && !props.preview && (
-          <Button mode="outlined" textColor="#FFFFFF" disabled={props.disabled || props.working || props.requestingPermission} onPress={props.onUseDemo}>
+          <Button
+            mode="outlined"
+            textColor="#FFFFFF"
+            disabled={props.disabled || props.working || props.requestingPermission}
+            onPress={props.onUseDemo}
+          >
             Tạo ảnh mẫu
           </Button>
         )}

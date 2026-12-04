@@ -18,7 +18,10 @@ import { useSession } from '../../../lib/SessionProvider';
 import { colors } from '../../../theme/theme';
 import { useWorkspace } from '../../workspace/WorkspaceProvider';
 import { isActiveRoomRental } from './tenantContractEligibility';
-import { TenantCurrentRentalContext, TenantRentalRefreshContext } from './TenantCurrentRentalContext';
+import {
+  TenantCurrentRentalContext,
+  TenantRentalRefreshContext,
+} from './TenantCurrentRentalContext';
 import { linkedClassifiedRefundLabel } from '../../../../../../packages/client-core/src/refunds';
 import {
   loadHistoricalMoveOutRefundRequests,

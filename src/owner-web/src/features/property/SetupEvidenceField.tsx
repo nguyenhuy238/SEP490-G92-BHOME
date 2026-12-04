@@ -35,7 +35,12 @@ export function SetupEvidenceField({
           }}
         />
       </Button>
-      <LocalSamplePhotoButton onSelect={file => {onChange(file);setError('');}} />
+      <LocalSamplePhotoButton
+        onSelect={(file) => {
+          onChange(file);
+          setError('');
+        }}
+      />
       {value && <Typography>{value.name}</Typography>}
       {error && <Alert severity="error">{error}</Alert>}
     </Stack>

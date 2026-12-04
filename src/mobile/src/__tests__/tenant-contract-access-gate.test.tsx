@@ -7,7 +7,10 @@ import {
   hasActiveRoomRental,
   TenantContractAccessGate,
 } from '../features/tenant/room/TenantContractAccessGate';
-import { useTenantCurrentRental, useTenantRentalRefresh } from '../features/tenant/room/TenantCurrentRentalContext';
+import {
+  useTenantCurrentRental,
+  useTenantRentalRefresh,
+} from '../features/tenant/room/TenantCurrentRentalContext';
 
 const state = vi.hoisted(() => ({
   role: 'Tenant',
@@ -143,7 +146,11 @@ it('never mounts Tenant tabs or direct links for an empty or terminated-only ten
 it('rechecks the server immediately on a closure notification instead of waiting a minute', async () => {
   let active = true;
   const request = api(async () => page(active ? [main] : []));
-  render(<TenantContractAccessGate><RentalRefreshProbe /></TenantContractAccessGate>);
+  render(
+    <TenantContractAccessGate>
+      <RentalRefreshProbe />
+    </TenantContractAccessGate>,
+  );
   const refresh = await screen.findByText('Kiểm tra hợp đồng hiện tại');
   active = false;
   fireEvent.click(refresh);

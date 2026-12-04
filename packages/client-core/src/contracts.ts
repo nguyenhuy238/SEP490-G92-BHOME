@@ -1458,12 +1458,15 @@ export const labels: Record<string, string> = {
   move_out_member_rejected: 'Có thành viên từ chối yêu cầu trả phòng',
   forced_move_out_requested: 'Chờ Owner duyệt trả phòng bắt buộc',
   forced_move_out_rejected: 'Yêu cầu trả phòng bắt buộc đã bị từ chối',
-  forced_move_out_invalid: 'Yêu cầu trả phòng bắt buộc cần hợp đồng đang hiệu lực, ngày nghiệp vụ hiện tại và lý do hợp lệ.',
+  forced_move_out_invalid:
+    'Yêu cầu trả phòng bắt buộc cần hợp đồng đang hiệu lực, ngày nghiệp vụ hiện tại và lý do hợp lệ.',
   forced_move_out_inspection: 'Chờ kiểm tra trả phòng bắt buộc',
   forced_move_out_inspected: 'Đã lưu kết quả kiểm tra trả phòng bắt buộc',
   forced_move_out_completed: 'Đã hoàn tất trả phòng bắt buộc',
-  forced_move_out_room_scope_requires_review: 'Phòng có hợp đồng khác đang hiệu lực hoặc đang ràng buộc phòng (chờ ký, chờ kích hoạt, giữ chỗ đã duyệt). Cần xử lý phạm vi hợp đồng trước khi tiếp tục trả phòng bắt buộc.',
-  forced_move_out_settlement_required: 'Cần hoàn tất quyết toán trả phòng bắt buộc trước khi kết thúc hợp đồng.',
+  forced_move_out_room_scope_requires_review:
+    'Phòng có hợp đồng khác đang hiệu lực hoặc đang ràng buộc phòng (chờ ký, chờ kích hoạt, giữ chỗ đã duyệt). Cần xử lý phạm vi hợp đồng trước khi tiếp tục trả phòng bắt buộc.',
+  forced_move_out_settlement_required:
+    'Cần hoàn tất quyết toán trả phòng bắt buộc trước khi kết thúc hợp đồng.',
   move_out_member_account_required: 'Mỗi thành viên cần có tài khoản khách thuê riêng để xác nhận.',
   move_out_residence_not_started:
     'Ngày nghiệp vụ hiện tại chưa tới ngày bắt đầu cư trú. Hãy kiểm tra ngày trên Demo Clock hoặc liên hệ chủ trọ.',

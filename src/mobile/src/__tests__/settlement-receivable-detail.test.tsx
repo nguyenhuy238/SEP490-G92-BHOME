@@ -37,7 +37,18 @@ vi.mock('../components/WorkspaceKit', () => ({
   ui: {},
 }));
 vi.mock('../features/tenant/billing/TenantSettlementTransfer', () => ({
-  TenantSettlementTransfer: ({ balanceVerified, changed }: { balanceVerified: boolean; changed: () => void }) => balanceVerified ? <div data-testid="payment-qr" onClick={changed}>QR</div> : null,
+  TenantSettlementTransfer: ({
+    balanceVerified,
+    changed,
+  }: {
+    balanceVerified: boolean;
+    changed: () => void;
+  }) =>
+    balanceVerified ? (
+      <div data-testid="payment-qr" onClick={changed}>
+        QR
+      </div>
+    ) : null,
 }));
 vi.mock('../features/workspace/useWorkspaceQuery', () => ({
   useWorkspaceQuery: (_path: string, options: unknown) => {

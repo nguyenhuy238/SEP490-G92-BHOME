@@ -196,18 +196,27 @@ export function ResidenceEvidence({
             </Button>
           </View>
           {localSample && (
-            <Button mode="outlined" disabled={disabled || picking} onPress={() => {
-              if (!localSample || lock.current || disabled || (task.ownerConfirmed && !approved)) return;
-              try {
-                const bytes = samplePhotoBytes();
-                const photo = { bytes, uri: samplePhotoUri(bytes), dispose: () => {} };
-                selected.current?.bytes.fill(0);
-                selected.current?.dispose();
-                selected.current = photo;
-                setPicked(photo);
-                setError('');
-              } catch { setError('Không tạo được ảnh mẫu.'); }
-            }}>Tạo ảnh mẫu</Button>
+            <Button
+              mode="outlined"
+              disabled={disabled || picking}
+              onPress={() => {
+                if (!localSample || lock.current || disabled || (task.ownerConfirmed && !approved))
+                  return;
+                try {
+                  const bytes = samplePhotoBytes();
+                  const photo = { bytes, uri: samplePhotoUri(bytes), dispose: () => {} };
+                  selected.current?.bytes.fill(0);
+                  selected.current?.dispose();
+                  selected.current = photo;
+                  setPicked(photo);
+                  setError('');
+                } catch {
+                  setError('Không tạo được ảnh mẫu.');
+                }
+              }}
+            >
+              Tạo ảnh mẫu
+            </Button>
           )}
           {!!picked && (
             <>

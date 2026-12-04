@@ -397,7 +397,10 @@ export function RoomInventoryReviewPanel({
           }}
         />
       </Button>
-      <LocalSamplePhotoButton disabled={!allowUpload || uploading || evidence.length >= 5 || busy} onSelect={file => void upload(roomId,itemId,[file])} />
+      <LocalSamplePhotoButton
+        disabled={!allowUpload || uploading || evidence.length >= 5 || busy}
+        onSelect={(file) => void upload(roomId, itemId, [file])}
+      />
       {evidence.length > 0 && (
         <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', gap: 0.5 }}>
           {evidence.map((item, index) => (

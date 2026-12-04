@@ -31,8 +31,11 @@ public sealed class MeterTrainingTests : IDisposable
     {
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["MobileDevelopment:Enabled"] = "true", ["Ocr:Enabled"] = "true", ["Ocr:EnableAnonymousMeterLab"] = "true",
-            ["Ocr:LabTraining:Enabled"] = enabled.ToString(), ["Ocr:LabTraining:Root"] = Root,
+            ["MobileDevelopment:Enabled"] = "true",
+            ["Ocr:Enabled"] = "true",
+            ["Ocr:EnableAnonymousMeterLab"] = "true",
+            ["Ocr:LabTraining:Enabled"] = enabled.ToString(),
+            ["Ocr:LabTraining:Root"] = Root,
             ["Ocr:LabTraining:PythonExecutable"] = actualPython ? Environment.GetEnvironmentVariable("BHOME_OCR_TRAINING_TEST_PYTHON") : null,
             ["Ocr:LabTraining:ScriptPath"] = actualPython || ppocr ? Environment.GetEnvironmentVariable("BHOME_OCR_TRAINING_TEST_SCRIPT") : null,
             ["Ocr:LabTraining:PpOcrPythonExecutable"] = ppocr ? Environment.GetEnvironmentVariable("BHOME_OCR_PPOCR_TEST_PYTHON") : null,
@@ -209,8 +212,11 @@ public sealed class MeterTrainingTests : IDisposable
     {
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["MobileDevelopment:Enabled"] = "true", ["Ocr:Enabled"] = "true", ["Ocr:EnableAnonymousMeterLab"] = "true",
-            ["Ocr:LabTraining:Enabled"] = "true", ["Ocr:LabTraining:Root"] = Root
+            ["MobileDevelopment:Enabled"] = "true",
+            ["Ocr:Enabled"] = "true",
+            ["Ocr:EnableAnonymousMeterLab"] = "true",
+            ["Ocr:LabTraining:Enabled"] = "true",
+            ["Ocr:LabTraining:Root"] = Root
         }).Build();
         var context = new DefaultHttpContext();
         context.Connection.RemoteIpAddress = IPAddress.Loopback;
@@ -239,8 +245,11 @@ public sealed class MeterTrainingTests : IDisposable
         var runId = Environment.GetEnvironmentVariable("BHOME_OCR_IMPORTED_LAB_TEST_RUN")!;
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["MobileDevelopment:Enabled"] = "true", ["Ocr:Enabled"] = "true", ["Ocr:EnableAnonymousMeterLab"] = "true",
-            ["Ocr:LabTraining:Enabled"] = "true", ["Ocr:LabTraining:Root"] = importedRoot,
+            ["MobileDevelopment:Enabled"] = "true",
+            ["Ocr:Enabled"] = "true",
+            ["Ocr:EnableAnonymousMeterLab"] = "true",
+            ["Ocr:LabTraining:Enabled"] = "true",
+            ["Ocr:LabTraining:Root"] = importedRoot,
             ["Ocr:LabTraining:UseLatestPpCandidate"] = "true"
         }).Build();
         var environment = new TestEnvironment();
@@ -469,7 +478,10 @@ public sealed class MeterTrainingTests : IDisposable
         Directory.CreateDirectory(directory);
         await File.WriteAllTextAsync(Path.Combine(directory, "status.json"), JsonSerializer.Serialize(new
         {
-            id, state = "completed", message = "synthetic", report = new { profile = "digital-water", runId = id, parityPassed = true, modelSha256 = new string('0', 64) }
+            id,
+            state = "completed",
+            message = "synthetic",
+            report = new { profile = "digital-water", runId = id, parityPassed = true, modelSha256 = new string('0', 64) }
         }));
         await File.WriteAllBytesAsync(Path.Combine(directory, "recognition.onnx"), new byte[] { 1, 2, 3 });
         Assert.IsType<NotFoundResult>(await controller.Predict(id, "mechanical-water", default));

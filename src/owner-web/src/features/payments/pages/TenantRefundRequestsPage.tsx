@@ -706,7 +706,13 @@ function TenantRefundRequestDetails({
                         updateFields();
                       }}
                     />
-                    <LocalSamplePhotoButton disabled={busy} onSelect={file => {setFile(file);updateFields();}} />
+                    <LocalSamplePhotoButton
+                      disabled={busy}
+                      onSelect={(file) => {
+                        setFile(file);
+                        updateFields();
+                      }}
+                    />
                     {file && <Typography variant="caption">Đã chọn: {file.name}</Typography>}
                   </Stack>
                 </>

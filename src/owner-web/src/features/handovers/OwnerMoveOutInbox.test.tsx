@@ -58,7 +58,22 @@ beforeEach(() => {
 });
 
 it('shows a neutral waiting-date status for an approved future task', async () => {
-  mocks.transport.mockResolvedValue({ items: [{ contractId: 'future', roomNumber: 'P.101', locationId: 'location-1', locationName: 'Cơ sở Trường Vũ', proposedDate: '2027-01-08', status: 'Approved', notYetDue: true }], page: 1, pageSize: 10, totalCount: 1 });
+  mocks.transport.mockResolvedValue({
+    items: [
+      {
+        contractId: 'future',
+        roomNumber: 'P.101',
+        locationId: 'location-1',
+        locationName: 'Cơ sở Trường Vũ',
+        proposedDate: '2027-01-08',
+        status: 'Approved',
+        notYetDue: true,
+      },
+    ],
+    page: 1,
+    pageSize: 10,
+    totalCount: 1,
+  });
   mount();
   const labels = await screen.findAllByText('Chưa đến ngày làm nhiệm vụ');
   expect(labels[0].closest('[data-status-tone]')).toHaveAttribute('data-status-tone', 'neutral');

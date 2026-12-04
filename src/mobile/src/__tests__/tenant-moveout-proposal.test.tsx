@@ -125,8 +125,18 @@ vi.mock('../features/contracts/ContractEvidence', () => ({
   ),
 }));
 vi.mock('../features/contracts/moveOut/TenantMoveOutExcessPayment', () => ({
-  TenantMoveOutExcessPayment: ({ chargeId, payableAmount, name }: { chargeId: string; payableAmount: string; name?: string }) => (
-    <div data-testid="excess-payment" data-charge-id={chargeId} data-payable={payableAmount}>{name ?? 'Thanh toán quyết toán trả phòng'}</div>
+  TenantMoveOutExcessPayment: ({
+    chargeId,
+    payableAmount,
+    name,
+  }: {
+    chargeId: string;
+    payableAmount: string;
+    name?: string;
+  }) => (
+    <div data-testid="excess-payment" data-charge-id={chargeId} data-payable={payableAmount}>
+      {name ?? 'Thanh toán quyết toán trả phòng'}
+    </div>
   ),
 }));
 
@@ -166,8 +176,17 @@ it('shows verified paid status without claiming that the contract has already cl
   const changed = vi.fn();
   const paymentChanged = vi.fn();
   const view = { ...proposal('Accepted'), payablePaid: true };
-  const api = contractClient(<T,>(path: string) => Promise.resolve((path === proposalPath ? view : { status: 'Inspected' }) as T));
-  render(<TenantMoveOutProposalPanel api={api} contractId={contractId} onChanged={changed} onPaymentStatusChanged={paymentChanged} />);
+  const api = contractClient(<T,>(path: string) =>
+    Promise.resolve((path === proposalPath ? view : { status: 'Inspected' }) as T),
+  );
+  render(
+    <TenantMoveOutProposalPanel
+      api={api}
+      contractId={contractId}
+      onChanged={changed}
+      onPaymentStatusChanged={paymentChanged}
+    />,
+  );
   expect(await screen.findByText('Đã thanh toán')).toBeTruthy();
   expect(screen.getByText('Còn phải thanh toán theo quyết toán')).toBeTruthy();
   expect(screen.queryByTestId('excess-payment')).toBeNull();
@@ -182,8 +201,17 @@ it('does not fetch move-out status again if the parent already received Complete
     if (path === proposalPath) return proposal('Accepted') as T;
     throw new Error(`Unexpected API: ${path}`);
   });
-  const api = contractClient(<T,>(path: string, init?: RequestInit) => request(path, init) as Promise<T>);
-  render(<TenantMoveOutProposalPanel api={api} contractId={contractId} onChanged={changed} moveOutStatus="Completed" />);
+  const api = contractClient(
+    <T,>(path: string, init?: RequestInit) => request(path, init) as Promise<T>,
+  );
+  render(
+    <TenantMoveOutProposalPanel
+      api={api}
+      contractId={contractId}
+      onChanged={changed}
+      moveOutStatus="Completed"
+    />,
+  );
   expect(await screen.findByText('Phí trả phòng đã chốt')).toBeTruthy();
   expect(request.mock.calls.map(([path]) => path)).toEqual([proposalPath]);
   expect(changed).not.toHaveBeenCalled();
@@ -545,8 +573,21 @@ it('shows zero available deposit only for a full server-quoted forfeiture and ke
       signedBalance: '-255500',
       items: [],
       automaticCharges: [
-        { kind: 'EarlyTerminationDeposit', code: 'EarlyTerminationDeposit', name: 'Giữ cọc trước hạn', amount: '2800000' },
-        { kind: 'FinalUtility', code: 'Electricity', name: 'Tiền điện', amount: '255500', previousReading: '1000.0000', confirmedReading: '1013.0000', quantity: '13.0000' },
+        {
+          kind: 'EarlyTerminationDeposit',
+          code: 'EarlyTerminationDeposit',
+          name: 'Giữ cọc trước hạn',
+          amount: '2800000',
+        },
+        {
+          kind: 'FinalUtility',
+          code: 'Electricity',
+          name: 'Tiền điện',
+          amount: '255500',
+          previousReading: '1000.0000',
+          confirmedReading: '1013.0000',
+          quantity: '13.0000',
+        },
       ],
     },
   };
@@ -567,14 +608,21 @@ it('renders one aggregate payment link from the persisted consent response witho
   const id = 'aggregate-charge-id';
   const feedback = accepted.latestProposal.tenantFeedback!;
   feedback.settlement!.payableReceivableId = id;
-  feedback.settlement!.payableReceivables = [{ id, amount: '900000', name: 'Quyết toán trả phòng' }];
-  const request = vi.fn<ContractRequest>(async <T,>(path: string, init?: RequestInit): Promise<T> => {
-    if (path === proposalPath) return proposal() as T;
-    if (path === `${proposalPath}/tenant-feedback` && init?.method === 'POST') return feedback as T;
-    if (path.endsWith('/move-out')) return { status: 'PendingSettlement' } as T;
-    throw new Error(`Unexpected request ${path}`);
-  });
-  const api = contractClient(<T,>(path: string, init?: RequestInit) => request(path, init) as Promise<T>);
+  feedback.settlement!.payableReceivables = [
+    { id, amount: '900000', name: 'Quyết toán trả phòng' },
+  ];
+  const request = vi.fn<ContractRequest>(
+    async <T,>(path: string, init?: RequestInit): Promise<T> => {
+      if (path === proposalPath) return proposal() as T;
+      if (path === `${proposalPath}/tenant-feedback` && init?.method === 'POST')
+        return feedback as T;
+      if (path.endsWith('/move-out')) return { status: 'PendingSettlement' } as T;
+      throw new Error(`Unexpected request ${path}`);
+    },
+  );
+  const api = contractClient(
+    <T,>(path: string, init?: RequestInit) => request(path, init) as Promise<T>,
+  );
   render(<TenantMoveOutProposalPanel api={api} contractId={contractId} onChanged={vi.fn()} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Đồng ý với đề xuất' }));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Tôi đã xem các khoản thu và đồng ý' }));
@@ -594,10 +642,15 @@ it('keeps legacy multiple payment links separate and clearly identifies separate
     { id: 'old-electricity', amount: '500000', name: 'Tiền điện' },
     { id: 'old-water', amount: '400000', name: 'Tiền nước' },
   ];
-  const api = contractClient(<T,>(path: string) => Promise.resolve((path === proposalPath ? accepted : { status: 'PendingSettlement' }) as T));
+  const api = contractClient(<T,>(path: string) =>
+    Promise.resolve((path === proposalPath ? accepted : { status: 'PendingSettlement' }) as T),
+  );
   render(<TenantMoveOutProposalPanel api={api} contractId={contractId} onChanged={vi.fn()} />);
   const cards = await screen.findAllByTestId('excess-payment');
-  expect(cards.map((card) => card.getAttribute('data-charge-id'))).toEqual(['old-electricity', 'old-water']);
+  expect(cards.map((card) => card.getAttribute('data-charge-id'))).toEqual([
+    'old-electricity',
+    'old-water',
+  ]);
   expect(cards.map((card) => card.getAttribute('data-payable'))).toEqual(['500000', '400000']);
   expect(screen.getByText(/Mỗi khoản có thông tin chuyển khoản riêng/)).toBeTruthy();
 });
@@ -612,23 +665,37 @@ it('does not replace persisted feedback with a pending quote read that started b
       if (path === proposalPath) {
         reads++;
         if (reads === 1) return Promise.resolve(proposal() as T);
-        return new Promise<T>((resolve) => { resolveRead = (value) => resolve(value as T); });
+        return new Promise<T>((resolve) => {
+          resolveRead = (value) => resolve(value as T);
+        });
       }
       if (path === `${proposalPath}/tenant-feedback` && init?.method === 'POST') {
-        return new Promise<T>((resolve) => { resolvePost = (value) => resolve(value as T); });
+        return new Promise<T>((resolve) => {
+          resolvePost = (value) => resolve(value as T);
+        });
       }
       return Promise.resolve({ status: 'PendingSettlement' } as T);
     });
-    const api = contractClient(<T,>(path: string, init?: RequestInit) => request(path, init) as Promise<T>);
-    await act(async () => { render(<TenantMoveOutProposalPanel api={api} contractId={contractId} onChanged={vi.fn()} />); });
+    const api = contractClient(
+      <T,>(path: string, init?: RequestInit) => request(path, init) as Promise<T>,
+    );
+    await act(async () => {
+      render(<TenantMoveOutProposalPanel api={api} contractId={contractId} onChanged={vi.fn()} />);
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Đồng ý với đề xuất' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Tôi đã xem các khoản thu và đồng ý' }));
     fireEvent.click(screen.getByRole('button', { name: 'Gửi xác nhận đồng ý' }));
-    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
     expect(reads).toBe(2);
-    await act(async () => { resolvePost(proposal('Accepted').latestProposal.tenantFeedback); });
+    await act(async () => {
+      resolvePost(proposal('Accepted').latestProposal.tenantFeedback);
+    });
     expect(screen.getByTestId('excess-payment')).toBeTruthy();
-    await act(async () => { resolveRead(proposal()); });
+    await act(async () => {
+      resolveRead(proposal());
+    });
     expect(screen.getByTestId('excess-payment')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Đồng ý với đề xuất' })).toBeNull();
   } finally {
@@ -647,16 +714,20 @@ it('preserves the verified available deposit when no retention is quoted', async
 
 it('rechecks the server after a timeout without replaying a committed feedback mutation', async () => {
   let view = proposal();
-  const request = vi.fn<ContractRequest>(async <T,>(path: string, init?: RequestInit): Promise<T> => {
-    if (path === proposalPath) return view as T;
-    if (path === `${proposalPath}/tenant-feedback` && init?.method === 'POST') {
-      view = proposal('Accepted');
-      throw { status: 0, code: 'request_timeout' };
-    }
-    if (path.endsWith('/move-out')) return { status: 'PendingSettlement' } as T;
-    throw new Error(`Unexpected request ${path}`);
-  });
-  const api = contractClient(<T,>(path: string, init?: RequestInit) => request(path, init) as Promise<T>);
+  const request = vi.fn<ContractRequest>(
+    async <T,>(path: string, init?: RequestInit): Promise<T> => {
+      if (path === proposalPath) return view as T;
+      if (path === `${proposalPath}/tenant-feedback` && init?.method === 'POST') {
+        view = proposal('Accepted');
+        throw { status: 0, code: 'request_timeout' };
+      }
+      if (path.endsWith('/move-out')) return { status: 'PendingSettlement' } as T;
+      throw new Error(`Unexpected request ${path}`);
+    },
+  );
+  const api = contractClient(
+    <T,>(path: string, init?: RequestInit) => request(path, init) as Promise<T>,
+  );
   render(<TenantMoveOutProposalPanel api={api} contractId={contractId} onChanged={vi.fn()} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Đồng ý với đề xuất' }));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Tôi đã xem các khoản thu và đồng ý' }));

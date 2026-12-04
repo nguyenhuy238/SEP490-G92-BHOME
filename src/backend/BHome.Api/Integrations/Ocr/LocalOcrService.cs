@@ -65,8 +65,11 @@ public sealed class LocalOcrService : IOcrService, IAutomaticOcrService, IExperi
                 var lines = observed.Where(line => !string.IsNullOrWhiteSpace(line.Text)).Take(32)
                     .Select(line => new MeterLabLine(new string(line.Text.Where(c => !char.IsControl(c)).Take(160).ToArray()),
                         float.IsFinite(line.Confidence) ? Math.Clamp(line.Confidence, 0, 1) : 0)).ToArray();
-                proposal = proposal with { LabDiagnostic = new(lines, proposal.Warnings,
-                    proposal.ProposedFields.ContainsKey("reading") ? "reading_extracted" : lines.Length == 0 ? "no_text" : "reading_not_extracted") };
+                proposal = proposal with
+                {
+                    LabDiagnostic = new(lines, proposal.Warnings,
+                    proposal.ProposedFields.ContainsKey("reading") ? "reading_extracted" : lines.Length == 0 ? "no_text" : "reading_not_extracted")
+                };
             }
             if (identity)
                 logger.LogInformation("Identity OCR {Side}: {ElapsedMs} ms, {FieldCount} proposed fields, fallback {Fallback}",

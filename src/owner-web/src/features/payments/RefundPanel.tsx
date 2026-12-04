@@ -674,7 +674,13 @@ function RefundItem({
                     changed();
                   }}
                 />
-                <LocalSamplePhotoButton disabled={busy} onSelect={file => {setFile(file);changed();}} />
+                <LocalSamplePhotoButton
+                  disabled={busy}
+                  onSelect={(file) => {
+                    setFile(file);
+                    changed();
+                  }}
+                />
               </>
             )}
             <FormControlLabel

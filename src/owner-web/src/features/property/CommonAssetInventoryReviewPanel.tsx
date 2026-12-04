@@ -442,7 +442,12 @@ export function CommonAssetInventoryReviewPanel({ locationId }: { locationId: st
                                 }}
                               />
                             </Button>
-                            <LocalSamplePhotoButton disabled={busy || item.uploading || !item.checked || item.evidence.length >= 5} onSelect={file => void upload(item.id,[file])} />
+                            <LocalSamplePhotoButton
+                              disabled={
+                                busy || item.uploading || !item.checked || item.evidence.length >= 5
+                              }
+                              onSelect={(file) => void upload(item.id, [file])}
+                            />
                             <Typography variant="caption" color="text.secondary">
                               Ảnh tùy chọn, tối đa 5 ảnh
                             </Typography>

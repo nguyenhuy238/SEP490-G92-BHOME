@@ -184,7 +184,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         retryRestore: () => manager.reconnect(),
       }}
     >
-      <LocalSamplePhotoContext.Provider value={view.baseUrl}>{children}</LocalSamplePhotoContext.Provider>
+      <LocalSamplePhotoContext.Provider value={view.baseUrl}>
+        {children}
+      </LocalSamplePhotoContext.Provider>
     </SessionContext.Provider>
   );
 }

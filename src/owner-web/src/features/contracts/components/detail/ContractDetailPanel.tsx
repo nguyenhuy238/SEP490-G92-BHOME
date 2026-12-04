@@ -373,9 +373,7 @@ export function ContractDetailPanel({
                       showAction({
                         operation: 'owner-move-out',
                         label: 'Trả phòng',
-                        fields: [
-                          { name: 'reason', label: 'Lý do', type: 'multiline', max: 2000 },
-                        ],
+                        fields: [{ name: 'reason', label: 'Lý do', type: 'multiline', max: 2000 }],
                         warning:
                           'Chỉ sử dụng khi xác minh tất cả khách thuê đã bỏ phòng. Gửi yêu cầu trả phòng bắt buộc; cần Owner phê duyệt trước khi tạo nhiệm vụ kiểm tra.',
                       })
@@ -695,8 +693,9 @@ export function ContractDetailPanel({
             {!m && c.kind !== 'Holding' && c.status === 'Active' && (
               <ChartCard title="Kết thúc hợp đồng">
                 <Typography color="text.secondary">
-                  Chưa có hồ sơ trả phòng. Nếu đã xác minh tất cả khách thuê bỏ phòng, chọn “Trả phòng”
-                  để gửi yêu cầu trả phòng bắt buộc. Owner cần phê duyệt trước khi tạo nhiệm vụ kiểm tra.
+                  Chưa có hồ sơ trả phòng. Nếu đã xác minh tất cả khách thuê bỏ phòng, chọn “Trả
+                  phòng” để gửi yêu cầu trả phòng bắt buộc. Owner cần phê duyệt trước khi tạo nhiệm
+                  vụ kiểm tra.
                 </Typography>
               </ChartCard>
             )}

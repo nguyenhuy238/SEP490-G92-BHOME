@@ -21,14 +21,14 @@ vi.mock('../features/tenant/billing/useSettlementPayment', () => ({
     paid: false,
     retry: state.reload,
     data: {
-          availability: state.availability,
-          outstandingAmount: '150000',
-          bankIdentifier: 'SYN',
-          accountNumber: '0000000000',
-          accountHolder: 'SYNTHETIC',
-          transferReference: 'SERVER-REFERENCE',
-          isDevelopmentDemo: false,
-        },
+      availability: state.availability,
+      outstandingAmount: '150000',
+      bankIdentifier: 'SYN',
+      accountNumber: '0000000000',
+      accountHolder: 'SYNTHETIC',
+      transferReference: 'SERVER-REFERENCE',
+      isDevelopmentDemo: false,
+    },
   }),
 }));
 import { TenantSettlementTransfer } from '../features/tenant/billing/TenantSettlementTransfer';

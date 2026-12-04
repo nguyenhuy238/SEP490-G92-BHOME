@@ -28,7 +28,9 @@ public sealed record SettlementReceivable(Guid Id, Guid ContractId, Guid RoomId,
     public IEnumerable<SettlementReceivable> ChargeLines() => Lines ?? [this];
     public SettlementReceivable TenantView() => this with
     {
-        RecipientUserIds = [], OperationKey = Guid.Empty, Fingerprint = "",
+        RecipientUserIds = [],
+        OperationKey = Guid.Empty,
+        Fingerprint = "",
         Lines = Lines?.Select(line => line.TenantView()).ToArray()
     };
 }

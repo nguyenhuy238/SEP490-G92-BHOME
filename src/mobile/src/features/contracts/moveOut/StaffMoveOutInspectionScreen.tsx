@@ -59,12 +59,28 @@ import { draftToLocal, type InspectionDraft, type DraftPatch } from './moveOutIn
 import { useWorkspaceInlineHeader } from '../../../components/WorkspaceHeaderContext';
 import { queryPolicies } from '../../../lib/queryPolicies';
 
-function MoveOutHeading({ roomNumber, onBack, disabled = false }: { roomNumber?: string; onBack: () => void; disabled?: boolean }) {
+function MoveOutHeading({
+  roomNumber,
+  onBack,
+  disabled = false,
+}: {
+  roomNumber?: string;
+  onBack: () => void;
+  disabled?: boolean;
+}) {
   useWorkspaceInlineHeader(true);
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-      <IconButton icon="arrow-left" accessibilityLabel="Quay lại" disabled={disabled} onPress={onBack} style={{ margin: 0 }} />
-      <Text variant="titleMedium" style={[wizardStyles.compactTitle, { flex: 1 }]}>Kiểm tra trả phòng{roomNumber ? ` · phòng ${roomNumber}` : ''}</Text>
+      <IconButton
+        icon="arrow-left"
+        accessibilityLabel="Quay lại"
+        disabled={disabled}
+        onPress={onBack}
+        style={{ margin: 0 }}
+      />
+      <Text variant="titleMedium" style={[wizardStyles.compactTitle, { flex: 1 }]}>
+        Kiểm tra trả phòng{roomNumber ? ` · phòng ${roomNumber}` : ''}
+      </Text>
     </View>
   );
 }
@@ -267,7 +283,14 @@ export function StaffMoveOutInspectionScreen() {
   const startLock = useRef(false);
   const [startKeys] = useState(() => mutationKeys(randomUUID));
   const beginWork = async () => {
-    if (startLock.current || !validTask || workOrder?.status !== 'Assigned' || workOrder.notYetDue || !taskClient) return;
+    if (
+      startLock.current ||
+      !validTask ||
+      workOrder?.status !== 'Assigned' ||
+      workOrder.notYetDue ||
+      !taskClient
+    )
+      return;
     const body = { version: workOrder.version, note: '', evidenceIds: [] as string[] };
     const scope = 'staff-move-out-start';
     startLock.current = true;
@@ -444,18 +467,32 @@ export function StaffMoveOutInspectionScreen() {
         </Action>
       </Box>
     );
-  if (workOrder.notYetDue) return (
-    <Box>
-      <MoveOutHeading roomNumber={assigned.roomNumber} onBack={() => go('staff-handovers', { tab: 'MoveOut' })} />
-      <Pill tone="neutral">Chưa đến ngày làm nhiệm vụ</Pill>
-      <Text style={ui.muted}>{workOrder.availableOn ? `Có thể bắt đầu từ ${workOrder.availableOn.split('-').reverse().join('/')}.` : 'Vui lòng quay lại khi đến ngày làm nhiệm vụ.'}</Text>
-      <Action secondary onPress={() => go('staff-handovers', { tab: 'MoveOut' })}>Về danh sách trả phòng</Action>
-    </Box>
-  );
+  if (workOrder.notYetDue)
+    return (
+      <Box>
+        <MoveOutHeading
+          roomNumber={assigned.roomNumber}
+          onBack={() => go('staff-handovers', { tab: 'MoveOut' })}
+        />
+        <Pill tone="neutral">Chưa đến ngày làm nhiệm vụ</Pill>
+        <Text style={ui.muted}>
+          {workOrder.availableOn
+            ? `Có thể bắt đầu từ ${workOrder.availableOn.split('-').reverse().join('/')}.`
+            : 'Vui lòng quay lại khi đến ngày làm nhiệm vụ.'}
+        </Text>
+        <Action secondary onPress={() => go('staff-handovers', { tab: 'MoveOut' })}>
+          Về danh sách trả phòng
+        </Action>
+      </Box>
+    );
   if (workOrder.status !== 'InProgress')
     return (
       <Box>
-        <MoveOutHeading roomNumber={assigned.roomNumber} disabled={startBusy} onBack={() => go('staff-handovers', { tab: 'MoveOut' })} />
+        <MoveOutHeading
+          roomNumber={assigned.roomNumber}
+          disabled={startBusy}
+          onBack={() => go('staff-handovers', { tab: 'MoveOut' })}
+        />
         <Pill
           tone={
             workOrder.status === 'Assigned'
@@ -1370,7 +1407,10 @@ function InspectionForm({
   if (!canLoadDraft)
     return (
       <Box>
-        <MoveOutHeading roomNumber={contract.roomNumber} onBack={() => go('staff-handovers', { tab: 'MoveOut' })} />
+        <MoveOutHeading
+          roomNumber={contract.roomNumber}
+          onBack={() => go('staff-handovers', { tab: 'MoveOut' })}
+        />
         <Text accessibilityRole="status">
           Nhiệm vụ đã bắt đầu. Bạn có thể kiểm tra từ ngày trả phòng đã duyệt:{' '}
           {displayContractDate(moveOut.proposedDate)}.
@@ -1399,7 +1439,11 @@ function InspectionForm({
   return (
     <Box style={compactPhone ? wizardStyles.phoneRoot : undefined}>
       <View style={wizardStyles.section}>
-        <MoveOutHeading roomNumber={contract.roomNumber} disabled={busy || meterBusy} onBack={() => go('staff-handovers', { tab: 'MoveOut' })} />
+        <MoveOutHeading
+          roomNumber={contract.roomNumber}
+          disabled={busy || meterBusy}
+          onBack={() => go('staff-handovers', { tab: 'MoveOut' })}
+        />
         <View style={wizardStyles.compactSummary}>
           <Pill tone={isSubmitted ? 'green' : 'amber'}>
             {moveOut.status === 'Inspected'

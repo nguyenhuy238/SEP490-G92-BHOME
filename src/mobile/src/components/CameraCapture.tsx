@@ -311,7 +311,9 @@ export function CameraCapture({
         if (!picture) throw new Error('Camera returned no image.');
         try {
           saved = await prepareCapture(
-            { sourceUri: picture.uri, width: picture.width, height: picture.height }, current, purpose,
+            { sourceUri: picture.uri, width: picture.width, height: picture.height },
+            current,
+            purpose,
           );
         } finally {
           remove(picture.uri);
@@ -539,7 +541,8 @@ export function CameraCapture({
     setOpen(true);
   };
   const selectDemoPhoto = async () => {
-    if (!localSample || disabled || retryOnly || workingLock.current || permissionLock.current) return;
+    if (!localSample || disabled || retryOnly || workingLock.current || permissionLock.current)
+      return;
     workingLock.current = true;
     setWorking(true);
     let bytes: Uint8Array<ArrayBuffer> | undefined;
@@ -547,7 +550,12 @@ export function CameraCapture({
       bytes = samplePhotoBytes();
       const uri = samplePhotoUri(bytes);
       resetCapture();
-      if (reviewBeforeSubmit || presentation === 'meter' || presentation === 'document' || presentation === 'evidence') {
+      if (
+        reviewBeforeSubmit ||
+        presentation === 'meter' ||
+        presentation === 'document' ||
+        presentation === 'evidence'
+      ) {
         pending.current = uri;
         pendingSample.current = true;
         if (meterGuideOnly)
@@ -567,11 +575,18 @@ export function CameraCapture({
       if (alive.current) setWorking(false);
     }
   };
-  const sampleButton = localSample && (!preview || (presentation === 'inline' && !reviewBeforeSubmit)) && !retryOnly ? (
-    <Button mode="outlined" disabled={disabled || working || requestingPermission} onPress={() => void selectDemoPhoto()}>
-      Tạo ảnh mẫu
-    </Button>
-  ) : null;
+  const sampleButton =
+    localSample &&
+    (!preview || (presentation === 'inline' && !reviewBeforeSubmit)) &&
+    !retryOnly ? (
+      <Button
+        mode="outlined"
+        disabled={disabled || working || requestingPermission}
+        onPress={() => void selectDemoPhoto()}
+      >
+        Tạo ảnh mẫu
+      </Button>
+    ) : null;
   const chooseGallery = async () => {
     if (!allowGallery || disabled || workingLock.current || permissionLock.current) return;
     workingLock.current = true;
@@ -647,7 +662,9 @@ export function CameraCapture({
           onUse={() => void submitPending()}
           onOpen={() => void openCamera()}
           onRetake={retake}
-          onUseDemo={localSample && !preview && !retryOnly ? () => void selectDemoPhoto() : undefined}
+          onUseDemo={
+            localSample && !preview && !retryOnly ? () => void selectDemoPhoto() : undefined
+          }
         />
       </>
     );

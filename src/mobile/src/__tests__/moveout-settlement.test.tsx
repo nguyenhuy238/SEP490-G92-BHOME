@@ -217,7 +217,9 @@ it('Tenant does not show the separate deposit card or financial actions', async 
   const { request, panel } = setup();
   render(panel('Tenant'));
   await waitFor(() => expect(screen.queryByText(/Đang tải kết quả trả phòng/)).toBeNull());
-  expect(request.mock.calls.map(([path]) => path)).toEqual([`/api/v1/contracts/${id}/move-out/inspections`]);
+  expect(request.mock.calls.map(([path]) => path)).toEqual([
+    `/api/v1/contracts/${id}/move-out/inspections`,
+  ]);
   expect(
     screen.queryByRole('button', { name: 'Xem tình trạng tiền cọc và quyết toán' }),
   ).toBeNull();
@@ -230,11 +232,23 @@ it('Tenant does not show the separate deposit card or financial actions', async 
 });
 it('starts the fee panel for a server-inspected move-out while the inspection result is still loading', () => {
   const request = vi.fn<ContractRequest>(<T,>() => new Promise<T>(() => {}));
-  const api = contractClient(<T,>(path: string, init?: RequestInit) => request(path, init) as Promise<T>);
-  render(<ContractLifecyclePanel api={api} id={id} role="Tenant" moveOut={{ status: 'Inspected' } as MoveOut} onChanged={vi.fn()} />);
+  const api = contractClient(
+    <T,>(path: string, init?: RequestInit) => request(path, init) as Promise<T>,
+  );
+  render(
+    <ContractLifecyclePanel
+      api={api}
+      id={id}
+      role="Tenant"
+      moveOut={{ status: 'Inspected' } as MoveOut}
+      onChanged={vi.fn()}
+    />,
+  );
   expect(screen.getByText(/Đang tải kết quả trả phòng/)).toBeTruthy();
   expect(screen.getByText(/Owner chưa gửi đề xuất quyết toán/)).toBeTruthy();
-  expect(request.mock.calls.map(([path]) => path)).toEqual([`/api/v1/contracts/${id}/move-out/inspections`]);
+  expect(request.mock.calls.map(([path]) => path)).toEqual([
+    `/api/v1/contracts/${id}/move-out/inspections`,
+  ]);
 });
 it('Owner can monitor settlement without legacy mutations or a proposal before a Staff inspection', async () => {
   const { request, panel } = setup();

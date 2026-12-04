@@ -244,7 +244,10 @@ export function IncidentCommandDialog({
               disabled={action.busy}
               onChange={(event) => setFiles(Array.from(event.target.files ?? []))}
             />
-            <LocalSamplePhotoButton disabled={action.busy || files.length + c.directEvidence.existingIds.length >= 5} onSelect={file => setFiles(previous => [...previous,file])} />
+            <LocalSamplePhotoButton
+              disabled={action.busy || files.length + c.directEvidence.existingIds.length >= 5}
+              onSelect={(file) => setFiles((previous) => [...previous, file])}
+            />
             <Typography variant="caption" color="text.secondary">
               PNG/JPEG · tối đa 5 ảnh, 5 MB/ảnh. {files.length} ảnh mới đã chọn.
             </Typography>

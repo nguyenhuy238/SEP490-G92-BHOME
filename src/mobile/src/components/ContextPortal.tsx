@@ -16,7 +16,9 @@ export function ContextPortal({ children }: { children: React.ReactNode }) {
       <SessionContext.Provider value={session}>
         <NavigationContext.Provider value={navigation}>
           <NavigationRouteContext.Provider value={route}>
-            <LocalSamplePhotoContext.Provider value={session?.baseUrl ?? ''}>{children}</LocalSamplePhotoContext.Provider>
+            <LocalSamplePhotoContext.Provider value={session?.baseUrl ?? ''}>
+              {children}
+            </LocalSamplePhotoContext.Provider>
           </NavigationRouteContext.Provider>
         </NavigationContext.Provider>
       </SessionContext.Provider>

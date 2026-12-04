@@ -49,7 +49,13 @@ function SettlementPaymentModal({
   onClose: () => void;
   onPaid?: () => void;
 }) {
-  const { data, paid: confirmedPaid, loading, error, retry } = useSettlementPayment(contractId, chargeId);
+  const {
+    data,
+    paid: confirmedPaid,
+    loading,
+    error,
+    retry,
+  } = useSettlementPayment(contractId, chargeId);
   const notified = useRef(false);
   useEffect(() => {
     if (confirmedPaid && !notified.current) {
@@ -57,8 +63,11 @@ function SettlementPaymentModal({
       onPaid?.();
     }
   }, [confirmedPaid, onPaid]);
-  const usable = !!data && ['Available', 'InstructionsOnly'].includes(data.availability) &&
-    !!data.accountNumber && !!data.transferReference;
+  const usable =
+    !!data &&
+    ['Available', 'InstructionsOnly'].includes(data.availability) &&
+    !!data.accountNumber &&
+    !!data.transferReference;
   const verified = !!data && !error;
   const status = confirmedPaid ? 'Đã thanh toán' : verified ? 'Chờ thanh toán' : 'Đang xác minh';
   return (
@@ -119,10 +128,7 @@ function SettlementPaymentModal({
                     <Text style={styles.error}>
                       Chưa xác minh được thông tin thanh toán. Vui lòng thử lại.
                     </Text>
-                    <Action
-                      secondary
-                      onPress={retry}
-                    >
+                    <Action secondary onPress={retry}>
                       Thử lại
                     </Action>
                   </>
@@ -134,10 +140,7 @@ function SettlementPaymentModal({
                       Chưa có thông tin chuyển khoản hợp lệ. Vui lòng kiểm tra lại hoặc liên hệ chủ
                       trọ.
                     </Text>
-                    <Action
-                      secondary
-                      onPress={retry}
-                    >
+                    <Action secondary onPress={retry}>
                       Kiểm tra lại
                     </Action>
                   </>

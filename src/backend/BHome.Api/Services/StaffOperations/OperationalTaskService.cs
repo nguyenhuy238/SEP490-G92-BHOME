@@ -102,7 +102,8 @@ public sealed partial class OperationalTaskService(IOperationalTaskRepository re
         IsMoveOutTask(task) && task.MeterStatus == MeterTaskStatus.Assigned && task.ReadingDate > today;
     private TaskView CurrentView(OperationalTask task, TaskResponsibility? responsible) => View(task, responsible) with
     {
-        IsOverdue = task.IsOverdue(Now), NotYetDue = IsNotYetDue(task, Today),
+        IsOverdue = task.IsOverdue(Now),
+        NotYetDue = IsNotYetDue(task, Today),
         AvailableOn = IsMoveOutTask(task) ? task.ReadingDate : null
     };
 

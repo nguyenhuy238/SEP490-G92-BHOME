@@ -29,10 +29,27 @@ export function TenantSettlementTransfer({
         Xem thông tin chuyển khoản cho khoản phải thu
       </Action>
     );
-  return <TransferContent key={`${contractId}:${chargeId}`} contractId={contractId} chargeId={chargeId} changed={changed} expectedOutstanding={expectedOutstanding} balanceVerified={balanceVerified} close={() => setOpen(false)} />;
+  return (
+    <TransferContent
+      key={`${contractId}:${chargeId}`}
+      contractId={contractId}
+      chargeId={chargeId}
+      changed={changed}
+      expectedOutstanding={expectedOutstanding}
+      balanceVerified={balanceVerified}
+      close={() => setOpen(false)}
+    />
+  );
 }
 
-function TransferContent({ contractId, chargeId, changed, expectedOutstanding, balanceVerified, close }: {
+function TransferContent({
+  contractId,
+  chargeId,
+  changed,
+  expectedOutstanding,
+  balanceVerified,
+  close,
+}: {
   contractId: string;
   chargeId: string;
   changed: () => void;
@@ -51,7 +68,13 @@ function TransferContent({ contractId, chargeId, changed, expectedOutstanding, b
   const lastRefresh = useRef('');
   useEffect(() => {
     if (query.loading) return;
-    const event = query.paid ? 'paid' : query.error ? 'error' : data && !transferMatchesBalance ? `balance:${data.outstandingAmount}` : '';
+    const event = query.paid
+      ? 'paid'
+      : query.error
+        ? 'error'
+        : data && !transferMatchesBalance
+          ? `balance:${data.outstandingAmount}`
+          : '';
     if (event && event !== lastRefresh.current) changed();
     lastRefresh.current = event;
   }, [query.paid, query.error, query.loading, data, transferMatchesBalance, changed]);
@@ -59,16 +82,16 @@ function TransferContent({ contractId, chargeId, changed, expectedOutstanding, b
   return (
     <Box>
       {query.loading && <Text>Đang tải thông tin chuyển khoản…</Text>}
-      {query.error && <Text style={ui.red}>Chưa xác minh được thông tin thanh toán. Vui lòng thử lại.</Text>}
+      {query.error && (
+        <Text style={ui.red}>Chưa xác minh được thông tin thanh toán. Vui lòng thử lại.</Text>
+      )}
       {data?.availability === 'ReceivingAccountUnavailable' && (
         <Text>
           Owner chưa cấu hình tài khoản nhận tiền phù hợp. Chờ Owner cập nhật trước khi chuyển
           khoản.
         </Text>
       )}
-      {query.paid && (
-        <Text>Máy chủ xác nhận khoản phải thu đã được thanh toán đủ.</Text>
-      )}
+      {query.paid && <Text>Máy chủ xác nhận khoản phải thu đã được thanh toán đủ.</Text>}
       {data?.availability === 'TenantConfirmationRequired' && (
         <Text>Vui lòng xác nhận đề xuất quyết toán trước khi nhận mã chuyển khoản.</Text>
       )}
@@ -100,7 +123,8 @@ function TransferContent({ contractId, chargeId, changed, expectedOutstanding, b
         )}
       {data &&
         transferMatchesBalance &&
-        !!data.accountNumber && !!data.transferReference &&
+        !!data.accountNumber &&
+        !!data.transferReference &&
         ['Available', 'InstructionsOnly'].includes(data.availability) && (
           <>
             {data.isDevelopmentDemo && (

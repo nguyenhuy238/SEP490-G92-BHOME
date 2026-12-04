@@ -419,9 +419,7 @@ export function MoveInDraftHandoverPanel({
   ];
   const localSampleEnabled = useLocalSamplePhoto();
   const canUploadSample =
-    staff &&
-    contract.isDevelopmentDemo === true &&
-    localSampleEnabled && Platform.OS === 'web';
+    staff && contract.isDevelopmentDemo === true && localSampleEnabled && Platform.OS === 'web';
   const set = (name: string, value: string) => {
     if (name.endsWith('.checked') && value === 'true') clearFieldError('assetCheck');
     setValues((previous) => ({ ...previous, [name]: value }));

@@ -178,7 +178,9 @@ public sealed class MeterTrainingController(IWebHostEnvironment environment, ICo
             return new OcrProposal(reading is null ? new Dictionary<string, string>() :
                 new Dictionary<string, string> { ["reading"] = reading }, "lab-ppocr-" + candidate.Id)
             {
-                Warnings = warnings, MissingFields = reading is null ? ["reading"] : [], IsFallback = reading is null,
+                Warnings = warnings,
+                MissingFields = reading is null ? ["reading"] : [],
+                IsFallback = reading is null,
                 LabDiagnostic = new(raw.Length == 0 ? [] : [new MeterLabLine(raw, 0)], warnings,
                     reading is null ? "reading_not_extracted" : "needs_confirmation")
             };
@@ -286,9 +288,15 @@ public sealed class MeterTrainingController(IWebHostEnvironment environment, ICo
             var visibleRuns = runs.Take(20).Concat(Profiles.Select(p => runs.FirstOrDefault(r => IsCandidate(r, p))).OfType<RunStatus>())
                 .Concat(Profiles.Select(p => runs.FirstOrDefault(r => IsTrainingParent(r, p))).OfType<RunStatus>())
                 .DistinctBy(r => r.Id).ToArray();
-            return Ok(new { enabled = true, counts = Profiles.ToDictionary(p => p, p => samples.Count(s => s.Profile == p)), total = samples.Length,
+            return Ok(new
+            {
+                enabled = true,
+                counts = Profiles.ToDictionary(p => p, p => samples.Count(s => s.Profile == p)),
+                total = samples.Length,
                 perProfile = Profiles.ToDictionary(p => p, p => LearningFor(root, p, samples, runs, runtime.Ready(p))),
-                run = runs.FirstOrDefault(Active) ?? runs.FirstOrDefault(), runs = visibleRuns });
+                run = runs.FirstOrDefault(Active) ?? runs.FirstOrDefault(),
+                runs = visibleRuns
+            });
         }
         finally { Gate.Release(); }
     }
@@ -408,52 +416,58 @@ public sealed class MeterTrainingController(IWebHostEnvironment environment, ICo
 
     private static RunStatus? Launch(string root, RunRequest request, int sampleCount, TrainingRuntime runtime, bool automatic)
     {
-            var python = runtime.Interpreter(request.Profile)!;
-            var script = runtime.Script!;
-            var id = Guid.NewGuid().ToString("N");
-            var directory = Path.Combine(root, "runs", id);
-            Directory.CreateDirectory(directory);
-            var statusPath = Path.Combine(directory, "status.json");
-            var queued = new RunStatus(id, "queued", "Đang chuẩn bị training local.", Epochs: request.Epochs);
-            Write(Path.Combine(directory, "request.json"), new RunAttempt(request.Profile, sampleCount, automatic, TrainingArchitecture(request.Profile)));
-            Write(statusPath, queued);
-            var start = new ProcessStartInfo(python) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(script)!,
-                RedirectStandardOutput = true, RedirectStandardError = true };
-            foreach (var argument in new[] { script, "--root", root, "--run-id", id, "--profile", request.Profile,
+        var python = runtime.Interpreter(request.Profile)!;
+        var script = runtime.Script!;
+        var id = Guid.NewGuid().ToString("N");
+        var directory = Path.Combine(root, "runs", id);
+        Directory.CreateDirectory(directory);
+        var statusPath = Path.Combine(directory, "status.json");
+        var queued = new RunStatus(id, "queued", "Đang chuẩn bị training local.", Epochs: request.Epochs);
+        Write(Path.Combine(directory, "request.json"), new RunAttempt(request.Profile, sampleCount, automatic, TrainingArchitecture(request.Profile)));
+        Write(statusPath, queued);
+        var start = new ProcessStartInfo(python)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WorkingDirectory = Path.GetDirectoryName(script)!,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        foreach (var argument in new[] { script, "--root", root, "--run-id", id, "--profile", request.Profile,
                 "--epochs", request.Epochs.ToString(System.Globalization.CultureInfo.InvariantCulture) }) start.ArgumentList.Add(argument);
-            if (request.ParentRunId is { } parentRunId)
-            {
-                start.ArgumentList.Add("--parent-run-id");
-                start.ArgumentList.Add(parentRunId);
-            }
-            if (request.Profile == "mechanical-electricity")
-            {
-                start.ArgumentList.Add("--ppocr-bundle");
-                start.ArgumentList.Add(runtime.PpOcrBundle!);
-            }
-            // Do not forward API connection strings/provider keys to the trainer.
-            string[] runtimeVariables = ["PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "APPDATA",
+        if (request.ParentRunId is { } parentRunId)
+        {
+            start.ArgumentList.Add("--parent-run-id");
+            start.ArgumentList.Add(parentRunId);
+        }
+        if (request.Profile == "mechanical-electricity")
+        {
+            start.ArgumentList.Add("--ppocr-bundle");
+            start.ArgumentList.Add(runtime.PpOcrBundle!);
+        }
+        // Do not forward API connection strings/provider keys to the trainer.
+        string[] runtimeVariables = ["PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "APPDATA",
                 "HOMEDRIVE", "HOMEPATH", "HOME", "LD_LIBRARY_PATH", "CUDA_PATH", "CUDA_VISIBLE_DEVICES"];
-            foreach (var key in start.Environment.Keys.ToArray())
-                if (!runtimeVariables.Contains(key, StringComparer.OrdinalIgnoreCase)) start.Environment.Remove(key);
-            start.Environment["PYTHONDONTWRITEBYTECODE"] = "1";
-            start.Environment["PYTHONNOUSERSITE"] = "1";
-            try
-            {
-                var process = Process.Start(start) ?? throw new InvalidOperationException();
-                process.OutputDataReceived += (_, _) => { };
-                process.ErrorDataReceived += (_, _) => { };
-                process.BeginOutputReadLine();
-                process.BeginErrorReadLine();
-                LiveProcesses.Add(directory);
-                _ = ObserveExit(process, statusPath, id, root, runtime);
-                return queued;
-            }
-            catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
-            {
-                Write(statusPath, queued with { State = "failed", Message = "Không khởi động được Python training." });
-                return null;
-            }
+        foreach (var key in start.Environment.Keys.ToArray())
+            if (!runtimeVariables.Contains(key, StringComparer.OrdinalIgnoreCase)) start.Environment.Remove(key);
+        start.Environment["PYTHONDONTWRITEBYTECODE"] = "1";
+        start.Environment["PYTHONNOUSERSITE"] = "1";
+        try
+        {
+            var process = Process.Start(start) ?? throw new InvalidOperationException();
+            process.OutputDataReceived += (_, _) => { };
+            process.ErrorDataReceived += (_, _) => { };
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+            LiveProcesses.Add(directory);
+            _ = ObserveExit(process, statusPath, id, root, runtime);
+            return queued;
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            Write(statusPath, queued with { State = "failed", Message = "Không khởi động được Python training." });
+            return null;
+        }
     }
 
     // Explicit research comparison only; the normal OCR and every business task retain the pinned models.

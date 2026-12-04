@@ -93,12 +93,24 @@ it('requires explicit approval for a forced return and explains the inspection b
   expect(api.mutate).not.toHaveBeenCalled();
   expect(within(screen.getByRole('dialog')).getByText(/Hợp đồng chưa kết thúc/)).toBeTruthy();
   api.mutate.mockImplementation(async () => {
-    api.terminationReview.mockResolvedValue({ ...request, ...decided, status: 'Approved', isForced: true });
+    api.terminationReview.mockResolvedValue({
+      ...request,
+      ...decided,
+      status: 'Approved',
+      isForced: true,
+    });
     return { status: 'Approved', version: 2, isForced: true };
   });
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Xác nhận chấp nhận' }));
+  fireEvent.click(
+    within(screen.getByRole('dialog')).getByRole('button', { name: 'Xác nhận chấp nhận' }),
+  );
   expect(await screen.findByText('Đã chấp nhận')).toBeTruthy();
-  expect(api.mutate).toHaveBeenCalledExactlyOnceWith(id, 'move-out/approve?expectedVersion=1', {}, expect.any(String));
+  expect(api.mutate).toHaveBeenCalledExactlyOnceWith(
+    id,
+    'move-out/approve?expectedVersion=1',
+    {},
+    expect.any(String),
+  );
 });
 
 it('requires a reason and displays the persisted rejection after reopening', async () => {

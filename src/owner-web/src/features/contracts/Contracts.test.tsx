@@ -362,7 +362,9 @@ it('opens the Owner forced return form and submits a single request for approval
   fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: '  Kiểm thử trả phòng  ' } });
   fireEvent.click(submit);
   fireEvent.click(submit);
-  expect(await screen.findByText('Đã gửi yêu cầu trả phòng bắt buộc. Chờ phê duyệt.')).toBeInTheDocument();
+  expect(
+    await screen.findByText('Đã gửi yêu cầu trả phòng bắt buộc. Chờ phê duyệt.'),
+  ).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /^Trả phòng$/ })).toBeNull();
   const calls = request.mock.calls.filter(([path]) => path.endsWith('/owner-move-out'));
   expect(calls).toHaveLength(1);

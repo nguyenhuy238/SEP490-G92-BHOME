@@ -1,5 +1,6 @@
 import { ValidatedInput } from '../../components/common/ValidatedForm';
-import { LocalSamplePhotoButton, selectSampleFile } from '../../components/common/LocalSamplePhotoButton';
+import { LocalSamplePhotoButton } from '../../components/common/LocalSamplePhotoButton';
+import { selectSampleFile } from '../../components/common/localSamplePhotoWeb';
 import { TextField } from '../../components/common/ValidatedForm';
 import { MoneyField } from '../../components/common/MoneyField';
 import {
@@ -1076,7 +1077,10 @@ function ContentEditor({
           <Button disabled={action.busy} onClick={() => fileInput.current?.click()}>
             Chọn ảnh công khai
           </Button>
-          <LocalSamplePhotoButton disabled={action.busy} onSelect={file => selectSampleFile(fileInput.current,file)} />
+          <LocalSamplePhotoButton
+            disabled={action.busy}
+            onSelect={(file) => selectSampleFile(fileInput.current, file)}
+          />
           <Typography variant="caption" color="text.secondary">
             PNG/JPEG · 5 MB/ảnh · tối đa 20 ảnh
           </Typography>

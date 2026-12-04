@@ -618,12 +618,12 @@ export function UnifiedWorkPage() {
                         item.status === 'Chưa đến ngày làm nhiệm vụ'
                           ? 'default'
                           : item.phase === 'needsOwner'
-                          ? 'warning'
-                          : item.phase === 'active'
-                            ? 'info'
-                            : /hủy|từ chối|trùng|chuyển giao/i.test(item.status)
-                              ? 'default'
-                              : 'success'
+                            ? 'warning'
+                            : item.phase === 'active'
+                              ? 'info'
+                              : /hủy|từ chối|trùng|chuyển giao/i.test(item.status)
+                                ? 'default'
+                                : 'success'
                       }
                       variant="outlined"
                       sx={{

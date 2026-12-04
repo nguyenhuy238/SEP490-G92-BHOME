@@ -121,7 +121,14 @@ export function ExpenseEvidencePanel({
           setNotice('');
         }}
       />
-      <LocalSamplePhotoButton disabled={busy || disabled || files.isPending || !!files.error} onSelect={file => {setFile(file);setError('');setNotice('');}} />
+      <LocalSamplePhotoButton
+        disabled={busy || disabled || files.isPending || !!files.error}
+        onSelect={(file) => {
+          setFile(file);
+          setError('');
+          setNotice('');
+        }}
+      />
       <Button
         type="button"
         disabled={!file || busy || disabled || files.isPending || !!files.error}

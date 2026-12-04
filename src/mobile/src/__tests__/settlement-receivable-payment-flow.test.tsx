@@ -15,33 +15,57 @@ const mock = vi.hoisted(() => ({
 vi.mock('expo-router', () => ({ router: { canGoBack: () => false, back: vi.fn() } }));
 vi.mock('react-native', () => ({
   View: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  Image: ({ accessibilityLabel, source }: { accessibilityLabel: string; source: { uri: string } }) =>
-    <img alt={accessibilityLabel} src={source.uri} />,
+  Image: ({
+    accessibilityLabel,
+    source,
+  }: {
+    accessibilityLabel: string;
+    source: { uri: string };
+  }) => <img alt={accessibilityLabel} src={source.uri} />,
 }));
-vi.mock('react-native-paper', () => ({ Text: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
+vi.mock('react-native-paper', () => ({
+  Text: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
 vi.mock('../components/WorkspaceKit', () => ({
   Box: ({ children }: { children: React.ReactNode }) => <section>{children}</section>,
   Heading: ({ title }: { title: string }) => <h2>{title}</h2>,
   Pill: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
-  Action: ({ children, onPress }: { children: React.ReactNode; onPress: () => void }) => <button onClick={onPress}>{children}</button>,
+  Action: ({ children, onPress }: { children: React.ReactNode; onPress: () => void }) => (
+    <button onClick={onPress}>{children}</button>
+  ),
   ui: {},
 }));
 vi.mock('../lib/SessionProvider', () => ({
   useSession: () => ({ api: mock.api, session: { userId: 'tenant', roles: ['Tenant'] } }),
 }));
-vi.mock('../features/workspace/WorkspaceProvider', () => ({ useWorkspace: () => ({ go: vi.fn() }) }));
+vi.mock('../features/workspace/WorkspaceProvider', () => ({
+  useWorkspace: () => ({ go: vi.fn() }),
+}));
 vi.mock('../components/WorkspaceHeaderContext', () => ({ useWorkspaceHeaderRefresh: () => true }));
 vi.mock('../features/workspace/useWorkspaceQuery', () => ({
   useWorkspaceQuery: () => ({
     data: {
-      contractId, roomNumber: 'TEST', offsets: [],
-      receivables: [{
-        charge: { id: chargeId, kind: 'MoveOutSettlement', amount: '500000', description: 'Test' },
-        allocated: mock.status === 'Paid' ? '500000' : '0',
-        outstanding: mock.outstanding, status: mock.status,
-      }],
+      contractId,
+      roomNumber: 'TEST',
+      offsets: [],
+      receivables: [
+        {
+          charge: {
+            id: chargeId,
+            kind: 'MoveOutSettlement',
+            amount: '500000',
+            description: 'Test',
+          },
+          allocated: mock.status === 'Paid' ? '500000' : '0',
+          outstanding: mock.outstanding,
+          status: mock.status,
+        },
+      ],
     },
-    loading: false, fetching: mock.fetching, error: '', reload: mock.reload,
+    loading: false,
+    fetching: mock.fetching,
+    error: '',
+    reload: mock.reload,
   }),
 }));
 
@@ -51,18 +75,33 @@ const root = `/api/v1/contracts/${contractId}/move-out/receivables/${chargeId}`;
 const instructionsPath = root + '/transfer-instructions';
 const statusPath = root + '/payment-status';
 const instructions = (outstandingAmount = '500000') => ({
-  contractId, receivableId: chargeId, availability: 'Available', outstandingAmount,
-  bankIdentifier: 'TEST', accountNumber: '1234567890', accountHolder: 'TEST OWNER',
-  transferReference: 'TEST-REFERENCE', qrImageDataUri: 'data:image/png;base64,abc',
+  contractId,
+  receivableId: chargeId,
+  availability: 'Available',
+  outstandingAmount,
+  bankIdentifier: 'TEST',
+  accountNumber: '1234567890',
+  accountHolder: 'TEST OWNER',
+  transferReference: 'TEST-REFERENCE',
+  qrImageDataUri: 'data:image/png;base64,abc',
   isDevelopmentDemo: true,
 });
 const status = (outstandingAmount = '500000', paymentStatus = 'Unpaid') => ({
-  contractId, receivableId: chargeId, outstandingAmount, status: paymentStatus,
+  contractId,
+  receivableId: chargeId,
+  outstandingAmount,
+  status: paymentStatus,
 });
-const panel = () => <TenantSettlementReceivableDetail contractId={contractId} chargeId={chargeId} />;
+const panel = () => (
+  <TenantSettlementReceivableDetail contractId={contractId} chargeId={chargeId} />
+);
 const calls = () => mock.api.request.mock.calls.map(([path]) => path);
 const qr = () => screen.queryByAltText('Mã chuyển khoản khoản phải thu');
-const tick = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(5000); }); };
+const tick = async () => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+};
 beforeEach(() => {
   vi.useFakeTimers();
   mock.outstanding = '500000';
@@ -71,10 +110,16 @@ beforeEach(() => {
   mock.reload.mockReset();
   mock.api.request.mockReset();
 });
-afterEach(() => { cleanup(); vi.useRealTimers(); });
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 it('invoice detail polls only payment status and reloads full details once on verified payment', async () => {
-  mock.api.request.mockResolvedValueOnce(instructions()).mockResolvedValueOnce(status()).mockResolvedValueOnce(status('0', 'Paid'));
+  mock.api.request
+    .mockResolvedValueOnce(instructions())
+    .mockResolvedValueOnce(status())
+    .mockResolvedValueOnce(status('0', 'Paid'));
   const view = render(panel());
   await act(async () => {});
   expect(calls()).toEqual([instructionsPath]);
@@ -95,7 +140,10 @@ it('invoice detail polls only payment status and reloads full details once on ve
 });
 
 it('refreshes instructions once on partial payment and keeps them hidden until detail matches', async () => {
-  mock.api.request.mockResolvedValueOnce(instructions()).mockResolvedValueOnce(status('300000', 'PartiallyPaid')).mockResolvedValueOnce(instructions('300000'));
+  mock.api.request
+    .mockResolvedValueOnce(instructions())
+    .mockResolvedValueOnce(status('300000', 'PartiallyPaid'))
+    .mockResolvedValueOnce(instructions('300000'));
   const view = render(panel());
   await act(async () => {});
   expect(qr()).toBeTruthy();
