@@ -6,7 +6,7 @@ public sealed record MainInitialCharge(string Code, string Name,
 public sealed record MainInitialOrder(Guid ContractId, Guid LocationId, string SnapshotHash,
     decimal RequiredDeposit, decimal MonthlyRent, MainInitialCharge[] Charges, DateTimeOffset CreatedAt,
     Guid? SharedDepositContractId = null, Guid? SharedRentContractId = null, Guid? SharedInvoiceId = null,
-    bool RoomScopeResolved = false, string? RoomScopeMode = null, int CalculationVersion = 1);
+    bool RoomScopeResolved = false, string? RoomScopeMode = null, int CalculationVersion = 1, int RentPaymentPeriods = 1);
 public sealed record MainInitialMeteredRate(string Code, string Name, string Unit,
     [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal Rate);
 public sealed record MainInitialPaymentView(Guid ContractId, string Availability, string ContractStatus, bool SigningComplete,
@@ -21,7 +21,7 @@ public sealed record MainInitialPaymentView(Guid ContractId, string Availability
     string? QrImageDataUri, bool IsDevelopmentDemo,
     [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal OutstandingDeposit,
     [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal OutstandingRentAndFees,
-    IReadOnlyList<MainInitialMeteredRate> MeteredRates);
+    IReadOnlyList<MainInitialMeteredRate> MeteredRates, AdvanceRentSummary? AdvanceRent = null);
 
 public interface IMainInitialPayments
 {

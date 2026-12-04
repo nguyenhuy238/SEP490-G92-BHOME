@@ -1,7 +1,7 @@
 import { ContractNotice } from './ContractNotice';
 import { getFieldErrors } from '../../../../../packages/client-core/src/api';
 import { useFeedbackState } from '../../lib/useFeedbackState';
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Checkbox, HelperText, Text } from 'react-native-paper';
 import {
   actionPayload,
@@ -17,6 +17,9 @@ import {
 import { Action, Box, Heading } from '../../components/WorkspaceKit';
 import { IdentityDateField } from '../../components/IdentityDateField';
 import { ChoiceField, Input } from '../../components/WorkflowControls';
+import { mainDraftClient } from '../../../../../packages/client-core/src/mainDrafts';
+import { useAdvanceRentQuote } from '../../../../../packages/client-core/src/useAdvanceRentQuote';
+import { AdvanceRentText } from './main/AdvanceRentText';
 
 export function ContractActionForm({
   api,
@@ -38,6 +41,20 @@ export function ContractActionForm({
   expectedVersion?: number;
 }) {
   const [values, setValues] = useState<Record<string, string>>({});
+  const drafts = useMemo(() => mainDraftClient(api.transport), [api]);
+  const quote = useAdvanceRentQuote(
+    drafts,
+    {
+      contractId: contract.id,
+      roomId: contract.roomId,
+      representativeResidentId: contract.representativeResidentId,
+      residentIds: contract.residentIds,
+      startDate: contract.startDate,
+      endDate: contract.endDate,
+      rentPaymentPeriods: Number(values.rentPaymentPeriods ?? 1),
+    },
+    action.operation === 'holding-conversion',
+  );
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const firstInvalidField = action.fields.find((field) => fieldErrors[field.name])?.name;
   const update = (name: string, value: string) => {
@@ -71,7 +88,10 @@ export function ContractActionForm({
       conflicted ||
       (!ownerReturn && !checked) ||
       dateError ||
-      (decision && (!Number.isSafeInteger(expectedVersion) || expectedVersion! < 0))
+      (decision && (!Number.isSafeInteger(expectedVersion) || expectedVersion! < 0)) ||
+      (action.operation === 'holding-conversion' &&
+        Number(values.rentPaymentPeriods ?? 1) > 1 &&
+        (quote.loading || !!quote.error || !quote.summary))
     )
       return;
     let body;
@@ -131,6 +151,23 @@ export function ContractActionForm({
       <Heading title={action.label} />
       {!!action.warning && <Text>{action.warning}</Text>}
       {forcedReturn && <Text>Ngày đề nghị: {displayContractDate(businessToday())}</Text>}
+      {action.operation === 'holding-conversion' && (
+        <>
+          <ChoiceField
+            label="Số kỳ tiền thuê thanh toán"
+            value={values.rentPaymentPeriods ?? '1'}
+            options={Array.from(
+              { length: Math.max(1, quote.summary?.maxPeriods ?? 1) },
+              (_, index) => ({ id: String(index + 1), label: `${index + 1} kỳ` }),
+            )}
+            disabled={busy || quote.loading || !quote.summary?.registrationAllowed}
+            onChange={(value) => update('rentPaymentPeriods', value)}
+          />
+          {quote.loading && <Text>Đang cập nhật các kỳ thanh toán…</Text>}
+          {quote.error && <ContractNotice message={quote.error} />}
+          {!quote.loading && quote.summary && <AdvanceRentText summary={quote.summary} />}
+        </>
+      )}
       {action.operation === 'holding-cancellation' && (
         <ChoiceField
           label="Nguyên nhân hủy giữ chỗ"
@@ -208,7 +245,10 @@ export function ContractActionForm({
           conflicted ||
           (!ownerReturn && !checked) ||
           !!dateError ||
-          (decision && (!Number.isSafeInteger(expectedVersion) || expectedVersion! < 0))
+          (decision && (!Number.isSafeInteger(expectedVersion) || expectedVersion! < 0)) ||
+          (action.operation === 'holding-conversion' &&
+            Number(values.rentPaymentPeriods ?? 1) > 1 &&
+            (quote.loading || !!quote.error || !quote.summary))
         }
         onPress={() => void submit()}
       >

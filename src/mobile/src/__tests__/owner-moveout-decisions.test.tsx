@@ -259,6 +259,26 @@ it('rejects invalid amounts and requires reasons before sending', async () => {
   }
   expect(postCalls()).toHaveLength(0);
 });
+it('keeps gross final rent visible and includes its backend prepaid credit in the displayed estimate', async () => {
+  mount({
+    ...quote,
+    automaticCharges: [
+      ...quote.automaticCharges,
+      {
+        kind: 'FinalFixed',
+        code: 'RENT',
+        name: 'Tiền thuê cuối kỳ',
+        amount: '300000',
+        prepaidRentApplied: '300000',
+        reference: 'rent-ref',
+        missingInputs: [],
+      },
+    ],
+  });
+  await screen.findByText(/Tiền thuê cuối kỳ: 300.000/);
+  expect(screen.getByText(/Tiền thuê đã trả trước: −300.000/)).toBeTruthy();
+  expect(screen.getByText(/Chênh lệch dự kiến: 280.000/)).toBeTruthy();
+});
 it.each([
   { automaticCharges: null },
   { availableDeposit: null },

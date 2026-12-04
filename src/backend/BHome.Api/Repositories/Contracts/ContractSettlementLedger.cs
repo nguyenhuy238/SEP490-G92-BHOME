@@ -246,8 +246,10 @@ internal sealed class ContractSettlementLedger(BHomePersistenceContext db, ICont
             var paid = db is Compact24DbContext
                 ? nativeAllocations.SingleOrDefault(a => a.Id == charge.Id)?.Amount ?? 0
                 : await db.Set<PaymentAllocation>().Where(a => a.TargetSettlementContractId == id && a.SettlementReceivableId == charge.Id).SumAsync(a => (decimal?)a.Amount, t) ?? 0;
+            var prepaid = await AdvanceRentUsage.SettlementPaidAsync(db, id, charge.Id, t);
+            paid += prepaid;
             if (paid < 0 || paid > charge.Amount) throw ContractException.Conflict("settlement_ledger_integrity_failed");
-            chargeBalances.Add(new(charge, paid, charge.Amount - paid, paid == charge.Amount ? "Paid" : paid == 0 ? "Unpaid" : "PartiallyPaid"));
+            chargeBalances.Add(new(charge, paid, charge.Amount - paid, paid == charge.Amount ? "Paid" : paid == 0 ? "Unpaid" : "PartiallyPaid", prepaid));
             if (paid < charge.Amount) blockers.Add("settlement_receivable_outstanding");
         }
         var inspection = await NativeSettlementReads.InspectionAsync(db, id, t);
@@ -441,6 +443,8 @@ internal sealed class ContractSettlementLedger(BHomePersistenceContext db, ICont
             blockers.Add("refund_evidence_integrity_failed");
         }
         if (returned) blockers.Remove("deposit_deduction_refund_policy_required");
+        var advanceRefundPending = await AdvanceRentUsage.PendingRoomRefundAsync(db, id, t);
+        if (advanceRefundPending > 0) blockers.Add("advance_rent_source_refund_pending");
         var resolved = blockers.Count == 0;
         var value = new ContractSettlementSummary(id, depositRoot.Id, c.RoomId, c.Room.RoomNumber, c.TenantUserId ?? throw ContractException.Conflict("active_tenant_account_required"), deposit, holdingCredit,
             calculation.ContractSpecificOutstanding, planValid || maintenanceDeductions > 0 ? deductions : inspection?.NoAdditionalCharges == true ? 0 : null,
@@ -448,7 +452,8 @@ internal sealed class ContractSettlementLedger(BHomePersistenceContext db, ICont
             returned ? position!.Refunded : deposit == 0 && holdingCredit == 0 ? 0 : null,
             invoices, blockers.Distinct().Order().ToArray(), other, resolved, "",
             returned ? position!.Refunded > 0 ? "VerifiedManual" : "NotRequired" : deposit == 0 && holdingCredit == 0 ? "NotRequired" : "PendingReview",
-            calculation, financialReference, plan, obligationReference, chargeBalances, reviewedCharges ? review : null, canonicalOffsets, maintenanceDeductions)
+            calculation, financialReference, plan, obligationReference, chargeBalances, reviewedCharges ? review : null, canonicalOffsets, maintenanceDeductions,
+            advanceRefundPending)
         { AcceptedMoveOutProposalId = accepted?.Id, AcceptedMoveOutRefundAmount = accepted is null ? null : Math.Max(0, accepted.SignedBalance) };
         if (charges.Length > 0) value = value with { ApprovedFinalCharges = charges.Sum(charge => charge.Amount) };
         // Snapshot identity includes sources and their revisions, no user supplied financial totals.

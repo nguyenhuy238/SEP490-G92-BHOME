@@ -28,7 +28,7 @@ internal static class ReceiptExcessRecords
               WHERE (cardinality({contractIds})=0 OR a.target_deposit_contract_id=ANY({contractIds})) AND a.target_deposit_contract_id IS NOT NULL
                 AND ({payerResidentId}::uuid IS NULL OR payer.state->>'payerResidentId'={payerResidentId}::text OR
                   payer.state IS NULL AND EXISTS(SELECT 1 FROM residents person WHERE person.id={payerResidentId} AND person.user_id=a.paid_by_user_id))
-                AND (p.amount-(SELECT COALESCE(sum(aa.amount),0) FROM payment_allocations aa WHERE aa.source_payment_id=p.id)<>
+                AND (p.amount-(SELECT COALESCE(sum(aa.amount),0) FROM payment_allocations aa WHERE aa.source_payment_id=p.id)+bhome24_advance_rent_released(p.id)<>
                   (SELECT COALESCE(sum(r.requested_amount),0) FROM refund_requests r WHERE r.source_payment_id=p.id AND r.status='COMPLETED') OR
                 EXISTS(SELECT 1 FROM refund_requests r WHERE r.source_payment_id=p.id AND r.status='COMPLETED'
                   AND NOT bhome24_external_refund_valid(r.id) AND NOT bhome24_deposit_refund_valid(r.id)))) AS "Value"
@@ -136,6 +136,7 @@ internal sealed class ReceiptExcessRepository(BHomePersistenceContext db, IContr
             var charge = (await SettlementChargeRecords.ReadAsync<SettlementReceivable>(db, contractId, SettlementChargeRecords.ChargeKind, token))
                 .SingleOrDefault(c => c.Id == target.ReceivableId) ?? throw new PaymentException(404, "settlement_receivable_not_found");
             var paid = await PaymentLedgerWrites.Allocations(db).Where(a => a.TargetSettlementContractId == contractId && a.SettlementReceivableId == charge.Id).SumAsync(a => (decimal?)a.Amount, token) ?? 0;
+            paid += await AdvanceRentUsage.SettlementPaidAsync(db, contractId, charge.Id, token);
             if (paid < 0 || paid > charge.Amount) throw new PaymentException(409, "settlement_ledger_integrity_failed");
             outstanding = charge.Amount - paid; users = charge.RecipientUserIds; reference = PaymentRules.InvoiceReference(charge.Id);
         }

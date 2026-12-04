@@ -83,6 +83,12 @@ export function TenantInvoiceSummary({
           </Text>
         </View>
       )}
+      {positiveAmount(state?.prepaidRentAmount ?? invoice.prepaidRentAmount ?? '0') && (
+        <InvoiceMoneyRow
+          label="Tiền thuê đã trả trước"
+          value={state?.prepaidRentAmount ?? invoice.prepaidRentAmount ?? '0'}
+        />
+      )}
       <Text style={invoiceUi.secondary}>
         Hạn thanh toán: {displayContractDate(state?.dueDate ?? invoice.dueDate)}
       </Text>

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DemoClockWorkspace } from './DemoClockPanel';
@@ -21,12 +21,13 @@ afterEach(() => {
   setDemoBusinessDate(null);
 });
 
-function mount(environment = 'Staging') {
+function mount(
+  environment = 'Staging',
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   vi.stubEnv('VITE_DEPLOYMENT_ENVIRONMENT', environment);
   return render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
+    <QueryClientProvider client={client}>
       <DemoClockWorkspace>
         <div>Workspace content</div>
       </DemoClockWorkspace>
@@ -42,6 +43,48 @@ it('allows an ordinary Staging workspace to render when the optional endpoint is
   expect(await screen.findByText('Workspace content')).toBeInTheDocument();
   expect(screen.queryByText(/Demo Clock/)).not.toBeInTheDocument();
   expect(getDemoClockState()).toBeNull();
+});
+
+it('preserves the mounted workspace across a clock outage and recovery at the same date', async () => {
+  mocks.request.mockResolvedValueOnce(clock).mockRejectedValueOnce(new ApiError(503));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  mount('Staging', client);
+  await screen.findByText('Demo Clock · 24/11/2026');
+  fireEvent.click(screen.getByRole('button', { name: 'Mở Demo Clock' }));
+  const content = screen.getByText('Workspace content');
+  await act(() => client.refetchQueries({ queryKey: ['demo-clock', 'test-owner'] }));
+  await screen.findByText(/Thời gian nghiệp vụ · Mất kết nối/);
+  expect(screen.getByText('Workspace content')).toBe(content);
+  mocks.request.mockResolvedValue(clock);
+  await act(() => client.refetchQueries({ queryKey: ['demo-clock', 'test-owner'] }));
+  expect(screen.getByText('Workspace content')).toBe(content);
+});
+
+it('preserves the mounted workspace when an absent optional clock returns a temporary failure', async () => {
+  mocks.request.mockRejectedValueOnce(new ApiError(404)).mockRejectedValueOnce(new ApiError(503));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  mount('Staging', client);
+  await waitFor(() => expect(screen.queryByText(/Demo Clock/)).not.toBeInTheDocument());
+  const content = screen.getByText('Workspace content');
+  await act(() => client.refetchQueries({ queryKey: ['demo-clock', 'test-owner'] }));
+  await screen.findByRole('button', { name: 'Mở Demo Clock' });
+  expect(screen.getByText('Workspace content')).toBe(content);
+  mocks.request.mockRejectedValue(new ApiError(404));
+  await act(() => client.refetchQueries({ queryKey: ['demo-clock', 'test-owner'] }));
+  await waitFor(() => expect(screen.queryByText(/Demo Clock/)).not.toBeInTheDocument());
+  expect(screen.getByText('Workspace content')).toBe(content);
+});
+
+it('still resets the workspace when a new business date is applied', async () => {
+  mocks.request.mockResolvedValue(clock);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  mount('Staging', client);
+  await screen.findByText('Demo Clock · 24/11/2026');
+  const content = screen.getByText('Workspace content');
+  mocks.request.mockResolvedValue({ ...clock, businessDate: '2026-11-25', version: 1 });
+  await act(() => client.refetchQueries({ queryKey: ['demo-clock', 'test-owner'] }));
+  await screen.findByText('Demo Clock · 25/11/2026');
+  expect(screen.getByText('Workspace content')).not.toBe(content);
 });
 
 it('shows the shared date but hides mutating controls from other Owners', async () => {

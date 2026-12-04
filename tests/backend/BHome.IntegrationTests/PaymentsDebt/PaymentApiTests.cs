@@ -38,7 +38,9 @@ public sealed partial class PaymentLedgerTests
         var key = Guid.NewGuid(); var registration = await Post(owner, root, input, key); registration.EnsureSuccessStatusCode();
         var transfer = (await registration.Content.ReadFromJsonAsync<TransferView>())!;
         Assert.Equal("PendingReview", transfer.Status);
-        Assert.Contains((await owner.GetFromJsonAsync<PagedResult<TransferView>>(root + "?paymentStatus=PendingReview"))!.Items, p => p.Id == transfer.Id);
+        using var pendingResponse = await owner.GetAsync(root + "?paymentStatus=PendingReview");
+        Assert.True(pendingResponse.IsSuccessStatusCode, await pendingResponse.Content.ReadAsStringAsync() + "\n" + string.Join('\n', ApiFactory.Diagnostics.TakeLast(3)));
+        Assert.Contains((await pendingResponse.Content.ReadFromJsonAsync<PagedResult<TransferView>>())!.Items, p => p.Id == transfer.Id);
         var unpaidBody = await owner.GetStringAsync($"/api/v1/debts?roomId={w.Room}");
         using (var json = System.Text.Json.JsonDocument.Parse(unpaidBody))
             Assert.Equal("100000", json.RootElement.GetProperty("items")[0].GetProperty("outstandingAmount").GetString());

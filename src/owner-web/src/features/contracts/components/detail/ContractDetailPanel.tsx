@@ -1,3 +1,4 @@
+import { ContractTerms } from './ContractTerms';
 import { TextField } from '../../../../components/common/ValidatedForm';
 import { useRef, useState, type ReactNode } from 'react';
 import {
@@ -71,6 +72,7 @@ import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import CloseIcon from '@mui/icons-material/Close';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import { downloadBlob } from '../../../../utils/downloadBlob';
+import { AdvanceRentPanel } from '../settlement/AdvanceRentPanel';
 
 export function ContractDetailPanel({
   api,
@@ -603,6 +605,9 @@ export function ContractDetailPanel({
         )}
         {tab === 1 && (
           <>
+            {c.kind === 'Main' && !c.previousContractId && (
+              <AdvanceRentPanel api={api} contractId={c.id} />
+            )}
             {['Main', 'Holding'].includes(c.kind) && !c.previousContractId && (
               <DepositReceiptPanel
                 contract={c}
@@ -644,7 +649,7 @@ export function ContractDetailPanel({
                     overflowY: 'auto',
                   }}
                 >
-                  {c.terms}
+                  <ContractTerms terms={c.terms} />
                 </Box>
               </AccordionDetails>
             </Accordion>

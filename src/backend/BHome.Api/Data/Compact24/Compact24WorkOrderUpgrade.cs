@@ -34,14 +34,21 @@ public static class Compact24WorkOrderUpgrade
             var historyExists = await db.Database.SqlQuery<bool>($"""
                 SELECT to_regclass('bhome_meta."__EFMigrationsHistory"') IS NOT NULL AS "Value"
                 """).SingleAsync(token);
-            var known = db.Database.GetMigrations().ToArray();
-            if (known.Length < 2 || known[^2] != PreviousMigration || known[^1] != TargetMigration)
+            var migrations = db.Database.GetMigrations().ToArray();
+            var targetIndex = Array.IndexOf(migrations, TargetMigration);
+            if (targetIndex < 1 || migrations[targetIndex - 1] != PreviousMigration)
                 throw new DevelopmentDatabaseException("work_order_upgrade_migration_sequence_requires_manual_review");
+            // This explicit upgrade stops at its own migration even when later
+            // features have added migrations to the same assembly.
+            var known = migrations[..(targetIndex + 1)];
             var applied = (await db.Database.GetAppliedMigrationsAsync(token)).ToArray();
             var bootstrap = !historyExists && applied.Length == 0;
-            var prefix = historyExists && applied.SequenceEqual(known[..^1], StringComparer.Ordinal);
-            var complete = historyExists && applied.SequenceEqual(known, StringComparer.Ordinal);
-            if (!bootstrap && !prefix && !complete)
+            var targetHistory = known;
+            var prefix = historyExists && applied.SequenceEqual(known.Take(targetIndex), StringComparer.Ordinal);
+            var workOrderApplied = historyExists && applied.SequenceEqual(targetHistory, StringComparer.Ordinal);
+            var complete = historyExists && applied.Length > known.Length &&
+                applied.SequenceEqual(migrations.Take(applied.Length), StringComparer.Ordinal);
+            if (!bootstrap && !prefix && !workOrderApplied && !complete)
                 throw new DevelopmentDatabaseException("work_order_upgrade_history_requires_manual_review");
 
             if (await db.IsSchemaReadyAsync(token))
@@ -49,7 +56,15 @@ public static class Compact24WorkOrderUpgrade
                 if (prefix) throw new DevelopmentDatabaseException("work_order_upgrade_history_requires_manual_review");
                 return new("READY");
             }
-            if (complete || !await Compact24Schema.VerifyPreviousWorkOrderGuardAsync(db, token))
+            // A prior explicit Work Order upgrade does not authorize applying
+            // subsequently added financial migrations. Report their absence.
+            if (await Compact24Schema.VerifyWorkOrderUpgradeTargetAsync(db, token))
+            {
+                if (!bootstrap && !workOrderApplied && !complete)
+                    throw new DevelopmentDatabaseException("work_order_upgrade_history_requires_manual_review");
+                return new("RUNTIME_MIGRATION_REQUIRED");
+            }
+            if (complete || workOrderApplied || !await Compact24Schema.VerifyPreviousWorkOrderGuardAsync(db, token))
                 throw new DevelopmentDatabaseException("work_order_upgrade_source_requires_manual_review");
 
             if (bootstrap)
@@ -64,13 +79,13 @@ public static class Compact24WorkOrderUpgrade
                 // Apply only the exact next migration, retaining the genuine EF history.
                 await db.GetService<IMigrator>().MigrateAsync(TargetMigration, token);
             }
-            if (!await db.IsSchemaReadyAsync(token) ||
-                !(await db.Database.GetAppliedMigrationsAsync(token)).SequenceEqual(bootstrap ? applied : known, StringComparer.Ordinal))
+            if (!await Compact24Schema.VerifyWorkOrderUpgradeTargetAsync(db, token) ||
+                !(await db.Database.GetAppliedMigrationsAsync(token)).SequenceEqual(bootstrap ? applied : targetHistory, StringComparer.Ordinal))
                 throw new DevelopmentDatabaseException("work_order_upgrade_verification_failed");
             await tx.CommitAsync(token);
-            if (!await db.IsSchemaReadyAsync(token))
+            if (!await Compact24Schema.VerifyWorkOrderUpgradeTargetAsync(db, token))
                 throw new DevelopmentDatabaseException("work_order_upgrade_post_commit_verification_failed");
-            return new("UPGRADED");
+            return new(await db.IsSchemaReadyAsync(token) ? "UPGRADED" : "UPGRADED_WITH_RUNTIME_MIGRATION_REQUIRED");
         }
         catch (PostgresException error) { throw new DevelopmentDatabaseException("work_order_upgrade_rejected_" + error.SqlState); }
         catch (NpgsqlException) { throw new DevelopmentDatabaseException("postgres_unavailable_or_invalid_credentials"); }

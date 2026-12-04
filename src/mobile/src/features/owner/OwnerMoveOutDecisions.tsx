@@ -479,6 +479,8 @@ function ProposalForm({
     automatic.every(
       (item) =>
         integer(item.amount) !== null &&
+        integer(item.prepaidRentApplied ?? '0') !== null &&
+        integer(item.prepaidRentApplied ?? '0')! <= integer(item.amount)! &&
         Array.isArray(item.missingInputs) &&
         !item.missingInputs.length,
     );
@@ -509,7 +511,13 @@ function ProposalForm({
   const balance =
     deposit === null || outstanding === null || total === null
       ? null
-      : deposit - total - outstanding;
+      : deposit -
+        total -
+        outstanding +
+        (automatic?.reduce(
+          (sum, item) => sum + (integer(item.prepaidRentApplied ?? '0') ?? 0n),
+          0n,
+        ) ?? 0n);
   const canSend =
     editable &&
     valid &&
@@ -677,6 +685,9 @@ function ProposalForm({
           <Text>
             {item.name}: {money(item.amount)}
           </Text>
+          {integer(item.prepaidRentApplied ?? '0')! > 0n && (
+            <Text>Tiền thuê đã trả trước: −{money(item.prepaidRentApplied)}</Text>
+          )}
           {item.missingInputs.map((input) => (
             <Text key={input} style={ui.red}>
               Thiếu dữ liệu: {input}

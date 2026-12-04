@@ -43,6 +43,12 @@ internal static class LegacyPersistenceRegistration
         // The archived source-schema regression host intentionally has no Compact24
         // context: its per-assignment asset handover/signature service is Compact24-only.
         services.RemoveAll<BHome.Infrastructure.StaffOperations.LocationAssetHandoverService>();
+        // Dynamic template management stores native Compact24 template tables.
+        // Keep these adapters out of the explicit archived-schema test host.
+        services.RemoveAll<BHome.Infrastructure.Contracts.LocationContractTemplateResolver>();
+        services.RemoveAll<BHome.Infrastructure.Contracts.ContractTemplateManagementService>();
+        services.RemoveAll<BHome.Infrastructure.Contracts.DynamicMainTemplateBinding>();
+        services.RemoveAll<BHome.Application.Contracts.IDynamicContractTemplateBinding>();
         services.RemoveAll<IHouseholdProfiles>();
         services.RemoveAll<CompactJobPersistence>(); services.RemoveAll<CompactLocationAssignments>();
         services.RemoveAll<AssignmentReconciliationJob>();

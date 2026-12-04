@@ -4,6 +4,10 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ContractClient, ContractView } from '../../../../packages/client-core/src/contracts';
 import { HoldingMainStart } from '../features/contracts/holding/HoldingMainStart';
+vi.mock('react-native', () => ({
+  StyleSheet: { create: (styles: unknown) => styles },
+  View: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
 vi.mock('../lib/randomUUID', () => ({ randomUUID: () => '11111111-1111-4111-8111-111111111111' }));
 vi.mock('react-native-paper', () => ({
   Text: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
@@ -71,6 +75,7 @@ function setup(
   securityDeposit: string | null = '3000000',
   preparationFails = false,
   blockers: string[] = [],
+  advance = false,
 ) {
   const holding = {
     id: 'holding',
@@ -78,6 +83,7 @@ function setup(
     roomId: 'room',
     roomNumber: '101',
     startDate: '2026-11-18',
+    endDate: '2027-05-17',
     requiredDeposit: '2300000',
     residentIds: ['existing-resident'],
     representativeResidentId: 'existing-resident',
@@ -100,6 +106,23 @@ function setup(
         maskedCitizenNumber: '********0001',
       },
     ],
+    ...(advance
+      ? {
+          advanceRent: {
+            registrationAllowed: true,
+            requestedPeriods: 1,
+            paidPeriods: 0,
+            maxPeriods: 6,
+            mandatoryAmount: '3000000',
+            optionalAmount: '6000000',
+            totalAmount: '9000000',
+            receivedAmount: '0',
+            unusedAmount: '0',
+            status: 'REGISTERED',
+            periods: [],
+          },
+        }
+      : {}),
   });
   const converted = vi.fn();
   if (preparationFails) transport.mockRejectedValueOnce(new Error('Không tải được hồ sơ'));
@@ -138,6 +161,32 @@ it('keeps holding intact and blocks conversion to rental until Owner confirms in
   expect(button).toHaveProperty('disabled', true);
   fireEvent.click(button);
   expect(r.mutate).not.toHaveBeenCalled();
+});
+it('carries multiple rent periods into MAIN and uses the server quote after Holding credit', async () => {
+  const r = setup({}, '3000000', false, [], true);
+  await screen.findByText(/Synthetic Tenant · CCCD/);
+  expect(r.transport.mock.calls[0][0]).toContain('contractId=holding');
+  expect(r.transport.mock.calls[0][0]).toContain('endDate=2027-05-17');
+  fireEvent.change(screen.getByLabelText('Số kỳ tiền thuê thanh toán'), { target: { value: '3' } });
+  await waitFor(() =>
+    expect(screen.getByText('Khoản thanh toán bắt buộc').parentElement?.textContent).toContain(
+      '3.000.000',
+    ),
+  );
+  await waitFor(() =>
+    expect(r.transport.mock.calls.some(([path]) => path.includes('rentPaymentPeriods=3'))).toBe(
+      true,
+    ),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục tạo hợp đồng chính thức' }));
+  await waitFor(() =>
+    expect(r.mutate).toHaveBeenCalledWith(
+      'holding',
+      'holding-conversion',
+      { requireInitialPayment: true, rentPaymentPeriods: 3 },
+      expect.any(String),
+    ),
+  );
 });
 it('explains a profile loading failure and allows retry before conversion', async () => {
   const r = setup({}, '3000000', true);

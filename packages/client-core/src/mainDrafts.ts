@@ -1,5 +1,6 @@
 import type { PreviewDocument as ContractDocumentView } from './contracts';
 import { formatBillingDecimal } from './invoices';
+import type { AdvanceRentSummary } from './advanceRent';
 export function formatDraftMoney(value: string): string {
   const amount = formatBillingDecimal(value);
   return amount === '—' ? amount : amount + ' ₫';
@@ -15,6 +16,7 @@ export interface MainDraftInput {
   tenantPlaceOfIssue: string;
   tenantEmail?: string | null;
   expectedVersion: number;
+  rentPaymentPeriods?: number;
 }
 export interface MainDraftPreparation {
   roomId: string;
@@ -39,6 +41,7 @@ export interface MainDraftPreparation {
   paymentTerms: string | null;
   ownerName: string | null;
   blockers: string[];
+  advanceRent?: AdvanceRentSummary | null;
 }
 export interface MainDraftView {
   id: string;
@@ -97,7 +100,8 @@ export function mainDraftClient(request: MainDraftRequest) {
       input: Pick<
         MainDraftInput,
         'roomId' | 'representativeResidentId' | 'residentIds' | 'startDate'
-      >,
+      > &
+        Pick<MainDraftInput, 'rentPaymentPeriods'> & { endDate?: string; contractId?: string },
       signal?: AbortSignal,
     ) {
       const query = new URLSearchParams({
@@ -105,6 +109,10 @@ export function mainDraftClient(request: MainDraftRequest) {
         representativeResidentId: input.representativeResidentId,
         effectiveOn: input.startDate,
       });
+      if (input.endDate) query.set('endDate', input.endDate);
+      if (input.contractId) query.set('contractId', input.contractId);
+      if (input.rentPaymentPeriods != null)
+        query.set('rentPaymentPeriods', String(input.rentPaymentPeriods));
       input.residentIds.forEach((id) => query.append('residentIds', id));
       return request<MainDraftPreparation>(`${base}/preparation?${query}`, { signal });
     },
@@ -147,6 +155,17 @@ export function mainDraftClient(request: MainDraftRequest) {
   };
 }
 export const mainDraftMessages: Record<string, string> = {
+  advance_rent_period_already_paid:
+    'Một kỳ đã được thanh toán theo nghĩa vụ chung của phòng. Hãy tải lại các kỳ hợp lệ trước khi đăng ký.',
+  advance_rent_amount_out_of_range:
+    'Tổng tiền thuê trả trước vượt giới hạn được hỗ trợ. Hãy chọn ít kỳ hơn.',
+  advance_rent_terms_immutable:
+    'Thỏa thuận đã ràng buộc hoặc đã có thanh toán. Không thể sửa các kỳ trả trước.',
+  advance_rent_runtime_unavailable:
+    'Máy chủ chưa hỗ trợ đăng ký trả trước nhiều kỳ. Hãy thử lại sau.',
+  advance_rent_periods_invalid: 'Chọn số kỳ tiền thuê nguyên trong giới hạn hợp đồng.',
+  advance_rent_contract_end_exceeded: 'Các kỳ trả trước không được vượt ngày kết thúc hợp đồng.',
+  advance_rent_batch_open: 'Phòng đang có đợt trả trước chưa xử lý xong. Không thể đăng ký thêm.',
   room_capacity_exceeded:
     'Số người ở vượt sức chứa của phòng. Hãy bớt người ở hoặc chọn phòng khác.',
   verified_contract_signer_required:

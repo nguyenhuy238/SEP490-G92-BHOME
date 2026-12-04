@@ -3,6 +3,7 @@ using BHome.Domain.Billing;
 using BHome.Domain.PaymentsDebt;
 using BHome.Infrastructure.Persistence;
 using BHome.Infrastructure.Persistence.Compact24;
+using BHome.Infrastructure.PaymentsDebt;
 using Microsoft.EntityFrameworkCore;
 using Native = BHome.Domain.Entities;
 
@@ -21,12 +22,13 @@ internal sealed class InvoiceFinancialRow
     public decimal Original { get; init; }
     public decimal Adjustments { get; init; }
     public decimal Paid { get; init; }
+    public decimal PrepaidRentApplied { get; init; }
     public int Version { get; init; }
     public InvoiceFinancialView View()
     {
         var balance = AdjustmentRules.Balance(Original, Adjustments, Paid);
         return new(decimal.Truncate(Original), decimal.Truncate(Adjustments), balance.Payable, decimal.Truncate(Paid), balance.Outstanding, balance.Excess, Version,
-            balance.Excess > 0 ? "PendingReview" : "None");
+            balance.Excess > 0 ? "PendingReview" : "None", decimal.Truncate(PrepaidRentApplied));
     }
 }
 internal static class InvoiceFinancialQueries
@@ -56,6 +58,7 @@ internal static class InvoiceFinancialQueries
         if (db is not Compact24DbContext { UsesArchiveProjection: false }) return LegacyFinancials(db, invoices);
         var decisions = db.FinalApprovedDecisions();
         var allocations = db.Set<BHome.Domain.PaymentsDebt.PaymentAllocation>().AsNoTracking();
+        var prepaid = AdvanceRentUsage.InvoicePayments(db);
         return invoices.AsNoTracking().Select(i => new InvoiceFinancialRow
         {
             Id = i.Id,
@@ -68,7 +71,9 @@ internal static class InvoiceFinancialQueries
             DueDate = i.DueDate,
             Original = i.BaseTotalAmount,
             Adjustments = decisions.Where(d => d.InvoiceId == i.Id).Sum(d => (decimal?)d.Delta) ?? 0m,
-            Paid = allocations.Where(a => a.TargetInvoiceId == i.Id).Sum(a => (decimal?)a.Amount) ?? 0m,
+            Paid = (allocations.Where(a => a.TargetInvoiceId == i.Id).Sum(a => (decimal?)a.Amount) ?? 0m) +
+                (prepaid.Where(a => a.InvoiceId == i.Id).Sum(a => (decimal?)a.Amount) ?? 0m),
+            PrepaidRentApplied = prepaid.Where(a => a.InvoiceId == i.Id).Sum(a => (decimal?)a.Amount) ?? 0m,
             Version = decisions.Count(d => d.InvoiceId == i.Id)
         });
     }

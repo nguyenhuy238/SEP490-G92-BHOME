@@ -112,6 +112,15 @@ internal sealed partial class SettlementReceivablesRepository(BHomePersistenceCo
             if (paid < 0 || paid > c.Amount) throw ContractException.Conflict("settlement_ledger_integrity_failed");
             return new SettlementReceivableBalance(c, paid, c.Amount - paid, paid == c.Amount ? "Paid" : paid == 0 ? "Unpaid" : "PartiallyPaid");
         }).ToArray();
+        for (var index = 0; index < balances.Length; index++)
+        {
+            var row = balances[index];
+            var prepaid = await AdvanceRentUsage.SettlementPaidAsync(db, id, row.Charge.Id, token);
+            if (prepaid == 0) continue;
+            var paid = row.Allocated + prepaid;
+            if (paid > row.Charge.Amount) throw ContractException.Conflict("settlement_ledger_integrity_failed");
+            balances[index] = new(row.Charge, paid, row.Charge.Amount - paid, paid == row.Charge.Amount ? "Paid" : "PartiallyPaid", prepaid);
+        }
         // Use the same shared room deposit anchor as the authoritative
         // settlement ledger. A continuing member must not spend or reserve
         // another resident's still-shared deposit.
@@ -220,7 +229,9 @@ internal sealed partial class SettlementReceivablesRepository(BHomePersistenceCo
         return await db.Database.SqlQuery<SettlementPaymentStatusSnapshot>($"""
             SELECT (h->'state'->>'amount')::numeric AS "Amount",
                 COALESCE((SELECT SUM(a.amount) FROM payment_allocations a
-                    WHERE a.target_settlement_contract_id=c.id AND a.settlement_receivable_id={chargeId}),0) AS "Allocated",
+                    WHERE a.target_settlement_contract_id=c.id AND a.settlement_receivable_id={chargeId}),0)
+                + COALESCE((SELECT SUM(u.amount) FROM advance_rent_usages u
+                    WHERE u.settlement_contract_id=c.id AND u.settlement_receivable_id={chargeId}),0) AS "Allocated",
                 bhome24_contract_payment_mode(c.id)='Test' AS "IsDevelopmentDemo"
             FROM contracts c CROSS JOIN LATERAL jsonb_array_elements(c.history) h
             WHERE c.id={id} AND h->>'recordType'={SettlementChargeRecords.ChargeKind}
@@ -305,6 +316,7 @@ internal sealed partial class SettlementReceivablesRepository(BHomePersistenceCo
         }
         await AppendAsync(charge.ContractId, charge.Id, SettlementChargeRecords.ChargeKind, charge, charge.ApprovedByUserId, charge.ApprovedAt, token);
         await db.SaveChangesAsync(token);
+        await AdvanceRentUsage.ApplySettlementChargeAsync(db, charge, token);
         await NotifyAsync(charge, "settlement-charge:" + charge.Id, "Có khoản phải thu chuyển ra", "Owner đã duyệt khoản phải thu theo kết quả kiểm tra. Mở hóa đơn và khoản phải thu để kiểm tra.", token);
     }
     public async Task SaveOffsetAsync(DepositOffsetApproval approval, CancellationToken token)

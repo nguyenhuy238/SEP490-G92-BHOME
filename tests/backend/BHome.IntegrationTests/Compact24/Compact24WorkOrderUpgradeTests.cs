@@ -9,6 +9,20 @@ namespace BHome.IntegrationTests.Compact24;
 [Trait("Category", "CompactPostgres")]
 public sealed class Compact24WorkOrderUpgradeTests
 {
+    [CompactPostgresFact]
+    public async Task TemplateMigrationHistoryDoesNotAuthorizeTheLaterAdvanceRentMigration()
+    {
+        await using var fixture = new UpgradeFixture();
+        await fixture.CreateAsync();
+        await using var db = fixture.Context();
+        await db.GetService<IMigrator>().MigrateAsync("20261202000100_MainTemplateBindings");
+        var before = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
+        Assert.Equal("RUNTIME_MIGRATION_REQUIRED", (await Compact24WorkOrderUpgrade.ApplyAsync("Development", fixture.Connection)).State);
+        Assert.Equal(before, await db.Database.GetAppliedMigrationsAsync());
+        Assert.Contains("20261203000100_AdvanceRentPayment", await db.Database.GetPendingMigrationsAsync());
+        Assert.False(await db.IsSchemaReadyAsync());
+    }
+
     private const string PreviousMigration = "20261126000300_SePayOwnerConnections";
     private const string TargetMigration = "20261129000100_DirectWorkOrderExecution";
 
@@ -30,6 +44,24 @@ public sealed class Compact24WorkOrderUpgradeTests
         await using var db = fixture.Context();
         await db.GetService<IMigrator>().MigrateAsync(PreviousMigration);
         await VerifyUpgradeAsync(fixture, db, efHistory: true);
+    }
+
+    [CompactPostgresFact]
+    public async Task LaterKnownMigrationsArePreservedOnRepeatedUpgrade()
+    {
+        await using var fixture = new UpgradeFixture();
+        await fixture.CreateAsync();
+        await using var db = fixture.Context();
+        await db.Database.MigrateAsync();
+        var history = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
+        Assert.NotEqual(TargetMigration, history[^1]);
+        var guard = await GuardAsync(db);
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            Assert.Equal("READY", (await Compact24WorkOrderUpgrade.ApplyAsync("Development", fixture.Connection)).State);
+            Assert.Equal(history, await db.Database.GetAppliedMigrationsAsync());
+            Assert.Equal(guard, await GuardAsync(db));
+        }
     }
 
     [CompactPostgresFact]
@@ -81,9 +113,13 @@ public sealed class Compact24WorkOrderUpgradeTests
         await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO locations(id,name,address) VALUES({location},'Synthetic Work Order upgrade','Synthetic')");
         var oldGuard = await GuardAsync(db);
         Assert.DoesNotContain("directCostLimit", oldGuard);
-        Assert.Equal("UPGRADED", (await Compact24WorkOrderUpgrade.ApplyAsync("Development", fixture.Connection)).State);
-        Assert.True(await db.IsSchemaReadyAsync());
-        Assert.Equal("READY", (await Compact24DevelopmentDatabase.PrepareAsync("Development", fixture.Connection, checkOnly: true)).State);
+        Assert.Equal(efHistory ? "UPGRADED_WITH_RUNTIME_MIGRATION_REQUIRED" : "UPGRADED",
+            (await Compact24WorkOrderUpgrade.ApplyAsync("Development", fixture.Connection)).State);
+        // This command owns only the historical Work Order migration. An EF
+        // database at that prefix still needs the separately reviewed PA1 step.
+        Assert.Equal(!efHistory, await db.IsSchemaReadyAsync());
+        Assert.Equal(efHistory ? "RUNTIME_MIGRATION_REQUIRED" : "READY",
+            (await Compact24DevelopmentDatabase.PrepareAsync("Development", fixture.Connection, checkOnly: true)).State);
         var after = await GuardAsync(db);
         Assert.Contains("directCostLimit", after);
         Assert.NotEqual(oldGuard, after);
@@ -93,9 +129,17 @@ public sealed class Compact24WorkOrderUpgradeTests
         Assert.Equal(efHistory, await db.Database.SqlQuery<bool>($"""
             SELECT to_regclass('bhome_meta."__EFMigrationsHistory"') IS NOT NULL AS "Value"
             """).SingleAsync());
-        Assert.Equal("READY", (await Compact24WorkOrderUpgrade.ApplyAsync("Development", fixture.Connection)).State);
+        Assert.Equal(efHistory ? "RUNTIME_MIGRATION_REQUIRED" : "READY",
+            (await Compact24WorkOrderUpgrade.ApplyAsync("Development", fixture.Connection)).State);
         Assert.Equal(after, await GuardAsync(db));
         Assert.Equal(expected, await db.Database.GetAppliedMigrationsAsync());
+        if (efHistory)
+        {
+            await db.Database.MigrateAsync();
+            Assert.True(await db.IsSchemaReadyAsync());
+            Assert.Equal(expected.Concat(new[] { "20261201000100_ContractTemplateManagement", "20261202000100_MainTemplateBindings", "20261203000100_AdvanceRentPayment" }), await db.Database.GetAppliedMigrationsAsync());
+            Assert.Equal("READY", (await Compact24DevelopmentDatabase.PrepareAsync("Development", fixture.Connection, checkOnly: true)).State);
+        }
     }
 
     private static Task<string> GuardAsync(Compact24DbContext db) => db.Database.SqlQuery<string>($"""

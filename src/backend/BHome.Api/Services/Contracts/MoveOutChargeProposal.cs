@@ -30,7 +30,8 @@ public sealed record MoveOutChargeProposalReconcileInput(Guid ProposalId);
 [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)]
 public sealed record MoveOutAutomaticCharge(string Kind, string Code, string Name, decimal? Amount,
     string Reference, IReadOnlyList<string> MissingInputs, Guid? ExistingReceivableId = null,
-    decimal? Quantity = null, decimal? PreviousReading = null, decimal? ConfirmedReading = null);
+    decimal? Quantity = null, decimal? PreviousReading = null, decimal? ConfirmedReading = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] decimal PrepaidRentApplied = 0);
 
 [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)]
 public sealed record MoveOutPayableReceivable(Guid Id, decimal Amount, string Name);
@@ -295,7 +296,7 @@ public sealed partial class SettlementReceivablesService
             var existingOutstanding = context.View.Receivables.Sum(row => row.Outstanding) + (context.View.Invoices?.Sum(row => row.Outstanding) ?? 0);
             var proposal = new MoveOutChargeProposal(Guid.NewGuid(), id, source.Reference, context.InspectionId,
                 context.InspectionVersion, items, context.VerifiedDeposit, context.View.AvailableDeposit,
-                total, context.View.AvailableDeposit - total - existingOutstanding, normalized.Note, Actor,
+                total, context.View.AvailableDeposit - total - existingOutstanding + source.AutomaticCharges.Sum(row => row.PrepaidRentApplied), normalized.Note, Actor,
                 clock.GetUtcNow(), context.RecipientUserIds.Order().ToArray(), key, fingerprint,
                 context.IsDevelopmentDemo, ExistingOutstanding: existingOutstanding,
                 PhysicalReference: source.PhysicalReference, AutomaticCharges: source.AutomaticCharges);

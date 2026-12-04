@@ -27,7 +27,9 @@ public sealed partial class FinancialReportRepository
                     AND ({filter.RoomId}::uuid IS NULL OR c.room_id={filter.RoomId})
                 ), balances AS (
                   SELECT c.*,COALESCE((SELECT sum(a.amount) FROM payment_allocations a
-                    WHERE a.target_settlement_contract_id=c.contract_id AND a.settlement_receivable_id=c.charge_id),0) paid
+                    WHERE a.target_settlement_contract_id=c.contract_id AND a.settlement_receivable_id=c.charge_id),0)+
+                    COALESCE((SELECT sum(u.amount) FROM advance_rent_usages u
+                      WHERE u.settlement_contract_id=c.contract_id AND u.settlement_receivable_id=c.charge_id),0) paid
                   FROM charges c
                 ), cash AS (
                   SELECT c.location_id,COALESCE(sum(a.amount) FILTER(WHERE a.allocated_at<{end}),0) cumulative,

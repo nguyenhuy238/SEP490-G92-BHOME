@@ -277,6 +277,70 @@ function setup(c = draft, ready = false, m: MoveOut | null = null) {
     ),
   };
 }
+it('shows current room advance rent through an Active legacy MAIN without initial-payment flag', async () => {
+  const { api, request } = setup(
+    { ...draft, status: 'Active', initialPaymentRequired: false },
+    true,
+  );
+  const original = request.getMockImplementation()!;
+  request.mockImplementation(async (path, init, type) => {
+    if (path.endsWith('/initial-payment'))
+      return {
+        advanceRent: {
+          requestedPeriods: 3,
+          paidPeriods: 3,
+          registrationAllowed: false,
+          maxPeriods: 3,
+          mandatoryAmount: '0',
+          optionalAmount: '6000000',
+          totalAmount: '6000000',
+          receivedAmount: '6000000',
+          unusedAmount: '6000000',
+          status: 'FUNDED',
+          periods: [
+            {
+              startDate: '2026-12-01',
+              endDate: '2026-12-31',
+              amount: '3000000',
+              status: 'AVAILABLE',
+            },
+          ],
+        },
+      } as never;
+    return original(path, init, type);
+  });
+  mount(
+    <ContractDetailPanel api={api} id={id} actorId={owner} locationId={id} onChanged={vi.fn()} />,
+  );
+  fireEvent.click(await screen.findByRole('tab', { name: 'Thanh toán' }));
+  await screen.findByText('Tiền thuê chưa sử dụng');
+  expect(screen.getByText('01/12/2026 – 31/12/2026')).toBeVisible();
+  expect(request.mock.calls.some(([path]) => path.endsWith('/initial-payment'))).toBe(true);
+});
+it.each([
+  ['initial_payment_not_enabled_for_contract', 'Chưa có các kỳ tiền thuê trả trước.'],
+  [
+    'shared_initial_payment_requires_review',
+    'Dữ liệu đã thay đổi hoặc chưa đủ điều kiện. Hãy tải lại trước khi thử lại.',
+  ],
+])('handles an optional legacy room advance probe safely (%s)', async (code, expected) => {
+  const { api, request } = setup(
+    { ...draft, status: 'Active', initialPaymentRequired: false },
+    true,
+  );
+  const original = request.getMockImplementation()!;
+  request.mockImplementation(async (path, init, type) => {
+    if (path.endsWith('/initial-payment')) throw { status: 409, code };
+    return original(path, init, type);
+  });
+  mount(
+    <ContractDetailPanel api={api} id={id} actorId={owner} locationId={id} onChanged={vi.fn()} />,
+  );
+  fireEvent.click(await screen.findByRole('tab', { name: 'Thanh toán' }));
+  await screen.findByText((content) => content.startsWith(expected));
+  if (code === 'shared_initial_payment_requires_review')
+    expect(screen.getByRole('alert')).toHaveTextContent(expected);
+});
 it('opens the Owner forced return form and submits a single request for approval', async () => {
   const { api, request } = setup({ ...draft, status: 'Active', endDate: '2100-12-31' });
   const original = request.getMockImplementation()!;

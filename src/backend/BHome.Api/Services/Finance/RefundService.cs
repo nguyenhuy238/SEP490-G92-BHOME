@@ -101,7 +101,7 @@ public sealed record RefundSourceData(decimal Excess, bool IsDevelopmentDemo, IR
     IReadOnlyList<string>? Blockers = null, decimal? AvailableDeposit = null, decimal? VerifiedDeposit = null,
     DepositDeductionPlan? DepositDeductions = null, decimal ApprovedDepositOffsets = 0, string? DepositClassification = null,
     Guid? ReceiptExcessDispositionId = null, RefundExternalBeneficiary? ExternalBeneficiary = null, decimal MaintenanceDeductions = 0,
-    MoveOutRefundPetitionBinding? MoveOutPetition = null);
+    MoveOutRefundPetitionBinding? MoveOutPetition = null, Guid? AdvanceRentSettlementContractId = null);
 public interface IRefundRepository
 {
     Task<BHome.Application.PropertyManagement.PagedResult<TenantRefundView>> TenantListAsync(Guid tenant, int page, int pageSize, CancellationToken t);
@@ -142,7 +142,7 @@ public sealed class RefundService(IRefundRepository repository, IObjectStorage s
         row.State.Upload is { } u && row.Status != "COMPLETED" ? new(u.Key, u.ContentType, u.Length, u.Sha256, u.ExecutedAt, u.ExternalReference, u.Reason) : null, row.SourceDepositContractId,
         row.BeneficiaryKind, row.ExternalPayerAttestationId)
     {
-        VerifiedSettlementContractId = row.Status == "COMPLETED" && row.State.Classification == "SecurityDepositRefundV1" ? row.State.SettlementContractId : null,
+        VerifiedSettlementContractId = row.Status == "COMPLETED" && row.State.Classification is "SecurityDepositRefundV1" or "ExcessReceiptRefundV1" ? row.State.SettlementContractId : null,
         MoveOutPetition = row.State.MoveOutPetition
     };
     private static decimal Reserved(RefundSourceData source) => source.Requests.Where(r => r.Status is "REQUESTED" or "APPROVED" or "COMPLETED").Sum(r => r.Amount);
@@ -252,6 +252,7 @@ public sealed class RefundService(IRefundRepository repository, IObjectStorage s
             };
             row.State.ReceiptExcessDispositionId = source.ReceiptExcessDispositionId;
             row.State.ExternalPayerAttestationId = external?.AttestationId;
+            if (deposit is null) row.State.SettlementContractId = source.AdvanceRentSettlementContractId;
             if (deposit is not null) row.State = new()
             {
                 Classification = source.DepositClassification ?? "SecurityDepositRefundV1",

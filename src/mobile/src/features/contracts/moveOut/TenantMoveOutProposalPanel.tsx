@@ -674,6 +674,11 @@ export function TenantMoveOutProposalPanel({
                         <Text style={[styles.itemTitle, { flex: 1 }]}>{charge.name}</Text>
                         <Text style={styles.itemAmount}>{charge.amount == null ? 'Chưa xác minh' : formatContractMoney(charge.amount)}</Text>
                       </View>
+                      {charge.prepaidRentApplied &&
+                        /^\d+(?:\.0+)?$/.test(charge.prepaidRentApplied) &&
+                        BigInt(charge.prepaidRentApplied.split('.')[0]!) > 0n && (
+                          <Text style={styles.itemReason}>Ti?n thu? ?? tr? tr??c: ?{formatContractMoney(charge.prepaidRentApplied)}</Text>
+                        )}
                       {charge.kind === 'EarlyTerminationDeposit' && (
                         <Text style={styles.itemReason}>Trừ vào cọc; điện, nước và phí khác thanh toán riêng.</Text>
                       )}

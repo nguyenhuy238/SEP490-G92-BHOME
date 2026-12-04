@@ -13,6 +13,7 @@ import { formatInstant } from '../../../../../../../packages/client-core/src/loc
 import { ChartCard } from '../../../../components/common/PortalUI';
 import { ContractDocumentViewer } from '../signing/ContractDocumentViewer';
 import { contractPdfName } from '../../../../../../../packages/client-core/src/contractPdfName';
+import { ContractTerms } from './ContractTerms';
 
 export function ContractConfigurationPanel({ api }: { api: ContractClient }) {
   const query = useQuery({
@@ -176,9 +177,7 @@ export function ContractWorkflowPanel({
                 {text(v.kind)} · {text(v.status)} · {v.startDate} → {v.endDate}
                 {v.monthlyRent === null ? '' : ` · ${formatContractMoney(v.monthlyRent)}`}
               </Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap' }}>
-                {v.terms}
-              </Typography>
+              <ContractTerms terms={v.terms} />
             </Box>
           ))}
         </Stack>

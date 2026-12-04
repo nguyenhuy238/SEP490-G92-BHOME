@@ -130,7 +130,9 @@ public sealed partial class FinancialReportRepository
           (h->'state'->>'amount')::numeric AS "Amount", NULL::uuid AS "PaymentId", NULL::timestamptz AS "ReceivedAt",
           h->'state'->>'description' AS "Reference",
           COALESCE((SELECT sum(a.amount) FROM payment_allocations a WHERE a.target_settlement_contract_id=c.id
-            AND a.settlement_receivable_id=(h->'state'->>'id')::uuid),0) AS "Allocated"
+            AND a.settlement_receivable_id=(h->'state'->>'id')::uuid),0)+
+          COALESCE((SELECT sum(u.amount) FROM advance_rent_usages u WHERE u.settlement_contract_id=c.id
+            AND u.settlement_receivable_id=(h->'state'->>'id')::uuid),0) AS "Allocated"
         FROM contracts c JOIN rooms r ON r.id=c.room_id CROSS JOIN LATERAL jsonb_array_elements(c.history) h
         WHERE h->>'recordType'='SettlementReceivableV1'
           AND (COALESCE(h->'state'->>'isDevelopmentDemo','false')<>'true' OR h->'state'->>'paymentMode' IN ('Test','Live') OR bhome24_contract_payment_mode(c.id)='Test')

@@ -3,6 +3,9 @@
     <UserSecretsId>bhome-api-development</UserSecretsId>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Data/Compact24/Migrations/AdvanceRentPayment.sql" LogicalName="BHome.Compact24.AdvanceRentPayment.sql" />
+    <EmbeddedResource Include="Data/Compact24/Migrations/ContractTemplateManagement.sql" LogicalName="BHome.Compact24.ContractTemplateManagement.sql" />
+    <EmbeddedResource Include="Integrations/Contracts/TemplateEngine/Templates/*-standard-v1.docx" LogicalName="BHome.Contracts.Dynamic.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../../packages/client-core/src/errorMessages.json" LogicalName="BHome.Api.ErrorMessages.json" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="6.9.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="8.0.32" PrivateAssets="all" />
