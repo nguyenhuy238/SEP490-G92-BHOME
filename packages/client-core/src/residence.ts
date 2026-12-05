@@ -1,7 +1,16 @@
 import { dateOnly, guid } from './contracts';
 
 export type ResidenceStatus = 'Pending' | 'InProgress' | 'Completed';
+export interface ResidenceHomeTask {
+  contractId: string;
+  roomNumber: string;
+  completedResidents: number;
+  totalResidents: number;
+  status: 'Pending' | 'InProgress' | 'AwaitingConfirmation' | 'Overdue';
+  registrationDeadline: string | null;
+}
 export interface ResidenceTask {
+  locationName?: string | null;
   contractId: string;
   residentId: string;
   locationId: string;
@@ -14,6 +23,7 @@ export interface ResidenceTask {
   actualResidenceFrom: string | null;
   status: ResidenceStatus;
   hasEvidence: boolean;
+  evidence?: ResidenceEvidence[];
   resultAt: string | null;
   ownerConfirmed: boolean;
   ownerConfirmedAt: string | null;
@@ -26,11 +36,46 @@ export interface ResidenceTask {
   registrationRequired?: boolean;
   householdCompleted?: boolean;
 }
+export interface ResidenceEvidence {
+  id: string;
+  contentType: 'image/png' | 'image/jpeg';
+  length: number;
+  uploadedAt: string;
+}
 export interface ResidencePage {
   items: ResidenceTask[];
   page: number;
   pageSize: number;
   totalCount: number;
+}
+export type OwnerResidenceFilter =
+  | 'All'
+  | 'Required'
+  | 'Pending'
+  | 'InProgress'
+  | 'AwaitingConfirmation'
+  | 'Confirmed'
+  | 'Overdue'
+  | 'NotRequired';
+export interface OwnerResidenceQuery {
+  page: number;
+  pageSize: number;
+  locationId: string;
+  roomId: string;
+  search: string;
+  filter: OwnerResidenceFilter;
+  sort: 'Priority' | 'Resident' | 'Room' | 'Deadline' | 'Recent';
+}
+export interface OwnerResidencePage extends ResidencePage {
+  businessDate: string;
+  stats: {
+    required: number;
+    pending: number;
+    inProgress: number;
+    awaitingConfirmation: number;
+    confirmed: number;
+    overdue: number;
+  };
 }
 export interface ResidenceUpdate {
   actualResidenceFrom: string;
@@ -105,6 +150,7 @@ export function residenceError(error: unknown): string {
       'Hồ sơ chưa đủ điều kiện xác nhận hoặc đã được xác nhận. Hãy tải lại.',
     invalid_operations_image: 'Ảnh không hợp lệ. Hãy chọn ảnh JPG/PNG khác.',
     operations_image_too_large: 'Ảnh vượt quá 5 MB. Hãy chọn ảnh nhỏ hơn.',
+    residence_evidence_limit_reached: 'Hồ sơ đã đủ 5 ảnh minh chứng.',
   };
   if (code && codes[code]) return codes[code];
   return (
@@ -158,14 +204,27 @@ export function residenceClient(request: Transport) {
   const path = (contract: string, resident: string) =>
     `${root}/${guid(contract)}/${guid(resident)}`;
   return {
+    ownerPage: (query: OwnerResidenceQuery, signal?: AbortSignal) => {
+      const params = new URLSearchParams({
+        page: String(query.page),
+        pageSize: String(query.pageSize),
+        filter: query.filter,
+        sort: query.sort,
+      });
+      if (query.locationId) params.set('locationId', guid(query.locationId));
+      if (query.roomId) params.set('roomId', guid(query.roomId));
+      if (query.search.trim()) params.set('search', query.search.trim());
+      return request<OwnerResidencePage>(`${root}/owner?${params}`, { signal });
+    },
     list: (
       page = 1,
       signal?: AbortSignal,
-      filters: { locationId?: string; status?: string } = {},
+      filters: { locationId?: string; status?: string; contractId?: string } = {},
     ) => {
       const query = new URLSearchParams({ page: String(page), pageSize: '20' });
       if (filters.locationId) query.set('locationId', guid(filters.locationId));
       if (filters.status) query.set('status', filters.status);
+      if (filters.contractId) query.set('contractId', guid(filters.contractId));
       return request<ResidencePage>(`${root}?${query}`, { signal });
     },
     get: (contract: string, resident: string, signal?: AbortSignal) =>
@@ -207,6 +266,20 @@ export function residenceClient(request: Transport) {
         { signal, headers: { Accept: 'image/png, image/jpeg' } },
         'bytes',
       ),
+    evidenceImage: (
+      task: ResidenceTask,
+      evidenceId: string,
+      signal?: AbortSignal,
+      variant?: 'thumbnail' | 'preview',
+    ) => {
+      const params = new URLSearchParams({ evidenceId });
+      if (variant) params.set('variant', variant);
+      return request<Uint8Array<ArrayBuffer>>(
+        `${path(task.contractId, task.residentId)}/evidence?${params}`,
+        { signal, headers: { Accept: 'image/png, image/jpeg' } },
+        'bytes',
+      );
+    },
     confirm: (task: ResidenceTask, note: string) =>
       request<ResidenceTask>(`${path(task.contractId, task.residentId)}/owner-confirmation`, {
         method: 'POST',

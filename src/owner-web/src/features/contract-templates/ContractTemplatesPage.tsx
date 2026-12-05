@@ -36,6 +36,7 @@ import { apiBaseUrl } from '../../services/config';
 import { PageHeader } from '../../components/common/PortalUI';
 import {
   templateApi,
+  hasBlockingIssues,
   type Assignment,
   type RecognitionItem,
   type Kind,
@@ -99,6 +100,7 @@ export default function ContractTemplatesPage() {
   const [pdfPage, setPdfPage] = useState(1);
   const [zoom, setZoom] = useState(100);
   const [archive, setArchive] = useState<Version>();
+  const [removing, setRemoving] = useState<{ version: Version; name: string }>();
   useEffect(
     () => () => {
       if (pdf) URL.revokeObjectURL(pdf);
@@ -190,7 +192,7 @@ export default function ContractTemplatesPage() {
     setStep(1);
     setOpen(true);
     setRecognition(await api.recognition(v.id));
-    if (v.validation.length) return;
+    if (hasBlockingIssues(v)) return;
     let result: Preview;
     if (v.status === 'Confirmed' || v.status === 'Archived')
       result = { templateHash: v.sha256, previewHash: v.previewHash! };
@@ -345,6 +347,13 @@ export default function ContractTemplatesPage() {
                           {v.status === 'Confirmed' && (
                             <Button onClick={() => setArchive(v)}>Lưu trữ</Button>
                           )}
+                          <Button
+                            color="error"
+                            disabled={busy || loading}
+                            onClick={() => setRemoving({ version: v, name: l.name })}
+                          >
+                            Xóa
+                          </Button>
                         </Stack>
                       </TableCell>
                     </TableRow>
@@ -485,7 +494,7 @@ export default function ContractTemplatesPage() {
               </>
             )}
             {selected && step > 0 && <RecognitionSummary items={recognition} />}
-            {step > 0 && !selected?.validation.length && (
+            {step > 0 && selected && !hasBlockingIssues(selected) && (
               <>
                 <Alert severity="info">
                   PDF xem trước sử dụng dữ liệu giả lập. Hãy kiểm tra từng trang, nội dung và vùng
@@ -580,7 +589,7 @@ export default function ContractTemplatesPage() {
               Tải lên và kiểm tra
             </Button>
           )}
-          {selected?.validation.length ? (
+          {selected && hasBlockingIssues(selected) ? (
             <Button
               onClick={() => {
                 setLibraryId(selected.templateId);
@@ -637,6 +646,43 @@ export default function ContractTemplatesPage() {
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setCatalog(false)}>Đóng</Button>
+        </DialogActions>
+      </Dialog>
+      <Dialog
+        open={!!removing}
+        onClose={() => {
+          if (!busy) setRemoving(undefined);
+        }}
+        aria-labelledby="delete-template-title"
+      >
+        <DialogTitle id="delete-template-title">Xóa phiên bản mẫu hợp đồng?</DialogTitle>
+        <DialogContent>
+          <Typography>
+            Xóa “{removing?.name}” — phiên bản {removing?.version.versionNumber} khỏi thư viện? Hợp
+            đồng đã tạo và tài liệu lịch sử vẫn được giữ nguyên. Phiên bản đang áp dụng cho cơ sở
+            không thể xóa.
+          </Typography>
+          {error && <Alert severity="error">{error}</Alert>}
+        </DialogContent>
+        <DialogActions>
+          <Button disabled={busy} onClick={() => setRemoving(undefined)}>
+            Hủy
+          </Button>
+          <Button
+            color="error"
+            variant="contained"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                await api.remove(removing!.version.id);
+                setRemoving(undefined);
+                setNotice('Đã xóa phiên bản mẫu khỏi thư viện.');
+                await reload();
+              })
+            }
+          >
+            {busy ? 'Đang xóa…' : 'Xóa phiên bản'}
+          </Button>
         </DialogActions>
       </Dialog>
       <Dialog open={!!archive} onClose={() => setArchive(undefined)}>

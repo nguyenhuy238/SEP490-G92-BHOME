@@ -3,6 +3,15 @@ import { describe, expect, it } from 'vitest';
 import { RecognitionSummary } from './RecognitionSummary';
 
 describe('RecognitionSummary', () => {
+  it('shows one optional-area warning with its quote and next action', () => {
+    const warning = { state: 'DataUnavailable', name: 'Diện tích phòng', group: 'Cảnh báo', location: 'Điều 1 · Bảng 3, hàng 4, cột 1', explanation: 'Diện tích chưa có trong dữ liệu đã chốt.', blocking: false, severity: 'Warning' as const, originalText: 'Diện tích (m²)', resolution: 'Có thể xác nhận mẫu; bản xuất ghi Chưa cung cấp.' };
+    render(<RecognitionSummary items={[warning, warning]} />);
+    expect(screen.getByText('Cảnh báo (1)')).toBeInTheDocument();
+    expect(screen.getByText('Diện tích phòng · Cảnh báo')).toBeInTheDocument();
+    expect(screen.getByText('“Diện tích (m²)”')).toBeInTheDocument();
+    expect(screen.getByText(/Có thể xác nhận mẫu/)).toBeInTheDocument();
+    expect(screen.queryByText(/Thông tin cần kiểm tra/)).not.toBeInTheDocument();
+  });
   it('groups results using Vietnamese explanations and keeps the actual missing-room reason', () => {
     render(
       <RecognitionSummary

@@ -21,7 +21,8 @@ namespace BHome.Infrastructure.Contracts;
 
 internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<ContractRepository> logger,
     ISetupWorkspaceStore? setup = null,
-    IIdentityProtection? identityProtection = null, NativeContractSidecars? sidecars = null) : IContractRepository
+    IIdentityProtection? identityProtection = null, NativeContractSidecars? sidecars = null,
+    Microsoft.Extensions.Hosting.IHostEnvironment? hostEnvironment = null) : IContractRepository
 {
     private const int ContractAdvisoryLockTimeoutSeconds = 90;
     private readonly List<ContractDocumentFile> pendingDocuments = [];
@@ -579,8 +580,13 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
             await FlushAsync(t);
             await transaction.CommitAsync(t); return value;
         }
-        catch (DbUpdateConcurrencyException)
-        { throw ContractException.Conflict("contract_concurrent_operation_retry"); }
+        catch (DbUpdateConcurrencyException e)
+        {
+            if (hostEnvironment?.IsEnvironment("Testing") == true)
+                logger.LogError(e, "Contract persistence diagnostic: type={ExceptionType}, inner={InnerException}, tracked={TrackedEntries}",
+                    e.GetType().FullName, e.InnerException?.ToString(), string.Join(";", db.ChangeTracker.Entries().Select(x => $"{x.Metadata.ClrType.Name}:{x.State}")));
+            throw ContractException.Conflict("contract_concurrent_operation_retry");
+        }
         catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: "23505" or "23P01" or "23514" })
         {
             var postgres = (PostgresException)e.InnerException!;
@@ -590,7 +596,13 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
             throw ContractException.Conflict("contract_concurrent_or_duplicate_operation");
         }
         catch (PostgresException e) when (e.SqlState is "40001" or "40P01" or "23514" or "23505" or "23P01")
-        { throw ContractException.Conflict("contract_concurrent_operation_retry"); }
+        {
+            if (hostEnvironment?.IsEnvironment("Testing") == true)
+                logger.LogError(e, "Contract PostgreSQL diagnostic: type={ExceptionType}, sqlState={SqlState}, constraint={ConstraintName}, table={TableName}, column={ColumnName}, message={MessageText}, detail={Detail}, stack={StackTrace}, tracked={TrackedEntries}",
+                    e.GetType().FullName, e.SqlState, e.ConstraintName, e.TableName, e.ColumnName, e.MessageText, e.Detail,
+                    e.StackTrace, string.Join(";", db.ChangeTracker.Entries().Select(x => $"{x.Metadata.ClrType.Name}:{x.State}")));
+            throw ContractException.Conflict("contract_concurrent_operation_retry");
+        }
         finally
         {
             mutation = null;
@@ -699,6 +711,13 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
                 WHERE a.target_deposit_contract_id={contractId} AND p.status='VERIFIED'
                 """).SingleAsync(t);
         return await db.Set<DepositVerification>().Where(d => d.ContractId == contractId).SumAsync(d => (decimal?)d.Amount, t) ?? 0;
+    }
+
+    public async Task<IReadOnlyList<DepositVerification>> DepositEntriesAsync(Guid contractId, CancellationToken t)
+    {
+        if (db is Compact24DbContext compact)
+            return await NativeDepositVerification.ListForContractAsync(compact, contractId, t);
+        return await db.Set<DepositVerification>().AsNoTracking().Where(x => x.ContractId == contractId).OrderBy(x => x.VerifiedAt).ToArrayAsync(t);
     }
     public Task<DepositVerification?> BankReferenceAsync(string reference, CancellationToken t) =>
         db is Compact24DbContext compact ? NativeDepositVerification.FindAsync(compact, reference, t) :

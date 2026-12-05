@@ -86,15 +86,25 @@ internal sealed partial class CompactOperationsRepository
             if (await row.ExecuteScalarAsync(t) is null) throw OperationsException.Missing();
             await using var command = Command("""
                 UPDATE contract_residents cr SET registration_evidence_key=@key,owner_confirmed_by_user_id=NULL,owner_confirmed_at=NULL,
-                    history=cr.history||jsonb_build_array(jsonb_build_object('action','EvidenceUploaded','actorId',@actor,
-                        'occurredAt',@now,'contentType',@type,'length',@length,'objectKey',@key))
+                    history=cr.history||CASE WHEN cr.registration_evidence_key IS NOT NULL AND NOT EXISTS
+                        (SELECT 1 FROM jsonb_array_elements(cr.history) h WHERE h->>'action'='EvidenceUploaded')
+                        THEN jsonb_build_array(jsonb_build_object('action','EvidenceUploaded','actorId',@actor,
+                            'occurredAt',@now,'contentType','image/jpeg','length',0,'objectKey',cr.registration_evidence_key,
+                            'evidenceId',md5(cr.registration_evidence_key))) ELSE '[]'::jsonb END
+                    ||jsonb_build_array(jsonb_build_object('action','EvidenceUploaded','actorId',@actor,
+                        'occurredAt',@now,'contentType',@type,'length',@length,'objectKey',@key,'evidenceId',@evidenceId))
                 FROM contracts c JOIN residents representative ON representative.id=c.representative_resident_id
                 WHERE c.id=cr.contract_id AND c.status=3 AND c.tenant_user_id=@actor AND representative.user_id=@actor
                     AND cr.contract_id=@contract AND cr.resident_id=@resident AND md5(cr.history::text)=@reference
+                    AND (SELECT count(*) FROM jsonb_array_elements(cr.history) h WHERE h->>'action'='EvidenceUploaded')
+                        + CASE WHEN cr.registration_evidence_key IS NOT NULL AND NOT EXISTS
+                            (SELECT 1 FROM jsonb_array_elements(cr.history) h WHERE h->>'action'='EvidenceUploaded') THEN 1 ELSE 0 END < 5
+                    AND (cr.registration_evidence_key IS NULL OR EXISTS(SELECT 1 FROM jsonb_array_elements(cr.history) h WHERE h->>'action'='EvidenceUploaded'))
                 """);
             command.Parameters.AddWithValue("key", file.ObjectKey); command.Parameters.AddWithValue("actor", actorId);
             command.Parameters.AddWithValue("now", now); command.Parameters.AddWithValue("type", file.ContentType);
             command.Parameters.AddWithValue("length", file.Length); command.Parameters.AddWithValue("contract", contractId);
+            command.Parameters.AddWithValue("evidenceId", file.RequestKey!.Value.ToString());
             command.Parameters.AddWithValue("resident", target.ResidentId); command.Parameters.AddWithValue("reference", target.ExpectedReference);
             if (await command.ExecuteNonQueryAsync(t) != 1) throw OperationsException.Conflict("invalid_residence_transition");
         }

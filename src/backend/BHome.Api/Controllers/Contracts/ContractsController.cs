@@ -58,7 +58,7 @@ public sealed class ContractsController(ContractService service, ContractExpiryS
     public async Task<IActionResult> HoldingSettings(Guid locationId, HoldingSettingsInput input, CancellationToken t)
     { await service.SetHoldingSettingsAsync(locationId, input, t); return NoContent(); }
     [HttpGet("holdings/preparation"), Authorize(Roles = Roles.Owner + "," + Roles.Staff)]
-    public Task<HoldingPreparation> HoldingPreparation(Guid roomId, CancellationToken t) => service.HoldingPreparationAsync(roomId, t);
+    public Task<HoldingPreparation> HoldingPreparation(Guid roomId, CancellationToken t, int? holdingDays = null) => service.HoldingPreparationAsync(roomId, t, holdingDays);
     [HttpGet("expiry-reminders"), Authorize(Roles = Roles.Owner + "," + Roles.Tenant)]
     public Task<IReadOnlyList<ContractExpiryNoticeView>> ExpiryReminders(CancellationToken t) => expiry.ListAsync(t);
     [HttpGet("preparation"), Authorize(Roles = Roles.Owner + "," + Roles.Staff)]

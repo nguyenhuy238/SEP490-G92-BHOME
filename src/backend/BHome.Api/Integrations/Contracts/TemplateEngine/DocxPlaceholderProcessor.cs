@@ -67,7 +67,7 @@ internal sealed class DocxPlaceholderProcessor
             if (empty)
             {
                 if (field.RequiresData(kind)) errors.Add(new("placeholder_data_required", "Thiếu dữ liệu backend cho placeholder.", key));
-                formatted[key] = field.EmptyValue; continue;
+                formatted[key] = kind == ContractKind.Main && key == "Room.Area" ? "Chưa cung cấp" : field.EmptyValue; continue;
             }
             try
             {

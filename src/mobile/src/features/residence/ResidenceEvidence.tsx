@@ -1,14 +1,44 @@
-import { usePrivatePhoto } from '../../lib/usePrivatePhoto';
 import React, { useEffect, useRef, useState } from 'react';
-import { Image, Modal, View } from 'react-native';
+import { Image, Modal, ScrollView, View } from 'react-native';
+import { usePrivatePhoto } from '../../lib/usePrivatePhoto';
 import { ActivityIndicator, Button, IconButton, Text, TouchableRipple } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   residenceError,
   type ResidenceClient,
+  type ResidenceEvidence as Evidence,
   type ResidenceTask,
 } from '../../../../../packages/client-core/src/residence';
+import { usePrivatePhoto as usePrivatePhotoResource } from '../../lib/usePrivatePhoto';
 import { readResidencePhoto } from '../../services/residencePhoto';
+
+type Picked = Awaited<ReturnType<typeof readResidencePhoto>>;
+const MAX_EVIDENCE = 5;
+
+function SavedEvidence({
+  api, task, evidence, index, onOpen,
+}: {
+  api: ResidenceClient; task: ResidenceTask; evidence: Evidence; index: number; onOpen: () => void;
+}) {
+  const [retry, setRetry] = useState(0);
+  const key = `residence:${task.contractId}:${task.residentId}:${evidence.id}:${retry}`;
+  const photo = usePrivatePhotoResource(api, key, (signal) => api.evidenceImage(task, evidence.id, signal, 'thumbnail'));
+  return (
+    <View style={{ width: 108, gap: 4 }}>
+      {photo.uri ? (
+        <TouchableRipple onPress={onOpen} accessibilityRole="button" accessibilityLabel={`Xem ảnh minh chứng ${index + 1}`}>
+          <Image source={{ uri: photo.uri }} resizeMode="cover" style={{ height: 108, width: 108, borderRadius: 12 }} />
+        </TouchableRipple>
+      ) : photo.error ? (
+        <View style={{ height: 108, width: 108, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: '#f1f3ff' }}>
+          <Text variant="labelSmall">Không tải được</Text>
+          <Button compact onPress={() => setRetry((value) => value + 1)}>Thử lại</Button>
+        </View>
+      ) : <View style={{ height: 108, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator /></View>}
+      <Text variant="labelSmall" numberOfLines={1}>Ảnh {index + 1}</Text>
+    </View>
+  );
+}
 
 export function ResidenceEvidence({
   api,
@@ -17,6 +47,7 @@ export function ResidenceEvidence({
   disabled,
   upload,
   reviewRequired,
+  evidence,
 }: {
   api: ResidenceClient;
   task: ResidenceTask;
@@ -24,220 +55,155 @@ export function ResidenceEvidence({
   disabled: boolean;
   upload: (bytes: Uint8Array<ArrayBuffer>) => Promise<boolean>;
   reviewRequired: boolean;
+  evidence: Evidence[];
 }) {
   const [error, setError] = useState('');
-  const [retry, setRetry] = useState(0),
-    [large, setLarge] = useState(false);
-  const [picked, setPicked] = useState<Awaited<ReturnType<typeof readResidencePhoto>> | null>(null);
-  const [picking, setPicking] = useState(false),
-    [approved, setApproved] = useState(false);
-  const selected = useRef(picked),
-    lock = useRef(false),
-    alive = useRef(true);
-  useEffect(() => {
-    selected.current = picked;
-  }, [picked]);
+  const [retry, setRetry] = useState(0), [largeIndex, setLargeIndex] = useState(-1);
+  const [picked, setPicked] = useState<Picked[]>([]);
+  const [picking, setPicking] = useState(false), [approved, setApproved] = useState(false);
+  const selected = useRef<Picked[]>([]), lock = useRef(false), alive = useRef(true);
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
-      selected.current?.bytes.fill(0);
-      selected.current?.dispose();
+      selected.current.forEach((photo) => { photo.bytes.fill(0); photo.dispose(); });
+      selected.current = [];
     };
   }, []);
-  const imageKey = [
-    'residence',
-    task.contractId,
-    task.residentId,
-    task.reference ?? task.resultAt,
-    revision,
-    retry,
-  ].join(':');
-  const photo = usePrivatePhoto(api, task.hasEvidence ? imageKey + ':thumbnail' : null, (signal) =>
-    api.image(task, signal, 'thumbnail'),
-  );
-  const full = usePrivatePhoto(
-    api,
-    task.hasEvidence && large ? imageKey + ':preview' : null,
-    (signal) => api.image(task, signal, 'preview'),
-  );
-  const uri = photo.uri;
-  const loadError = photo.error ? residenceError(photo.error) : '';
+  const imageKey = ['residence', task.contractId, task.residentId, task.reference ?? task.resultAt, revision, retry].join(':');
+  const legacy = usePrivatePhoto(api, task.hasEvidence && !evidence.length ? imageKey + ':legacy:thumbnail' : null,
+    (signal) => api.image(task, signal, 'thumbnail'));
+  const savedLegacyLarge = largeIndex === -1 && !evidence.length;
+  const full = usePrivatePhoto(api, savedLegacyLarge ? imageKey + ':legacy:preview' : null,
+    (signal) => api.image(task, signal, 'preview'));
+  const fullEvidence = largeIndex >= 0 && evidence[largeIndex]
+    ? evidence[largeIndex] : null;
+  const largePhoto = usePrivatePhoto(api, fullEvidence ? `${imageKey}:${fullEvidence.id}:preview` : null,
+    (signal) => api.evidenceImage(task, fullEvidence!.id, signal, 'preview'));
+
   async function pick(camera: boolean) {
     if (lock.current || disabled || (task.ownerConfirmed && !approved)) return;
-    lock.current = true;
-    setPicking(true);
-    setError('');
+    if (evidence.length + selected.current.length >= MAX_EVIDENCE) {
+      setError(`Mỗi hồ sơ lưu tối đa ${MAX_EVIDENCE} ảnh minh chứng.`); return;
+    }
+    lock.current = true; setPicking(true); setError('');
     try {
       const picker = await import('expo-image-picker');
       if (camera && !(await picker.requestCameraPermissionsAsync()).granted) {
-        setError('Chưa có quyền camera. Hãy cấp quyền trong Cài đặt hoặc chọn từ thư viện.');
-        return;
+        setError('Chưa có quyền camera. Hãy cấp quyền trong Cài đặt hoặc chọn từ thư viện.'); return;
       }
-      const options = {
-        mediaTypes: ['images'] as 'images'[],
-        allowsMultipleSelection: false,
-        quality: 1,
-        exif: false,
-        base64: false,
-      };
       const result = camera
-        ? await picker.launchCameraAsync(options)
-        : await picker.launchImageLibraryAsync(options);
+        ? await picker.launchCameraAsync({ mediaTypes: ['images'], quality: 1, exif: false, base64: false })
+        : await picker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true,
+            selectionLimit: Math.max(1, MAX_EVIDENCE - evidence.length - selected.current.length), quality: 1, exif: false, base64: false });
       if (result.canceled || !alive.current) return;
-      const photo = await readResidencePhoto(result.assets[0]);
-      if (!alive.current) {
-        photo.bytes.fill(0);
-        photo.dispose();
-        return;
+      const additions: Picked[] = [];
+      try {
+        for (const asset of result.assets.slice(0, MAX_EVIDENCE - evidence.length - selected.current.length)) {
+          additions.push(await readResidencePhoto(asset));
+        }
+      } catch (failure) {
+        additions.forEach((photo) => { photo.bytes.fill(0); photo.dispose(); });
+        throw failure;
       }
-      selected.current?.bytes.fill(0);
-      selected.current?.dispose();
-      selected.current = photo;
-      setPicked(photo);
+      if (!alive.current) { additions.forEach((photo) => { photo.bytes.fill(0); photo.dispose(); }); return; }
+      selected.current = [...selected.current, ...additions];
+      setPicked(selected.current);
     } catch (failure) {
-      if (alive.current)
-        setError(
-          failure instanceof Error && /^(Chỉ nhận|Ảnh cần)/.test(failure.message)
-            ? failure.message
-            : 'Không mở hoặc đọc được ảnh. Hãy thử lại.',
-        );
-    } finally {
-      lock.current = false;
-      if (alive.current) setPicking(false);
-    }
+      if (alive.current) setError(failure instanceof Error && /^(Chỉ nhận|Ảnh cần)/.test(failure.message)
+        ? failure.message : 'Không mở hoặc đọc được ảnh. Hãy thử lại.');
+    } finally { lock.current = false; if (alive.current) setPicking(false); }
   }
+
+  function removePicked(index: number) {
+    const current = selected.current;
+    const removed = current[index];
+    if (removed) { removed.bytes.fill(0); removed.dispose(); }
+    selected.current = current.filter((_, itemIndex) => itemIndex !== index);
+    setPicked(selected.current);
+  }
+
   async function save() {
-    if (lock.current || disabled || !picked || (task.ownerConfirmed && !approved)) return;
-    lock.current = true;
-    setPicking(true);
+    if (lock.current || disabled || !picked.length || (task.ownerConfirmed && !approved)) return;
+    lock.current = true; setPicking(true); setError('');
     try {
-      if (await upload(picked.bytes)) {
-        picked.bytes.fill(0);
-        picked.dispose();
-        selected.current = null;
-        if (alive.current) {
-          setPicked(null);
-          setApproved(false);
+      while (selected.current.length) {
+        const current = selected.current[0];
+        try {
+          if (!await upload(current.bytes)) return;
+          current.bytes.fill(0); current.dispose();
+          selected.current = selected.current.slice(1);
+          if (alive.current) setPicked(selected.current);
+        } catch (failure) {
+          if (alive.current) setError(residenceError(failure));
+          return;
         }
       }
-    } finally {
-      lock.current = false;
-      if (alive.current) setPicking(false);
-    }
+      if (alive.current) setApproved(false);
+    } finally { lock.current = false; if (alive.current) setPicking(false); }
   }
+
+  const canAdd = !task.ownerConfirmed || approved;
   return (
-    <View style={{ gap: 8 }}>
-      <Text variant="titleSmall">Ảnh minh chứng</Text>
-      {task.hasEvidence && !uri && !error && !loadError && <ActivityIndicator size="small" />}
-      {!!uri && task.hasEvidence && (
-        <TouchableRipple
-          accessibilityRole="button"
-          accessibilityLabel="Xem ảnh minh chứng"
-          onPress={() => setLarge(true)}
-        >
-          <Image
-            source={{ uri }}
-            accessibilityLabel="Ảnh minh chứng đã lưu"
-            resizeMode="contain"
-            style={{ height: 140, width: '100%' }}
-          />
-        </TouchableRipple>
-      )}
-      {!task.hasEvidence && <Text>Chưa có ảnh minh chứng</Text>}
-      {!!(error || loadError) && (
-        <>
-          <Text accessibilityRole="alert" style={{ color: '#b42318' }}>
-            {error || loadError}
-          </Text>
-          {task.hasEvidence && (
-            <Button
-              compact
-              onPress={() => {
-                setError('');
-                setRetry((value) => value + 1);
-              }}
-            >
-              Tải lại ảnh
-            </Button>
-          )}
-        </>
-      )}
+    <View style={{ gap: 10 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' }}>
+        <Text variant="titleSmall">Ảnh minh chứng</Text>
+        <Text variant="bodySmall">{evidence.length + picked.length}/{MAX_EVIDENCE}</Text>
+      </View>
+      <Text variant="bodySmall">JPG hoặc PNG · tối đa 5 MB mỗi ảnh. Chỉ chọn ảnh thể hiện kết quả đăng ký.</Text>
+      {evidence.length ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
+          {evidence.map((item, index) => <SavedEvidence key={item.id} api={api} task={task} evidence={item} index={index} onOpen={() => setLargeIndex(index)} />)}
+        </ScrollView>
+      ) : task.hasEvidence ? (
+        legacy.uri ? <TouchableRipple onPress={() => setLargeIndex(-1)} accessibilityRole="button" accessibilityLabel="Xem ảnh minh chứng"><Image source={{ uri: legacy.uri }} resizeMode="cover" style={{ height: 108, width: 108, borderRadius: 12 }} /></TouchableRipple>
+          : legacy.error ? <View><Text accessibilityRole="alert" style={{ color: '#b42318' }}>{residenceError(legacy.error)}</Text><Button compact onPress={() => setRetry((value) => value + 1)}>Tải lại ảnh</Button></View>
+            : <ActivityIndicator size="small" />
+      ) : <Text variant="bodySmall">Chưa có ảnh minh chứng.</Text>}
       {task.ownerConfirmed && (
-        <>
-          <Text variant="bodySmall">
-            Thay ảnh sẽ hủy xác nhận Owner hiện tại và cần được xác nhận lại.
-          </Text>
-          <Button compact disabled={disabled} onPress={() => setApproved(!approved)}>
-            {approved ? 'Hủy thay ảnh' : 'Tôi muốn thay ảnh'}
+        <View style={{ gap: 4 }}>
+          <Text variant="bodySmall">Thêm ảnh sẽ hủy xác nhận Owner hiện tại và cần xác nhận lại.</Text>
+          <Button compact onPress={() => setApproved(!approved)}>{approved ? 'Hủy thêm ảnh' : 'Tôi muốn cập nhật ảnh'}</Button>
+        </View>
+      )}
+      {canAdd && evidence.length + picked.length < MAX_EVIDENCE && (
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Button compact mode="outlined" disabled={disabled || picking} onPress={() => void pick(true)}>Chụp ảnh</Button>
+          <Button compact mode="outlined" disabled={disabled || picking} onPress={() => void pick(false)}>
+            {task.ownerConfirmed && approved
+              ? 'Thay ảnh'
+              : evidence.length || picked.length ? 'Thêm ảnh' : 'Chọn ảnh'}
           </Button>
-        </>
+        </View>
       )}
-      {(!task.ownerConfirmed || approved) && (
-        <>
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <Button
-              compact
-              mode="outlined"
-              disabled={disabled || picking}
-              onPress={() => void pick(true)}
-            >
-              Chụp ảnh
-            </Button>
-            <Button
-              compact
-              mode="outlined"
-              disabled={disabled || picking}
-              onPress={() => void pick(false)}
-            >
-              {picked || task.hasEvidence ? 'Thay ảnh' : 'Chọn ảnh'}
-            </Button>
-          </View>
-          {!!picked && (
-            <>
-              <Image
-                source={{ uri: picked.uri }}
-                accessibilityLabel="Ảnh đã chọn chưa tải lên"
-                resizeMode="contain"
-                style={{ height: 140, width: '100%' }}
-              />
-              <Text variant="bodySmall">Ảnh đã chọn chưa được lưu lên máy chủ.</Text>
-              <Button
-                mode="contained"
-                loading={picking}
-                disabled={disabled || picking || reviewRequired}
-                onPress={() => void save()}
-              >
-                Tải ảnh lên
-              </Button>
-              <Button
-                disabled={picking}
-                onPress={() => {
-                  picked.bytes.fill(0);
-                  picked.dispose();
-                  selected.current = null;
-                  setPicked(null);
-                }}
-              >
-                Bỏ ảnh đã chọn
-              </Button>
-            </>
-          )}
-        </>
+      {!!picked.length && (
+        <View style={{ gap: 8 }}>
+          <Text variant="bodySmall">Ảnh đã chọn · chưa tải lên</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
+            {picked.map((photo, index) => (
+              <View key={photo.uri} style={{ width: 108, gap: 4 }}>
+                <TouchableRipple onPress={() => setLargeIndex(evidence.length + index)} accessibilityRole="button" accessibilityLabel={`Xem ảnh đã chọn ${index + 1}`}>
+                  <Image source={{ uri: photo.uri }} accessibilityLabel="Ảnh đã chọn chưa tải lên" resizeMode="cover" style={{ height: 108, width: 108, borderRadius: 12 }} />
+                </TouchableRipple>
+                <Button compact disabled={picking} onPress={() => removePicked(index)}>Xóa ảnh {index + 1}</Button>
+              </View>
+            ))}
+          </ScrollView>
+          <Button mode="contained" loading={picking} disabled={disabled || picking || reviewRequired} onPress={() => void save()} contentStyle={{ minHeight: 48 }}>
+            {error ? 'Thử gửi lại ảnh còn lại' : 'Lưu ảnh minh chứng'}
+          </Button>
+        </View>
       )}
-      <Modal visible={large} onRequestClose={() => setLarge(false)} presentationStyle="fullScreen">
+      {!!error && <Text accessibilityRole="alert" style={{ color: '#b42318' }}>{error}</Text>}
+      <Modal visible={largeIndex >= 0} onRequestClose={() => setLargeIndex(-1)} presentationStyle="fullScreen">
         <SafeAreaView style={{ flex: 1, backgroundColor: 'white' }}>
-          <IconButton
-            icon="close"
-            accessibilityLabel="Đóng ảnh minh chứng"
-            onPress={() => setLarge(false)}
-          />
-          <Image
-            source={{ uri: full.uri || uri }}
-            resizeMode="contain"
-            accessibilityLabel="Ảnh minh chứng phóng lớn"
-            style={{ flex: 1, width: '100%' }}
-          />
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <Text variant="titleSmall">Ảnh minh chứng</Text>
+            <IconButton icon="close" accessibilityLabel="Đóng ảnh minh chứng" onPress={() => setLargeIndex(-1)} />
+          </View>
+          <Image source={{ uri: largeIndex >= evidence.length
+            ? picked[largeIndex - evidence.length]?.uri
+            : savedLegacyLarge ? full.uri : largePhoto.uri }} resizeMode="contain" accessibilityLabel="Ảnh minh chứng phóng lớn" style={{ flex: 1, width: '100%' }} />
         </SafeAreaView>
       </Modal>
     </View>

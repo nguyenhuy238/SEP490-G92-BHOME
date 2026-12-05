@@ -5,6 +5,7 @@ using BHome.Application.Contracts;
 using BHome.Domain.Billing;
 using BHome.Domain.PaymentsDebt;
 using BHome.Domain.TenantContracts;
+using BHome.Application.Common;
 
 namespace BHome.Application.PaymentsDebt.SePay;
 
@@ -192,18 +193,22 @@ public sealed class SePayService(ISePayRepository repository, IPaymentRepository
             if (receipt.Amount != outstanding) return await Review("payment_amount_requires_review");
             if (contract.Kind == ContractKind.Holding)
             {
-                if ((contract.ApprovedAt is null && !BHome.Application.Contracts.AnonymousContractSigningService.HoldingOwnerHasSigned(contract)) || contract.HoldingExpiryAt is null || contract.HoldingExpiryAt <= clock.GetUtcNow())
+                if (contract.ApprovedAt is null && !BHome.Application.Contracts.AnonymousContractSigningService.HoldingOwnerHasSigned(contract))
                     return await Review("holding_deposit_requires_manual_review");
-                // The native contract mutation flushes inside this ledger transaction.
-                // Reject a previously credited bank reference before locking the Holding price.
-                if (await payments.ReferenceClaimedAsync(reference, token)) return await Review("bank_reference_already_credited");
-                try
+                if (BHome.Application.Contracts.ContractChargeSnapshot.Dynamic(contract))
                 {
-                    if (!await contracts.ConfirmProviderHoldingDepositAsync(contract.Id, receipt.Amount, receipt.ReceiptVerifiedAt, token))
-                        return await Review("holding_room_commitment_requires_manual_review");
+                    var lifecycle = BHome.Application.Contracts.ContractChargeSnapshot.ReadLifecycle(contract);
+                    if (lifecycle.BothPartiesSignedAt is null || lifecycle.PaymentDeadlineAt is null)
+                        return await Review("holding_payment_not_yet_payable");
+                    if (tx.OccurredAt >= lifecycle.PaymentDeadlineAt)
+                        return await Review("holding_payment_late_manual_review");
+                    if (receipt.ReceiptVerifiedAt >= lifecycle.PaymentDeadlineAt)
+                        return await Review("holding_payment_callback_late_manual_review");
                 }
-                catch (ContractException error) when (error.Status == 409)
-                { return await Review(error.Code); }
+                else if (contract.HoldingExpiryAt is null || contract.HoldingExpiryAt <= clock.BusinessUtcNow())
+                    return await Review("holding_deposit_requires_manual_review");
+                // Reject a previously credited bank reference before allocation.
+                if (await payments.ReferenceClaimedAsync(reference, token)) return await Review("bank_reference_already_credited");
             }
         }
         else
@@ -229,6 +234,18 @@ public sealed class SePayService(ISePayRepository repository, IPaymentRepository
         };
         var priorFinancial = invoice is null ? null : await payments.FinancialsAsync(invoice.Id, token);
         await payments.AddAsync(allocation, token);
+        if (target.Kind == "Deposit" && allocation.TargetDepositContractId is { } depositId &&
+            await payments.HoldingAsync(depositId, token) is { Kind: ContractKind.Holding })
+        {
+            try
+            {
+                if (!await contracts.ConfirmProviderHoldingDepositAsync(depositId, receipt.Amount, tx.OccurredAt,
+                    receipt.ReceiptVerifiedAt, token))
+                    return await Review("holding_room_commitment_requires_manual_review");
+            }
+            catch (ContractException error) when (error.Status == 409)
+            { return await Review(error.Code); }
+        }
         var reason = receipt.Amount < outstanding ? "verified_partial_payment" : "verified_full_payment";
         await payments.AddAsync(new PaymentReconciliation
         {

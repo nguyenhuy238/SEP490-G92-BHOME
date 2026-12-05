@@ -376,15 +376,25 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
         await using var command = Command("""
             UPDATE contract_residents cr SET registration_evidence_key=@key,
                 owner_confirmed_by_user_id=NULL,owner_confirmed_at=NULL,
-                history=cr.history||jsonb_build_array(jsonb_build_object('action','EvidenceUploaded','actorId',@actor,
-                  'occurredAt',@now,'contentType',@type,'length',@length,'objectKey',@key))
+                history=cr.history||CASE WHEN cr.registration_evidence_key IS NOT NULL AND NOT EXISTS
+                    (SELECT 1 FROM jsonb_array_elements(cr.history) h WHERE h->>'action'='EvidenceUploaded')
+                    THEN jsonb_build_array(jsonb_build_object('action','EvidenceUploaded','actorId',@actor,
+                      'occurredAt',@now,'contentType','image/jpeg','length',0,'objectKey',cr.registration_evidence_key,
+                      'evidenceId',md5(cr.registration_evidence_key))) ELSE '[]'::jsonb END
+                  ||jsonb_build_array(jsonb_build_object('action','EvidenceUploaded','actorId',@actor,
+                  'occurredAt',@now,'contentType',@type,'length',@length,'objectKey',@key,'evidenceId',@evidenceId))
             FROM residents r,contracts c WHERE cr.contract_id=@contract AND cr.resident_id=@resident
               AND r.id=cr.resident_id AND (r.user_id=@actor OR c.tenant_user_id=@actor) AND c.id=cr.contract_id AND c.status=3
+              AND (SELECT count(*) FROM jsonb_array_elements(cr.history) h WHERE h->>'action'='EvidenceUploaded')
+                  + CASE WHEN cr.registration_evidence_key IS NOT NULL AND NOT EXISTS
+                      (SELECT 1 FROM jsonb_array_elements(cr.history) h WHERE h->>'action'='EvidenceUploaded') THEN 1 ELSE 0 END < 5
+              AND (cr.registration_evidence_key IS NULL OR EXISTS(SELECT 1 FROM jsonb_array_elements(cr.history) h WHERE h->>'action'='EvidenceUploaded'))
               AND (@reference::text IS NULL OR md5(cr.history::text)=@reference)
             """);
         command.Parameters.AddWithValue("key", file.ObjectKey); command.Parameters.AddWithValue("actor", actorId); command.Parameters.AddWithValue("now", now);
         command.Parameters.AddWithValue("reference", NpgsqlDbType.Text, (object?)file.ExpectedReference ?? DBNull.Value);
         command.Parameters.AddWithValue("type", file.ContentType); command.Parameters.AddWithValue("length", file.Length);
+        command.Parameters.AddWithValue("evidenceId", file.RequestKey!.Value.ToString());
         command.Parameters.AddWithValue("contract", contractId); command.Parameters.AddWithValue("resident", residentId);
         if (await command.ExecuteNonQueryAsync(t) != 1) throw OperationsException.Missing();
     });
@@ -393,13 +403,33 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
     {
         await Open(t); await using var command = Command("""
             SELECT cr.registration_evidence_key,
-              COALESCE((SELECT h->>'contentType' FROM jsonb_array_elements(cr.history) h WHERE h->>'action'='EvidenceUploaded' ORDER BY (h->>'occurredAt')::timestamptz DESC LIMIT 1),'image/jpeg'),
-              COALESCE((SELECT (h->>'length')::bigint FROM jsonb_array_elements(cr.history) h WHERE h->>'action'='EvidenceUploaded' ORDER BY (h->>'occurredAt')::timestamptz DESC LIMIT 1),0)
+              COALESCE((SELECT h->>'contentType' FROM jsonb_array_elements(cr.history) h WHERE h->>'action'='EvidenceUploaded'
+                AND h->>'objectKey'=cr.registration_evidence_key ORDER BY (h->>'occurredAt')::timestamptz DESC LIMIT 1),'image/jpeg'),
+              COALESCE((SELECT (h->>'length')::bigint FROM jsonb_array_elements(cr.history) h WHERE h->>'action'='EvidenceUploaded'
+                AND h->>'objectKey'=cr.registration_evidence_key ORDER BY (h->>'occurredAt')::timestamptz DESC LIMIT 1),0)
             FROM contract_residents cr JOIN residents r ON r.id=cr.resident_id JOIN contracts c ON c.id=cr.contract_id
             WHERE cr.contract_id=@contract AND cr.resident_id=@resident AND cr.registration_evidence_key IS NOT NULL
               AND (@tenant IS NULL OR r.user_id=@tenant OR c.tenant_user_id=@tenant)
             """); command.Parameters.AddWithValue("contract", contractId); command.Parameters.AddWithValue("resident", residentId); AddNullableUuid(command, "tenant", tenantUserId);
         await using var reader = await command.ExecuteReaderAsync(t); return await reader.ReadAsync(t) ? new(reader.GetString(0), reader.GetString(1), reader.GetInt64(2)) : null;
+    }
+
+    public async Task<OperationsFile?> ResidenceEvidenceAsync(Guid contractId, Guid residentId, string evidenceId,
+        Guid? tenantUserId, CancellationToken t)
+    {
+        await Open(t); await using var command = Command("""
+            SELECT h->>'objectKey',COALESCE(h->>'contentType','image/jpeg'),COALESCE((h->>'length')::bigint,0)
+            FROM contract_residents cr JOIN residents r ON r.id=cr.resident_id JOIN contracts c ON c.id=cr.contract_id
+            CROSS JOIN LATERAL jsonb_array_elements(cr.history) h
+            WHERE cr.contract_id=@contract AND cr.resident_id=@resident AND h->>'action'='EvidenceUploaded'
+              AND COALESCE(h->>'evidenceId',md5(h->>'objectKey'))=@evidenceId
+              AND h->>'objectKey' IS NOT NULL AND (@tenant IS NULL OR r.user_id=@tenant OR c.tenant_user_id=@tenant)
+            LIMIT 1
+            """);
+        command.Parameters.AddWithValue("contract", contractId); command.Parameters.AddWithValue("resident", residentId);
+        command.Parameters.AddWithValue("evidenceId", evidenceId); AddNullableUuid(command, "tenant", tenantUserId);
+        await using var reader = await command.ExecuteReaderAsync(t);
+        return await reader.ReadAsync(t) ? new(reader.GetString(0), reader.GetString(1), reader.GetInt64(2)) : null;
     }
 
     public async Task<OperationsPage<RoomOccupancyView>> OccupancyAsync(OccupancyQuery query, Guid? staffUserId, DateOnly today, CancellationToken t)
@@ -713,7 +743,7 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
 
     private async Task<OperationsPage<ResidenceTaskView>> ResidencePage(ResidenceQuery query, Guid? tenant, CancellationToken t)
     {
-        await Open(t); var where = "c.status=3 AND COALESCE(cr.actual_residence_from,cr.residence_from)<=(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AND cr.actual_move_out_date IS NULL AND (@location IS NULL OR l.id=@location) AND (@status IS NULL OR COALESCE(cr.registration_status,'Pending')=@status) AND (@tenant IS NULL OR r.user_id=@tenant OR c.tenant_user_id=@tenant)";
+        await Open(t); var where = "c.status=3 AND COALESCE(cr.actual_residence_from,cr.residence_from)<=(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AND cr.actual_move_out_date IS NULL AND (@location IS NULL OR l.id=@location) AND (@contract IS NULL OR c.id=@contract) AND (@owner IS NULL OR c.owner_signer_id=@owner) AND (@status IS NULL OR COALESCE(cr.registration_status,'Pending')=@status) AND (@tenant IS NULL OR r.user_id=@tenant OR c.tenant_user_id=@tenant)";
         await using var count = Command("SELECT count(*) FROM contract_residents cr JOIN contracts c ON c.id=cr.contract_id JOIN rooms rm ON rm.id=c.room_id JOIN locations l ON l.id=rm.location_id JOIN residents r ON r.id=cr.resident_id WHERE " + where);
         ResidenceParameters(count, query, tenant); var total = Convert.ToInt32(await count.ExecuteScalarAsync(t), CultureInfo.InvariantCulture);
         await using var command = Command(ResidenceSelect + " WHERE " + where + " ORDER BY cr.residence_from DESC,cr.contract_id,cr.resident_id OFFSET @skip LIMIT @take");
@@ -1087,7 +1117,26 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
         r.IsDBNull(12) ? null : r.GetFieldValue<DateTimeOffset>(12), !r.IsDBNull(13), r.IsDBNull(14) ? null : r.GetFieldValue<DateTimeOffset>(14),
         ParseResidenceHistory(r.GetString(15)), r.GetString(16), r.GetBoolean(17),
         r.IsDBNull(18) ? null : r.GetFieldValue<DateOnly>(18), r.GetBoolean(19),
-        r.IsDBNull(20) ? null : r.GetFieldValue<DateOnly>(20), r.GetBoolean(21), r.GetBoolean(22));
+        r.IsDBNull(20) ? null : r.GetFieldValue<DateOnly>(20), r.GetBoolean(21), r.GetBoolean(22), r.GetString(23),
+        ParseResidenceEvidence(r.GetString(15)));
+
+    private static IReadOnlyList<ResidenceEvidenceView> ParseResidenceEvidence(string json)
+    {
+        using var document = JsonDocument.Parse(json); var evidence = new List<ResidenceEvidenceView>();
+        foreach (var item in document.RootElement.EnumerateArray())
+        {
+            if (!item.TryGetProperty("action", out var action) || action.GetString() != "EvidenceUploaded" ||
+                !item.TryGetProperty("objectKey", out var key) || key.ValueKind != JsonValueKind.String ||
+                !item.TryGetProperty("occurredAt", out var occurred) ||
+                !DateTimeOffset.TryParse(occurred.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)) continue;
+            var id = item.TryGetProperty("evidenceId", out var storedId) && Guid.TryParse(storedId.GetString(), out var parsed)
+                ? parsed.ToString() : Convert.ToHexString(MD5.HashData(System.Text.Encoding.UTF8.GetBytes(key.GetString()!))).ToLowerInvariant();
+            var contentType = item.TryGetProperty("contentType", out var type) && type.GetString() == "image/png" ? "image/png" : "image/jpeg";
+            var length = item.TryGetProperty("length", out var size) && size.TryGetInt64(out var parsedLength) ? parsedLength : 0;
+            evidence.Add(new(id, contentType, length, at));
+        }
+        return evidence.OrderBy(x => x.UploadedAt).ToArray();
+    }
 
     private static IReadOnlyList<ResidenceHistoryView> ParseResidenceHistory(string json)
     {
@@ -1120,6 +1169,8 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
         AddNullableUuid(command, "location", query.LocationId);
         command.Parameters.Add(new NpgsqlParameter("status", NpgsqlDbType.Varchar)
         { Value = (object?)query.Status ?? DBNull.Value });
+        AddNullableUuid(command, "contract", query.ContractId);
+        AddNullableUuid(command, "owner", query.OwnerId);
         AddNullableUuid(command, "tenant", tenant);
     }
     private static void OccupancyParameters(NpgsqlCommand command, OccupancyQuery query, Guid? staff, DateOnly today)
@@ -1164,7 +1215,7 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
             AND member.actual_residence_from IS NOT NULL AND member.actual_move_out_date IS NULL
             AND COALESCE((SELECT (h.value->>'registrationRequired')::boolean FROM jsonb_array_elements(member.history) WITH ORDINALITY h(value,seq)
               WHERE h.value->>'action'='TrackingConfigured' ORDER BY h.seq DESC LIMIT 1),true)
-            AND (COALESCE(member.registration_status,'Pending')<>'Completed' OR member.owner_confirmed_at IS NULL))
+            AND (COALESCE(member.registration_status,'Pending')<>'Completed' OR member.owner_confirmed_at IS NULL)),l.name
         FROM contract_residents cr JOIN contracts c ON c.id=cr.contract_id JOIN rooms rm ON rm.id=c.room_id
         JOIN locations l ON l.id=rm.location_id JOIN residents r ON r.id=cr.resident_id
         """;

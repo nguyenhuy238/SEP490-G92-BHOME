@@ -1,0 +1,81 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="11b8043b-e77c-4af6-b5d5-33b2da28f8f9" name="baolo@DESKTOP-P7A62OR 2026-12-04 17:08:53" runUser="DESKTOP-P7A62OR\CodexSandboxOffline" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-04T17:08:53.0411343+07:00" queuing="2026-12-04T17:08:53.0411346+07:00" start="2026-12-04T17:08:49.2820646+07:00" finish="2026-12-04T17:08:53.0501006+07:00" />
+  <TestSettings name="default" id="9aa76511-7291-414c-ba82-aed1fac344f5">
+    <Deployment runDeploymentRoot="baolo_DESKTOP-P7A62OR_2026-12-04_17_08_53" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="b867329b-28d9-4c22-b416-d4695fcaf24e" testId="7808dbaf-57e7-eef6-2137-55089c5e30ef" testName="BHome.IntegrationTests.Compact24.HoldingCancellationTests.OwnerFailureRefundsTheAnonymousDepositorOnlyAfterExternalExecutionEvidence" computerName="DESKTOP-P7A62OR" duration="00:00:00.0010000" startTime="2026-12-04T17:08:52.8907353+07:00" endTime="2026-12-04T17:08:52.8907354+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="NotExecuted" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="b867329b-28d9-4c22-b416-d4695fcaf24e">
+      <Output>
+        <ErrorInfo>
+          <Message>Set BHOME_COMPACT24_TEST_ADMIN to an authorized loopback PostgreSQL admin for disposable databases.</Message>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="a6425fd1-1646-49da-b277-58c29ea26d5d" testId="19b3bea0-ff9a-b494-6908-5a641ae462d4" testName="BHome.IntegrationTests.Compact24.HoldingCancellationTests.VoluntaryCancellationForfeitsVerifiedHoldingWithoutCreatingAnAccount" computerName="DESKTOP-P7A62OR" duration="00:00:00.0010000" startTime="2026-12-04T17:08:52.8866178+07:00" endTime="2026-12-04T17:08:52.8866459+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="NotExecuted" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="a6425fd1-1646-49da-b277-58c29ea26d5d">
+      <Output>
+        <ErrorInfo>
+          <Message>Set BHOME_COMPACT24_TEST_ADMIN to an authorized loopback PostgreSQL admin for disposable databases.</Message>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="4399e873-def4-4ebf-ab97-378b8f068b27" testId="a3dd441d-20b9-3271-1561-5595cf6b7c5b" testName="BHome.IntegrationTests.Compact24.Compact24ContractRegressionTests.HoldingTransfer" computerName="DESKTOP-P7A62OR" duration="00:00:00.0010000" startTime="2026-12-04T17:08:52.8894558+07:00" endTime="2026-12-04T17:08:52.8894560+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="NotExecuted" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="4399e873-def4-4ebf-ab97-378b8f068b27">
+      <Output>
+        <ErrorInfo>
+          <Message>Set BHOME_COMPACT24_TEST_ADMIN to an authorized loopback PostgreSQL admin for disposable databases.</Message>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="BHome.IntegrationTests.Compact24.HoldingCancellationTests.OwnerFailureRefundsTheAnonymousDepositorOnlyAfterExternalExecutionEvidence" storage="c:\fpt\test\sep490-g92-bhome\tests\backend\bhome.integrationtests\bin\debug\net8.0\bhome.integrationtests.dll" id="7808dbaf-57e7-eef6-2137-55089c5e30ef">
+      <Execution id="b867329b-28d9-4c22-b416-d4695fcaf24e" />
+      <TestMethod codeBase="C:\FPT\Test\SEP490-G92-BHOME\tests\backend\BHome.IntegrationTests\bin\Debug\net8.0\BHome.IntegrationTests.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="BHome.IntegrationTests.Compact24.HoldingCancellationTests" name="OwnerFailureRefundsTheAnonymousDepositorOnlyAfterExternalExecutionEvidence" />
+    </UnitTest>
+    <UnitTest name="BHome.IntegrationTests.Compact24.HoldingCancellationTests.VoluntaryCancellationForfeitsVerifiedHoldingWithoutCreatingAnAccount" storage="c:\fpt\test\sep490-g92-bhome\tests\backend\bhome.integrationtests\bin\debug\net8.0\bhome.integrationtests.dll" id="19b3bea0-ff9a-b494-6908-5a641ae462d4">
+      <Execution id="a6425fd1-1646-49da-b277-58c29ea26d5d" />
+      <TestMethod codeBase="C:\FPT\Test\SEP490-G92-BHOME\tests\backend\BHome.IntegrationTests\bin\Debug\net8.0\BHome.IntegrationTests.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="BHome.IntegrationTests.Compact24.HoldingCancellationTests" name="VoluntaryCancellationForfeitsVerifiedHoldingWithoutCreatingAnAccount" />
+    </UnitTest>
+    <UnitTest name="BHome.IntegrationTests.Compact24.Compact24ContractRegressionTests.HoldingTransfer" storage="c:\fpt\test\sep490-g92-bhome\tests\backend\bhome.integrationtests\bin\debug\net8.0\bhome.integrationtests.dll" id="a3dd441d-20b9-3271-1561-5595cf6b7c5b">
+      <Execution id="4399e873-def4-4ebf-ab97-378b8f068b27" />
+      <TestMethod codeBase="C:\FPT\Test\SEP490-G92-BHOME\tests\backend\BHome.IntegrationTests\bin\Debug\net8.0\BHome.IntegrationTests.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="BHome.IntegrationTests.Compact24.Compact24ContractRegressionTests" name="HoldingTransfer" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="7808dbaf-57e7-eef6-2137-55089c5e30ef" executionId="b867329b-28d9-4c22-b416-d4695fcaf24e" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="19b3bea0-ff9a-b494-6908-5a641ae462d4" executionId="a6425fd1-1646-49da-b277-58c29ea26d5d" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="a3dd441d-20b9-3271-1561-5595cf6b7c5b" executionId="4399e873-def4-4ebf-ab97-378b8f068b27" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="3" executed="0" passed="0" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <Output>
+      <StdOut>[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v2.8.2+699d445a1a (64-bit .NET 8.0.34)&#xD;
+[xUnit.net 00:00:02.36]   Discovering: BHome.IntegrationTests&#xD;
+[xUnit.net 00:00:02.82]   Discovered:  BHome.IntegrationTests&#xD;
+[xUnit.net 00:00:02.84]   Starting:    BHome.IntegrationTests&#xD;
+[xUnit.net 00:00:02.90]       Set BHOME_COMPACT24_TEST_ADMIN to an authorized loopback PostgreSQL admin for disposable databases.&#xD;
+[xUnit.net 00:00:02.90]       Set BHOME_COMPACT24_TEST_ADMIN to an authorized loopback PostgreSQL admin for disposable databases.&#xD;
+[xUnit.net 00:00:02.90]       Set BHOME_COMPACT24_TEST_ADMIN to an authorized loopback PostgreSQL admin for disposable databases.&#xD;
+[xUnit.net 00:00:02.91]   Finished:    BHome.IntegrationTests&#xD;
+Test 'BHome.IntegrationTests.Compact24.HoldingCancellationTests.VoluntaryCancellationForfeitsVerifiedHoldingWithoutCreatingAnAccount' was skipped in the test run.&#xD;
+Test 'BHome.IntegrationTests.Compact24.Compact24ContractRegressionTests.HoldingTransfer' was skipped in the test run.&#xD;
+Test 'BHome.IntegrationTests.Compact24.HoldingCancellationTests.OwnerFailureRefundsTheAnonymousDepositorOnlyAfterExternalExecutionEvidence' was skipped in the test run.&#xD;
+</StdOut>
+    </Output>
+    <RunInfos>
+      <RunInfo computerName="DESKTOP-P7A62OR" outcome="Warning" timestamp="2026-12-04T17:08:52.9080553+07:00">
+        <Text>[xUnit.net 00:00:02.90]     BHome.IntegrationTests.Compact24.HoldingCancellationTests.VoluntaryCancellationForfeitsVerifiedHoldingWithoutCreatingAnAccount [SKIP]</Text>
+      </RunInfo>
+      <RunInfo computerName="DESKTOP-P7A62OR" outcome="Warning" timestamp="2026-12-04T17:08:52.9085432+07:00">
+        <Text>[xUnit.net 00:00:02.90]     BHome.IntegrationTests.Compact24.Compact24ContractRegressionTests.HoldingTransfer [SKIP]</Text>
+      </RunInfo>
+      <RunInfo computerName="DESKTOP-P7A62OR" outcome="Warning" timestamp="2026-12-04T17:08:52.9085935+07:00">
+        <Text>[xUnit.net 00:00:02.90]     BHome.IntegrationTests.Compact24.HoldingCancellationTests.OwnerFailureRefundsTheAnonymousDepositorOnlyAfterExternalExecutionEvidence [SKIP]</Text>
+      </RunInfo>
+    </RunInfos>
+  </ResultSummary>
+</TestRun>

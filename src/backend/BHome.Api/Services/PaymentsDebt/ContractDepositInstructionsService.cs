@@ -2,6 +2,7 @@ using System.Globalization;
 using BHome.Application.Contracts;
 using BHome.Application.PaymentsDebt.SePay;
 using BHome.Domain.TenantContracts;
+using BHome.Application.Common;
 
 namespace BHome.Application.PaymentsDebt;
 
@@ -29,11 +30,18 @@ public sealed class ContractDepositInstructionsService(ContractService contracts
             if (readiness.Blockers.Any(b => b is "verified_signature_evidence_required" or "internal_acceptance_evidence_required"))
                 throw new PaymentException(409, "verified_signature_evidence_required");
         }
+        if (ContractChargeSnapshot.Dynamic(c))
+        {
+            var lifecycle = ContractChargeSnapshot.ReadLifecycle(c);
+            if (c.Status == ContractStatus.Active) { }
+            else if (lifecycle.BothPartiesSignedAt is null || lifecycle.PaymentDeadlineAt is null || clock.BusinessUtcNow() >= lifecycle.PaymentDeadlineAt)
+                throw new PaymentException(409, "holding_payment_deadline_passed");
+        }
         var mode = ContractPaymentModes.Of(c);
         if (!options.For(mode).Enabled)
             throw new PaymentException(409, "sepay_environment_mismatch");
         var remaining = Math.Max(0, c.RequiredDeposit - await contractData.DepositTotalAsync(id, t));
-        if (remaining > 0 && (c.HoldingExpiryAt is null || c.HoldingExpiryAt <= clock.GetUtcNow()))
+        if (remaining > 0 && !ContractChargeSnapshot.Dynamic(c) && (c.HoldingExpiryAt is null || c.HoldingExpiryAt <= clock.BusinessUtcNow()))
             throw new PaymentException(409, "holding_expired");
         var account = await codes.AccountAsync("Deposit", id, c.Room.LocationId, t) ?? await payments.ReceivingAccountForModeAsync(c.Room.LocationId, mode, t);
         if (account is null || !account.Enabled || account.IsDevelopmentDemo != (mode == "Test") ||

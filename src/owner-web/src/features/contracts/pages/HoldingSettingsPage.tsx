@@ -122,7 +122,9 @@ function LiveHoldingSettingsPage() {
             Thời hạn giữ chỗ
           </Typography>
           <Typography variant="h6" sx={{ mt: 0.5, fontWeight: 700 }}>
-            1 tháng dương lịch
+            {settings?.policySchemaVersion === 2
+              ? `Tối đa ${settings.maxHoldingDays} ngày`
+              : '1 tháng dương lịch'}
           </Typography>
         </Paper>
         <Paper variant="outlined" sx={panelSx}>
@@ -130,7 +132,9 @@ function LiveHoldingSettingsPage() {
             Tiền giữ chỗ
           </Typography>
           <Typography variant="h6" sx={{ mt: 0.5, fontWeight: 700 }}>
-            Bằng 1 tháng tiền thuê
+            {settings?.policySchemaVersion === 2
+              ? `Tối thiểu ${settings.minimumDepositPercentage}% tiền thuê`
+              : 'Bằng 1 tháng tiền thuê'}
           </Typography>
           <Typography variant="caption" color="text.secondary">
             Tính theo giá thuê hiệu lực của từng phòng.
@@ -158,6 +162,11 @@ function LiveHoldingSettingsPage() {
           {loading && <CircularProgress size={22} aria-label="Đang tải chính sách" />}
           {error && <Alert severity="error">{error}</Alert>}
           {success && !dirty && <Alert severity="success">{success}</Alert>}
+          {settings?.policySchemaVersion === 2 && (
+            <Alert severity="info">
+              Chính sách linh hoạt đã lưu. Tạo hợp đồng theo chính sách này chưa được mở.
+            </Alert>
+          )}
           {!loading && !settings && !terms && (
             <Alert severity="warning">
               Chưa có chính sách toàn cục. Nhập điều khoản và lưu để bật tạo hợp đồng giữ chỗ.

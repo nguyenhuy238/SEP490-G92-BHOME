@@ -20,6 +20,8 @@ public sealed partial class PaymentService
     {
         Owner();
         var contract = await repository.HoldingAsync(contractId, token) ?? throw new PaymentException(404, "contract_not_found");
+        if (contract.Status is ContractStatus.Cancelled or ContractStatus.Expired)
+            throw new PaymentException(409, "deposit_not_payable");
         if (contract.Kind is not (ContractKind.Main or ContractKind.Holding) || contract.PreviousContractId is not null) throw new PaymentException(400, "deposit_contract_required");
         if (BHome.Application.Contracts.ContractPaymentModes.IsTest(contract) && mode?.AllowDevelopmentDemo != true && mode?.AllowSandboxReceivingAccounts != true) throw new PaymentException(409, "development_payment_unavailable");
         var received = await repository.DepositAllocatedAsync(contract.Id, token);
@@ -40,7 +42,14 @@ public sealed partial class PaymentService
         if (!await repository.VerifiedReceiptAsync(transferId, token)) problems.Add("verified_bank_receipt_required");
         if (contract.Kind is not (ContractKind.Main or ContractKind.Holding) || contract.PreviousContractId is not null ||
             contract.Status is not (ContractStatus.Draft or ContractStatus.PendingSigning or ContractStatus.PendingActivation or ContractStatus.Active)) problems.Add("deposit_not_payable");
-        if (contract.Kind == ContractKind.Holding && ((contract.ApprovedAt is null && !BHome.Application.Contracts.AnonymousContractSigningService.HoldingOwnerHasSigned(contract)) || contract.HoldingExpiryAt is null || contract.HoldingExpiryAt <= Now)) problems.Add("holding_deposit_requires_manual_review");
+        if (contract.Kind == ContractKind.Holding)
+        {
+            var dynamic = BHome.Application.Contracts.ContractChargeSnapshot.Dynamic(contract);
+            var lifecycle = dynamic ? BHome.Application.Contracts.ContractChargeSnapshot.ReadLifecycle(contract) : null;
+            if ((contract.ApprovedAt is null && !BHome.Application.Contracts.AnonymousContractSigningService.HoldingOwnerHasSigned(contract)) ||
+                (dynamic ? lifecycle!.BothPartiesSignedAt is null || lifecycle.PaymentDeadlineAt is null || Now >= lifecycle.PaymentDeadlineAt
+                    : contract.HoldingExpiryAt is null || contract.HoldingExpiryAt <= Now)) problems.Add("holding_deposit_requires_manual_review");
+        }
         if (!contract.Room.Location.IsActive) problems.Add("location_inactive");
         if (transfer.IsDevelopmentDemo && transfer.VerificationSource != "SePayTest" && mode?.AllowDevelopmentDemo != true)
             problems.Add("development_payment_unavailable");
@@ -86,7 +95,8 @@ public sealed partial class PaymentService
             {
                 if (contracts is null) throw new PaymentException(503, "holding_deposit_verification_unavailable");
                 if (!await contracts.CanAcceptHoldingDepositAsync(contract.Id, t)) throw new PaymentException(409, "holding_room_commitment_requires_manual_review");
-                await contracts.ConfirmHoldingDepositAllocationAsync(contract.Id, amount, transfer.ReceiptVerifiedAt, t);
+                if (!BHome.Application.Contracts.ContractChargeSnapshot.Dynamic(contract))
+                    await contracts.ConfirmHoldingDepositAllocationAsync(contract.Id, amount, transfer.ReceiptVerifiedAt, t);
             }
             var allocation = new PaymentAllocation
             {
@@ -101,6 +111,8 @@ public sealed partial class PaymentService
                 payer?.UserId, context.ExternalPayer?.Id, ReceiptExcessRules.TransferFingerprint(transfer), transfer.NormalizedReference,
                 transfer.Amount.ToString("0", CultureInfo.InvariantCulture), context.ProposedAllocation, Actor, Now, key), t);
             await repository.AddAsync(allocation, t);
+            if (contract.Kind == ContractKind.Holding && BHome.Application.Contracts.ContractChargeSnapshot.Dynamic(contract))
+                await contracts!.ConfirmProviderHoldingDepositAsync(contract.Id, amount, transfer.OccurredAt, transfer.ReceiptVerifiedAt, t);
             var reason = transfer.Amount > amount ? "verified_deposit_excess_refund_required" : amount < decimal.Parse(context.Remaining, CultureInfo.InvariantCulture) ? "verified_partial_deposit" : "verified_deposit";
             await repository.AddAsync(new PaymentReconciliation
             {

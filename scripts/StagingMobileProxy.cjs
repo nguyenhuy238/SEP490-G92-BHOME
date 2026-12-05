@@ -1,4 +1,5 @@
 const https = require('node:https');
+const { readFileSync } = require('node:fs');
 const { STAGING_API_URL } = require('./Start-StagingMobile.cjs');
 const { PRODUCT_API_URL } = require('./Start-ProductMobile.cjs');
 const { PRODUCTION_API_URL } = require('./Start-ProductionMobile.cjs');
@@ -47,6 +48,8 @@ function deployedMobileProxy(req, res, next, prefix, apiOrigin, request = https.
     return fail(404);
   if (!['GET', 'HEAD'].includes(req.method) && req.headers.origin !== `http://${host}`)
     return fail(403);
+  // Native fetch has no Origin header. Requests with a browser Origin must match
+  // the Metro host; no cookies are forwarded, so mutations rely on bearer auth.
   let target;
   try {
     target = new URL(route, apiOrigin);
@@ -100,4 +103,62 @@ function productMobileProxy(req, res, next) {
   return deployedMobileProxy(req, res, next, '/__bhome_product', PRODUCT_API_URL);
 }
 
-module.exports = { stagingMobileProxy, productionMobileProxy, productMobileProxy };
+function localDevelopmentMobileProxy(req, res, next, { apiOrigin, caPath, request = https.request }) {
+  const prefix = '/__bhome_local';
+  if (!req.url?.startsWith(prefix + '/')) return next();
+  const fail = (status) => res.writeHead(status, { 'Cache-Control': 'no-store' }).end();
+  const host = req.headers.host;
+  const peer = req.socket.remoteAddress?.replace(/^::ffff:/, '');
+  const privateIpv4 = (value) => {
+    const parts = value.split('.').map(Number);
+    return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(value) && parts.every((part) => part <= 255) &&
+      (parts[0] === 10 || (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) ||
+        (parts[0] === 192 && parts[1] === 168));
+  };
+  if (
+    !/^\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}$/.test(host ?? '') ||
+    !peer ||
+    !privateIpv4(host.slice(0, host.lastIndexOf(':'))) ||
+    !(privateIpv4(peer) || peer === '127.0.0.1') ||
+    (req.headers.origin && req.headers.origin !== `http://${host}`) ||
+    ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site']) ||
+    req.headers['sec-fetch-mode'] === 'navigate'
+  ) return fail(403);
+  const route = req.url.slice(prefix.length);
+  if (
+    !(route === '/health/ready' && req.method === 'GET') &&
+    (!route.startsWith('/api/v1/') || !['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method))
+  ) return fail(404);
+  const headers = Object.fromEntries(
+    requestHeaders.filter((key) => req.headers[key] !== undefined).map((key) => [key, req.headers[key]]),
+  );
+  let ca;
+  let target;
+  try {
+    ca = new (require('node:crypto').X509Certificate)(readFileSync(caPath)).toString();
+    target = new URL(route, apiOrigin);
+    if (target.origin !== apiOrigin || !/^https:\/\/\d{1,3}(?:\.\d{1,3}){3}:7240$/.test(apiOrigin))
+      return fail(503);
+  } catch { return fail(503); }
+  const upstream = request(target, {
+    method: req.method, headers, ca, rejectUnauthorized: true, timeout: 120000,
+  }, (response) => {
+    if (response.statusCode >= 300 && response.statusCode < 400 && response.statusCode !== 304) {
+      response.resume();
+      return fail(502);
+    }
+    const allowed = Object.fromEntries(
+      responseHeaders.filter((key) => response.headers[key] !== undefined).map((key) => [key, response.headers[key]]),
+    );
+    res.writeHead(response.statusCode, { ...allowed, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+    response.on('error', () => res.destroy());
+    response.pipe(res);
+  });
+  upstream.on('timeout', () => upstream.destroy());
+  upstream.on('error', () => (res.headersSent ? res.destroy() : fail(502)));
+  req.on('aborted', () => upstream.destroy());
+  res.on('close', () => upstream.destroy());
+  req.pipe(upstream);
+}
+
+module.exports = { stagingMobileProxy, productionMobileProxy, productMobileProxy, localDevelopmentMobileProxy };

@@ -42,4 +42,33 @@ internal sealed class LogicalDocxParagraph(XElement paragraph)
         }
         return found && Text[start..end].All(char.IsWhiteSpace);
     }
+
+    // Recognition may fill a tab blank, but canonical tokens still may never cross controls.
+    // Keep the tab and all run properties; put the value before the first tab.
+    internal bool ReplaceBlank(int start, int end, string value)
+    {
+        var region = Text[start..end];
+        if (!region.Contains('\t') && !region.Contains('\n'))
+        { DocxPlaceholderProcessor.Replace(Paragraph, start, end - start, value); return true; }
+        if (region.Contains('\n') || !region.All(char.IsWhiteSpace)) return false;
+        var offset = 0; XElement? first = null;
+        foreach (var node in Paragraph.Descendants().Where(n => n.Name == W + "t" || n.Name == W + "tab" || n.Name == W + "br").ToArray())
+        {
+            var at = offset; offset += node.Name == W + "t" ? node.Value.Length : 1;
+            if (at >= end || offset <= start) continue;
+            if (node.Name == W + "t")
+            {
+                var left = Math.Max(start - at, 0); var right = Math.Min(end - at, node.Value.Length);
+                node.Value = node.Value[..left] + (first is null ? value : "") + node.Value[right..];
+                node.SetAttributeValue(XNamespace.Xml + "space", "preserve");
+                first ??= node;
+            }
+            else if (first is null)
+            {
+                first = new XElement(W + "t", new XAttribute(XNamespace.Xml + "space", "preserve"), value);
+                node.AddBeforeSelf(first);
+            }
+        }
+        return first is not null;
+    }
 }

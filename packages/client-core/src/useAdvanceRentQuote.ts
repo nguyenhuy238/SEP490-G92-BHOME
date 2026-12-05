@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { contractError } from './contracts';
-import { mainDraftMessages, type mainDraftClient } from './mainDrafts';
+import { mainDraftMessages, type mainDraftClient, type MainDraftPreparation } from './mainDrafts';
 import type { AdvanceRentSummary } from './advanceRent';
 
 export function useAdvanceRentQuote(
@@ -45,9 +45,10 @@ export function useAdvanceRentQuote(
   const [state, setState] = useState<{
     key: string;
     summary: AdvanceRentSummary | null;
+    preparation: MainDraftPreparation | null;
     loading: boolean;
     error: string;
-  }>({ key: '', summary: null, loading: false, error: '' });
+  }>({ key: '', summary: null, preparation: null, loading: false, error: '' });
   useEffect(() => {
     if (!valid) return;
     const controller = new AbortController();
@@ -67,7 +68,13 @@ export function useAdvanceRentQuote(
         )
         .then((result) => {
           if (!controller.signal.aborted)
-            setState({ key, summary: result.advanceRent ?? null, loading: false, error: '' });
+            setState({
+              key,
+              summary: result.advanceRent ?? null,
+              preparation: result,
+              loading: false,
+              error: '',
+            });
         })
         .catch((e) => {
           if (!controller.signal.aborted) {
@@ -75,6 +82,7 @@ export function useAdvanceRentQuote(
             setState({
               key,
               summary: null,
+              preparation: null,
               loading: false,
               error: code && mainDraftMessages[code] ? mainDraftMessages[code] : contractError(e),
             });
@@ -99,8 +107,8 @@ export function useAdvanceRentQuote(
     key,
   ]);
   return !valid
-    ? { summary: null, loading: false, error: '' }
+    ? { summary: null, preparation: null, loading: false, error: '' }
     : state.key === key
       ? state
-      : { ...state, loading: true, error: '' };
+      : { summary: null, preparation: null, loading: true, error: '' };
 }

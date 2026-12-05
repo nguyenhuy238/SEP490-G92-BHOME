@@ -4,6 +4,8 @@ export interface Issue {
   code: string;
   message: string;
   placeholder?: string;
+  severity?: 'Error' | 'Warning';
+  blocking?: boolean;
 }
 export interface Version {
   id: string;
@@ -37,7 +39,12 @@ export interface RecognitionItem {
   location: string;
   explanation: string;
   blocking: boolean;
+  severity?: 'Error' | 'Warning' | 'Passed';
+  originalText?: string | null;
+  resolution?: string | null;
 }
+export const hasBlockingIssues = (version: Version) =>
+  version.validation.some((issue) => issue.blocking !== false);
 export interface Preview {
   templateHash: string;
   previewHash: string;
@@ -77,6 +84,7 @@ export function templateApi(request: ReturnType<typeof createApiClient>) {
         termsAccepted: true,
       }),
     archive: (id: string) => json<Version>(`/versions/${id}/archive`, 'POST'),
+    remove: (id: string) => json<void>(`/versions/${id}`, 'DELETE'),
     assignment: (location: string, type: Kind) =>
       request<Assignment>(`${root}/locations/${location}/${type}`),
     assign: (location: string, type: Kind, version: string, revision: number) =>

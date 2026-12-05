@@ -1,4 +1,4 @@
-param([switch]$Clear, [ValidateRange(1024, 65535)][int]$Port = 8081, [switch]$LanApi, [switch]$HostnameApi, [string]$EnvironmentFile = '.env')
+param([switch]$Clear, [ValidateRange(1024, 65535)][int]$Port = 8081, [switch]$LanApi, [switch]$HostnameApi, [string]$EnvironmentFile = '.env', [ValidateRange(30, 1800)][int]$ApiStartupTimeoutSeconds = 600)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Use-LocalTools.ps1')
 . (Join-Path $PSScriptRoot 'MobileNetwork.ps1')
@@ -56,8 +56,10 @@ function Stop-OwnedProcess($Process) {
 }
 
 function Wait-MobileApi([string]$Address) {
-    $deadline = (Get-Date).AddSeconds(120)
-    Write-Output 'Waiting for API HTTPS readiness (up to 120 seconds; 15 seconds per request).'
+    # Cold OCR model initialization intentionally finishes before Kestrel opens HTTPS.
+    # Include build/model loading time instead of killing a healthy cold startup at 120s.
+    $deadline = (Get-Date).AddSeconds($ApiStartupTimeoutSeconds)
+    Write-Output "Waiting for API HTTPS readiness (up to $ApiStartupTimeoutSeconds seconds; 15 seconds per request). Cold OCR model loading can take several minutes."
     do {
         & node (Join-Path $repo 'scripts/Test-MobileApi.cjs') $Address (Join-Path $repo '.tools/mobile-tls/root-ca.cer') $Address 15000
         if ($LASTEXITCODE -eq 0) { return }
@@ -101,6 +103,7 @@ $previousServerId = $env:EXPO_PUBLIC_DEV_SERVER_ID
 $previousDevelopmentUrl = $env:EXPO_PUBLIC_DEV_API_BASE_URL
 $previousConfiguredUrl = $env:EXPO_PUBLIC_API_BASE_URL
 $previousDemoClock = $env:EXPO_PUBLIC_DEMO_CLOCK_ENABLED
+$previousLocalApiProxy = $env:EXPO_PUBLIC_LOCAL_API_PROXY
 try {
     Assert-LocalApiProcess
     if ((Get-CheckoutApiProcess) -or (Get-NetTCPConnection -State Listen -LocalPort 7240 -ErrorAction SilentlyContinue)) {
@@ -119,6 +122,7 @@ try {
         if (Get-CheckoutApiProcess) {
             Write-Output 'An API process from this checkout is starting or paused before opening HTTPS. Continue/check Visual Studio startup output; waiting without starting a second API.'
         } else {
+            & (Join-Path $PSScriptRoot 'Start-LocalDependencies.ps1') -EnvironmentFile $EnvironmentFile
             $apiLauncher = Join-Path $PSScriptRoot 'Start-OcrMobile.ps1'
             $ownedApi = Start-Process powershell.exe -WindowStyle Hidden -WorkingDirectory $repo -PassThru -ArgumentList @(
                 '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $apiLauncher + '"'), '-SkipDatabase', '-EnvironmentFile', ('"' + $EnvironmentFile + '"')
@@ -148,6 +152,7 @@ try {
         # Expo's env loader preserves a nonempty inherited process variable.
         # Explicit standalone/staging Expo launches retain their own public setting.
         $env:EXPO_PUBLIC_API_BASE_URL = 'https://localhost:7240'
+        $env:EXPO_PUBLIC_LOCAL_API_PROXY = '1'
         $env:EXPO_PUBLIC_DEMO_CLOCK_ENABLED = 'true'
         $env:EXPO_PACKAGER_PROXY_URL = "http://${lanIp}:$Port"
         Write-Output "API: https://${lanIp}:7240; Expo: exp://${lanIp}:$Port"
@@ -200,4 +205,5 @@ try {
     $env:EXPO_PUBLIC_DEV_API_BASE_URL = $previousDevelopmentUrl
     $env:EXPO_PUBLIC_API_BASE_URL = $previousConfiguredUrl
     $env:EXPO_PUBLIC_DEMO_CLOCK_ENABLED = $previousDemoClock
+    $env:EXPO_PUBLIC_LOCAL_API_PROXY = $previousLocalApiProxy
 }
