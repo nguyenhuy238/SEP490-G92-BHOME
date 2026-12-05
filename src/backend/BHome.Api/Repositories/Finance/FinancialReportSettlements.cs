@@ -57,7 +57,7 @@ public sealed partial class FinancialReportRepository
                     AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(source.history) demo WHERE demo->>'recordType'='Contract' AND demo->'state'->>'isDevelopmentDemo'='true')
                     AND ({filter.LocationId}::uuid IS NULL OR room.location_id={filter.LocationId})
                     AND ({filter.RoomId}::uuid IS NULL OR source.room_id={filter.RoomId}) GROUP BY room.location_id
-                ), forfeitures AS (
+                ), forfeiture_sources AS (
                   SELECT room.location_id,sum(COALESCE((SELECT sum(a.amount) FROM payment_allocations a WHERE a.target_deposit_contract_id=c.id),0)) amount
                   FROM contracts c JOIN rooms room ON room.id=c.room_id
                   JOIN LATERAL (SELECT review FROM jsonb_array_elements(COALESCE(c.settlement->'reviews','[]'::jsonb)) review
@@ -70,6 +70,19 @@ public sealed partial class FinancialReportRepository
                     AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(c.history) demo WHERE demo->>'recordType'='Contract' AND demo->'state'->>'isDevelopmentDemo'='true')
                     AND ({filter.LocationId}::uuid IS NULL OR room.location_id={filter.LocationId})
                     AND ({filter.RoomId}::uuid IS NULL OR c.room_id={filter.RoomId}) GROUP BY room.location_id
+                  UNION ALL
+                  SELECT room.location_id,sum(((review->>'financialSnapshot')::jsonb->>'ForfeitedHolding')::numeric) amount
+                  FROM contracts c JOIN rooms room ON room.id=c.room_id
+                  CROSS JOIN LATERAL jsonb_array_elements(COALESCE(c.settlement->'reviews','[]'::jsonb)) review
+                  WHERE c.contract_type='HOLDING' AND c.status={(short)ContractStatus.Expired}
+                    AND review->>'decision'='HoldingExpiryDisposition'
+                    AND (review->>'financialSnapshot')::jsonb->>'Kind'='HoldingExpiry/v1'
+                    AND (review->>'reviewedAt')::timestamptz>={start} AND (review->>'reviewedAt')::timestamptz<{end}
+                    AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(c.history) demo WHERE demo->>'recordType'='Contract' AND demo->'state'->>'isDevelopmentDemo'='true')
+                    AND ({filter.LocationId}::uuid IS NULL OR room.location_id={filter.LocationId})
+                    AND ({filter.RoomId}::uuid IS NULL OR c.room_id={filter.RoomId}) GROUP BY room.location_id
+                ), forfeitures AS (
+                  SELECT location_id,sum(amount) amount FROM forfeiture_sources GROUP BY location_id
                 ), charge_totals AS (
                   SELECT location_id,sum(amount) FILTER(WHERE basis_date>={filter.From} AND basis_date<={filter.To}) amount,
                     sum(amount-paid) FILTER(WHERE basis_date>={filter.From} AND basis_date<={filter.To}) debt,

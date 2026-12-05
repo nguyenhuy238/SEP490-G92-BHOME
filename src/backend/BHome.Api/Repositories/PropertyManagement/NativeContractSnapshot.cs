@@ -24,7 +24,7 @@ internal static class NativeContractSnapshot
         ContractKind Kind, ContractStatus Status, DateOnly StartDate, DateOnly EndDate, decimal MonthlyRent,
         decimal RequiredDeposit, string Terms, string SnapshotHash, bool IsDevelopmentDemo,
         string SigningMode, string InternalAcceptance, bool InitialPaymentRequired, string? PaymentMode,
-        string OperatingPolicySnapshot, Guid? ActivatedByUserId, DateTimeOffset? ActivatedAt, DateOnly? ActualEndDate);
+        string OperatingPolicySnapshot, string HoldingLifecycleSnapshot, Guid? ActivatedByUserId, DateTimeOffset? ActivatedAt, DateOnly? ActualEndDate);
 
     internal sealed record ResidentState(Guid ContractId, Guid ResidentId, ResidentType Role, DateOnly ResidenceFrom, DateOnly? ResidenceTo);
     internal sealed record SignatureState(Guid Id, Guid ContractId, Guid SignerUserId, Guid CertificateId,
@@ -70,6 +70,7 @@ internal static class NativeContractSnapshot
         contract.InitialPaymentRequired = state?.InitialPaymentRequired ?? false;
         contract.PaymentMode = state?.PaymentMode;
         contract.OperatingPolicySnapshot = state?.OperatingPolicySnapshot ?? "";
+        contract.HoldingLifecycleSnapshot = state?.HoldingLifecycleSnapshot ?? "";
         return contract;
     }
 
@@ -127,7 +128,7 @@ internal static class NativeContractSnapshot
         c.PriceLockTrigger, c.PriceLockedAt, c.ConvertedMainContractId, c.LifecycleActorId, c.LifecycleAt,
         c.LifecycleReason, c.Kind, c.Status, c.StartDate, c.EndDate, c.RentAmount, c.RequiredDeposit,
         c.Terms, c.SnapshotHashOrEmpty, c.IsDevelopmentDemo, c.SigningMode, c.InternalAcceptance,
-        c.InitialPaymentRequired, c.PaymentMode, c.OperatingPolicySnapshot, c.ActivatedByUserId, c.ActivatedAt, c.ActualEndDate);
+        c.InitialPaymentRequired, c.PaymentMode, c.OperatingPolicySnapshot, c.HoldingLifecycleSnapshot, c.ActivatedByUserId, c.ActivatedAt, c.ActualEndDate);
 
     internal static ResidentState Snapshot(ContractResident r) => new(r.ContractId, r.ResidentId, r.Role, r.ResidenceFrom, r.ResidenceTo);
     internal static SignatureState Snapshot(ContractSigning s) => new(s.Id, s.ContractId, s.SignerUserId, s.CertificateId,

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using BHome.Application.Common;
 using BHome.Application.Contracts;
 using BHome.Application.PaymentsDebt;
 using BHome.Domain.PaymentsDebt;
@@ -11,7 +12,7 @@ using Microsoft.EntityFrameworkCore;
 namespace BHome.Infrastructure.PaymentsDebt;
 
 internal sealed class MainInitialPaymentLedger(BHomePersistenceContext db, IPaymentRepository payments, IHoldingTestScope testScope,
-    IAdvanceRentPayments? advanceRent = null) : IMainInitialPaymentLedger
+    IAdvanceRentPayments? advanceRent = null, TimeProvider? clock = null) : IMainInitialPaymentLedger
 {
     internal const string Kind = "MainInitialPaymentV1";
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -76,6 +77,7 @@ internal sealed class MainInitialPaymentLedger(BHomePersistenceContext db, IPaym
     public async Task<bool> SatisfiedAsync(Guid id, CancellationToken token)
     {
         var c = await ContractAsync(id, token);
+        if (c is { Status: ContractStatus.Cancelled or ContractStatus.Expired }) return false;
         var order = await ReadAsync(id, token);
         if (c is not null && await AdvanceRentUsage.RequiresRoomPaymentReviewAsync(db, c, order, token)) return false;
         if (order is null) return c is not null && !c.InitialPaymentRequired;
@@ -90,6 +92,12 @@ internal sealed class MainInitialPaymentLedger(BHomePersistenceContext db, IPaym
     {
         var order = await ReadAsync(id, token) ?? throw new PaymentException(409, "initial_payment_order_required");
         var c = await ContractAsync(id, token) ?? throw new PaymentException(404, "contract_not_found");
+        if (c.Status != ContractStatus.Active && c.HoldingContractId is { } holdingId)
+        {
+            var holding = await ContractAsync(holdingId, token);
+            if (holding is null || holding.Status != ContractStatus.Active || holding.HoldingExpiryAt <= (clock ?? TimeProvider.System).BusinessUtcNow())
+                throw new PaymentException(409, "source_holding_not_convertible");
+        }
         if (await AdvanceRentUsage.RequiresRoomPaymentReviewAsync(db, c, order, token))
             throw new PaymentException(409, "shared_initial_payment_requires_review");
         if (MainSandboxAcceptance.Read(c) is not null && !AnonymousContractSigningService.Complete(c))

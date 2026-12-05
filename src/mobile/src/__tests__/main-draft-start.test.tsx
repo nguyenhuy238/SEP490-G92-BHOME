@@ -9,6 +9,7 @@ vi.mock('react-native', () => ({
   View: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 vi.mock('expo-router', () => ({ router: { setParams: vi.fn() } }));
+vi.mock('../components/IdentityDateField', () => ({ IdentityDateField: () => null }));
 vi.mock('react-native-paper', () => ({
   TextInput: ({
     accessibilityLabel,

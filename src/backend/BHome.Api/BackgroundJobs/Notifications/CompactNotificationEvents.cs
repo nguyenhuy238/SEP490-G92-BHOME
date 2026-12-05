@@ -106,7 +106,7 @@ internal sealed partial class CompactNotificationEvents(Compact24DbContext db, C
             FROM notifications n WHERE n.record_kind='AUDIT' AND COALESCE((n.event_data->'state'->>'succeeded')::boolean,(n.event_data->>'succeeded')::boolean,(n.event_data->>'Succeeded')::boolean,true)
             AND n.notification_type IN ('PasswordChange','PasswordReset','AccountActivated','AccountDeactivated','AccountInvitationAccepted','RoleChanged','StaffCreated','InvoiceDraftGenerated',
               'ContractMoveOutRequested','ContractSigningInitiated','ContractSigningPrepared','ContractSigningRequested','InternalSigningInvitationApproved','ContractActivated','ContractRenewalPrepared','OperatingPolicyAmendmentCancelled','OperatingPolicyAmendmentApplied',
-              'HoldingDraftCreated','HoldingSigningSubmitted','MainSigningSubmitted','HoldingActivated','Automatic:HoldingActivated','Automatic:ContractActivated')
+              'HoldingDraftCreated','HoldingSigningSubmitted','MainSigningSubmitted','HoldingActivated','Automatic:HoldingActivated','Automatic:ContractActivated','HoldingExpiryForfeitureRecorded')
             AND (NOT @authenticationOnly OR n.notification_type IN ('PasswordChange','PasswordReset','AccountActivated','AccountDeactivated','AccountInvitationAccepted','RoleChanged','StaffCreated'))
             AND (NOT @billingOnly OR n.notification_type='InvoiceDraftGenerated')
             AND (NOT @mainActivationOnly OR n.notification_type IN ('ContractActivated','Automatic:ContractActivated'))
@@ -186,6 +186,22 @@ internal sealed partial class CompactNotificationEvents(Compact24DbContext db, C
                         "Giữ chỗ đã được kích hoạt",
                         $"Phòng {holding.Room.RoomNumber} tại {holding.Room.Location.Name} đã giữ chỗ thành công. Tiền giữ chỗ đã được xác minh.",
                         "Contract", holding.Id, t, channels: ["IN_APP"]);
+                }
+            }
+            else if (e.Event == "HoldingExpiryForfeitureRecorded")
+            {
+                var expired = await NativeContractSnapshot.LoadAsync(db, e.Target, t);
+                if (expired is { Status: ContractStatus.Expired })
+                {
+                    foreach (var r in await Roles(new[] { expired.OwnerSignerId, expired.TenantUserId ?? Guid.Empty }, t))
+                        count += await sql.Emit(r.Id, r.Role, expired.Room.LocationId, $"holding-expired:{expired.Id:N}:{r.Id:N}",
+                            "HOLDING_EXPIRED", "Contract", "Hết thời hạn giữ chỗ",
+                            "Hợp đồng chưa kích hoạt đã hủy do hết hạn giữ chỗ. Tiền giữ chỗ không hoàn lại; khoản đóng thêm, nếu có, đang chờ Owner đối soát.",
+                            "Contract", expired.Id, t, channels: ["IN_APP", "PUSH"]);
+                    foreach (var staffId in await Staff(expired.Room.LocationId, t))
+                        count += await sql.Emit(staffId, "Staff", expired.Room.LocationId, $"holding-expired:{expired.Id:N}:{staffId:N}",
+                            "HOLDING_EXPIRED", "Contract", "Hết thời hạn giữ chỗ", "Hợp đồng đã bị hủy do hết thời hạn giữ chỗ.",
+                            "Contract", expired.Id, t, channels: ["IN_APP", "PUSH"]);
                 }
             }
             else if (e.Event == "ContractSigningRequested")

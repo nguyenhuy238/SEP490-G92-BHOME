@@ -13,7 +13,7 @@ internal sealed class HoldingDepositRenderer(IConfiguration configuration, Dynam
     internal const string TemplateId = "holding-deposit-v1";
     // Bumped because the rendered policy section now contains human-readable terms,
     // not internal policy identifiers and integrity hashes.
-    internal const int DocumentVersion = 4;
+    internal const int DocumentVersion = 5;
     private const string OwnerHeading = "BÊN NHẬN TIỀN ĐẶT CỌC (BÊN A)";
     private const string TenantHeading = "BÊN GIAO TIỀN ĐẶT CỌC (BÊN B)";
     private static readonly XNamespace W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -22,8 +22,23 @@ internal sealed class HoldingDepositRenderer(IConfiguration configuration, Dynam
     private static string Money(decimal value) => value.ToString("#,0", Vietnamese) + " đồng";
     private static string Provided(string? value) => string.IsNullOrWhiteSpace(value) ? "Chưa cung cấp" : value;
 
+    private static string DynamicPolicyTerms(Contract c)
+    {
+        var policy = ContractChargeSnapshot.DocumentHoldingPolicy(c) ?? throw ContractException.Conflict("dynamic_holding_policy_required");
+        return $"Thanh toán đầy đủ tiền giữ chỗ trong {policy.PaymentDeadlineHours} giờ kể từ khi hệ thống xác nhận cả hai bên đã ký.\n" +
+            $"Thời hạn giữ chỗ là {policy.HoldingDays} ngày kể từ khi hệ thống xác nhận đã nhận đủ tiền giữ chỗ.\n" +
+            "Nếu không thanh toán đúng hạn, các khoản đã nhận được chuyển Owner xem xét thủ công; không tự động hoàn tiền.\n" +
+            "Điều khoản Owner: " + ContractTermsPresentation.ForDocument(c.Terms);
+    }
+
     internal async Task<byte[]> PdfAsync(Contract contract, LessorProfile owner, IdentityConfirmation tenant, string? tenantPhone, CancellationToken token)
     {
+        if (ContractChargeSnapshot.Dynamic(contract))
+        {
+            if (dynamicTemplates is not null && await dynamicTemplates.ProcessContractAsync(contract, true, token) is not null)
+                throw ContractException.Conflict("dynamic_holding_custom_template_unsupported");
+            return DynamicPdf(contract, owner, tenant, tenantPhone);
+        }
         if (dynamicTemplates is not null && await dynamicTemplates.ProcessContractAsync(contract, true, token) is { } processed)
         {
             byte[] source;
@@ -46,6 +61,7 @@ internal sealed class HoldingDepositRenderer(IConfiguration configuration, Dynam
         if (!tenant.HumanConfirmed || string.IsNullOrWhiteSpace(tenant.FullName) || tenant.DateOfBirth == default ||
             string.IsNullOrWhiteSpace(tenant.CitizenIdentityNumber))
             throw ContractException.Conflict("confirmed_identity_required");
+        if (ContractChargeSnapshot.Dynamic(contract)) throw ContractException.Conflict("dynamic_holding_requires_pdf_renderer");
         if (contract.HoldingExpiryAt is not { } expiry) throw ContractException.Conflict("invalid_holding_terms");
         var address = contract.Room.Location.Address;
         var created = DateOnly.FromDateTime(contract.CreatedAt.ToOffset(TimeSpan.FromHours(7)).DateTime);
@@ -109,4 +125,41 @@ internal sealed class HoldingDepositRenderer(IConfiguration configuration, Dynam
 
     private static string ParagraphText(XElement paragraph) => string.Concat(paragraph.Descendants(W + "t").Select(t => t.Value));
 
+    private static byte[] DynamicPdf(Contract c, LessorProfile owner, IdentityConfirmation tenant, string? phone)
+    {
+        var font = iText.Kernel.Font.PdfFontFactory.CreateFont(ContractPdfRendererFont.Bytes,
+            iText.IO.Font.PdfEncodings.IDENTITY_H, iText.Kernel.Font.PdfFontFactory.EmbeddingStrategy.FORCE_EMBEDDED);
+        using var output = new MemoryStream();
+        using (var pdf = new iText.Kernel.Pdf.PdfDocument(new iText.Kernel.Pdf.PdfWriter(output)))
+        using (var document = new iText.Layout.Document(pdf, iText.Kernel.Geom.PageSize.A4))
+        {
+            pdf.GetDocumentInfo().SetMoreInfo(MainTemplateSignatureSlots.SourceTemplate, TemplateId);
+            pdf.GetDocumentInfo().SetMoreInfo("BHomeRenderer", "dynamic-holding-v1");
+            document.SetFont(font).SetFontSize(10);
+            document.Add(new iText.Layout.Element.Paragraph("HỢP ĐỒNG GIỮ CHỖ").SetFontSize(16));
+            foreach (var line in new[] { $"Mã hợp đồng: {c.Id:D}", $"Địa điểm/phòng: {c.Room.Location.Name} — {c.Room.RoomNumber}",
+                $"Bên A: {owner.FullName}", $"Bên B: {tenant.FullName}",
+                $"Điện thoại: {Provided(phone)}", $"Giá thuê tháng: {Money(c.RentAmount)}", $"Tiền giữ chỗ: {Money(c.RequiredDeposit)}", DynamicPolicyTerms(c) })
+                document.Add(new iText.Layout.Element.Paragraph(line));
+            var signatures = new iText.Layout.Element.Table(iText.Layout.Properties.UnitValue.CreatePercentArray([50, 50])).UseAllAvailableWidth().SetMarginTop(40);
+            signatures.AddCell(new iText.Layout.Element.Cell().Add(new iText.Layout.Element.Paragraph(OwnerHeading).SetTextAlignment(iText.Layout.Properties.TextAlignment.CENTER)));
+            signatures.AddCell(new iText.Layout.Element.Cell().Add(new iText.Layout.Element.Paragraph(TenantHeading).SetTextAlignment(iText.Layout.Properties.TextAlignment.CENTER)));
+            signatures.AddCell(new iText.Layout.Element.Cell().Add(new iText.Layout.Element.Paragraph("Ký xác nhận: __________________").SetTextAlignment(iText.Layout.Properties.TextAlignment.CENTER)));
+            signatures.AddCell(new iText.Layout.Element.Cell().Add(new iText.Layout.Element.Paragraph("Ký xác nhận: __________________").SetTextAlignment(iText.Layout.Properties.TextAlignment.CENTER)));
+            document.Add(signatures);
+        }
+        return MainTemplateSignatureSlots.Add(output.ToArray(), TemplateId, ownerOnLeft: true, OwnerHeading, TenantHeading);
+    }
+
+}
+
+internal static class ContractPdfRendererFont
+{
+    private static readonly Lazy<byte[]> Value = new(() =>
+    {
+        using var stream = typeof(ContractPdfRenderer).Assembly.GetManifestResourceStream("BHome.Contracts.Tinos-Regular.ttf")
+            ?? throw new ContractException(503, "contract_pdf_font_not_available");
+        using var copy = new MemoryStream(); stream.CopyTo(copy); return copy.ToArray();
+    });
+    internal static byte[] Bytes => Value.Value;
 }

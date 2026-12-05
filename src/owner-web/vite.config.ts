@@ -49,6 +49,22 @@ export default defineConfig(({ mode, command }) => {
     );
   return {
     plugins: [react()],
+    resolve: {
+      // Workspace sources and lazy MUI imports must share the renderer's runtime.
+      dedupe: ['react', 'react-dom', '@emotion/react', '@emotion/styled'],
+    },
+    optimizeDeps: {
+      // Prebundle lazy date-picker imports with the initial React/Emotion graph.
+      include: [
+        'react',
+        'react-dom/client',
+        '@emotion/react',
+        '@emotion/styled',
+        '@mui/x-date-pickers/LocalizationProvider',
+        '@mui/x-date-pickers/AdapterDayjs',
+        '@mui/x-date-pickers/DatePicker',
+      ],
+    },
     define: {
       __BHOME_LOCAL_SAMPLE_PHOTOS__: JSON.stringify(
         command === 'serve' &&

@@ -7,11 +7,14 @@ namespace BHome.Infrastructure.Contracts.TemplateEngine;
 
 internal sealed record RecognizedTemplateField(string CanonicalKey, string FriendlyName, string Group, string Part, int Order, string Method,
     int Start = -1, int End = -1, string RegionType = "Blank", string Format = "", string Confidence = "Exact", string Role = "None");
-internal sealed record RecognitionIssue(string Code, string Message, string? Part = null, int? Order = null);
+internal sealed record RecognitionIssue(string Code, string Message, string? Part = null, int? Order = null,
+    string? Field = null, string Severity = "Error", bool Blocking = true, string? OriginalText = null,
+    int? Start = null, int? End = null, int? Table = null, int? Row = null, int? Column = null,
+    string? Section = null, string? Reason = null);
 internal sealed record DocxRecognitionResult(byte[] NormalizedDocx, IReadOnlyList<RecognizedTemplateField> RecognizedFields,
     IReadOnlyList<RecognitionIssue> RecognitionIssues, TemplateValidation Validation)
 {
-    public bool IsValid => Validation.IsValid && RecognitionIssues.Count == 0;
+    public bool IsValid => Validation.IsValid && !RecognitionIssues.Any(issue => issue.Blocking);
 }
 
 /// <summary>
@@ -43,20 +46,24 @@ internal sealed class DocxTemplateRecognitionEngine
                 {
                     if (part == "word/document.xml") DocumentRecognitionPolicy.Mark(xml);
                     var paragraphs = xml.Descendants(W + "p").ToArray();
+                    var originalTexts = paragraphs.Select(DocxTemplateValidator.Text).ToArray();
                     var roles = ResolvePartyRoles(string.Join("\n", paragraphs.Select(DocxTemplateValidator.Text)));
-                    var context = PartyContext.None;
+                    var contexts = ResolveContexts(paragraphs, roles);
                     for (var index = 0; index < paragraphs.Length; index++)
                     {
                         var paragraph = paragraphs[index];
                         var text = DocxTemplateValidator.Text(paragraph);
-                        var explicitRole = PartyHeadingIn(text, roles);
-                        if (explicitRole != PartyContext.None) context = explicitRole;
-                        else if (!string.IsNullOrWhiteSpace(text) && !IsGenericPartyField(text)) context = PartyContext.None;
+                        var context = contexts[paragraph];
 
                         CanonicalizeExistingTokens(paragraph, part, index, recognized, issues);
                         text = DocxTemplateValidator.Text(paragraph);
-                        if (Regex.IsMatch(LogicalDocxParagraph.Fold(text), @"\b(?:nguoi bao lanh|nguoi dai dien|ngay ban giao|thoi diem ban giao)\s*[:：]\s*[.\u2026_]+", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)))
-                            issues.Add(new("recognition_data_unavailable", "Đã thấy vùng thông tin người đại diện/bảo lãnh hoặc bàn giao nhưng nguồn dữ liệu hiện tại chưa hỗ trợ; không tự điền từ trường khác.", part, index));
+                        var unavailable = UnsupportedDocxRegions.Find(paragraph, originalTexts[index], kind, context.ToString());
+                        if (unavailable.Count > 0)
+                        {
+                            issues.AddRange(unavailable.Select(issue => Locate(issue, paragraph, part, index, originalTexts[index])));
+                            // Never fall through to generic identity or financial labels for another actor/source.
+                            if (unavailable.Any(issue => issue.Blocking)) continue;
+                        }
                         if (TrySignatureHeadings(paragraph, text, roles, part, index, recognized, issues)) continue;
                         var spans = ContextualDocxFields.Find(new(paragraph), kind, context.ToString(), out var spanIssues);
                         issues.AddRange(spanIssues.Select(issue => issue with { Part = part, Order = index }));
@@ -67,7 +74,12 @@ internal sealed class DocxTemplateRecognitionEngine
                                 issues.Add(new("recognition_overlap", "Các vùng điền chồng lấn; hệ thống chưa thể điền an toàn.", part, index));
                             else foreach (var span in ordered.Reverse())
                                 {
-                                    DocxPlaceholderProcessor.Replace(paragraph, span.Start, span.End - span.Start, "{{" + span.Key + "}}");
+                                    if (!new LogicalDocxParagraph(paragraph).ReplaceBlank(span.Start, span.End, "{{" + span.Key + "}}"))
+                                    {
+                                        issues.Add(Locate(new("recognition_region_unsupported", "Vùng điền cắt qua cấu trúc không thể thay thế an toàn.", Field: span.Key,
+                                            Start: text == originalTexts[index] ? span.Start : null, End: text == originalTexts[index] ? span.End : null, Reason: "ControlBoundary"), paragraph, part, index, originalTexts[index]));
+                                        continue;
+                                    }
                                     var presentation = ContractPlaceholderAliases.Presentation(span.Key)!;
                                     recognized.Add(new(span.Key, presentation.Label, presentation.Group, part, index, span.Rule,
                                         span.Start, span.End, span.RegionType, span.Format, span.Confidence, span.Role));
@@ -87,6 +99,8 @@ internal sealed class DocxTemplateRecognitionEngine
                         }
                         if (label.Value.Field.Type == PlaceholderType.Signature)
                         {
+                            if (!Blank.IsMatch(text) && Token.Matches(string.Join("\n", paragraphs.Select(DocxTemplateValidator.Text))).Cast<Match>()
+                                .Any(m => ContractPlaceholderAliases.Resolve(m.Groups[1].Value)?.Key == label.Value.Field.Key)) continue;
                             if (TryReplaceSignatureBlank(paragraph, text, label.Value, index, part, recognized)) continue;
                             if (HasExplicitSignatureLabel(text) && !IsTableLabelCell(paragraph))
                                 issues.Add(new("signature_position_unresolved", "Đã nhận ra mục chữ ký nhưng chưa xác định được vùng trống an toàn để đặt chữ ký.", part, index));
@@ -99,7 +113,16 @@ internal sealed class DocxTemplateRecognitionEngine
                     // economic policy from a blank price field.
                     if (part == "word/document.xml") MarkExplicitWaterUnit(xml);
 
-                    InjectLabeledEmptyTableCells(xml, kind, roles, part, recognized, issues);
+                    InjectLabeledEmptyTableCells(xml, kind, roles, part, recognized, issues, contexts, paragraphs);
+                    for (var index = 0; index < paragraphs.Length; index++)
+                        if (!issues.Any(issue => issue.Part == part && issue.Order == index))
+                            issues.AddRange(UnsupportedDocxRegions.Remaining(DocxTemplateValidator.Text(paragraphs[index]), originalTexts[index])
+                                .Select(issue => Locate(issue, paragraphs[index], part, index, originalTexts[index])));
+                    for (var n = 0; n < issues.Count; n++)
+                        if (issues[n] is { OriginalText: null, Part: var issuePart, Order: { } issueOrder } issue &&
+                            issuePart == part && issueOrder >= 0 && issueOrder < paragraphs.Length)
+                            issues[n] = Locate(issue, paragraphs[issueOrder], part, issueOrder, originalTexts[issueOrder]) with
+                            { Reason = issue.Reason ?? issue.Code };
                     foreach (var storyPart in new[] { part })
                     {
                         using var stream = zip.GetEntry(storyPart)!.Open(); stream.SetLength(0); xml.Save(stream, SaveOptions.DisableFormatting);
@@ -128,6 +151,64 @@ internal sealed class DocxTemplateRecognitionEngine
             document.Root!.SetAttributeValue(DocumentRecognitionPolicy.Namespace + "waterUnit", units[0]);
         else if (units.Length > 1)
             document.Root!.SetAttributeValue(DocumentRecognitionPolicy.Namespace + "waterUnit", "ambiguous");
+    }
+
+    private static Dictionary<XElement, PartyContext> ResolveContexts(XElement[] paragraphs, PartyRoles roles)
+    {
+        var result = new Dictionary<XElement, PartyContext>();
+        var context = PartyContext.None;
+        var tables = new Dictionary<XElement, (PartyContext Default, Dictionary<int, PartyContext> Columns)>();
+        foreach (var p in paragraphs)
+        {
+            var text = DocxTemplateValidator.Text(p);
+            var heading = PartyHeadingIn(text, roles);
+            var table = p.Ancestors(W + "tbl").FirstOrDefault();
+            if (table is null)
+            {
+                if (heading != PartyContext.None) context = heading;
+                else if (!string.IsNullOrWhiteSpace(text) && !IsGenericPartyField(text)) context = PartyContext.None;
+                result[p] = context;
+                continue;
+            }
+            if (!tables.TryGetValue(table, out var state)) state = (context, new());
+            var cell = p.Ancestors(W + "tc").First();
+            var cells = cell.Parent!.Elements(W + "tc").ToArray();
+            var column = Array.IndexOf(cells, cell);
+            var merged = cell.Element(W + "tcPr")?.Element(W + "vMerge") is not null ||
+                (int?)cell.Element(W + "tcPr")?.Element(W + "gridSpan")?.Attribute(W + "val") > 1;
+            if (heading != PartyContext.None && cells.Length == 1)
+            {
+                state.Default = heading; state.Columns.Clear();
+                // Word often stores each line of a personal form in a separate one-cell table.
+                if (table.Elements(W + "tr").All(r => r.Elements(W + "tc").Count() == 1)) context = heading;
+            }
+            else if (heading != PartyContext.None && !merged) state.Columns[column] = heading;
+            var current = merged && cells.Length > 1 ? PartyContext.None : state.Columns.GetValueOrDefault(column, state.Default);
+            // A non-field section in one column must not leak its stale party into later rows.
+            if (heading == PartyContext.None && !string.IsNullOrWhiteSpace(text) && !Blank.IsMatch(text) && !IsGenericPartyField(text))
+                state.Columns[column] = current = PartyContext.None;
+            result[p] = current;
+            tables[table] = state;
+        }
+        return result;
+    }
+
+    private static RecognitionIssue Locate(RecognitionIssue issue, XElement paragraph, string part, int index, string original)
+    {
+        var table = paragraph.Ancestors(W + "tbl").FirstOrDefault();
+        var row = paragraph.Ancestors(W + "tr").FirstOrDefault();
+        var cell = paragraph.Ancestors(W + "tc").FirstOrDefault();
+        return issue with
+        {
+            Part = part,
+            Order = index,
+            OriginalText = original,
+            Section = paragraph.Document?.Descendants(W + "p").TakeWhile(p => p != paragraph).Select(DocxTemplateValidator.Text)
+                .LastOrDefault(text => Regex.IsMatch(LogicalDocxParagraph.Fold(text), @"^\s*dieu\s+\d+\b", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1))),
+            Table = table is null ? null : paragraph.Document!.Descendants(W + "tbl").ToList().IndexOf(table),
+            Row = row is null || table is null ? null : table.Elements(W + "tr").ToList().IndexOf(row),
+            Column = cell is null || row is null ? null : row.Elements(W + "tc").ToList().IndexOf(cell)
+        };
     }
 
     private static string? ExplicitWaterUnit(string passage)
@@ -165,7 +246,7 @@ internal sealed class DocxTemplateRecognitionEngine
         int start, length;
         if (match.Success && OnlySeparator(text[startAt..match.Index]))
         { start = match.Index; length = match.Length; }
-        else if (OnlySeparator(text[startAt..]))
+        else if (text[startAt..].Contains(':') && OnlySeparator(text[startAt..]))
         { start = text.Length; length = 0; }
         else return false;
 
@@ -195,9 +276,9 @@ internal sealed class DocxTemplateRecognitionEngine
     }
 
     private static void InjectLabeledEmptyTableCells(XDocument xml, ContractKind kind,
-        PartyRoles roles, string part, List<RecognizedTemplateField> recognized, List<RecognitionIssue> issues)
+        PartyRoles roles, string part, List<RecognizedTemplateField> recognized, List<RecognitionIssue> issues,
+        IReadOnlyDictionary<XElement, PartyContext> contexts, XElement[] originalParagraphs)
     {
-        var order = 0;
         foreach (var row in xml.Descendants(W + "tr"))
         {
             var cells = row.Elements(W + "tc").ToArray();
@@ -205,9 +286,36 @@ internal sealed class DocxTemplateRecognitionEngine
             {
                 var labelText = string.Join(" ", cells[i].Descendants(W + "p").Select(DocxTemplateValidator.Text)).Trim();
                 var nextText = string.Join(" ", cells[i + 1].Descendants(W + "p").Select(DocxTemplateValidator.Text)).Trim();
-                if (labelText.Length == 0 || Token.IsMatch(labelText) || (nextText.Length != 0 && !Blank.IsMatch(nextText))) continue;
-                var label = FindLabel(labelText, kind, PartyContext.None, roles);
-                if (label is null) continue;
+                if (labelText.Length == 0 || Blank.IsMatch(labelText) || Token.IsMatch(labelText) || (nextText.Length != 0 && !Blank.IsMatch(nextText))) continue;
+                var labelParagraph = cells[i].Descendants(W + "p").FirstOrDefault();
+                var context = labelParagraph is null ? PartyContext.None : contexts.GetValueOrDefault(labelParagraph);
+                var order = labelParagraph is null ? -1 : Array.IndexOf(originalParagraphs, labelParagraph);
+                var unavailable = labelParagraph is null ? [] : UnsupportedDocxRegions.Find(labelParagraph, labelText + ": " + (nextText.Length == 0 ? "____" : nextText), kind, context.ToString());
+                if (labelParagraph is not null && unavailable.Count > 0)
+                {
+                    issues.AddRange(unavailable.Select(issue => Locate(issue with
+                    {
+                        Start = 0,
+                        End = labelText.Length,
+                        Reason = issue.Blocking ? "UnsupportedTableBlank" : issue.Reason
+                    }, labelParagraph, part, order, labelText)));
+                    if (unavailable.Any(issue => issue.Blocking)) continue;
+                }
+                var label = FindLabel(labelText, kind, context, roles);
+                if (label is null)
+                {
+                    if (labelParagraph is not null)
+                        issues.Add(Locate(new("recognition_ambiguous", "Nhãn ô bảng hoặc vai trò chưa xác định an toàn.", Start: 0, End: labelText.Length, Reason: "UnresolvedTableLabel"), labelParagraph, part, order, labelText));
+                    continue;
+                }
+                var valueParagraph = cells[i + 1].Descendants(W + "p").FirstOrDefault();
+                var valueContext = valueParagraph is null ? PartyContext.None : contexts.GetValueOrDefault(valueParagraph);
+                if (labelParagraph is not null && (cells[i].Descendants(W + "p").Count() > 1 ||
+                    context != PartyContext.None && valueContext != PartyContext.None && context != valueContext))
+                {
+                    issues.Add(Locate(new("recognition_ambiguous", "Ranh giới ô bảng không xác định an toàn.", Reason: "TableBoundary"), labelParagraph, part, order, labelText));
+                    continue;
+                }
                 if (!label.Value.HasUnambiguousRole)
                 {
                     issues.Add(new("recognition_ambiguous", "Ô bảng chưa xác định rõ thuộc tính hoặc bên hợp đồng; BHOME không tự điền.", part, order));
@@ -233,7 +341,7 @@ internal sealed class DocxTemplateRecognitionEngine
                     }
                     else SetEmptyParagraph(paragraph, "{{" + label.Value.Field.Key + "}}");
                 }
-                AddRecognized(label.Value.Field.Key, part, order++, "Nhãn ô bảng + ô kế bên để trống", recognized);
+                AddRecognized(label.Value.Field.Key, part, order, "Nhãn ô bảng + ô kế bên để trống", recognized);
             }
         }
     }
@@ -301,6 +409,11 @@ internal sealed class DocxTemplateRecognitionEngine
             anchor.Add(new XElement(W + "r", new XElement(W + "rPr", new XElement(W + "sz", new XAttribute(W + "val", "12"))), new XElement(W + "t", "{{" + keys[i] + "}}")));
             AddRecognized(keys[i], part, order, "Vai trò đã định nghĩa + tiêu đề vùng ký", recognized);
         }
+        // Keep the role heading with its generated signing line. Otherwise a
+        // different preview value length can push only the marker to the next page.
+        var headingProperties = paragraph.Element(W + "pPr");
+        if (headingProperties is null) { headingProperties = new XElement(W + "pPr"); paragraph.AddFirst(headingProperties); }
+        if (headingProperties.Element(W + "keepNext") is null) headingProperties.Add(new XElement(W + "keepNext"));
         paragraph.AddAfterSelf(anchor);
         return true;
     }
@@ -353,7 +466,7 @@ internal sealed class DocxTemplateRecognitionEngine
                 ("noi cap cccd", "IdentityIssuePlace"), ("noi cap", "IdentityIssuePlace"),
                 ("dia chi thuong tru", "Address"), ("noi dang ky hk thuong tru", "Address"), ("noi dang ky hk", "Address"), ("dia chi", "Address"),
                 ("so dien thoai", "Phone"), ("dien thoai", "Phone"),
-                ("ngay sinh", kind == ContractKind.Holding ? "BirthYear" : "DateOfBirth"), ("sinh ngay", kind == ContractKind.Holding ? "BirthYear" : "DateOfBirth"),
+                ("ngay sinh", "DateOfBirth"), ("sinh ngay", "DateOfBirth"),
                 ("nam sinh", kind == ContractKind.Holding ? "BirthYear" : "DateOfBirth"),
                 ("chu ky", "Signature"), ("ky ten", "Signature"), ("dai dien ky", "Signature")
             }.FirstOrDefault(x => BeginsWithLabel(generic, x.Label)).Property;
@@ -370,7 +483,8 @@ internal sealed class DocxTemplateRecognitionEngine
         }
         if (candidateKeys.Count != 1) return null;
         var candidate = candidateKeys.Single();
-        var fieldDefinition = ContractPlaceholderCatalog.Find(candidate)!;
+        var fieldDefinition = ContractPlaceholderCatalog.Find(candidate);
+        if (fieldDefinition is null || !fieldDefinition.Kinds.Contains(kind)) return null;
         if (fieldDefinition.Type == PlaceholderType.Signature && !HasExplicitSignatureLabel(text) && context == PartyContext.None)
             return new(fieldDefinition, 0, 0, false);
         var rawIndex = text.Length - text.TrimStart().Length;
@@ -413,7 +527,7 @@ internal sealed class DocxTemplateRecognitionEngine
     {
         var normalized = ContractPlaceholderAliases.Normalize(text);
         var generic = new[] { "ho ten", "ten", "dia chi", "cccd", "so cccd", "ngay sinh", "nam sinh", "ben a", "ben b", "tien coc", "tien dat coc", "dia chi" };
-        if (!generic.Any(x => BeginsWithLabel(normalized, x))) return false;
+        if (!generic.Any(x => BeginsWithLabel(normalized, x)) && !IsGenericPartyField(text)) return false;
         var marker = Blank.Match(text);
         if (marker.Success) return true;
         var colon = text.IndexOfAny([':', '：']);
@@ -449,6 +563,7 @@ internal sealed class DocxTemplateRecognitionEngine
 
     private static bool IsGenericPartyField(string text)
     {
+        if (ContextualDocxFields.IsPartyField(text)) return true;
         var normalized = ContractPlaceholderAliases.Normalize(text);
         return new[] { "ho va ten", "ho ten", "ten", "ong ba", "so cccd", "cccd", "can cuoc cong dan", "so can cuoc", "so cmnd", "cmnd", "ngay cap cccd", "ngay cap", "noi cap cccd", "noi cap", "hktt", "ho khau thuong tru", "dia chi thuong tru", "noi dang ky hk", "dia chi", "so dien thoai", "dien thoai", "ngay sinh", "sinh ngay", "nam sinh", "chu ky", "ky ten", "dai dien ky" }
             .Any(label => BeginsWithLabel(normalized, label));

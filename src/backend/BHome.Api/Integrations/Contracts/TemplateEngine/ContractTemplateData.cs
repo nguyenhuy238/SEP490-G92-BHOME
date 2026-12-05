@@ -41,6 +41,9 @@ internal static class ContractTemplateData
         values["Document.SigningPlace"] = data.Address;
         values["Contract.SecurityDeposit"] = data.Contract.RequiredDeposit;
         values["Contract.PaymentTerms"] = data.Settings.PaymentTerms;
+        values["Room.Area"] = null; // No agreed area snapshot in Main; never read mutable public listing data.
+        values["Contract.PaymentDueDay"] = PaymentDueDay(data);
+        values["Contract.RentPaymentPeriods"] = data.State.Input.RentPaymentPeriods.ToString(CultureInfo.InvariantCulture);
         values["Utilities.ElectricityRate"] = data.State.Charges.Single(x => x.ChargeCode == "ELECTRICITY").Rate;
         values["Utilities.WaterRate"] = data.State.Charges.Single(x => x.ChargeCode == "WATER").Rate;
         values["Utilities.WaterUnit"] = data.State.Charges.Single(x => x.ChargeCode == "WATER").Method switch
@@ -56,6 +59,16 @@ internal static class ContractTemplateData
         values["Contract.Terms"] = Regex.Replace(data.Contract.Terms, @"(?m)^NỘI QUY ĐƯỢC THỎA THUẬN [0-9a-fA-F-]{36} / phiên bản [0-9]+ / SHA256 [a-fA-F0-9]{64}\r?\n", "", RegexOptions.None, TimeSpan.FromSeconds(1));
         values["Document.DraftNotice"] = data.SigningReview ? "" : $"BẢN NHÁP – {data.Contract.Id}";
         return values;
+    }
+    private static string? PaymentDueDay(MainDraftRenderData data)
+    {
+        var s = data.State.PaymentSchedule;
+        if (s is null) return null;
+        if (s.LocationId != data.Contract.Room.LocationId || s.EffectiveOn != data.Contract.StartDate ||
+            s.DueDay is < 1 or > 31 || s.DueMonthOffset is < 0 or > 2 || s.Version < 1)
+            throw new TemplateEngineException([new("payment_schedule_snapshot_invalid", "Lịch thanh toán không khớp cơ sở hoặc thời hạn hợp đồng.", "Contract.PaymentDueDay")]);
+        var month = s.DueMonthOffset == 0 ? "tháng thuộc kỳ hóa đơn" : s.DueMonthOffset == 1 ? "tháng liền sau kỳ hóa đơn" : "tháng thứ hai sau kỳ hóa đơn";
+        return $"Ngày {s.DueDay:00} của {month} (nếu tháng không có ngày này, dùng ngày cuối tháng)";
     }
     public static IReadOnlyDictionary<string, object?> Holding(Contract c, LessorProfile owner, IdentityConfirmation tenant, string? phone)
     {

@@ -35,7 +35,7 @@ public sealed partial class Compact24OwnerSetupTests
         var reviewPath = $"/api/v1/locations/{w.Location}/room-inventory-review";
         var quote = await ConfigureHoldingPolicyAsync(owner, w.Room, "Synthetic holding inventory gate");
         var main = new ContractDraftInput(w.Room, w.Owner.Id, w.Tenant.Id, resident, [resident], Today, Today.AddMonths(6), 3000000, 3000000, "Synthetic main inventory gate");
-        var holding = new HoldingDraftInput(w.Room, w.Owner.Id, w.Tenant.Id, resident, [resident], quote.StartDate, quote.EndDate, quote.ExpiresAt, quote.HoldingDeposit, quote.Terms, 1, quote.SettingsVersion);
+        var holding = new HoldingDraftInput(w.Room, w.Owner.Id, w.Tenant.Id, resident, [resident], quote.StartDate, quote.EndDate!.Value, quote.ExpiresAt!.Value, quote.HoldingDeposit, quote.Terms, 1, quote.SettingsVersion);
         async Task<HttpResponseMessage> Post(HttpClient client, string path, object input)
         {
             client.DefaultRequestHeaders.Remove("Idempotency-Key");

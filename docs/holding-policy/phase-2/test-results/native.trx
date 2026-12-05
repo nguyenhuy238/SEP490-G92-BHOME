@@ -1,0 +1,26 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="3f7e2a03-26ac-4a08-a291-b568c5406189" name="baolo@DESKTOP-P7A62OR 2026-12-04 19:56:00" runUser="DESKTOP-P7A62OR\baolo" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-04T19:56:00.4101636+07:00" queuing="2026-12-04T19:56:00.4101639+07:00" start="2026-12-04T19:55:58.5004161+07:00" finish="2026-12-04T19:56:00.4105639+07:00" />
+  <TestSettings name="default" id="079cadd8-7a25-4268-aeec-b46b7a9caee9">
+    <Deployment runDeploymentRoot="baolo_DESKTOP-P7A62OR_2026-12-04_19_56_00" />
+  </TestSettings>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="0" executed="0" passed="0" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <Output>
+      <StdOut>[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v2.8.2+699d445a1a (64-bit .NET 8.0.34)&#xD;
+</StdOut>
+    </Output>
+    <RunInfos>
+      <RunInfo computerName="DESKTOP-P7A62OR" outcome="Warning" timestamp="2026-12-04T19:56:00.3319499+07:00">
+        <Text>[xUnit.net 00:00:00.68] Skipping: BHome.IntegrationTests (could not find dependent assembly 'BHome.Api, Version=1.0.0')</Text>
+      </RunInfo>
+      <RunInfo computerName="DESKTOP-P7A62OR" outcome="Warning" timestamp="2026-12-04T19:56:00.3444386+07:00">
+        <Text>No test matches the given testcase filter `FullyQualifiedName~HoldingPolicyPhase3Tests|FullyQualifiedName~DynamicHoldingPreservesConversionAndPayment|FullyQualifiedName~DynamicHoldingPreservesCancellationSettlement|FullyQualifiedName~DynamicHoldingFinalHttpAndExpiryChecks|FullyQualifiedName~Holding...` in C:\Users\baolo\AppData\Local\Temp\bhome-holding-phase2-native-build\BHome.IntegrationTests.dll</Text>
+      </RunInfo>
+    </RunInfos>
+  </ResultSummary>
+</TestRun>

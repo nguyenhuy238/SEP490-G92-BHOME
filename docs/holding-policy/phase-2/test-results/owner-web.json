@@ -1,0 +1,421 @@
+{
+  "numTotalTestSuites": 3,
+  "numPassedTestSuites": 3,
+  "numFailedTestSuites": 0,
+  "numPendingTestSuites": 0,
+  "numTotalTests": 33,
+  "numPassedTests": 33,
+  "numFailedTests": 0,
+  "numPendingTests": 0,
+  "numTodoTests": 0,
+  "snapshot": {
+    "added": 0,
+    "failure": false,
+    "filesAdded": 0,
+    "filesRemoved": 0,
+    "filesRemovedList": [],
+    "filesUnmatched": 0,
+    "filesUpdated": 0,
+    "matched": 0,
+    "total": 0,
+    "unchecked": 0,
+    "uncheckedKeysByFile": [],
+    "unmatched": 0,
+    "updated": 0,
+    "didUpdate": false
+  },
+  "startTime": 1796381382351,
+  "success": true,
+  "testResults": [
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": [],
+          "fullName": "separates amounts from period dates and hides only the Registered status",
+          "status": "passed",
+          "title": "separates amounts from period dates and hides only the Registered status",
+          "duration": 217.01000000000022,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "formats the saved payment clause without replacing surrounding contract terms",
+          "status": "passed",
+          "title": "formats the saved payment clause without replacing surrounding contract terms",
+          "duration": 50.107099999999264,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "defaults to one period and submits the selected number with the current draft version",
+          "status": "passed",
+          "title": "defaults to one period and submits the selected number with the current draft version",
+          "duration": 1436.2165999999997,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "shows the actual shared paid dates before signing while preventing another advance batch",
+          "status": "passed",
+          "title": "shows the actual shared paid dates before signing while preventing another advance batch",
+          "duration": 599.2320999999993,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "retains positive and reversed allocation history for the Owner",
+          "status": "passed",
+          "title": "retains positive and reversed allocation history for the Owner",
+          "duration": 125.71159999999873,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "registers extra rent periods during Holding conversion using a quote with verified Holding credit",
+          "status": "passed",
+          "title": "registers extra rent periods during Holding conversion using a quote with verified Holding credit",
+          "duration": 1238.5864999999994,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        }
+      ],
+      "startTime": 1796381390887,
+      "endTime": 1796381394554.5864,
+      "status": "passed",
+      "message": "",
+      "name": "C:/FPT/Test/SEP490-G92-BHOME/src/owner-web/src/features/contracts/AdvanceRent.test.tsx"
+    },
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": [],
+          "fullName": "sends a trimmed representative search with existing list filters and omits blank search",
+          "status": "passed",
+          "title": "sends a trimmed representative search with existing list filters and omits blank search",
+          "duration": 8.874700000000303,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "creates Holding payload without requiring Main rent and preserves the expiry timezone",
+          "status": "passed",
+          "title": "creates Holding payload without requiring Main rent and preserves the expiry timezone",
+          "duration": 3.4495999999999185,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "keeps shared Tenant and Staff move-out actions separate from the Owner Web initiation",
+          "status": "passed",
+          "title": "keeps shared Tenant and Staff move-out actions separate from the Owner Web initiation",
+          "duration": 2.3822999999993044,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "keeps new deposit verification off closed contracts and explains excess without changing the receipt",
+          "status": "passed",
+          "title": "keeps new deposit verification off closed contracts and explains excess without changing the receipt",
+          "duration": 1.8228999999992084,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "keeps Holding actions separate from Main activation, renewal and move-out",
+          "status": "passed",
+          "title": "keeps Holding actions separate from Main activation, renewal and move-out",
+          "duration": 1.71520000000055,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "does not offer conversion or activation for an expired Holding",
+          "status": "passed",
+          "title": "does not offer conversion or activation for an expired Holding",
+          "duration": 0.5448000000014872,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "uses a separate simulated action without a certificate and permits the second signer after a simulation",
+          "status": "passed",
+          "title": "uses a separate simulated action without a certificate and permits the second signer after a simulation",
+          "duration": 0.9835000000002765,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "shows current room advance rent through an Active legacy MAIN without initial-payment flag",
+          "status": "passed",
+          "title": "shows current room advance rent through an Active legacy MAIN without initial-payment flag",
+          "duration": 826.9395000000004,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "handles an optional legacy room advance probe safely (initial_payment_not_enabled_for_contract)",
+          "status": "passed",
+          "title": "handles an optional legacy room advance probe safely (initial_payment_not_enabled_for_contract)",
+          "duration": 280.4339,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "handles an optional legacy room advance probe safely (shared_initial_payment_requires_review)",
+          "status": "passed",
+          "title": "handles an optional legacy room advance probe safely (shared_initial_payment_requires_review)",
+          "duration": 358.1938000000009,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "opens the Owner return form from an active lease and creates the task with one request",
+          "status": "passed",
+          "title": "opens the Owner return form from an active lease and creates the task with one request",
+          "duration": 920.6273000000001,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "shows frozen contract charges instead of fetching mutable room rates",
+          "status": "passed",
+          "title": "shows frozen contract charges instead of fetching mutable room rates",
+          "duration": 1714.2650999999987,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "shows Holding activation blockers and the Owner signing form in their tabs without waiting for Tenant",
+          "status": "passed",
+          "title": "shows Holding activation blockers and the Owner signing form in their tabs without waiting for Tenant",
+          "duration": 1339.7099999999991,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "shows backend blockers and exact VND, and keeps activation disabled for insufficient verified deposit",
+          "status": "passed",
+          "title": "shows backend blockers and exact VND, and keeps activation disabled for insufficient verified deposit",
+          "duration": 347.20930000000044,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "shows automatic activation readiness without a manual mutation",
+          "status": "passed",
+          "title": "shows automatic activation readiness without a manual mutation",
+          "duration": 256.20380000000114,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "requires an explicit Holding cancellation cause and confirmation before sending a financial decision",
+          "status": "passed",
+          "title": "requires an explicit Holding cancellation cause and confirmation before sending a financial decision",
+          "duration": 1157.0380000000005,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "validates deposit input and retains its idempotency key after network uncertainty, without reporting success",
+          "status": "passed",
+          "title": "validates deposit input and retains its idempotency key after network uncertainty, without reporting success",
+          "duration": 1110.988699999998,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "links a pending request to the dedicated review without rendering settlement or inline approval",
+          "status": "passed",
+          "title": "links a pending request to the dedicated review without rendering settlement or inline approval",
+          "duration": 455.3194999999978,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "keeps settlement pending with visible history and does not offer room release",
+          "status": "passed",
+          "title": "keeps settlement pending with visible history and does not offer room release",
+          "duration": 649.4494000000013,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "shows signing service unavailability and never marks demo signing successful from a failed request",
+          "status": "passed",
+          "title": "shows signing service unavailability and never marks demo signing successful from a failed request",
+          "duration": 117.17079999999987,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "never requests Owner/Tenant financial endpoints from a Staff detail view",
+          "status": "passed",
+          "title": "never requests Owner/Tenant financial endpoints from a Staff detail view",
+          "duration": 77.95750000000044,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "discards an aborted lookup when the user switches contract before its response arrives",
+          "status": "passed",
+          "title": "discards an aborted lookup when the user switches contract before its response arrives",
+          "duration": 90.74439999999959,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "keeps onboarding drafts out of lifecycle reads and actions even for Owner deep links",
+          "status": "passed",
+          "title": "keeps onboarding drafts out of lifecycle reads and actions even for Owner deep links",
+          "duration": 78.35299999999916,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "keeps the contract accessible when settlement history alone is unavailable and clears access on 403",
+          "status": "passed",
+          "title": "keeps the contract accessible when settlement history alone is unavailable and clears access on 403",
+          "duration": 152.66999999999825,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "refreshes a conflicted physical-closure review and requires reopening before another submission",
+          "status": "passed",
+          "title": "refreshes a conflicted physical-closure review and requires reopening before another submission",
+          "duration": 469.48349999999846,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        }
+      ],
+      "startTime": 1796381391799,
+      "endTime": 1796381402223.4834,
+      "status": "passed",
+      "message": "",
+      "name": "C:/FPT/Test/SEP490-G92-BHOME/src/owner-web/src/features/contracts/Contracts.test.tsx"
+    },
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": [],
+          "fullName": "shows one global policy with fixed holding terms and no location selector",
+          "status": "passed",
+          "title": "shows one global policy with fixed holding terms and no location selector",
+          "duration": 285.5161999999991,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "requires confirmation and saves only edited terms to the global endpoint",
+          "status": "passed",
+          "title": "requires confirmation and saves only edited terms to the global endpoint",
+          "duration": 440.8078000000005,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        }
+      ],
+      "startTime": 1796381402912,
+      "endTime": 1796381403637.8079,
+      "status": "passed",
+      "message": "",
+      "name": "C:/FPT/Test/SEP490-G92-BHOME/src/owner-web/src/features/contracts/pages/HoldingSettingsPage.test.tsx"
+    }
+  ]
+}

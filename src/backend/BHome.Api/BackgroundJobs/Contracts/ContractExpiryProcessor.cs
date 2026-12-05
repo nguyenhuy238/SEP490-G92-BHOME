@@ -11,7 +11,7 @@ using System.Text.Json;
 using Native = BHome.Domain.Entities;
 namespace BHome.Infrastructure.Contracts;
 
-internal sealed class ContractExpiryProcessor(BHomePersistenceContext db, TimeProvider clock,
+internal sealed partial class ContractExpiryProcessor(BHomePersistenceContext db, TimeProvider clock,
     IContractHandoverRepository? handoverTasks = null, IContractRepository? contracts = null) : IBackgroundJobHandler, IContractExpiryRepository
 {
     public const string JobName = "contract-expiry";
@@ -207,11 +207,26 @@ internal sealed class ContractExpiryProcessor(BHomePersistenceContext db, TimePr
                 WHERE move_out->'current'->>'status' = {((int)MoveOutStatus.Approved).ToString()}
                   AND (move_out->'current'->>'proposedDate')::date <= {today}
                 """);
+            var dynamicPaymentDueIds = compact.Database.SqlQuery<Guid>($"""
+                SELECT c.id AS "Value" FROM contracts c
+                CROSS JOIN LATERAL (
+                    SELECT h.value->'state' AS state
+                    FROM jsonb_array_elements(c.history) WITH ORDINALITY h(value,n)
+                    WHERE h.value->>'recordType'='Contract'
+                    ORDER BY h.n DESC LIMIT 1
+                ) latest
+                WHERE c.contract_type={ContractKind.Holding.ToString().ToUpperInvariant()}
+                  AND c.status IN ({(short)ContractStatus.PendingActivation},{(short)ContractStatus.Draft},{(short)ContractStatus.PendingSigning})
+                  AND (NULLIF(latest.state->>'agreedPriceSnapshot','')::jsonb)->'HoldingPolicy'->>'PolicySchemaVersion'='2'
+                  AND (NULLIF(latest.state->>'holdingLifecycleSnapshot','')::jsonb)->>'PaymentDeadlineAt' IS NOT NULL
+                  AND ((NULLIF(latest.state->>'holdingLifecycleSnapshot','')::jsonb)->>'PaymentDeadlineAt')::timestamptz <= {now}
+                  AND (NULLIF(latest.state->>'holdingLifecycleSnapshot','')::jsonb)->>'FullPaymentConfirmedAt' IS NULL
+                """);
             var batch = await compact.Set<BHome.Domain.TenantContracts.Contract>().AsNoTracking()
                 .Where(c => (c.ContractType == BHome.Domain.TenantContracts.ContractKind.Main || c.ContractType == BHome.Domain.TenantContracts.ContractKind.Renewal || c.ContractType == BHome.Domain.TenantContracts.ContractKind.Holding || c.ContractType == BHome.Domain.TenantContracts.ContractKind.Addendum)
                     && (c.ContractType == BHome.Domain.TenantContracts.ContractKind.Holding
                         ? (c.Status == ContractStatus.Draft || c.Status == ContractStatus.PendingSigning ||
-                            c.Status == ContractStatus.PendingActivation || c.Status == ContractStatus.Active) && c.HoldingExpiryAt <= now
+                            c.Status == ContractStatus.PendingActivation || c.Status == ContractStatus.Active) && (c.HoldingExpiryAt <= now || dynamicPaymentDueIds.Contains(c.Id))
                         : c.Status == ContractStatus.Active && (c.EndDate <= through || dueMoveOutIds.Contains(c.Id)))
                     && (after == null || c.Id.CompareTo(after.Value) > 0))
                 .OrderBy(c => c.Id).Select(c => new { c.Id, c.RoomId }).Take(100).ToArrayAsync(t);
@@ -220,24 +235,56 @@ internal sealed class ContractExpiryProcessor(BHomePersistenceContext db, TimePr
             {
                 await repository.InTransactionAsync(item.RoomId, async () =>
                 {
+                    now = clock.BusinessUtcNow();
                     var c = await repository.FindAsync(item.Id, t) ?? throw ContractException.Missing();
                     var room = c.Room;
+                    if (ContractChargeSnapshot.Dynamic(c) && c.Status is ContractStatus.Draft or ContractStatus.PendingSigning or ContractStatus.PendingActivation)
+                    {
+                        var state = ContractChargeSnapshot.ReadLifecycle(c);
+                        if (state.BothPartiesSignedAt is { } signed && state.PaymentDeadlineAt is { } deadline && now >= deadline && state.FullPaymentConfirmedAt is null)
+                        {
+                            c.Status = ContractStatus.Cancelled; c.ActualEndDate = today; c.LifecycleActorId = null;
+                            c.LifecycleAt = now; c.LifecycleReason = "DynamicHoldingPaymentDeadlineMissed";
+                            var received = await repository.DepositTotalAsync(c.Id, t);
+                            var reviewKey = $"dynamic-holding-payment-deadline:{c.Id:N}";
+                            if (received > 0 && !(await repository.SettlementReviewsAsync(c.Id, t)).Any(r => r.LedgerReference == reviewKey))
+                                repository.Add(new ContractSettlementReview
+                                {
+                                    ContractId = c.Id,
+                                    Decision = "PendingManualReview",
+                                    LedgerReference = reviewKey,
+                                    Settled = false,
+                                    ReviewedByUserId = c.OwnerSignerId,
+                                    ReviewedAt = now,
+                                    FinancialSnapshot = JsonSerializer.Serialize(new
+                                    {
+                                        Kind = "DynamicHoldingPaymentDeadline",
+                                        Received = received,
+                                        Required = c.RequiredDeposit,
+                                        PaymentDeadlineAt = deadline,
+                                        BothPartiesSignedAt = signed,
+                                        AutomaticRefund = false
+                                    })
+                                });
+                            foreach (var invite in await NativeInvitationPersistence.ListAsync(compact, c.Id, null, null, t))
+                            { invite.RevokedAt ??= now; invite.OtpHash = null; invite.SessionHash = null; await NativeInvitationPersistence.SaveAsync(compact, invite, t); }
+                            if (room.Status == RoomStatus.OnHold)
+                            {
+                                var otherBinding = await compact.Set<BHome.Domain.TenantContracts.Contract>().AnyAsync(x => x.RoomId == c.RoomId && x.Id != c.Id &&
+                                    x.Status == ContractStatus.Active && (x.ContractType == ContractKind.Main || x.ContractType == ContractKind.Renewal || x.ContractType == ContractKind.Holding || x.ContractType == ContractKind.Addendum), t);
+                                if (!otherBinding) { room.Status = RoomStatus.Available; room.Version++; }
+                            }
+                            repository.Audit(c.OwnerSignerId, "DynamicHoldingPaymentDeadlineExpired", c.Id, now);
+                            return true;
+                        }
+                        return true;
+                    }
                     if (c.Kind == ContractKind.Holding && c.Status is ContractStatus.Draft or ContractStatus.PendingSigning or
                         ContractStatus.PendingActivation or ContractStatus.Active && c.HoldingExpiryAt <= now)
                     {
+                        if (!await ExpireHoldingConversionAsync(compact, repository, c, now, today, t)) return true;
                         c.Status = ContractStatus.Expired; c.ActualEndDate = today; c.LifecycleActorId = null;
-                        c.LifecycleAt = now; c.LifecycleReason = "HoldingExpired; system job; deposited funds require Owner review";
-                        var deposit = await repository.DepositTotalAsync(c.Id, t);
-                        if (deposit > 0 && !(await NativeContractMoveOutPersistence.ReviewsAsync(compact, c.Id, t)).Any(r => r.Decision == "PendingManualReview"))
-                            repository.Add(new ContractSettlementReview
-                            {
-                                ContractId = c.Id,
-                                Decision = "PendingManualReview",
-                                Settled = false,
-                                ReviewedByUserId = c.OwnerSignerId,
-                                ReviewedAt = now,
-                                FinancialSnapshot = JsonSerializer.Serialize(new { verifiedDeposit = deposit, source = "SystemHoldingExpiry", automaticRefund = false })
-                            });
+                        c.LifecycleAt = now; c.LifecycleReason = HoldingExpiryDisposition.Reason;
                         var otherBinding = await compact.Set<BHome.Domain.TenantContracts.Contract>().AnyAsync(x => x.RoomId == c.RoomId && x.Id != c.Id &&
                             x.Status == ContractStatus.Active &&
                             (x.ContractType == BHome.Domain.TenantContracts.ContractKind.Main || x.ContractType == BHome.Domain.TenantContracts.ContractKind.Renewal || x.ContractType == BHome.Domain.TenantContracts.ContractKind.Holding || x.ContractType == BHome.Domain.TenantContracts.ContractKind.Addendum), t);

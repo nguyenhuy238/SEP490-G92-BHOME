@@ -7,8 +7,8 @@ namespace BHome.Infrastructure.Persistence.Compact24;
 
 public static class Compact24Schema
 {
-    public const string Version = "compact24-2026-12-03-advance-rent";
-    private static readonly string Script = ReadScript();
+    public const string Version = "compact24-2026-12-04-dynamic-holding-dates";
+    private static readonly string Script = ReadScript() + Environment.NewLine + ReadScript("BHome.Compact24.DynamicHoldingDateConstraint.sql");
     private static readonly string SettlementSePayCodesScript = ReadScript("BHome.Compact24.SettlementSePayCodes.sql");
     private static readonly string MainInitialPaymentNoFeesScript = ReadScript("BHome.Compact24.MainInitialPaymentNoFees.sql");
     private static readonly string AdvanceRentPaymentScript = ReadScript("BHome.Compact24.AdvanceRentPayment.sql");
@@ -42,6 +42,9 @@ public static class Compact24Schema
         return await db.Database.SqlQuery<bool>($"""
             SELECT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.contracts'::regclass
               AND conname='ck_contract_active_metadata' AND convalidated AND pg_get_constraintdef(oid) NOT LIKE '%tenant_user_id%')
+              AND EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.contracts'::regclass
+              AND conname='contracts_check' AND convalidated AND pg_get_constraintdef(oid) LIKE '%bhome_dynamic_holding_date_exception%')
+              AND to_regprocedure('public.bhome_dynamic_holding_date_exception(text,smallint,date,date,timestamptz,jsonb)') IS NOT NULL
               AND EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.contract_residents'::regclass
               AND conname='ck_resident_actual_dates' AND convalidated
               AND pg_get_constraintdef(oid) LIKE '%actual_residence_from IS NULL%') AS "Value"

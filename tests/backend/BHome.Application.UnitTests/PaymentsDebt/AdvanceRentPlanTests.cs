@@ -102,6 +102,8 @@ public sealed class AdvanceRentPlanTests
         Assert.NotEqual(CommandHash(typeof(ContractService), input), CommandHash(typeof(ContractService), input with { RentPaymentPeriods = 3 }));
         var absentDeposit = new HoldingConversionInput();
         Assert.Equal(LegacyHash(new { RequiredSecurityDeposit = (string?)null, absentDeposit.RequireInitialPayment }), CommandHash(typeof(ContractService), absentDeposit));
+        foreach (var changed in new[] { input with { StartDate = new(2026, 12, 5) }, input with { EndDate = new(2027, 12, 5) }, input with { Notes = "Synthetic conversion note" } })
+            Assert.NotEqual(CommandHash(typeof(ContractService), input), CommandHash(typeof(ContractService), changed));
     }
 
     [Theory]

@@ -9,6 +9,8 @@
 **/.ua/
 .tools/
 .artifacts/
+# Generated local verification files (PDF previews, page images and reports).
+/artifacts/
 .playwright-mcp/
 __pycache__/
 .tmp/
@@ -48,3 +50,25 @@ Thumbs.db
 # Generated native projects are added intentionally after platform selection.
 src/mobile/android/
 src/mobile/ios/
+
+# Local-only test files from the current work; keep them on disk, exclude from GitHub.
+/src/mobile/src/__tests__/dashboard-cache.test.tsx
+/src/mobile/src/__tests__/query-cache.test.ts
+/src/mobile/src/__tests__/tenant-dashboard.test.tsx
+/src/mobile/src/__tests__/tenant-residence.test.tsx
+/src/owner-web/src/features/contract-templates/templateApi.test.tsx
+/src/owner-web/src/features/contract-templates/ContractTemplatesPage.test.tsx
+/src/owner-web/src/features/demo/DemoClockPanel.test.tsx
+/src/owner-web/src/features/temporary-residence/TemporaryResidence.test.tsx
+/tests/backend/BHome.IntegrationTests/Compact24/Compact24ResidenceQueryTests.cs
+/tests/backend/BHome.IntegrationTests/Compact24/ContractTemplateHttpTests.cs
+/tests/backend/BHome.IntegrationTests/Compact24/ContractTemplatePhase1Tests.cs
+/tests/backend/BHome.Infrastructure.UnitTests/ContractSigning/DocxRecognitionHardeningTests.cs
+/tests/fixtures/contract-template-phase1/
+/scripts/Test-ContractTemplatePhase1Browser.mjs
+/scripts/Test-OwnerResidenceBrowser.mjs
+/docs/contract-template-hardening/
+/docs/development/CONTRACT_TEMPLATE_DELETE.md
+/docs/development/MOBILE_LOCAL_DEPENDENCIES.md
+/docs/development/OWNER_RESIDENCE_DASHBOARD.md
+/docs/development/TENANT_HOME_RESIDENCE_TASK.md

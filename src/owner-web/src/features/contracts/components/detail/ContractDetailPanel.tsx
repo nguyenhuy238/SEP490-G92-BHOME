@@ -32,6 +32,7 @@ import { useContractDetail } from '../../../../../../../packages/client-core/src
 import {
   contractActions,
   contractError,
+  holdingExpiryMessages,
   dateOnly,
   displayContractDate,
   formatContractMoney,
@@ -384,6 +385,11 @@ export function ContractDetailPanel({
         )}
 
         {!!error && <Alert severity="error">{error}</Alert>}
+        {holdingExpiryMessages(c).map((message) => (
+          <Alert severity="warning" key={message}>
+            {message}
+          </Alert>
+        ))}
         {!!notice && <Alert severity="success">{notice}</Alert>}
         {tab === 2 && (
           <>
