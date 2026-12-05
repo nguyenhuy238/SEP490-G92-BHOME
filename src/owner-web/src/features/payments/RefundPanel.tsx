@@ -1,4 +1,5 @@
 import { ValidatedInput } from '../../components/common/ValidatedForm';
+import { LocalSamplePhotoButton } from '../../components/common/LocalSamplePhotoButton';
 import { TextField } from '../../components/common/ValidatedForm';
 import { ConfirmActionButton } from '../../components/common/ConfirmActionButton';
 import { MoneyField } from '../../components/common/MoneyField';
@@ -670,6 +671,13 @@ function RefundItem({
                   disabled={busy}
                   onChange={(e) => {
                     setFile(e.target.files?.[0] ?? null);
+                    changed();
+                  }}
+                />
+                <LocalSamplePhotoButton
+                  disabled={busy}
+                  onSelect={(file) => {
+                    setFile(file);
                     changed();
                   }}
                 />

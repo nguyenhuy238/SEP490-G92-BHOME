@@ -8,6 +8,7 @@ import { clearAbandonedPrivatePhotos, clearPrivatePhotos } from './privatePhotoT
 import { createCredentialStore } from './credentialStore';
 import { MobileSessions, type SessionView } from './sessions';
 import { showWarning } from './toast';
+import { LocalSamplePhotoContext } from './localSamplePhoto';
 import {
   setDemoBusinessDate,
   type DemoClockState,
@@ -183,7 +184,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         retryRestore: () => manager.reconnect(),
       }}
     >
-      {children}
+      <LocalSamplePhotoContext.Provider value={view.baseUrl}>
+        {children}
+      </LocalSamplePhotoContext.Provider>
     </SessionContext.Provider>
   );
 }

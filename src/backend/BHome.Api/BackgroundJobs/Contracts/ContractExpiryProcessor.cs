@@ -116,7 +116,7 @@ internal sealed partial class ContractExpiryProcessor(BHomePersistenceContext db
                             (next.Status == ContractStatus.Draft || next.Status == ContractStatus.PendingSigning ||
                              next.Status == ContractStatus.PendingActivation || next.Status == ContractStatus.Active), t))
                     {
-                        if (c.EndDate <= today && (move is null || move.Status is MoveOutStatus.Requested or MoveOutStatus.AwaitingConsent or MoveOutStatus.Rejected))
+                        if (c.EndDate <= today && move?.PendingReason != ContractService.ForcedApprovalPending && (move is null || move.Status is MoveOutStatus.Requested or MoveOutStatus.AwaitingConsent or MoveOutStatus.Rejected))
                         {
                             var prior = move;
                             move ??= new ContractMoveOut { ContractId = c.Id };
@@ -302,7 +302,7 @@ internal sealed partial class ContractExpiryProcessor(BHomePersistenceContext db
                         var move = await repository.MoveOutAsync(c.Id, t);
                         if (c.Kind is ContractKind.Main or ContractKind.Renewal && !await repository.OpenRenewalAsync(c.Id, t))
                         {
-                            if (c.EndDate <= today && (move is null || move.Status is MoveOutStatus.Requested or MoveOutStatus.AwaitingConsent or MoveOutStatus.Rejected))
+                            if (c.EndDate <= today && move?.PendingReason != ContractService.ForcedApprovalPending && (move is null || move.Status is MoveOutStatus.Requested or MoveOutStatus.AwaitingConsent or MoveOutStatus.Rejected))
                             {
                                 var prior = move;
                                 move ??= new ContractMoveOut { ContractId = c.Id };

@@ -2,20 +2,16 @@
 import argparse
 import hashlib
 import json
-import re
 import xml.etree.ElementTree as ET
 from collections import defaultdict
 from pathlib import Path
+from backend_ci_collections import assert_reviewed_collections
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def plan(trx):
-    sources = list((ROOT / 'tests/backend/BHome.IntegrationTests').rglob('*.cs'))
-    collections = [str(p.relative_to(ROOT)) for p in sources
-                   if re.search(r'\[Collection(?:Definition)?\s*\(', p.read_text(encoding='utf-8-sig'))]
-    if collections:
-        raise ValueError('Explicit xUnit collections need a reviewed grouping: ' + ', '.join(collections))
+    collections = assert_reviewed_collections(ROOT)
     root = ET.parse(trx).getroot()
     definitions = {}
     for definition in root.findall('./{*}TestDefinitions/{*}UnitTest'):

@@ -21,6 +21,8 @@ if (-not (Test-Path -LiteralPath $configurationPath)) {
 }
 $EnvironmentFile = [IO.Path]::GetFullPath($configurationPath)
 Write-Output "Backend environment file: $EnvironmentFile"
+# Workstation-only opt-in. Explicit hostname mode retains its original HTTPS behavior.
+$localHttp = -not $HostnameApi -and [regex]::IsMatch([IO.File]::ReadAllText($EnvironmentFile), '(?m)^BHOME_MOBILE_LOCAL_HTTP=true\r?$')
 
 function Assert-LocalApiProcess {
     foreach ($listener in @(Get-NetTCPConnection -State Listen -LocalPort 7240,5240 -ErrorAction SilentlyContinue)) {
@@ -62,7 +64,11 @@ function Wait-MobileApi([string]$Address) {
     Write-Output "Waiting for API HTTPS readiness (up to $ApiStartupTimeoutSeconds seconds; 15 seconds per request). Cold OCR model loading can take several minutes."
     do {
         & node (Join-Path $repo 'scripts/Test-MobileApi.cjs') $Address (Join-Path $repo '.tools/mobile-tls/root-ca.cer') $Address 15000
-        if ($LASTEXITCODE -eq 0) { return }
+        if ($LASTEXITCODE -eq 0) {
+            if (-not $localHttp) { return }
+            & node (Join-Path $repo 'scripts/Test-MobileApi.cjs') $Address (Join-Path $repo '.tools/mobile-tls/root-ca.cer') $Address 15000 http
+            if ($LASTEXITCODE -eq 0) { return }
+        }
         if ($script:ownedApi -and $script:ownedApi.HasExited) { break }
         Start-Sleep -Seconds 2
     } while ((Get-Date) -lt $deadline)
@@ -82,7 +88,8 @@ function Wait-MobileApi([string]$Address) {
     $connectionHint = if ($apiListening) {
         'API port 7240 is listening. Check the HTTP status, TLS diagnosis and readiness timeout above.'
     } else { 'No API HTTPS listener on port 7240 (ECONNREFUSED). Check startup exceptions or a paused debugger.' }
-    throw "API HTTPS readiness failed. $connectionHint $logHint Read-only database check for the selected profile: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Test-Database.ps1 -EnvironmentFile `"$EnvironmentFile`". No TLS checks were bypassed."
+    $httpHint = if ($localHttp) { ' Local HTTP mode additionally requires HTTP 200 Healthy without redirect on port 5240.' } else { '' }
+    throw "API HTTPS readiness failed. $connectionHint $logHint Read-only database check for the selected profile: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Test-Database.ps1 -EnvironmentFile `"$EnvironmentFile`". No TLS checks were bypassed.$httpHint"
 }
 
 function Wait-MobileMetro([string]$Address) {
@@ -104,6 +111,8 @@ $previousDevelopmentUrl = $env:EXPO_PUBLIC_DEV_API_BASE_URL
 $previousConfiguredUrl = $env:EXPO_PUBLIC_API_BASE_URL
 $previousDemoClock = $env:EXPO_PUBLIC_DEMO_CLOCK_ENABLED
 $previousLocalApiProxy = $env:EXPO_PUBLIC_LOCAL_API_PROXY
+$previousLocalHttp = $env:EXPO_PUBLIC_DEV_LOCAL_HTTP
+$previousSamplePhotos = $env:EXPO_PUBLIC_DEV_SAMPLE_PHOTOS
 try {
     Assert-LocalApiProcess
     if ((Get-CheckoutApiProcess) -or (Get-NetTCPConnection -State Listen -LocalPort 7240 -ErrorAction SilentlyContinue)) {
@@ -144,7 +153,10 @@ try {
                 else { Write-Warning 'Local hostname is not reachable at this LAN IP with valid HTTPS. Using the current LAN IP automatically.' }
             }
         }
-        $env:EXPO_PUBLIC_DEV_API_BASE_URL = "https://${apiHost}:7240"
+        $env:EXPO_PUBLIC_DEV_LOCAL_HTTP = if ($localHttp) { 'true' } else { 'false' }
+        $env:EXPO_PUBLIC_DEV_SAMPLE_PHOTOS = 'true'
+        $env:EXPO_PUBLIC_DEV_API_BASE_URL = if ($localHttp) { "http://${lanIp}:5240" } else { "https://${apiHost}:7240" }
+        if ($localHttp) { Write-Warning 'LOCAL DEV ONLY: native mobile HTTP is unencrypted. Use synthetic test accounts/data on a trusted LAN. Browser loopback keeps HTTPS.' }
         # npm run mobile:dev always uses this checkout's verified LAN API even if
         # .env.local still contains an old Cloudflare/staging URL. Windows PowerShell
         # removes empty environment variables, so use a safe local-only sentinel;
@@ -155,7 +167,7 @@ try {
         $env:EXPO_PUBLIC_LOCAL_API_PROXY = '1'
         $env:EXPO_PUBLIC_DEMO_CLOCK_ENABLED = 'true'
         $env:EXPO_PACKAGER_PROXY_URL = "http://${lanIp}:$Port"
-        Write-Output "API: https://${lanIp}:7240; Expo: exp://${lanIp}:$Port"
+        Write-Output "API: $env:EXPO_PUBLIC_DEV_API_BASE_URL; Expo: exp://${lanIp}:$Port"
         Write-Output "API checked from this computer: $env:EXPO_PUBLIC_DEV_API_BASE_URL"
         Write-Output 'Scan the QR/open the Expo URL. Use the new QR when reloading Expo on a new network.'
         # Certificate preparation and API probes can take time. Another terminal may have
@@ -206,4 +218,6 @@ try {
     $env:EXPO_PUBLIC_API_BASE_URL = $previousConfiguredUrl
     $env:EXPO_PUBLIC_DEMO_CLOCK_ENABLED = $previousDemoClock
     $env:EXPO_PUBLIC_LOCAL_API_PROXY = $previousLocalApiProxy
+    $env:EXPO_PUBLIC_DEV_LOCAL_HTTP = $previousLocalHttp
+    $env:EXPO_PUBLIC_DEV_SAMPLE_PHOTOS = $previousSamplePhotos
 }

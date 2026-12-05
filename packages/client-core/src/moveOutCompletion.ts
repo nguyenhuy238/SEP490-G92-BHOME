@@ -1,4 +1,10 @@
-import type { FinalInspection, MoveOut, SettlementSummary } from './contracts';
+import type {
+  FinalInspection,
+  MoveOut,
+  SettlementSummary,
+  MoveOutProposalCharge,
+  MoveOutAutomaticCharge,
+} from './contracts';
 
 export type CompletionProposal = {
   contractId: string;
@@ -7,7 +13,20 @@ export type CompletionProposal = {
   reference: string;
   status: string;
   forced?: boolean;
+  forcedSettlement?: ForcedSettlement | null;
   latestProposal: { id: string; tenantFeedback?: { confirmed: boolean } | null } | null;
+};
+
+export type ForcedSettlement = {
+  contractId: string;
+  reference: string;
+  outstandingAmount: string;
+  remainingDeposit: string;
+  forcedInspectionId?: string | null;
+  forcedInspectionVersion?: string | number | null;
+  forcedItems?: MoveOutProposalCharge[] | null;
+  forcedAutomaticCharges?: MoveOutAutomaticCharge[] | null;
+  forcedReason?: string | null;
 };
 
 // The current proposal and the current ledger must agree before offering
@@ -21,13 +40,12 @@ export function moveOutCompletionReady(
   initialPaymentRequired = false,
 ): boolean {
   if (
-    moveOut.isForced ||
     !['Inspected', 'PendingSettlement', 'Settled'].includes(moveOut.status) ||
     !inspection ||
     inspection.ownerDecision === 'Reinspection' ||
     !/^\d{4}-\d{2}-\d{2}$/.test(inspection.observed?.date ?? '') ||
     !proposal ||
-    proposal.forced ||
+    !!proposal.forced !== !!moveOut.isForced ||
     proposal.contractId !== id ||
     !proposal.reference ||
     proposal.inspectionId !== inspection.id ||
@@ -41,6 +59,20 @@ export function moveOutCompletionReady(
     typeof summary.otherActiveContracts !== 'boolean'
   )
     return false;
+
+  if (moveOut.isForced) {
+    const closed = proposal.forcedSettlement;
+    return (
+      proposal.latestProposal === null &&
+      !!closed &&
+      closed.contractId === id &&
+      !!closed.reference &&
+      closed.forcedInspectionId === inspection.id &&
+      (closed.forcedInspectionVersion === inspection.version ||
+        closed.forcedInspectionVersion === String(inspection.version)) &&
+      !summary.otherActiveContracts
+    );
+  }
 
   if (proposal.status === 'None' && proposal.latestProposal === null)
     return (

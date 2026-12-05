@@ -178,10 +178,10 @@ vi.mock('../features/contracts/ContractActionForm', () => ({
         ))}
         <button onClick={() => onSuccess()}>Gửi yêu cầu</button>
       </>
-    ) : action.operation === 'owner-move-out' ? (
+    ) : ['owner-move-out', 'forced-move-out'].includes(action.operation) ? (
       <>
         <span>Owner mở trả phòng</span>
-        <button onClick={() => onSuccess()}>Tạo nhiệm vụ trả phòng</button>
+        <button onClick={() => onSuccess()}>Gửi yêu cầu trả phòng</button>
       </>
     ) : ['move-out/approve', 'move-out/reject'].includes(action.operation) ? (
       <span>Review version {expectedVersion}</span>
@@ -773,7 +773,7 @@ it.each(['Main', 'Renewal'])(
     render(<ContractScreen />);
     fireEvent.click(screen.getByRole('button', { name: 'Trả phòng' }));
     expect(screen.getByText('Owner mở trả phòng')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Tạo nhiệm vụ trả phòng' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu trả phòng' }));
     expect(screen.queryByRole('button', { name: 'Trả phòng' })).toBeNull();
   },
 );
@@ -782,6 +782,7 @@ it.each([
   ['Owner', 'Draft', 'Main', null],
   ['Owner', 'Active', 'Holding', null],
   ['Owner', 'Active', 'Main', 'Requested'],
+  ['Owner', 'Active', 'Main', 'AwaitingConsent'],
   ['Owner', 'Active', 'Main', 'Approved'],
   ['Staff', 'Active', 'Main', null],
   ['Tenant', 'Active', 'Main', null],
@@ -792,6 +793,16 @@ it.each([
   if (moveStatus) state.moveOut = { status: moveStatus } as MoveOut;
   render(<ContractScreen />);
   expect(screen.queryByRole('button', { name: 'Trả phòng' })).toBeNull();
+});
+
+it('hides the Staff forced return initiation after a successful request until fresh state arrives', () => {
+  state.role = 'Staff';
+  state.section = 'lifecycle';
+  render(<ContractScreen />);
+  fireEvent.click(screen.getByRole('button', { name: 'Trả phòng bắt buộc' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu trả phòng' }));
+  expect(screen.queryByRole('button', { name: 'Trả phòng bắt buộc' })).toBeNull();
+  expect(screen.getByText('Đã gửi yêu cầu trả phòng bắt buộc. Chờ phê duyệt.')).toBeTruthy();
 });
 
 it('allows reopening a rejected return only with Owner active contract', () => {

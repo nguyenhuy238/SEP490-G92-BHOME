@@ -13,9 +13,11 @@ namespace BHome.Infrastructure.Contracts;
 
 internal sealed partial class SettlementReceivablesRepository
 {
-    public async Task<FinalUtilityContext> FinalUtilityAsync(Guid id, UtilityType type, CancellationToken token)
+    public async Task<FinalUtilityContext> FinalUtilityAsync(Guid id, UtilityType type, CancellationToken token,
+        SettlementChargeContext? context = null)
     {
-        var context = await ContextAsync(id, token);
+        context ??= await ContextAsync(id, token);
+        var locationId = await LocationAsync(id, token);
         var inspection = await NativeSettlementReads.InspectionAsync(db, id, token);
         var snapshot = inspection is null ? null : JsonSerializer.Deserialize<HandoverSnapshot>(inspection.ObservedSnapshot);
         var observed = type == UtilityType.Electricity ? snapshot?.Electricity : snapshot?.Water;
@@ -69,18 +71,17 @@ internal sealed partial class SettlementReceivablesRepository
             try { schedule = JsonSerializer.Deserialize<BillingSchedule>(invoiceSchedule); } catch (JsonException) { missing.Add("billing_schedule_snapshot_invalid"); }
         else
         {
-            var locationId = await LocationAsync(id, token);
             schedule = await new InvoiceRepository(db).ScheduleForPeriodAsync(locationId, period, token);
         }
-        if (schedule is not null && (schedule.LocationId != await LocationAsync(id, token) || schedule.Version < 1 ||
+        if (schedule is not null && (schedule.LocationId != locationId || schedule.Version < 1 ||
             !Enum.IsDefined(schedule.RateDate) || !Enum.IsDefined(schedule.RentSource) || !Enum.IsDefined(schedule.PartialMonth) || !Enum.IsDefined(schedule.Rounding)))
         { missing.Add("billing_schedule_snapshot_invalid"); schedule = null; }
-        var existing = context.View.Receivables.SingleOrDefault(r => r.Charge.Utility?.MeterId == meterId && r.Charge.Utility.Final.ReadingId == final?.ReadingId)?.Charge.Id;
+        var existing = context.View.Receivables.SingleOrDefault(r => r.Charge.ChargeLines()
+            .Any(line => line.Utility?.MeterId == meterId && line.Utility.Final.ReadingId == final?.ReadingId))?.Charge.Id;
         IReadOnlyList<PolicyDto>? charges = null;
         if (!position.FullyCovered)
         {
             var pricingContract = await NativeSettlementReads.ContractAsync(db, invoice == null ? id : invoice.RepresentativeContractId, token) ?? throw ContractException.Missing();
-            var locationId = await LocationAsync(id, token);
             charges = ContractBillingPrices.Read(pricingContract, locationId, missing);
             var otherIds = liabilityContracts.Where(contractId => contractId != pricingContract.Id).ToArray();
             foreach (var otherId in otherIds)

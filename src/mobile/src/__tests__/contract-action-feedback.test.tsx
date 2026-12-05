@@ -4,6 +4,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../../packages/client-core/src/api';
 import {
+  businessToday,
+  contractActions,
   contractClient,
   mutationKeys,
   type ContractAction,
@@ -174,38 +176,51 @@ it('shows a server date error beside the date field and keeps the selected date'
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
-it('opens the actual Owner move-out endpoint with date >= contract end and exactly reason/date', async () => {
-  const c = { ...contract, endDate: '2099-12-31', kind: 'Main', status: 'Active' } as ContractView;
-  const action = ownerMoveOutAction(c, null, 'Owner')!;
-  const transport = vi.fn().mockResolvedValue({ id: c.id, status: 'Approved' });
-  const onSuccess = vi.fn();
-  render(
-    <ContractActionForm
-      api={contractClient(transport)}
-      action={action}
-      contract={c}
-      keys={mutationKeys(() => 'move-out-key')}
-      onSuccess={onSuccess}
-    />,
-  );
-  const date = screen.getByLabelText('Ngày bàn giao trả phòng');
-  const submit = screen.getByRole('button', { name: 'Tạo nhiệm vụ trả phòng' });
-  fireEvent.change(date, { target: { value: '30-12-2099' } });
-  fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: '  Hết kỳ thuê  ' } });
-  expect(submit).toHaveProperty('disabled', true);
-  expect(transport).not.toHaveBeenCalled();
-  fireEvent.change(date, { target: { value: '31-12-2099' } });
-  expect(screen.queryByRole('checkbox')).toBeNull();
-  fireEvent.click(submit);
-  fireEvent.click(submit);
-  await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce());
-  expect(transport).toHaveBeenCalledOnce();
-  expect(transport).toHaveBeenCalledWith('/api/v1/contracts/' + c.id + '/owner-move-out', {
-    method: 'POST',
-    headers: { 'Idempotency-Key': 'move-out-key' },
-    body: JSON.stringify({ proposedDate: '2099-12-31', reason: 'Hết kỳ thuê' }),
-  });
-});
+it.each(['Owner', 'Staff'] as const)(
+  'sends a forced %s move-out request with current business date and reason',
+  async (role) => {
+    const c = {
+      ...contract,
+      endDate: '2099-12-31',
+      kind: 'Main',
+      status: 'Active',
+      signatures: [],
+    } as ContractView;
+    const action =
+      role === 'Owner'
+        ? ownerMoveOutAction(c, null, role)!
+        : contractActions(c, null, role, c.ownerSignerId).find(
+            (a) => a.operation === 'forced-move-out',
+          )!;
+    const transport = vi.fn().mockResolvedValue({ id: c.id, status: 'Requested', isForced: true });
+    const onSuccess = vi.fn();
+    render(
+      <ContractActionForm
+        api={contractClient(transport)}
+        action={action}
+        contract={c}
+        keys={mutationKeys(() => 'move-out-key')}
+        onSuccess={onSuccess}
+      />,
+    );
+    expect(screen.queryByLabelText(/Ngày bàn giao trả phòng|Ngày dự kiến trả phòng/)).toBeNull();
+    const submit = screen.getByRole('button', { name: 'Gửi yêu cầu trả phòng' });
+    fireEvent.click(submit);
+    expect(transport).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: '  Bỏ phòng  ' } });
+    if (role === 'Staff') fireEvent.click(screen.getByRole('checkbox'));
+    else expect(screen.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(submit);
+    fireEvent.click(submit);
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce());
+    expect(transport).toHaveBeenCalledOnce();
+    expect(transport).toHaveBeenCalledWith('/api/v1/contracts/' + c.id + '/' + action.operation, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'move-out-key' },
+      body: JSON.stringify({ reason: 'Bỏ phòng', proposedDate: businessToday() }),
+    });
+  },
+);
 
 it.each(['approve', 'reject'] as const)(
   'sends the server review version on Owner termination %s',

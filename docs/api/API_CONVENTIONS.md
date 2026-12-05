@@ -128,7 +128,9 @@ See [audit, migration and verification](../development/AUTH_SECURITY_AUDIT.md).
 
 `POST /api/v1/ocr/identity/{residentId}/front`, `/back` and
 `POST /api/v1/ocr/meter-tasks/{taskId}` accept bounded binary PNG/JPEG bodies with Bearer
-authentication. They return human-review proposals only, never confirmation or persistence.
+authentication. They return human-review proposals only, never confirmation of a reading.
+Meter proposals may be recorded against the authorized task and source-image hash; only the
+separate confirmation endpoint records the Staff-confirmed reading.
 Resource lookup now uses Location/Room/Resident/Meter/OperationalTask and effective Staff
 assignments in PostgreSQL. Every request checks server-loaded ownership/assignment; a missing or
 out-of-scope resource returns 404, a closed workflow 409, and unavailable model/resource lookup 503.
@@ -149,7 +151,38 @@ return 400; disabled diagnostics still return 404 before parameter validation. W
 precision hint, an integer-looking proposal warns that the decimal separator is unverified.
 Business meter OCR always uses the server-loaded `Meter.DecimalPlaces`; a caller query cannot
 override it. Values retain their full fractional part and still require human confirmation.
+The existing business confirmation endpoint accepts only integer readings; Mobile must not round
+or truncate a fractional proposal. It instead falls back to manual entry with review guidance.
+
+`GET /api/v1/ocr/meter-availability` (Staff only, no-store) returns `{ available: boolean }`
+when both `Ocr:Enabled` and `Ocr:MeterRecognitionEnabled` are enabled. This is a configuration
+capability, not a claim of model readiness or accuracy. The meter switch stays false by default.
+The task POST uses the trusted server profile, not client classification; optional visual evidence
+may veto a contradiction but cannot override the profile. Low-confidence, ambiguous, blurred,
+unsupported numeric context, recognizer conflict and unknown precision are manual-review fallbacks.
+Digital register warnings still require Staff to verify the accumulated billing register. A model
+warning or failure does not invalidate a separately uploaded photo. Mobile can skip recognition
+and enter the reading manually, always requiring explicit confirmation of the same evidence.
 See [accuracy evaluation and limitations](../development/OCR_ACCURACY_DELIVERY.md).
+
+The meter task POST optionally accepts all four normalized query coordinates `roiX`, `roiY`,
+`roiWidth`, `roiHeight` (0..1) relative to the upright, reviewed original photo. Partial,
+duplicate, out-of-bounds or too-small regions are rejected. When omitted, the existing whole-image
+pipeline applies. The server crops only for inference; the source hash is computed over the full
+original binary evidence. A user-selected region is a hint, not proof of meter identity/register.
+
+The separate pre-login meter lab exposes `GET /api/v1/ocr/meter-lab` and
+`POST /api/v1/ocr/meter-lab/{profile}` with explicit opt-in in Development only:
+`MobileDevelopment:Enabled`, `Ocr:Enabled`, and `Ocr:EnableAnonymousMeterLab` must all be true.
+The last flag defaults to false. Never expose an enabled lab on a public tunnel. The Mobile entry
+also requires a development build and a localhost/private IPv4 HTTPS API. The lab accepts only
+`mechanical-electricity`, `digital-electricity`, `mechanical-water`, `digital-water`, the same
+bounded image body and optional ROI, plus optional `decimalPlaces=0..4`. It returns
+`{ proposal, rawProposal, elapsedMilliseconds }` (no-store); the raw proposal precedes precision
+and the strict safety gate. It never reads/writes business resources, stores evidence or confirms
+a reading. POST requests are separately limited to 12 per minute per client IP; no bearer token
+is required for the lab. The business meter switch remains independent and Staff authorization
+on the business endpoints is unchanged.
 
 `POST /api/v1/ocr/diagnostics/auto` accepts the same untyped image and diagnostic
 authorization/gates; returns `{ analysis, elapsedMilliseconds }` with no-store.

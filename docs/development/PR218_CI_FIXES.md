@@ -88,3 +88,54 @@ cùng nhìn thấy converter. Không sửa gate, inventory hoặc skip allowlist
 Kiểm chứng local với biến này: nhóm Dynamic PDF **6 Passed**, Contextual PDF
 **4 Passed**, không fail/skip; backend CI Python regressions **19 Passed**;
 Node CI boundary **1 Passed**; Prettier workflow và `git diff --check` **PASS**.
+
+## Timeout browser của PR #222 ngày 04/12/2026
+
+Run `47155343833` thất bại duy nhất tại `TemplateOwnerBrowserRealApi`:
+attempt 1 chờ form Owner 120 giây; attempt 2 đã qua workflow Owner nhưng chờ
+form Staff hết mặc định 30 giây. Log ghi Vite optimizer đang bundle; screenshot
+cũ luôn chụp Owner nên không thể xác định trạng thái trang Staff bị timeout.
+Không coi timeout này là bằng chứng thiếu migration hoặc thay đổi quyền.
+
+Phạm vi: hồi quy kỹ thuật BF-03/04, UC-14/15, GBR-01/02/04 và NFR kiểm thử.
+Giữ API, quyền, mẫu/PDF, tiền thuê trả trước, signing và migration hiện có.
+
+- Chạy local tái hiện dialog biến mất và loại hợp đồng quay về Main giữa luồng
+  Holding. `DemoClockWorkspace` chỉ render children khi `synced`; lỗi 503 ẩn
+  children, còn nhánh fallback 404 dùng cấu trúc khác. Khi query được gọi lại,
+  form/route có thể bị unmount và mất state. Hai regression test xác nhận lỗi
+  trên code cũ (2 FAIL, 8 PASS), không dựa riêng vào suy đoán HMR/navigation.
+- `DemoClockPanel.tsx` giữ cùng workspace/React key khi clock polling lỗi hoặc
+  endpoint tùy chọn vắng mặt. Vẫn đổi key khi version/ngày nghiệp vụ đã áp dụng
+  thay đổi. Test kiểm tra giữ nguyên DOM node qua 503/khôi phục và 404/503/404;
+  test riêng kiểm tra ngày mới vẫn reset workspace.
+- `scripts/Test-ContractTemplatesBrowser.mjs` dùng Vite `build` + `preview`,
+  loại dependency optimizer/HMR trong lúc tương tác. Mỗi fixture có thư mục
+  build riêng bằng `mkdtemp` trong `node_modules`, được dọn sau khi đóng server.
+  Giữ same-origin API transport của harness qua proxy loopback và define DEV,
+  cùng mẫu đã có trong `Verify-FinanceClients.cjs`. URL placeholder HTTPS chỉ
+  phục vụ build validation; request thật vẫn đi fixture PostgreSQL/MinIO riêng.
+  Artifact của PR cũ chưa đủ bằng chứng kết luận một nguyên nhân duy nhất cho
+  timeout login; việc build sẵn loại optimizer khỏi đường tải form đó.
+- Đồng bộ timeout context Staff/Tenant với Owner (120 giây); thay khoảng ngủ
+  1,5 giây bằng chờ login 200 rồi logout 204 (phiên sai role bị thu hồi).
+  Xác nhận form login hiển thị, vẫn ở `/login`, không có nút thêm mẫu và API
+  vẫn trả 403. Không cho test PASS chỉ vì trang chưa kịp đăng nhập. Không dựa
+  vào error text cục bộ vì `PortalProvider` chủ động remount khi session đổi để
+  xóa cache riêng tư; kiểm tra quyền không được nới lỏng để giữ thông báo đó.
+- Bước lỗi storage/khôi phục PDF chờ đúng phản hồi POST preview 503 rồi 200.
+  Dùng focus rõ ràng + phím Space trên đúng nút retry, giữ kiểm tra iframe/PDF
+  thật và cả hai consent bắt buộc; lỗi khôi phục báo thêm problem code an toàn.
+- Theo dõi page error cho cả ba role; nếu lỗi, chụp trang đang chạy thay vì
+  luôn chụp Owner. JSON chẩn đoán chỉ lưu stage, pathname, lỗi JS và mã lỗi tải
+  module; không ghi password/token/header hoặc body API. Workflow upload JSON
+  cùng browser log và ảnh lỗi. Không sửa allowlist, skip, test inventory/gate.
+
+Tham chiếu kỹ thuật: [Vite JavaScript API](https://vite.dev/guide/api-javascript.html).
+
+Kiểm chứng local cho bản sửa: `DemoClockPanel.test.tsx` **11 PASS** (hai case
+giữ state trước đó FAIL trên code cũ, cùng case đổi ngày vẫn reset), Owner
+`typecheck` **PASS**, ESLint các file sửa **PASS**, Node deployment regressions
+**26 PASS**, Prettier và `git diff --check` **PASS**. Browser real API và toàn
+bộ workflow CI phải được xác nhận bằng run của commit mới; không lấy run xanh
+của develop làm bằng chứng cho nhánh member/QHuy.

@@ -428,10 +428,13 @@ The client column links the configuration UI reviewed in this task. It is not an
 
 ## Ocr
 
-| Method and route                                     | Action / parameters                                    | Entry authorization | Configuration client evidence                |
-| ---------------------------------------------------- | ------------------------------------------------------ | ------------------- | -------------------------------------------- |
-| `POST /api/v1/ocr/identity/{residentId:guid}/{side}` | Identity: residentId: Guid (Path); side: String (Path) | Owner,Staff         | Not assessed in this configuration inventory |
-| `POST /api/v1/ocr/meter-tasks/{taskId:guid}`         | Meter: taskId: Guid (Path)                             | Staff               | Not assessed in this configuration inventory |
+| Method and route                                     | Action / parameters                                                       | Entry authorization | Configuration client evidence                |
+| ---------------------------------------------------- | ------------------------------------------------------------------------- | ------------------- | -------------------------------------------- |
+| `POST /api/v1/ocr/identity/{residentId:guid}/{side}` | Identity: residentId: Guid (Path); side: String (Path)                    | Owner,Staff         | Not assessed in this configuration inventory |
+| `GET /api/v1/ocr/meter-availability`                 | MeterAvailability                                                         | Staff               | Mobile meterService checks configuration     |
+| `POST /api/v1/ocr/meter-tasks/{taskId:guid}`         | Meter: taskId: Guid (Path)                                                | Staff               | Not assessed in this configuration inventory |
+| `GET /api/v1/ocr/meter-lab`                          | Availability; Development opt-in only                                     | Anonymous, dev only | Local Mobile login OCR lab                   |
+| `POST /api/v1/ocr/meter-lab/{profile}`               | Extract: profile (Path), optional precision and ROI (Query), binary image | Anonymous, dev only | Local Mobile OCR lab, 12/min/IP              |
 
 ## OcrDiagnostics
 

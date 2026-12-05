@@ -767,6 +767,8 @@ describe('Tenant Invoice, VietQR Payment & Notification Flow', () => {
         )
       )
         return json({
+          contractId,
+          receivableId: chargeId,
           availability: bankPaid ? 'Settled' : 'Available',
           outstandingAmount: bankPaid ? '0' : '120000',
           bankIdentifier: 'TEST-BANK',
@@ -775,6 +777,13 @@ describe('Tenant Invoice, VietQR Payment & Notification Flow', () => {
           transferReference: 'BH12345678',
           qrImageDataUri: bankPaid ? null : qr,
           isDevelopmentDemo: false,
+        });
+      if (path.endsWith(`/contracts/${contractId}/move-out/receivables/${chargeId}/payment-status`))
+        return json({
+          contractId,
+          receivableId: chargeId,
+          outstandingAmount: bankPaid ? '0' : '120000',
+          status: bankPaid ? 'Paid' : 'PartiallyPaid',
         });
       throw new Error(`Unexpected invoice request: ${path}`);
     });

@@ -7,8 +7,8 @@ import {
   actionPayload,
   holdingConversionDates,
   businessToday,
-  dateOnly,
   contractError,
+  displayContractDate,
   earlyTerminationDate,
   type ContractAction,
   type ContractClient,
@@ -74,21 +74,15 @@ export function ContractActionForm({
     [checked, setChecked] = useState(false);
   const earlyTermination = action.operation === 'termination-requests';
   const ownerReturn = action.operation === 'owner-move-out';
+  const forcedReturn = ownerReturn || action.operation === 'forced-move-out';
   const decision = ['move-out/approve', 'move-out/reject'].includes(action.operation);
   const [conflicted, setConflicted] = useState(false);
   const [dateTouched, setDateTouched] = useState(false);
   const proposedDate = values.proposedDate ?? '';
   let dateError = '';
-  if (earlyTermination || ownerReturn) {
+  if (earlyTermination) {
     try {
-      if (earlyTermination) earlyTerminationDate(proposedDate, contract);
-      else {
-        const date = dateOnly(proposedDate.replace(/^(\d{2})-(\d{2})-(\d{4})$/, '$1/$2/$3'));
-        if (date < businessToday() || date < contract.startDate || date < contract.endDate)
-          throw new Error(
-            'Ngày bàn giao trả phòng phải từ ngày hết hạn hợp đồng và không được trong quá khứ.',
-          );
-      }
+      earlyTerminationDate(proposedDate, contract);
     } catch (e) {
       dateError = (e as Error).message.replace('dd/MM/yyyy', 'dd-MM-yyyy');
     }
@@ -116,12 +110,7 @@ export function ContractActionForm({
         action,
         action.operation === 'holding-cancellation'
           ? { ...values, humanConfirmed: String(checked) }
-          : ownerReturn
-            ? {
-                ...values,
-                proposedDate: proposedDate.replace(/^(\d{2})-(\d{2})-(\d{4})$/, '$1/$2/$3'),
-              }
-            : values,
+          : values,
         contract,
       );
       if (action.operation === 'move-out/reject') body = { ...body, expectedVersion };
@@ -147,7 +136,7 @@ export function ContractActionForm({
         body,
         keys.get(scope, body),
       );
-      if ((ownerReturn || decision) && !result?.id)
+      if ((forcedReturn || decision) && !result?.id)
         throw new Error('Máy chủ chưa trả mã hồ sơ trả phòng. Hãy tải lại để kiểm tra.');
       keys.confirmed(scope, body);
       onSuccess(
@@ -156,7 +145,7 @@ export function ContractActionForm({
     } catch (e) {
       setFieldErrors(getFieldErrors(e));
       setError(contractError(e));
-      if ((ownerReturn || decision) && (e as { status?: number })?.status === 409) {
+      if ((forcedReturn || decision) && (e as { status?: number })?.status === 409) {
         setConflicted(true);
         onConflict?.();
       }
@@ -169,6 +158,7 @@ export function ContractActionForm({
     <Box>
       <Heading title={action.label} />
       {!!action.warning && <Text>{action.warning}</Text>}
+      {forcedReturn && <Text>Ngày đề nghị: {displayContractDate(businessToday())}</Text>}
       {action.operation === 'holding-conversion' && (
         <>
           <ChoiceField
@@ -279,8 +269,8 @@ export function ContractActionForm({
       >
         {busy
           ? 'Đang xử lý…'
-          : ownerReturn
-            ? 'Tạo nhiệm vụ trả phòng'
+          : forcedReturn
+            ? 'Gửi yêu cầu trả phòng'
             : action.operation === 'termination-requests'
               ? 'Gửi yêu cầu'
               : 'Xác nhận'}

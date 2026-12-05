@@ -9,6 +9,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Box, ui } from '../components/WorkspaceKit';
 import { useSession } from '../lib/SessionProvider';
 import { checkApiConnection, errorMessage } from '../lib/api';
+import { localHttpEnabled } from '../lib/localHttp';
+import { canUseMeterLab } from '../services/meterLab';
 import { colors as c } from '../theme/theme';
 import {
   loginIdentifierError,
@@ -25,6 +27,7 @@ export function LoginScreen() {
   const [password, setPassword] = useState('');
   const [baseOverride, setBase] = useState<string | null>(null);
   const base = baseOverride ?? baseUrl;
+  const localHttp = localHttpEnabled() && base.startsWith('http://');
   const [settings, setSettings] = useState(false);
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -176,10 +179,21 @@ export function LoginScreen() {
               Đăng nhập
             </Button>
           </Box>
+          {canUseMeterLab(typeof __DEV__ !== 'undefined' && __DEV__, baseUrl) && (
+            <Button mode="outlined" disabled={busy} onPress={() => router.push('/meter-ocr-test')}>
+              Thử OCR công tơ (local)
+            </Button>
+          )}
           <View style={styles.footer}>
-            <Icon source="shield-check-outline" size={22} color={c.green} />
+            <Icon
+              source={localHttp ? 'alert-outline' : 'shield-check-outline'}
+              size={22}
+              color={localHttp ? c.muted : c.green}
+            />
             <Text variant="bodySmall" style={ui.muted}>
-              Kết nối HTTPS • Phiên lưu trong kho bảo mật
+              {localHttp
+                ? 'HTTP local (không mã hóa) • Chỉ dùng dữ liệu kiểm thử'
+                : 'Kết nối HTTPS • Phiên lưu trong kho bảo mật'}
             </Text>
           </View>
           <Button
@@ -194,8 +208,8 @@ export function LoginScreen() {
           {settings && (
             <Box>
               <TextInput
-                label="Địa chỉ API HTTPS"
-                accessibilityLabel="Địa chỉ API HTTPS"
+                label={localHttp ? 'Địa chỉ API HTTP local' : 'Địa chỉ API HTTPS'}
+                accessibilityLabel={localHttp ? 'Địa chỉ API HTTP local' : 'Địa chỉ API HTTPS'}
                 value={base}
                 onChangeText={(value) => {
                   setBase(value);
@@ -218,7 +232,11 @@ export function LoginScreen() {
                   setConnection('');
                   try {
                     await checkApiConnection(base);
-                    setConnection('API HTTPS sẵn sàng. Hãy đăng nhập để xác minh tài khoản.');
+                    setConnection(
+                      localHttp
+                        ? 'API HTTP local sẵn sàng. Chỉ đăng nhập bằng tài khoản kiểm thử.'
+                        : 'API HTTPS sẵn sàng. Hãy đăng nhập để xác minh tài khoản.',
+                    );
                   } catch (failure) {
                     setConnection(errorMessage(failure));
                   } finally {
@@ -226,7 +244,7 @@ export function LoginScreen() {
                   }
                 }}
               >
-                Kiểm tra kết nối HTTPS
+                {localHttp ? 'Kiểm tra kết nối HTTP local' : 'Kiểm tra kết nối HTTPS'}
               </Button>
               {!!connection && <Text accessibilityRole="alert">{connection}</Text>}
             </Box>

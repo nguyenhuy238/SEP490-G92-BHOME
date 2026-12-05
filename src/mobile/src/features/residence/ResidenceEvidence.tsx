@@ -11,6 +11,7 @@ import {
 } from '../../../../../packages/client-core/src/residence';
 import { usePrivatePhoto as usePrivatePhotoResource } from '../../lib/usePrivatePhoto';
 import { readResidencePhoto } from '../../services/residencePhoto';
+import { useLocalSamplePhoto, samplePhotoBytes, samplePhotoUri } from '../../lib/localSamplePhoto';
 
 type Picked = Awaited<ReturnType<typeof readResidencePhoto>>;
 const MAX_EVIDENCE = 5;
@@ -57,6 +58,7 @@ export function ResidenceEvidence({
   reviewRequired: boolean;
   evidence: Evidence[];
 }) {
+  const localSample = useLocalSamplePhoto();
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0), [largeIndex, setLargeIndex] = useState(-1);
   const [picked, setPicked] = useState<Picked[]>([]);
@@ -175,6 +177,19 @@ export function ResidenceEvidence({
               : evidence.length || picked.length ? 'Thêm ảnh' : 'Chọn ảnh'}
           </Button>
         </View>
+      )}
+      {localSample && canAdd && evidence.length + picked.length < MAX_EVIDENCE && (
+        <Button mode="outlined" disabled={disabled || picking} onPress={() => {
+          if (!localSample || lock.current || disabled || (task.ownerConfirmed && !approved) ||
+              evidence.length + selected.current.length >= MAX_EVIDENCE) return;
+          try {
+            const bytes = samplePhotoBytes();
+            const photo = { bytes, uri: samplePhotoUri(bytes), dispose: () => {} };
+            selected.current = [...selected.current, photo];
+            setPicked(selected.current);
+            setError('');
+          } catch { setError('Không tạo được ảnh mẫu.'); }
+        }}>Tạo ảnh mẫu</Button>
       )}
       {!!picked.length && (
         <View style={{ gap: 8 }}>

@@ -166,34 +166,70 @@ public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFi
         await Signed(w, id); await Deposit(w, id); await Success<ContractView>(await Post(w.Owner, Path(id, "activate"))); return id;
     }
 
-    [Fact]
-    public async Task OwnerInitiatesMoveOutBeforeExpiryAndCreatesOneStaffTask()
+    // Preserve the scenario entry point used by the Compact24 PostgreSQL regression suite.
+    internal Task OwnerInitiatesMoveOutBeforeExpiryAndCreatesOneStaffTask() =>
+        ForcedMoveOutRequiresOwnerApprovalBeforeCreatingOneStaffTask(false);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ForcedMoveOutRequiresOwnerApprovalBeforeCreatingOneStaffTask(bool staffInitiated)
     {
         BeginNoticePeriod();
         var w = await Setup();
         var outsider = await Setup();
         var id = await Active(w);
-        var date = Today.AddDays(32);
-        var input = new TerminationInput(date, "Synthetic owner return");
-        var path = Path(id, "owner-move-out");
+        var date = Today;
+        var input = new TerminationInput(date, "Synthetic abandoned room");
+        var initiator = staffInitiated ? w.Staff : w.Owner;
+        var path = Path(id, staffInitiated ? "forced-move-out" : "owner-move-out");
         Assert.Equal(HttpStatusCode.Forbidden, (await Post(w.Tenant, path, input)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await Post(w.Staff, path, input)).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await Post(w.Owner, path, new TerminationInput(Today.AddDays(-1), input.Reason))).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await Post(w.Owner, path, new TerminationInput(date, "   "))).StatusCode);
-        // The historical case name is retained for CI evidence. Owner cannot open early termination.
-        Assert.Equal(HttpStatusCode.BadRequest, (await Post(w.Owner, path, input)).StatusCode);
-        await Success<MoveOutView>(await Post(w.Tenant, Path(id, "termination-requests"), input));
+        Assert.Equal(HttpStatusCode.Forbidden, (await Post(staffInitiated ? w.Owner : w.Staff, path, input)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Post(initiator, path, input with { ProposedDate = Today.AddDays(-1) })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post(initiator, path, new TerminationInput(date, "   "))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Post(initiator, path, input with { ProposedDate = Today.AddDays(30) })).StatusCode);
+        // Owner is deployment-wide (single Owner in Compact24). Staff scope is location-bound.
+        if (staffInitiated)
+            Assert.Equal(HttpStatusCode.NotFound, (await Post(outsider.Staff, path, input)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Post(initiator,
+            Path(Guid.NewGuid(), staffInitiated ? "forced-move-out" : "owner-move-out"), input)).StatusCode);
+        await Success<MoveOutView>(await Post(w.Tenant, Path(id, "termination-requests"), input with { ProposedDate = Today.AddDays(32) }));
         await Success<MoveOutView>(await Post(w.Owner, Path(id, "move-out/reject"), new TerminationRejection("Synthetic rejection")));
-        await Success<MoveOutView>(await Post(w.Tenant, Path(id, "termination-requests"), input));
         var key = Guid.NewGuid();
-        var opened = await Success<MoveOutView>(await Post(w.Owner, Path(id, "move-out/approve"), key: key));
-        Assert.Equal("Approved", opened.Status);
+        var opened = await Success<MoveOutView>(await Post(initiator, path, input, key));
+        Assert.Equal("Requested", opened.Status);
         Assert.Equal(date, opened.ProposedDate);
         Assert.Equal(input.Reason, opened.Reason);
-        Assert.False(opened.IsForced);
+        Assert.True(opened.IsForced);
+        Assert.Equal("forced_move_out_requested", opened.PendingReason);
+        Assert.Null(opened.InspectionScheduledAt);
         Assert.Null(opened.RequiredConsents);
-        Assert.Equal(opened.Id, (await Success<MoveOutView>(await Post(w.Owner, Path(id, "move-out/approve"), key: key))).Id);
-        Assert.Equal(HttpStatusCode.Conflict, (await Post(w.Owner, Path(id, "move-out/approve"))).StatusCode);
+        Assert.Equal(opened.Id, (await Success<MoveOutView>(await Post(initiator, path, input, key))).Id);
+        Assert.Equal(HttpStatusCode.Conflict, (await Post(initiator, path, input)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Post(initiator, path, input with { Reason = "Changed" }, key)).StatusCode);
+        var review = await Success<TerminationReview>(await w.Owner.Client.GetAsync(Path(id, "move-out/review")));
+        Assert.True(review.IsForced);
+        Assert.Equal("Requested", review.Status);
+        Assert.Equal(opened.Version, review.Version);
+        if (await UsesCompact24())
+        {
+            var before = await w.Staff.Client.GetFromJsonAsync<TaskPage<TaskView>>($"/api/v1/operational-tasks?locationId={w.Location}");
+            Assert.DoesNotContain(before!.Items, task => task.Target?.ContractId == id && task.Title.StartsWith("Kiểm tra trả phòng"));
+        }
+        var approvePath = Path(id, $"move-out/approve?expectedVersion={opened.Version}");
+        Assert.Equal(HttpStatusCode.Forbidden, (await Post(w.Staff, approvePath)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Post(w.Tenant, approvePath)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Post(w.Owner,
+            Path(Guid.NewGuid(), $"move-out/approve?expectedVersion={opened.Version}"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Post(w.Owner, Path(id, $"move-out/approve?expectedVersion={opened.Version + 1}"))).StatusCode);
+        var approvalKey = Guid.NewGuid();
+        var approved = await Success<MoveOutView>(await Post(w.Owner, approvePath, key: approvalKey));
+        Assert.Equal("Approved", approved.Status);
+        Assert.True(approved.IsForced);
+        Assert.Equal(opened.Version + 1, approved.Version);
+        Assert.Equal("forced_move_out_inspection", approved.PendingReason);
+        Assert.Equal(approved.Id, (await Success<MoveOutView>(await Post(w.Owner, approvePath, key: approvalKey))).Id);
+        Assert.Equal(HttpStatusCode.Conflict, (await Post(w.Owner, Path(id, $"move-out/approve?expectedVersion={approved.Version}"))).StatusCode);
         var read = await Success<MoveOutView>(await w.Tenant.Client.GetAsync(Path(id, "move-out")));
         Assert.Equal("Approved", read.Status);
         Assert.Null(read.RequiredConsents);
@@ -210,7 +246,9 @@ public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFi
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetFixturePersistence();
         Assert.Equal(RoomStatus.Occupied, (await db.Set<Room>().SingleAsync(r => r.Id == w.Room)).Status);
-        Assert.Single((await w.Owner.Client.GetFromJsonAsync<MoveOutHistoryView[]>(Path(id, "move-out/history")))!, h => h.Action == "Approved");
+        var history = (await w.Owner.Client.GetFromJsonAsync<MoveOutHistoryView[]>(Path(id, "move-out/history")))!;
+        Assert.Equal(initiator.Id, Assert.Single(history, h => h.Action == "ForcedRequested").ActorId);
+        Assert.Equal(w.Owner.Id, Assert.Single(history, h => h.Action == "Approved").ActorId);
     }
 
     [Theory]
@@ -1482,17 +1520,28 @@ public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFi
                 Assert.Equal("Payable", accepted.Settlement?.Status);
                 Assert.Equal(0m, accepted.Settlement!.RefundAmount);
                 Assert.Equal(-revision.SignedBalance, accepted.Settlement.PayableAmount);
-                Assert.Null(accepted.Settlement?.PayableReceivableId);
                 Assert.Equal("Accepted", (await Success<MoveOutChargeProposalPreview>(
                     await w.Tenant.Client.GetAsync(proposalPath))).Status);
                 var posted = await Success<SettlementReceivablesView>(await w.Owner.Client.GetAsync(
                     Path(id, "move-out/receivables")));
                 Assert.Equal(revision.TotalCharges, posted.Receivables.Sum(row => row.Charge.Amount));
-                var damage = Assert.Single(posted.Receivables, row => row.Charge.Kind == "TenantDamage");
-                Assert.Equal(90000m, damage.Charge.Amount);
-                Assert.Equal("cleanliness", damage.Charge.RoomCheckCode);
-                Assert.NotEmpty(damage.Charge.Evidence);
+                var invoice = Assert.Single(posted.Receivables, row => row.Charge.Kind == MoveOutProposalSettlementRules.ConsolidatedKind);
+                Assert.Equal(invoice.Charge.Id, accepted.Settlement.PayableReceivableId);
+                var payable = Assert.Single(accepted.Settlement.PayableReceivables!);
+                Assert.Equal(invoice.Charge.Id, payable.Id);
+                Assert.Equal(invoice.Outstanding, payable.Amount);
+                Assert.Equal(accepted.Settlement.PayableAmount, payable.Amount);
+                var lines = Assert.IsType<SettlementReceivable[]>(invoice.Charge.Lines);
+                Assert.Equal(invoice.Charge.Amount, lines.Sum(line => line.Amount));
+                Assert.Equal(2, lines.Count(line => line.Kind == "FinalUtility"));
+                var damage = Assert.Single(lines, line => line.Kind == "TenantDamage");
+                Assert.Equal(90000m, damage.Amount);
+                Assert.Equal("cleanliness", damage.RoomCheckCode);
+                Assert.NotEmpty(damage.Evidence);
+                Assert.Equal(HttpStatusCode.NotFound, (await w.Tenant.Client.GetAsync(
+                    Path(id, $"move-out/receivables/{damage.Id}/payment-status"))).StatusCode);
                 var retained = Assert.Single(posted.Receivables, row => row.Charge.Kind == MoveOutProposalSettlementRules.EarlyTerminationDepositKind);
+                Assert.Equal(2, posted.Receivables.Count);
                 Assert.Equal(3000000m, retained.Charge.Amount);
                 Assert.Equal(0m, retained.Outstanding);
                 Assert.Equal(0m, posted.AvailableDeposit);

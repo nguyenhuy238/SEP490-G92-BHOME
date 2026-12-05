@@ -10,14 +10,18 @@ import {
 } from '../../../../packages/client-core/src/loginValidation';
 import { MobileSessions } from '../lib/sessions';
 
-const state = vi.hoisted(() => ({ login: vi.fn() }));
+const state = vi.hoisted(() => ({
+  login: vi.fn(),
+  push: vi.fn(),
+  baseUrl: 'https://api.example.invalid',
+}));
 vi.mock('../lib/SessionProvider', () => ({
-  useSession: () => ({ baseUrl: 'https://api.example.invalid', login: state.login }),
+  useSession: () => ({ baseUrl: state.baseUrl, login: state.login }),
 }));
 vi.mock('../features/workspace/WorkspaceProvider', () => ({
   useWorkspace: () => ({ startPreview: vi.fn(), unavailable: vi.fn() }),
 }));
-vi.mock('expo-router', () => ({ router: { push: vi.fn() } }));
+vi.mock('expo-router', () => ({ router: { push: state.push } }));
 vi.mock('../theme/theme', () => ({ colors: {} }));
 vi.mock('../lib/useFeedbackState', () => ({ useFeedbackState: () => React.useState('') }));
 vi.mock('../components/KeyboardFormScrollView', () => ({
@@ -91,6 +95,8 @@ vi.mock('react-native-paper', () => ({
 beforeEach(() => {
   vi.stubGlobal('__DEV__', false);
   state.login.mockReset().mockResolvedValue(undefined);
+  state.baseUrl = 'https://api.example.invalid';
+  state.push.mockReset();
 });
 afterEach(() => {
   cleanup();
@@ -137,6 +143,20 @@ it('shows both missing-field errors and only clears the corrected error', () => 
   expect(state.login).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('Đăng nhập', { selector: 'button' }));
   expect(document.activeElement).toBe(screen.getByLabelText('Mật khẩu đăng nhập'));
+});
+it('opens the anonymous meter lab from local development login only', () => {
+  const button = 'Thử OCR công tơ (local)';
+  state.baseUrl = 'https://localhost:7240';
+  const view = render(<LoginScreen />);
+  expect(screen.queryByText(button)).toBeNull();
+  vi.stubGlobal('__DEV__', true);
+  view.rerender(<LoginScreen />);
+  fireEvent.click(screen.getByText(button));
+  expect(state.push).toHaveBeenCalledWith('/meter-ocr-test');
+  expect(state.login).not.toHaveBeenCalled();
+  state.baseUrl = 'https://api-staging.103.146.23.157.sslip.io';
+  view.rerender(<LoginScreen />);
+  expect(screen.queryByText(button)).toBeNull();
 });
 it('accepts phone input for every supported role using the shared login screen', async () => {
   render(<LoginScreen />);

@@ -195,6 +195,7 @@ export function TerminationReviewPanel({
           <Stack spacing={2.5}>
             <Box>
               <Chip label={labels[review.status]} color={colors[review.status]} size="small" />
+              {review.isForced && <Typography variant="body2">Trả phòng bắt buộc</Typography>}
             </Box>
             <Box component="dl" sx={{ m: 0, display: 'grid', gap: 1.75 }}>
               {[
@@ -248,8 +249,9 @@ export function TerminationReviewPanel({
                   color="text.secondary"
                   sx={{ pt: 2, borderTop: 1, borderColor: 'divider' }}
                 >
-                  Hợp đồng cá nhân sẽ chấm dứt theo ngày được duyệt; nếu là khách thuê cuối cùng, hệ
-                  thống tạo nhiệm vụ trả phòng.
+                  {review.isForced
+                    ? 'Phê duyệt tạo nhiệm vụ kiểm tra trả phòng cho Staff. Owner quyết toán sau khi kiểm tra, không cần người thuê phản hồi.'
+                    : 'Hợp đồng cá nhân sẽ chấm dứt theo ngày được duyệt; nếu là khách thuê cuối cùng, hệ thống tạo nhiệm vụ trả phòng.'}
                 </Typography>
                 <Stack
                   direction={{ xs: 'column', sm: 'row' }}
@@ -306,8 +308,9 @@ export function TerminationReviewPanel({
             />
           ) : (
             <DialogContentText>
-              Hệ thống xử lý hợp đồng cá nhân theo ngày đề nghị. Nếu đây là khách thuê cuối cùng, hệ
-              thống tạo nhiệm vụ kiểm tra trả phòng cho nhân viên.
+              {review?.isForced
+                ? 'Sau khi phê duyệt, hệ thống tạo nhiệm vụ kiểm tra trả phòng cho Staff. Hợp đồng chưa kết thúc cho đến khi Owner hoàn tất.'
+                : 'Hệ thống xử lý hợp đồng cá nhân theo ngày đề nghị. Nếu đây là khách thuê cuối cùng, hệ thống tạo nhiệm vụ kiểm tra trả phòng cho nhân viên.'}
             </DialogContentText>
           )}
           {message?.severity === 'error' && (

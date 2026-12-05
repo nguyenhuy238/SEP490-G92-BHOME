@@ -42,6 +42,7 @@ import { SettlementReceivablesPanel } from './SettlementReceivablesPanel';
 import { handoverAssetSummary } from '../../../../../../../packages/client-core/src/handoverForm';
 import { PrivateEvidenceViewer } from '../../../../components/common/PrivateEvidenceViewer';
 import { ConfirmActionButton } from '../../../../components/common/ConfirmActionButton';
+import { OwnerMoveOutReviewPanel } from '../../../handovers/OwnerMoveOutReviewPanel';
 import { financialState, historyNote, moveOutProgress } from './termination';
 import {
   moveOutCompletionReady,
@@ -80,6 +81,20 @@ export function ContractLifecyclePanel(props: {
           ? 'Đã chấm dứt hợp đồng cá nhân.'
           : 'Đã duyệt yêu cầu. Hợp đồng cá nhân sẽ tự chấm dứt vào ngày dự kiến; các hợp đồng khác tiếp tục.'}
       </Alert>
+    );
+  }
+  if (
+    props.moveOut.isForced &&
+    ['Inspected', 'PendingSettlement', 'Settled', 'Completed'].includes(props.moveOut.status)
+  ) {
+    return (
+      <ChartCard title="Quyết toán trả phòng bắt buộc">
+        <OwnerMoveOutReviewPanel
+          api={props.api}
+          id={props.contract.id}
+          onChanged={props.onChanged}
+        />
+      </ChartCard>
     );
   }
   return <RoomSettlementPanel {...props} />;

@@ -7,10 +7,12 @@ import {
   mutationKeys,
   type ContractClient,
   type MoveOutProposalCharge,
+  type MoveOutProposalFeedback,
   type MoveOutProposalFeedbackInput,
   type MoveOutProposalPreview,
 } from '../../../../../../packages/client-core/src/contracts';
-import { Action, Pill } from '../../../components/WorkspaceKit';
+import { formatMeterReading } from '../../../../../../packages/client-core/src/localization';
+import { Action } from '../../../components/WorkspaceKit';
 import { randomUUID } from '../../../lib/randomUUID';
 
 import { roomHandoverChecks } from '../../../services/moveInHandover';
@@ -30,13 +32,17 @@ function ProposalFeedbackForm({
   proposal,
   keys,
   onChanged,
+  onUncertain,
+  refreshing,
 }: {
   api: ContractClient;
   contractId: string;
   view: ProposalView;
   proposal: NonNullable<ProposalView['latestProposal']>;
   keys: ReturnType<typeof mutationKeys>;
-  onChanged: () => void;
+  onChanged: (feedback: MoveOutProposalFeedback) => void;
+  onUncertain: () => void;
+  refreshing: boolean;
 }) {
   const [decision, setDecision] = useState<'accept' | 'dispute' | null>(null);
   const [confirmed, setConfirmed] = useState(false);
@@ -60,7 +66,13 @@ function ProposalFeedbackForm({
     (!!reason.trim() || disputedItems.length > 0) && disputedItems.every((item) => !!item.reason);
 
   async function submit() {
-    if (lock.current || sent || !decision || (decision === 'accept' ? !confirmed : !canDispute))
+    if (
+      lock.current ||
+      sent ||
+      refreshing ||
+      !decision ||
+      (decision === 'accept' ? !confirmed : !canDispute)
+    )
       return;
     const body: MoveOutProposalFeedbackInput = {
       proposalId: proposal.id,
@@ -74,12 +86,16 @@ function ProposalFeedbackForm({
     setBusy(true);
     setError('');
     try {
-      await api.respondMoveOutProposal(contractId, body, keys.get(scope, body));
+      const feedback = await api.respondMoveOutProposal(contractId, body, keys.get(scope, body));
+      if (feedback?.proposalId !== body.proposalId || feedback.confirmed !== body.confirmed) {
+        throw new Error('Unexpected move-out feedback response');
+      }
       keys.confirmed(scope, body);
       setSent(true);
-      onChanged();
+      onChanged(feedback);
     } catch (cause) {
       setError(contractError(cause));
+      onUncertain();
     } finally {
       lock.current = false;
       setBusy(false);
@@ -152,7 +168,7 @@ function ProposalFeedbackForm({
             </>
           )}
           <Action
-            disabled={busy || (decision === 'accept' ? !confirmed : !canDispute)}
+            disabled={busy || refreshing || (decision === 'accept' ? !confirmed : !canDispute)}
             onPress={() => void submit()}
           >
             {decision === 'accept' ? 'Gửi xác nhận đồng ý' : 'Gửi yêu cầu xem xét lại'}
@@ -176,7 +192,6 @@ function ProposalFeedbackForm({
 type DisplayState = {
   api: ContractClient;
   contractId: string;
-  revision: number;
   view: ProposalView | null;
   error: string;
 };
@@ -192,7 +207,6 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   title: { color: colors.navy, fontSize: 17, fontWeight: '700', lineHeight: 24 },
-  statusRow: { flexDirection: 'row', gap: 8, alignItems: 'center', flexWrap: 'wrap' },
   section: { gap: 8 },
   sectionTitle: { fontSize: 13, fontWeight: '700', color: colors.navy },
   list: {
@@ -203,7 +217,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
   },
   listRow: {
-    minHeight: 64,
+    minHeight: 54,
     flexDirection: 'row',
     gap: 10,
     alignItems: 'center',
@@ -211,6 +225,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   listText: { flex: 1, minWidth: 0, gap: 3 },
+  chargeHeading: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   itemTitle: { fontSize: 13, fontWeight: '600', color: colors.navy, lineHeight: 18 },
   itemReason: { fontSize: 12, color: colors.muted, lineHeight: 17 },
   itemAmount: {
@@ -218,8 +233,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.navy,
     textAlign: 'right',
-    maxWidth: '43%',
-    flexShrink: 1,
+    flexShrink: 0,
+    fontVariant: ['tabular-nums'],
   },
   separator: {
     height: StyleSheet.hairlineWidth,
@@ -341,11 +356,11 @@ function proposalItemName(item: ProposalItem, view?: ProposalView): string {
   );
 }
 
-function signedMoney(amount: string): string {
+function signedMoney(amount: string, payable = false): string {
   const matched = /^(-?)(\d+)(?:\.0+)?$/.exec(amount);
   if (!matched) return 'Chưa xác định';
   if (/^0+$/.test(matched[2])) return formatContractMoney('0');
-  return `${matched[1] ? '−' : '+'}${formatContractMoney(matched[2])}`;
+  return `${payable ? '' : matched[1] ? '−' : '+'}${formatContractMoney(matched[2])}`;
 }
 
 function localizedCondition(value: string): string {
@@ -418,21 +433,12 @@ function ProposalChargeRow({
           size={20}
         />
         <View style={styles.listText}>
-          <Text style={styles.itemTitle} numberOfLines={2}>
-            {proposalItemName(item, view)}
-          </Text>
-          <Text style={styles.itemReason} numberOfLines={1}>
-            {item.reason}
-          </Text>
+          <View style={styles.chargeHeading}>
+            <Text style={[styles.itemTitle, { flex: 1 }]}>{proposalItemName(item, view)}</Text>
+            <Text style={styles.itemAmount}>{formatContractMoney(item.amount)}</Text>
+          </View>
+          <Text style={styles.itemReason}>{item.reason}</Text>
         </View>
-        <Text
-          style={styles.itemAmount}
-          numberOfLines={1}
-          adjustsFontSizeToFit
-          minimumFontScale={0.7}
-        >
-          {formatContractMoney(item.amount)}
-        </Text>
         <Icon source="chevron-right" color={colors.muted} size={18} />
       </View>
     </TouchableRipple>
@@ -452,14 +458,22 @@ export function TenantMoveOutProposalPanel({
   api,
   contractId,
   onChanged,
+  moveOutStatus,
+  onPaymentStatusChanged,
 }: {
   api: ContractClient;
   contractId: string;
   onChanged: () => void;
+  moveOutStatus?: string;
+  onPaymentStatusChanged?: (paid: boolean) => void;
 }) {
-  const [revision, setRevision] = useState(0);
   const [keys] = useState(() => mutationKeys(randomUUID));
   const [snapshot, setSnapshot] = useState<DisplayState | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const refreshRef = useRef<() => void>(() => {});
+  const applyFeedbackRef = useRef<
+    (client: ContractClient, source: ProposalView, feedback: MoveOutProposalFeedback) => void
+  >(() => {});
   const [detail, setDetail] = useState<{ proposalId: string; index: number } | null>(null);
   const [moveOutProgress, setMoveOutProgress] = useState<{
     api: ContractClient;
@@ -474,76 +488,142 @@ export function TenantMoveOutProposalPanel({
   useEffect(() => {
     onChangedRef.current = onChanged;
   }, [onChanged]);
+  const completed =
+    moveOutStatus === 'Completed' ||
+    (moveOutProgress?.api === api &&
+      moveOutProgress.contractId === contractId &&
+      moveOutProgress.status === 'Completed');
   useEffect(() => {
     const controller = new AbortController();
     let loading = false;
+    let queued = false;
+    let generation = 0;
+    let nextDelay = 5000;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const refresh = () => {
-      if (loading) return;
+      if (controller.signal.aborted) return;
+      if (loading) {
+        queued = true;
+        return;
+      }
+      clearTimeout(timer);
       loading = true;
+      setRefreshing(true);
+      const requestGeneration = generation;
+      let accessLost = false;
+      let failed = false;
       void api
         .moveOutProposal(contractId, controller.signal)
         .then(
           (view) => {
-            if (!controller.signal.aborted)
-              setSnapshot({ api, contractId, revision, view, error: '' });
+            if (requestGeneration !== generation) return;
+            nextDelay = view.status === 'Accepted' || view.status === 'Issued' ? 15000 : 5000;
+            if (!controller.signal.aborted) setSnapshot({ api, contractId, view, error: '' });
           },
           (cause) => {
+            if (requestGeneration !== generation) return;
+            failed = true;
+            accessLost = [401, 403, 404].includes((cause as { status?: number })?.status ?? 0);
+            nextDelay = 5000;
             if (!controller.signal.aborted)
-              setSnapshot({ api, contractId, revision, view: null, error: contractError(cause) });
+              setSnapshot({ api, contractId, view: null, error: contractError(cause) });
           },
         )
         .finally(() => {
           loading = false;
+          if (!controller.signal.aborted) {
+            if (queued) {
+              queued = false;
+              refresh();
+            } else {
+              setRefreshing(false);
+              if ((!completed || failed) && !accessLost) timer = setTimeout(refresh, nextDelay);
+            }
+          }
         });
     };
+    refreshRef.current = refresh;
+    applyFeedbackRef.current = (client, source, feedback) => {
+      if (controller.signal.aborted || client !== api || source.contractId !== contractId) return;
+      // The successful POST returns the persisted feedback and settlement. Do not
+      // wait for another proposal GET, and discard a read started before the POST.
+      generation += 1;
+      clearTimeout(timer);
+      queued = false;
+      nextDelay = feedback.confirmed ? 15000 : 5000;
+      setSnapshot((previous) => {
+        if (
+          previous?.api !== api ||
+          previous.contractId !== contractId ||
+          previous.view?.reference !== source.reference ||
+          previous.view.latestProposal?.id !== feedback.proposalId ||
+          previous.view.status !== 'PendingTenant'
+        )
+          return previous;
+        return {
+          ...previous,
+          view: {
+            ...previous.view,
+            status: feedback.confirmed ? 'Accepted' : 'Disputed',
+            latestProposal: { ...previous.view.latestProposal, tenantFeedback: feedback },
+          },
+        };
+      });
+      if (!loading) timer = setTimeout(refresh, nextDelay);
+    };
     refresh();
-    const timer = setInterval(refresh, 5000);
     return () => {
       controller.abort();
-      clearInterval(timer);
+      clearTimeout(timer);
     };
-  }, [api, contractId, revision]);
+  }, [api, contractId, completed]);
 
-  const current =
-    snapshot?.api === api && snapshot.contractId === contractId && snapshot.revision === revision
-      ? snapshot
-      : null;
+  const current = snapshot?.api === api && snapshot.contractId === contractId ? snapshot : null;
   const proposal = current?.view?.latestProposal;
 
   const issued = current?.view?.status === 'Issued' || current?.view?.status === 'Accepted';
   const settlement = proposal?.issuedSettlement ?? proposal?.tenantFeedback?.settlement;
   const settlementStatus = settlement?.status;
-  const completed =
-    moveOutProgress?.api === api &&
-    moveOutProgress.contractId === contractId &&
-    moveOutProgress.status === 'Completed';
+  const payablePaid =
+    issued && settlementStatus === 'Payable' && current?.view?.payablePaid === true;
   useEffect(() => {
-    if (!completed || completedRef.current === contractId) return;
+    onPaymentStatusChanged?.(payablePaid);
+    return () => onPaymentStatusChanged?.(false);
+  }, [payablePaid, onPaymentStatusChanged]);
+  useEffect(() => {
+    if (!completed || moveOutStatus === 'Completed' || completedRef.current === contractId) return;
     completedRef.current = contractId;
     onChangedRef.current();
-  }, [completed, contractId]);
+  }, [completed, contractId, moveOutStatus]);
   // The original proposal is an immutable quote. After payment, read the
   // authoritative move-out status rather than continuing to display its
   // negative "expected balance" as though the Tenant still owes money.
   useEffect(() => {
     if (!issued || completed) return;
     const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const refresh = () => {
-      void api.moveOut(contractId, controller.signal).then(
-        (result) => {
-          if (!controller.signal.aborted)
-            setMoveOutProgress({ api, contractId, status: result.status });
-        },
-        () => {
-          /* The old quote remains read-only if status cannot be fetched. */
-        },
-      );
+      let accessLost = false;
+      void api
+        .moveOut(contractId, controller.signal)
+        .then(
+          (result) => {
+            if (!controller.signal.aborted)
+              setMoveOutProgress({ api, contractId, status: result.status });
+          },
+          (cause) => {
+            accessLost = [401, 403, 404].includes((cause as { status?: number })?.status ?? 0);
+            /* The old quote remains read-only if status cannot be fetched. */
+          },
+        )
+        .finally(() => {
+          if (!controller.signal.aborted && !accessLost) timer = setTimeout(refresh, 5000);
+        });
     };
     refresh();
-    const timer = setInterval(refresh, 5000);
     return () => {
       controller.abort();
-      clearInterval(timer);
+      clearTimeout(timer);
     };
   }, [api, contractId, issued, settlementStatus, completed]);
   const detailItem =
@@ -557,47 +637,27 @@ export function TenantMoveOutProposalPanel({
     current?.view?.status !== 'Outdated' ? (current?.view ?? undefined) : undefined;
   const positive = !!proposal && /^\+?[1-9]/.test(proposal.signedBalance);
   const negative = !!proposal && /^-[1-9]/.test(proposal.signedBalance);
+  const automaticCharges = proposal?.automaticCharges ?? [];
+  const retained = automaticCharges.find((charge) => charge.kind === 'EarlyTerminationDeposit');
+  const retainedAmount = retained?.amount;
+  // The quote includes the forfeiture as both deposit and charge. Only show zero
+  // when the immutable server quote explicitly confirms the full available deposit is retained.
+  const fullForfeiture =
+    !!retainedAmount &&
+    !!proposal &&
+    /^[1-9]\d*(?:\.0+)?$/.test(retainedAmount) &&
+    retainedAmount.replace(/\.0+$/, '') === proposal.availableDeposit.replace(/\.0+$/, '');
 
   return (
     <View style={styles.root}>
-      <View style={styles.statusCard}>
-        <Text style={styles.title}>Phí quyết toán</Text>
-        <View style={styles.statusRow}>
-          <Pill
-            tone={
-              completed || issued
-                ? 'green'
-                : current?.view?.status === 'PendingTenant'
-                  ? 'amber'
-                  : 'neutral'
-            }
-          >
-            {completed
-              ? 'Trả phòng thành công'
-              : !current
-                ? 'Đang tải'
-                : !proposal
-                  ? 'Chưa có đề xuất'
-                  : current.view?.status === 'PendingTenant'
-                    ? 'Chờ bạn phản hồi'
-                    : issued
-                      ? 'Đã gửi phí quyết toán'
-                      : current.view?.status === 'Disputed'
-                        ? 'Đã yêu cầu xem lại'
-                        : 'Cần cập nhật'}
-          </Pill>
-        </View>
-        {!!current?.error && <Text style={styles.error}>{current.error}</Text>}
-        <Button compact onPress={() => setRevision((value) => value + 1)}>
-          Tải lại phí quyết toán
-        </Button>
-        {current?.view && !proposal && (
-          <Text style={styles.subtle}>Owner chưa gửi đề xuất quyết toán.</Text>
-        )}
-        {!completed && current?.view?.status === 'Outdated' && (
-          <Text style={styles.error}>Đề xuất cũ đã thay đổi. Vui lòng chờ Owner gửi bản mới.</Text>
-        )}
-      </View>
+      {!current && <Text style={styles.subtle}>Đang tải phí quyết toán…</Text>}
+      {!!current?.error && <Text style={styles.error}>{current.error}</Text>}
+      {current?.view && !proposal && (
+        <Text style={styles.subtle}>Owner chưa gửi đề xuất quyết toán.</Text>
+      )}
+      {!completed && current?.view?.status === 'Outdated' && (
+        <Text style={styles.error}>Đề xuất cũ đã thay đổi. Vui lòng chờ Owner gửi bản mới.</Text>
+      )}
 
       {completed && (
         <View style={styles.statusCard}>
@@ -608,18 +668,85 @@ export function TenantMoveOutProposalPanel({
           </Text>
         </View>
       )}
+      {payablePaid && !completed && (
+        <View style={styles.statusCard}>
+          <Text style={[styles.title, { color: colors.green }]}>Đã thanh toán</Text>
+          <Text style={styles.note}>
+            Máy chủ đã xác nhận khoản thanh toán trả phòng. Đang chờ hoàn tất chấm dứt hợp đồng.
+          </Text>
+        </View>
+      )}
 
       {proposal && current?.view && (
         <>
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Các khoản thu ({proposal.items.length})</Text>
+            <Text style={styles.sectionTitle}>
+              Các khoản thu ({proposal.items.length + automaticCharges.length})
+            </Text>
             <View style={styles.list}>
+              {automaticCharges.map((charge, index) => (
+                <React.Fragment key={`${charge.kind}:${charge.code}`}>
+                  {index > 0 && <View style={styles.separator} />}
+                  <View style={styles.listRow}>
+                    <Icon
+                      source={
+                        charge.kind === 'EarlyTerminationDeposit'
+                          ? 'wallet-outline'
+                          : charge.code === 'Electricity'
+                            ? 'flash-outline'
+                            : charge.code === 'Water'
+                              ? 'water-outline'
+                              : 'receipt-text-outline'
+                      }
+                      size={20}
+                      color={colors.blue}
+                    />
+                    <View style={styles.listText}>
+                      <View style={styles.chargeHeading}>
+                        <Text style={[styles.itemTitle, { flex: 1 }]}>{charge.name}</Text>
+                        <Text style={styles.itemAmount}>
+                          {charge.amount == null
+                            ? 'Chưa xác minh'
+                            : formatContractMoney(charge.amount)}
+                        </Text>
+                      </View>
+                      {charge.prepaidRentApplied &&
+                        /^\d+(?:\.0+)?$/.test(charge.prepaidRentApplied) &&
+                        BigInt(charge.prepaidRentApplied.split('.')[0]!) > 0n && (
+                          <Text style={styles.itemReason}>
+                            Ti?n thu? ?? tr? tr??c: ?
+                            {formatContractMoney(charge.prepaidRentApplied)}
+                          </Text>
+                        )}
+                      {charge.kind === 'EarlyTerminationDeposit' && (
+                        <Text style={styles.itemReason}>
+                          Trừ vào cọc; điện, nước và phí khác thanh toán riêng.
+                        </Text>
+                      )}
+                      {charge.previousReading != null && charge.confirmedReading != null && (
+                        <Text style={styles.itemReason}>
+                          Chỉ số: {formatMeterReading(charge.previousReading)} →{' '}
+                          {formatMeterReading(charge.confirmedReading)}
+                          {charge.quantity != null
+                            ? ` · Tiêu thụ: ${formatMeterReading(charge.quantity)}`
+                            : ''}
+                        </Text>
+                      )}
+                      {charge.existingReceivableId && (
+                        <Text style={styles.itemReason}>Đã ghi nhận trong khoản phải thu</Text>
+                      )}
+                    </View>
+                  </View>
+                </React.Fragment>
+              ))}
               {proposal.items.length ? (
                 proposal.items.map((item, index) => (
                   <React.Fragment
                     key={`${item.kind}:${item.assetId ?? item.roomCheckCode ?? item.accessType ?? index}`}
                   >
-                    {index > 0 && <View style={styles.separator} />}
+                    {(index > 0 || automaticCharges.length > 0) && (
+                      <View style={styles.separator} />
+                    )}
                     <ProposalChargeRow
                       item={item}
                       view={currentItemLabels}
@@ -627,46 +754,15 @@ export function TenantMoveOutProposalPanel({
                     />
                   </React.Fragment>
                 ))
-              ) : (
+              ) : automaticCharges.length === 0 ? (
                 <View style={styles.listRow}>
                   <Icon source="check-circle-outline" size={20} color={colors.green} />
                   <Text style={[styles.itemReason, { flex: 1 }]}>
                     Không có khoản thu bổ sung từ kiểm tra trả phòng.
                   </Text>
                 </View>
-              )}
+              ) : null}
             </View>
-            {proposal.automaticCharges?.map((charge) => (
-              <View key={`${charge.kind}:${charge.code}`} style={styles.listRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.note}>{charge.name}</Text>
-                  {charge.prepaidRentApplied &&
-                    /^\d+(?:\.0+)?$/.test(charge.prepaidRentApplied) &&
-                    BigInt(charge.prepaidRentApplied.split('.')[0]!) > 0n && (
-                      <Text style={styles.subtle}>
-                        Tiền thuê đã trả trước: −{formatContractMoney(charge.prepaidRentApplied)}
-                      </Text>
-                    )}
-                  {charge.kind === 'EarlyTerminationDeposit' && (
-                    <Text style={styles.subtle}>
-                      Cọc bị giữ lại; điện, nước và các khoản phí khác thanh toán riêng.
-                    </Text>
-                  )}
-                  {charge.previousReading != null && charge.confirmedReading != null && (
-                    <Text style={styles.subtle}>
-                      Chỉ số: {charge.previousReading} → {charge.confirmedReading}
-                      {charge.quantity != null ? ` · Tiêu thụ: ${charge.quantity}` : ''}
-                    </Text>
-                  )}
-                  {charge.existingReceivableId && (
-                    <Text style={styles.subtle}>Đã ghi nhận trong khoản phải thu</Text>
-                  )}
-                </View>
-                <Text style={styles.note}>
-                  {charge.amount == null ? 'Chưa xác minh' : formatContractMoney(charge.amount)}
-                </Text>
-              </View>
-            ))}
             {!!proposal.note && (
               <Text style={styles.subtle}>Ghi chú từ Owner: {proposal.note}</Text>
             )}
@@ -675,24 +771,37 @@ export function TenantMoveOutProposalPanel({
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Tiền cọc và chênh lệch</Text>
             <View style={styles.summary}>
-              <MoneyLine label="Cọc còn khả dụng" amount={proposal.availableDeposit} />
+              <MoneyLine
+                label="Cọc còn khả dụng"
+                amount={fullForfeiture ? '0' : proposal.availableDeposit}
+              />
+              {fullForfeiture && retainedAmount && (
+                <Text style={styles.subtle}>
+                  (Cọc bị trừ do chấm dứt sớm: {formatContractMoney(retainedAmount)})
+                </Text>
+              )}
               <MoneyLine
                 label={completed ? 'Phí trả phòng đã chốt' : 'Khoản thu đề xuất'}
                 amount={proposal.totalCharges}
               />
+              {fullForfeiture && (
+                <Text style={styles.subtle}>Khoản thu trên đã bao gồm phần cọc bị giữ.</Text>
+              )}
               <MoneyLine
                 label={completed ? 'Khoản phải thu khác lúc đề xuất' : 'Khoản phải thu còn nợ'}
                 amount={proposal.existingOutstanding}
               />
               <View style={styles.balance}>
                 <Text style={styles.balanceLabel}>
-                  {completed
-                    ? 'Chênh lệch tại thời điểm phát hành'
-                    : negative
-                      ? 'Dự kiến cần thanh toán thêm'
-                      : positive
-                        ? 'Dự kiến được hoàn'
-                        : 'Chênh lệch dự kiến'}
+                  {payablePaid
+                    ? 'Còn phải thanh toán theo quyết toán'
+                    : completed
+                      ? 'Chênh lệch tại thời điểm phát hành'
+                      : negative
+                        ? 'Dự kiến cần thanh toán thêm'
+                        : positive
+                          ? 'Dự kiến được hoàn'
+                          : 'Chênh lệch dự kiến'}
                 </Text>
                 <Text
                   style={[
@@ -704,14 +813,16 @@ export function TenantMoveOutProposalPanel({
                   adjustsFontSizeToFit
                   minimumFontScale={0.65}
                 >
-                  {signedMoney(proposal.signedBalance)}
+                  {payablePaid
+                    ? formatContractMoney('0')
+                    : signedMoney(proposal.signedBalance, negative && !completed)}
                 </Text>
                 <Text style={styles.subtle}>
                   Cọc đã xác minh: {formatContractMoney(proposal.verifiedDeposit)}
                 </Text>
               </View>
             </View>
-            {!completed && (
+            {!completed && !payablePaid && (
               <Text style={styles.subtle}>
                 Số tiền dự kiến; Owner sẽ đối chiếu thanh toán và hoàn cọc riêng.
               </Text>
@@ -729,8 +840,10 @@ export function TenantMoveOutProposalPanel({
                 view={current.view}
                 proposal={proposal}
                 keys={keys}
-                onChanged={() => {
-                  setRevision((value) => value + 1);
+                refreshing={refreshing}
+                onUncertain={() => refreshRef.current()}
+                onChanged={(feedback) => {
+                  applyFeedbackRef.current(api, current.view!, feedback);
                   onChanged();
                 }}
               />
@@ -781,10 +894,15 @@ export function TenantMoveOutProposalPanel({
           {!completed &&
             issued &&
             settlement?.status === 'Payable' &&
+            !payablePaid &&
             !current.view.forced &&
-            (settlement.payableReceivables?.length ?? 0) > 0 && (
+            (settlement.payableReceivables?.length ?? 0) > 1 && (
               <View style={styles.section}>
                 <MoneyLine label="Tổng cần thanh toán" amount={settlement.payableAmount} />
+                <Text style={styles.subtle}>
+                  Quyết toán này có nhiều khoản phải thu riêng. Mỗi khoản có thông tin chuyển khoản
+                  riêng.
+                </Text>
                 {settlement.payableReceivables?.map((charge) => (
                   <TenantMoveOutExcessPayment
                     key={charge.id}
@@ -792,6 +910,7 @@ export function TenantMoveOutProposalPanel({
                     chargeId={charge.id}
                     payableAmount={charge.amount}
                     name={charge.name}
+                    onPaid={() => refreshRef.current()}
                   />
                 ))}
               </View>
@@ -800,13 +919,19 @@ export function TenantMoveOutProposalPanel({
             issued &&
             !current.view.forced &&
             settlement?.status === 'Payable' &&
-            !settlement.payableReceivables?.length &&
-            settlement.payableReceivableId &&
+            !payablePaid &&
+            (settlement.payableReceivables?.length ?? 0) <= 1 &&
+            (settlement.payableReceivables?.[0]?.id || settlement.payableReceivableId) &&
             /^[1-9]\d*(?:\.0+)?$/.test(settlement.payableAmount) && (
               <TenantMoveOutExcessPayment
                 contractId={contractId}
-                chargeId={settlement.payableReceivableId}
-                payableAmount={settlement.payableAmount}
+                chargeId={
+                  (settlement.payableReceivables?.[0]?.id ?? settlement.payableReceivableId)!
+                }
+                payableAmount={
+                  settlement.payableReceivables?.[0]?.amount ?? settlement.payableAmount
+                }
+                onPaid={() => refreshRef.current()}
               />
             )}
           {issued && settlement?.status === 'PendingOwnerReview' && (

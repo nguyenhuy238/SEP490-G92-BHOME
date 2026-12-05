@@ -11,6 +11,7 @@ using BHome.Infrastructure.Persistence.Compact24;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Microsoft.Extensions.Logging;
+using System.Diagnostics;
 using System.Text.Json;
 using System.Security.Cryptography;
 using BHome.Application.Ocr;
@@ -371,7 +372,7 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
     private sealed record MoveOutAssignmentRow(Guid ContractId, Guid RoomId, string RoomNumber, string LocationName,
         int Status, DateOnly ProposedDate, DateTimeOffset? ScheduledAt, int Version);
     private sealed record InboxRow(Guid ContractId, string RoomNumber, Guid LocationId, string LocationName,
-        int Status, DateOnly ProposedDate, DateTimeOffset? InspectedAt, string? OwnerDecision);
+        int Status, DateOnly ProposedDate, DateTimeOffset? InspectedAt, string? OwnerDecision, string? PendingReason);
     public async Task<IReadOnlyList<ContractChoice>> MoveOutInboxRoomsAsync(Guid locationId, CancellationToken t)
     {
         if (db is Compact24DbContext)
@@ -402,7 +403,7 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
             var query = compact.Database.SqlQuery<InboxRow>($"""
                 SELECT c.id AS "ContractId",r.room_number AS "RoomNumber",r.location_id AS "LocationId",l.name AS "LocationName",
                     (m->>'status')::int AS "Status",(m->>'proposedDate')::date AS "ProposedDate",
-                    (i->>'inspectedAt')::timestamptz AS "InspectedAt",i->>'ownerDecision' AS "OwnerDecision"
+                    (i->>'inspectedAt')::timestamptz AS "InspectedAt",i->>'ownerDecision' AS "OwnerDecision",m->>'pendingReason' AS "PendingReason"
                 FROM contracts c JOIN rooms r ON r.id=c.room_id JOIN locations l ON l.id=r.location_id
                 CROSS JOIN LATERAL (SELECT c.move_out->'current' AS m) s
                 LEFT JOIN LATERAL (SELECT value AS i FROM jsonb_array_elements(COALESCE(c.move_out->'inspections','[]'::jsonb))
@@ -472,7 +473,7 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
                             db.Set<ContractFinalInspection>().Where(i => i.ContractId == contract.Id)
                                 .OrderByDescending(i => i.Version).Select(i => (DateTimeOffset?)i.InspectedAt).FirstOrDefault(),
                             db.Set<ContractFinalInspection>().Where(i => i.ContractId == contract.Id)
-                                .OrderByDescending(i => i.Version).Select(i => i.OwnerDecision).FirstOrDefault());
+                                .OrderByDescending(i => i.Version).Select(i => i.OwnerDecision).FirstOrDefault(), move.PendingReason);
             total = await query.CountAsync(t);
             rows = await query.OrderByDescending(m => m.ProposedDate).ThenBy(m => m.ContractId)
                 .Skip((page - 1) * pageSize).Take(pageSize).ToArrayAsync(t);
@@ -535,7 +536,7 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
             row.LocationId, row.LocationName, ((MoveOutStatus)row.Status).ToString(), row.ProposedDate, row.InspectedAt,
             row.OwnerDecision == "Confirmed",
             proposalProgress.GetValueOrDefault(row.ContractId).ProposalStatus,
-            proposalProgress.GetValueOrDefault(row.ContractId).SettlementStatus)).ToArray(), page, pageSize, total);
+            proposalProgress.GetValueOrDefault(row.ContractId).SettlementStatus, PendingReason: row.PendingReason)).ToArray(), page, pageSize, total);
     }
     public async Task<T> InTransactionAsync<T>(Guid roomId, Func<Task<T>> work, CancellationToken t)
     {
@@ -546,7 +547,9 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
         pendingOperations.Clear();
         pendingAudit.Clear();
         pendingDeposits.Clear();
+        var started = Stopwatch.GetTimestamp();
         await using var transaction = await db.Database.BeginTransactionAsync(t);
+        double? lockMs = null;
         try
         {
             // A competing contract command can hold the global ledger lock while it
@@ -571,6 +574,7 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
             {
                 db.Database.SetCommandTimeout(previousCommandTimeout);
             }
+            lockMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
             if (db is Compact24DbContext compact)
             {
                 mutation = new(compact);
@@ -605,6 +609,10 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
         }
         finally
         {
+            var totalMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            if (totalMs > 2000)
+                logger.LogInformation("Contract transaction duration {TotalMs:F0} ms, lock acquisition {LockMs:F0} ms",
+                    totalMs, lockMs);
             mutation = null;
             sidecars?.Clear();
             pendingDocuments.Clear();

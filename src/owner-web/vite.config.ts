@@ -65,6 +65,15 @@ export default defineConfig(({ mode, command }) => {
         '@mui/x-date-pickers/DatePicker',
       ],
     },
+    define: {
+      __BHOME_LOCAL_SAMPLE_PHOTOS__: JSON.stringify(
+        command === 'serve' &&
+          mode === 'development' &&
+          ['localhost', '127.0.0.1', '[::1]'].includes(target.hostname) &&
+          ((target.protocol === 'https:' && target.port === '7240') ||
+            (target.protocol === 'http:' && target.port === '5240')),
+      ),
+    },
     // Same-origin browser cookies retain Secure/HttpOnly/SameSite=Strict. The API
     // remains HTTPS and its certificate is verified; never set secure:false.
     server: {

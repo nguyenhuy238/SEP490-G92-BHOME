@@ -1,6 +1,8 @@
-import React, { useCallback, useEffect } from 'react';
+import React, { useCallback } from 'react';
 import { router } from 'expo-router';
 import { Text } from 'react-native-paper';
+import { View } from 'react-native';
+import { formatMeterReading } from '../../../../../../packages/client-core/src/localization';
 import {
   formatContractMoney,
   type SettlementReceivables,
@@ -12,6 +14,7 @@ import { useWorkspace } from '../../workspace/WorkspaceProvider';
 import { useWorkspaceQuery } from '../../workspace/useWorkspaceQuery';
 import { useSession } from '../../../lib/SessionProvider';
 import { TenantSettlementTransfer } from './TenantSettlementTransfer';
+import { sameAmount } from './paymentPresentation';
 
 const guidPattern = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 // Keep verified detail visible while checking for a webhook-allocated payment.
@@ -19,6 +22,7 @@ const guidPattern = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 const receivableCache = { staleTime: 0, gcTime: 30_000, tags: ['payments', 'contracts'] as const };
 
 function receivableTitle(row: SettlementReceivableBalance): string {
+  if (row.charge.kind === 'MoveOutSettlement') return 'Hóa đơn quyết toán trả phòng';
   if (row.charge.kind === 'TenantDamage')
     return row.charge.assetId ? 'Thiệt hại tài sản khi trả phòng' : 'Thiệt hại phòng khi trả phòng';
   if (row.charge.kind === 'FinalUtility') return 'Điện/nước cuối kỳ';
@@ -48,12 +52,13 @@ export function TenantSettlementReceivableDetail({
   // A cached balance is not payment authority while its refresh has failed or
   // is still pending. Never display an old transfer QR after a failed read.
   const balanceAvailable = !query.error && !query.fetching;
-  const row =
-    balanceAvailable && query.data?.contractId === contractId
+  const cachedRow =
+    allowed && valid && query.data?.contractId === contractId
       ? query.data.receivables.find((item) => item.charge.id === chargeId)
       : undefined;
-  const paid = row?.status === 'Paid';
-  const payable = !!row && !paid && hasOutstanding(row.outstanding);
+  const row = balanceAvailable ? cachedRow : undefined;
+  const paid = row?.status === 'Paid' && sameAmount(row.outstanding, '0');
+  const payable = !!row && row.status !== 'Paid' && hasOutstanding(row.outstanding);
   const reload = query.reload;
   const back = useCallback(() => {
     if (router.canGoBack()) router.back();
@@ -64,20 +69,13 @@ export function TenantSettlementReceivableDetail({
     onBack: back,
   });
 
-  // Once the verified webhook allocates payment, the next read removes the QR.
-  // Keep this source of truth separate from the transfer instruction snapshot.
-  useEffect(() => {
-    if (!payable) return;
-    const timer = setInterval(reload, 5000);
-    return () => clearInterval(timer);
-  }, [payable, reload]);
-
   return (
     <Box>
       {!header && <Heading title="Chi tiết khoản phải thu trả phòng" />}
       <Text style={ui.muted}>
-        Khoản phải thu phát sinh khi quyết toán trả phòng, không phải hóa đơn điện nước hoặc tiền
-        phòng định kỳ. Số tiền và trạng thái do máy chủ xác minh.
+        {row?.charge.kind === 'MoveOutSettlement'
+          ? 'Hóa đơn tổng hợp các khoản phí trả phòng, thanh toán bằng một mã chuyển khoản. Số tiền và trạng thái do máy chủ xác minh.'
+          : 'Khoản phải thu phát sinh khi quyết toán trả phòng, không phải hóa đơn điện nước hoặc tiền phòng định kỳ. Số tiền và trạng thái do máy chủ xác minh.'}
       </Text>
       {!allowed && <Text>Tài khoản không có quyền xem khoản phải thu Tenant.</Text>}
       {allowed && !valid && <Text style={ui.red}>Liên kết khoản phải thu không hợp lệ.</Text>}
@@ -95,7 +93,28 @@ export function TenantSettlementReceivableDetail({
       {row && (
         <>
           <Heading title={receivableTitle(row)} detail={`Phòng ${query.data?.roomNumber ?? ''}`} />
-          <Text>{row.charge.description}</Text>
+          {row.charge.kind === 'MoveOutSettlement' && Array.isArray(row.charge.lines) ? (
+            <Box>
+              <Heading title="Chi tiết các khoản phí" />
+              {row.charge.lines.map((line) => (
+                <View key={line.id} style={{ gap: 4, paddingVertical: 8 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
+                    <Text style={{ flex: 1 }}>{line.description}</Text>
+                    <Text style={{ fontWeight: '700' }}>{formatContractMoney(line.amount)}</Text>
+                  </View>
+                  {line.utility && (
+                    <Text style={ui.muted}>
+                      Chỉ số: {formatMeterReading(line.utility.baseline.value)} →{' '}
+                      {formatMeterReading(line.utility.final.value)} · Tiêu thụ:{' '}
+                      {formatMeterReading(line.utility.quantity)}
+                    </Text>
+                  )}
+                </View>
+              ))}
+            </Box>
+          ) : (
+            <Text>{row.charge.description}</Text>
+          )}
           <Text>Tổng khoản phải thu: {formatContractMoney(row.charge.amount)}</Text>
           {row.prepaidRentApplied &&
             /^\d+(?:\.0+)?$/.test(row.prepaidRentApplied) &&
@@ -120,20 +139,25 @@ export function TenantSettlementReceivableDetail({
           </Pill>
           {paid ? (
             <Text>Máy chủ đã xác nhận thanh toán đủ. Không còn mã QR cần thanh toán.</Text>
-          ) : payable ? (
-            <TenantSettlementTransfer
-              key={`${contractId}:${chargeId}`}
-              contractId={contractId}
-              chargeId={chargeId}
-              autoOpen
-              expectedOutstanding={row.outstanding}
-              changed={reload}
-            />
-          ) : (
+          ) : !payable ? (
             <Text>Chưa có số dư cần chuyển khoản. Hãy cập nhật trạng thái từ máy chủ.</Text>
-          )}
+          ) : null}
         </>
       )}
+      {!query.error &&
+        cachedRow &&
+        cachedRow.status !== 'Paid' &&
+        hasOutstanding(cachedRow.outstanding) && (
+          <TenantSettlementTransfer
+            key={`${contractId}:${chargeId}`}
+            contractId={contractId}
+            chargeId={chargeId}
+            autoOpen
+            expectedOutstanding={cachedRow.outstanding}
+            balanceVerified={!!row}
+            changed={reload}
+          />
+        )}
       <Action secondary disabled={query.loading || !allowed || !valid} onPress={reload}>
         Cập nhật trạng thái thanh toán
       </Action>

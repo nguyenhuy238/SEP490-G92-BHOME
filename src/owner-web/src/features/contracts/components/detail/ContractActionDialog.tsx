@@ -16,7 +16,9 @@ import {
 import {
   actionPayload,
   holdingConversionDates,
+  businessToday,
   contractError,
+  displayContractDate,
   type ContractAction,
   type ContractClient,
   type ContractView,
@@ -129,6 +131,9 @@ export function ContractActionDialog({
             Hồ sơ phòng {contract.roomNumber || 'đang xem'}
           </Typography>
           {!!action.warning && <Alert severity="warning">{action.warning}</Alert>}
+          {action.operation === 'owner-move-out' && (
+            <Typography>Ngày đề nghị: {displayContractDate(businessToday())}</Typography>
+          )}
           {action.operation === 'holding-conversion' && (
             <>
               <TextField
@@ -270,7 +275,7 @@ export function ContractActionDialog({
           {busy
             ? 'Đang xử lý…'
             : action.operation === 'owner-move-out'
-              ? 'Tạo nhiệm vụ trả phòng'
+              ? 'Gửi yêu cầu trả phòng'
               : 'Xác nhận'}
         </Button>
       </DialogActions>
