@@ -32,7 +32,9 @@ public static class ContractChargeSnapshot
         c.HoldingLifecycleSnapshot = JsonSerializer.Serialize(evidence);
     }
 
-    internal static bool Dynamic(Contract c) => Read(c).HoldingPolicy is { PolicySchemaVersion: 2 };
+    internal static bool Dynamic(Contract c) => c.Kind == ContractKind.Holding &&
+        !string.IsNullOrWhiteSpace(c.AgreedPriceSnapshot) && c.AgreedPriceSnapshot != "{}" &&
+        Read(c).HoldingPolicy is { PolicySchemaVersion: 2 };
 
     internal static Task RecordBothSignedAsync(Contract c, IContractRepository repository, TimeProvider clock, CancellationToken t)
     {

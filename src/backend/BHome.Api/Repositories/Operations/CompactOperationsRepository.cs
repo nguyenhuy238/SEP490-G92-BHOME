@@ -394,7 +394,8 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
         command.Parameters.AddWithValue("key", file.ObjectKey); command.Parameters.AddWithValue("actor", actorId); command.Parameters.AddWithValue("now", now);
         command.Parameters.AddWithValue("reference", NpgsqlDbType.Text, (object?)file.ExpectedReference ?? DBNull.Value);
         command.Parameters.AddWithValue("type", file.ContentType); command.Parameters.AddWithValue("length", file.Length);
-        command.Parameters.AddWithValue("evidenceId", file.RequestKey!.Value.ToString());
+        command.Parameters.AddWithValue("evidenceId", file.RequestKey?.ToString() ??
+            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(file.ObjectKey))));
         command.Parameters.AddWithValue("contract", contractId); command.Parameters.AddWithValue("resident", residentId);
         if (await command.ExecuteNonQueryAsync(t) != 1) throw OperationsException.Missing();
     });

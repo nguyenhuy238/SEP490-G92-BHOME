@@ -157,7 +157,7 @@ public sealed class TemplateRepairCorpusTests
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root is not null && !File.Exists(Path.Combine(root.FullName, "AGENTS.md"))) root = root.Parent;
         Assert.NotNull(root);
-        var manifestPath = Path.Combine(root.FullName, "docs/contract-template-hardening/phase-1/INPUT_MANIFEST.json");
+        var manifestPath = Path.Combine(root.FullName, "tests/fixtures/contract-template-phase1/manifest.json");
         using var manifest = JsonDocument.Parse(File.ReadAllText(manifestPath));
         var results = new List<object>();
         foreach (var item in manifest.RootElement.EnumerateArray())

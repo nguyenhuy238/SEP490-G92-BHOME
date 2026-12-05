@@ -494,7 +494,7 @@ export default function ContractTemplatesPage() {
               </>
             )}
             {selected && step > 0 && <RecognitionSummary items={recognition} />}
-            {step > 0 && selected && !hasBlockingIssues(selected) && (
+            {step > 0 && (!selected || !hasBlockingIssues(selected)) && (
               <>
                 <Alert severity="info">
                   PDF xem trước sử dụng dữ liệu giả lập. Hãy kiểm tra từng trang, nội dung và vùng
