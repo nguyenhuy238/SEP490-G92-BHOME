@@ -201,9 +201,14 @@ public sealed partial class ContractService(IContractRepository repository, ICur
         var expiry = (await repository.SettlementReviewsAsync(c.Id, t))
             .Where(r => r.Decision == HoldingExpiryDisposition.Decision)
             .Select(r => HoldingExpiryDisposition.Read(r.FinancialSnapshot)).FirstOrDefault(r => r is not null);
-        return View(c) with { Occupants = occupants, HoldingCustomer = customer, RoomOccupants = roomOccupants,
+        return View(c) with
+        {
+            Occupants = occupants,
+            HoldingCustomer = customer,
+            RoomOccupants = roomOccupants,
             CancellationReason = c.LifecycleReason,
-            HoldingExpiry = user.IsInRole(Roles.Staff) ? null : expiry };
+            HoldingExpiry = user.IsInRole(Roles.Staff) ? null : expiry
+        };
     }
 
     public Task<ContractPage> ListAsync(int page, int pageSize, Guid? locationId, string? status, CancellationToken t, string? kind = null, string? search = null)

@@ -94,10 +94,18 @@ export default function OwnerResidenceDashboard() {
   const contracts = useContractsApi();
   const api = useMemo(() => residenceClient(contracts.transport), [contracts.transport]);
   if (!session?.roles.includes('Owner'))
-    return <Alert severity="error">Chỉ Chủ cơ sở được xem và xác nhận hồ sơ này.</Alert>;
+    return (
+      <Stack spacing={2}>
+        <PageHeader title="Đăng ký tạm trú" />
+        <Alert severity="error">Chỉ Chủ cơ sở được xem và xác nhận hồ sơ này.</Alert>
+      </Stack>
+    );
   if (isMockMode)
     return (
-      <Alert severity="info">Chuyển sang chế độ API để theo dõi và xác nhận hồ sơ thực tế.</Alert>
+      <Stack spacing={2}>
+        <PageHeader title="Đăng ký tạm trú" />
+        <Alert severity="info">Chuyển sang chế độ API để theo dõi và xác nhận hồ sơ thực tế.</Alert>
+      </Stack>
     );
   return <Dashboard key={session.userId} api={api} />;
 }

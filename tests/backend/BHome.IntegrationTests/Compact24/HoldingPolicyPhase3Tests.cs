@@ -20,9 +20,17 @@ public sealed partial class Compact24OwnerSetupTests
         await using var scope = host.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
         var archive = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
-        archive.Add(new BillingPolicy { LocationId = w.Location, RoomId = w.Room, Category = ChargeCategory.Rent,
-            ChargeCode = "RENT", Name = "Synthetic dynamic rent", Method = ChargingMethod.FixedPerRoomPerMonth,
-            Rate = 3000000, EffectiveFrom = BusinessDate });
+        archive.Add(new BillingPolicy
+        {
+            LocationId = w.Location,
+            RoomId = w.Room,
+            Category = ChargeCategory.Rent,
+            ChargeCode = "RENT",
+            Name = "Synthetic dynamic rent",
+            Method = ChargingMethod.FixedPerRoomPerMonth,
+            Rate = 3000000,
+            EffectiveFrom = BusinessDate
+        });
         await archive.SaveChangesAsync();
         var saved = await db.Database.SqlQuery<string>($"SELECT COALESCE(business_profile->'holdingContractPolicy','null'::jsonb)::text AS \"Value\" FROM users WHERE id={w.Owner.Id}").SingleAsync();
         const string route = "/api/v1/contracts/holding-settings";

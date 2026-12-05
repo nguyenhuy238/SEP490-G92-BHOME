@@ -41,8 +41,13 @@ public sealed partial class ContractService
         // compare identically in the database CHECK constraint.
         var fullAt = ToPostgresTimestampPrecision(verifiedAt);
         var expiryAt = fullAt.AddDays(ContractChargeSnapshot.Read(c).HoldingPolicy!.HoldingDays);
-        ContractChargeSnapshot.StoreLifecycle(c, lifecycleState with { SchemaVersion = 2,
-            FullPaymentConfirmedAt = fullAt, HoldingExpiryAt = expiryAt, TimelyFullPaymentVerifiedAt = fullAt });
+        ContractChargeSnapshot.StoreLifecycle(c, lifecycleState with
+        {
+            SchemaVersion = 2,
+            FullPaymentConfirmedAt = fullAt,
+            HoldingExpiryAt = expiryAt,
+            TimelyFullPaymentVerifiedAt = fullAt
+        });
         c.HoldingExpiryAt = expiryAt;
         c.PriceLockTrigger = "DynamicHoldingFullPayment";
         c.PriceLockedAt = fullAt;
@@ -75,9 +80,18 @@ public sealed partial class ContractService
             throw ContractException.Conflict("room_not_available_for_holding");
         var before = JsonSerializer.Serialize(new { c.Room.Status, c.Room.Version, ContractId = c.Id });
         c.Room.Status = RoomStatus.OnHold; c.Room.Version++;
-        repository.Add(new PropertyChange { ActorId = c.OwnerSignerId, LocationId = c.Room.LocationId, TargetId = c.Room.Id,
-            TargetType = nameof(Room), Action = RoomTransitionSource.HoldingActivation.ToString(), Reason = "DynamicHoldingPaid",
-            Before = before, After = JsonSerializer.Serialize(new { c.Room.Status, c.Room.Version, ContractId = c.Id }), OccurredAt = clock.GetUtcNow() });
+        repository.Add(new PropertyChange
+        {
+            ActorId = c.OwnerSignerId,
+            LocationId = c.Room.LocationId,
+            TargetId = c.Room.Id,
+            TargetType = nameof(Room),
+            Action = RoomTransitionSource.HoldingActivation.ToString(),
+            Reason = "DynamicHoldingPaid",
+            Before = before,
+            After = JsonSerializer.Serialize(new { c.Room.Status, c.Room.Version, ContractId = c.Id }),
+            OccurredAt = clock.GetUtcNow()
+        });
         c.Status = ContractStatus.Active; c.ActivatedByUserId = c.OwnerSignerId; c.ActivatedAt = state.FullPaymentConfirmedAt;
         c.PriceLockTrigger = "SigningAndDepositCompleted";
         repository.Audit(c.OwnerSignerId, "DynamicHoldingActivated", c.Id, clock.GetUtcNow());
@@ -435,8 +449,12 @@ public sealed partial class ContractService
             if (input.StartDate is null && input.EndDate is null && input.Notes == "")
             {
                 var legacy = await repository.OperationAsync(Actor, key, "holding-convert", token);
-                if (legacy is not null && legacy.Fingerprint == Hash(new { id, input = new
-                    { input.RequiredSecurityDeposit, input.RequireInitialPayment, input.RentPaymentPeriods } }))
+                if (legacy is not null && legacy.Fingerprint == Hash(new
+                {
+                    id,
+                    input = new
+                    { input.RequiredSecurityDeposit, input.RequireInitialPayment, input.RentPaymentPeriods }
+                }))
                     return new ContractId(legacy.ResultId);
             }
             if (await Replay(key, "holding-convert", new { id, input }, token) is { } replay) return new ContractId(replay);

@@ -434,7 +434,7 @@ public sealed partial class ContractServiceTests
         Assert.Equal(900000, q.HoldingDeposit); Assert.Equal(700000, q.DailyBasedDeposit);
         Assert.Equal(2100000, q.RemainingMainDepositAfterHolding);
         var input = new HoldingDraftInput(r.Room.Id, Guid.NewGuid(), null, Guid.NewGuid(), [Guid.NewGuid()],
-            default, default, default, q.HoldingDeposit, q.Terms, 1, q.SettingsVersion, 7);
+            q.StartDate, q.StartDate, default, q.HoldingDeposit, q.Terms, 1, q.SettingsVersion, 7, PolicySchemaVersion: 2);
         var blocked = await Assert.ThrowsAsync<ContractException>(() => r.Service.CreateHoldingAsync(input, Guid.NewGuid(), default));
         Assert.Contains("dynamic_holding_lifecycle_not_ready", blocked.Message);
         Assert.Empty(r.Contracts);

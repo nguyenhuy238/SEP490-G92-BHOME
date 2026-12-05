@@ -125,7 +125,8 @@ export function ContractDraftForm({
   const dynamic = configured?.policySchemaVersion === 2;
   let datesReady = false;
   try {
-    datesReady = dynamic || dateOnly(configured?.endDate ?? '') > dateOnly(configured?.startDate ?? '');
+    datesReady =
+      dynamic || dateOnly(configured?.endDate ?? '') > dateOnly(configured?.startDate ?? '');
   } catch {
     /* Missing configuration must not produce invented dates. */
   }

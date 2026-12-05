@@ -198,12 +198,17 @@ internal sealed class DocxTemplateRecognitionEngine
         var table = paragraph.Ancestors(W + "tbl").FirstOrDefault();
         var row = paragraph.Ancestors(W + "tr").FirstOrDefault();
         var cell = paragraph.Ancestors(W + "tc").FirstOrDefault();
-        return issue with { Part = part, Order = index, OriginalText = original,
+        return issue with
+        {
+            Part = part,
+            Order = index,
+            OriginalText = original,
             Section = paragraph.Document?.Descendants(W + "p").TakeWhile(p => p != paragraph).Select(DocxTemplateValidator.Text)
                 .LastOrDefault(text => Regex.IsMatch(LogicalDocxParagraph.Fold(text), @"^\s*dieu\s+\d+\b", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1))),
             Table = table is null ? null : paragraph.Document!.Descendants(W + "tbl").ToList().IndexOf(table),
             Row = row is null || table is null ? null : table.Elements(W + "tr").ToList().IndexOf(row),
-            Column = cell is null || row is null ? null : row.Elements(W + "tc").ToList().IndexOf(cell) };
+            Column = cell is null || row is null ? null : row.Elements(W + "tc").ToList().IndexOf(cell)
+        };
     }
 
     private static string? ExplicitWaterUnit(string passage)
@@ -288,8 +293,12 @@ internal sealed class DocxTemplateRecognitionEngine
                 var unavailable = labelParagraph is null ? [] : UnsupportedDocxRegions.Find(labelParagraph, labelText + ": " + (nextText.Length == 0 ? "____" : nextText), kind, context.ToString());
                 if (labelParagraph is not null && unavailable.Count > 0)
                 {
-                    issues.AddRange(unavailable.Select(issue => Locate(issue with { Start = 0, End = labelText.Length,
-                        Reason = issue.Blocking ? "UnsupportedTableBlank" : issue.Reason }, labelParagraph, part, order, labelText)));
+                    issues.AddRange(unavailable.Select(issue => Locate(issue with
+                    {
+                        Start = 0,
+                        End = labelText.Length,
+                        Reason = issue.Blocking ? "UnsupportedTableBlank" : issue.Reason
+                    }, labelParagraph, part, order, labelText)));
                     if (unavailable.Any(issue => issue.Blocking)) continue;
                 }
                 var label = FindLabel(labelText, kind, context, roles);

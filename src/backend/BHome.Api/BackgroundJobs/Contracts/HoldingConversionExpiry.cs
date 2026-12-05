@@ -34,9 +34,13 @@ internal sealed partial class ContractExpiryProcessor
             if (!(await repository.SettlementReviewsAsync(contract.Id, t)).Any(r => r.Decision == HoldingExpiryDisposition.Decision))
                 repository.Add(new ContractSettlementReview
                 {
-                    ContractId = contract.Id, Decision = HoldingExpiryDisposition.Decision,
-                    Settled = disposition.RefundOrReviewRequired == 0, ReviewedByUserId = holding.OwnerSignerId,
-                    ReviewedAt = now, FinancialSnapshot = encoded, LedgerReference = $"holding-expiry:{holding.Id:N}"
+                    ContractId = contract.Id,
+                    Decision = HoldingExpiryDisposition.Decision,
+                    Settled = disposition.RefundOrReviewRequired == 0,
+                    ReviewedByUserId = holding.OwnerSignerId,
+                    ReviewedAt = now,
+                    FinancialSnapshot = encoded,
+                    LedgerReference = $"holding-expiry:{holding.Id:N}"
                 });
             foreach (var invite in await NativeInvitationPersistence.ListAsync(db, contract.Id, null, null, t))
             {

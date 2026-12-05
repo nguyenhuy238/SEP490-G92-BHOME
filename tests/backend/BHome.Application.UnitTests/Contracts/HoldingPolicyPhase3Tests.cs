@@ -47,20 +47,31 @@ public sealed class HoldingPolicyPhase3Tests
     }
 
     [Theory]
-    [InlineData(0)] [InlineData(-1)] [InlineData(16)]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(16)]
     public void RejectsDaysRatherThanClamping(int days) => Assert.Throws<ContractException>(() => HoldingPolicyRules.Quote(Policy(), 3000000, days));
 
     [Theory]
-    [InlineData(0)] [InlineData(-1)] [InlineData(0.5)] [InlineData(1000000000000000000)]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(0.5)]
+    [InlineData(1000000000000000000)]
     public void RejectsInvalidRent(decimal rent) => Assert.Throws<ContractException>(() => HoldingPolicyRules.Quote(Policy(), rent, 7));
 
     [Theory]
-    [InlineData(0, 30, 24)] [InlineData(31, 30, 24)] [InlineData(15, 4, 24)]
-    [InlineData(15, 101, 24)] [InlineData(15, 30, 36)]
+    [InlineData(0, 30, 24)]
+    [InlineData(31, 30, 24)]
+    [InlineData(15, 4, 24)]
+    [InlineData(15, 101, 24)]
+    [InlineData(15, 30, 36)]
     public void RejectsInvalidPolicy(int days, int percentage, int hours) => Assert.Throws<ContractException>(() => HoldingPolicyRules.Validate(days, percentage, hours));
 
     [Theory]
-    [InlineData(12)] [InlineData(24)] [InlineData(48)] [InlineData(72)]
+    [InlineData(12)]
+    [InlineData(24)]
+    [InlineData(48)]
+    [InlineData(72)]
     public void AcceptsSupportedPaymentHours(int hours) => HoldingPolicyRules.Validate(30, 5, hours);
 
     [Fact]
@@ -101,13 +112,20 @@ public sealed class HoldingPolicyPhase3Tests
     public void DynamicTermsAreHashBoundAndSnapshotTamperingIsRejected()
     {
         var p = Policy();
-        var c = new BHome.Domain.TenantContracts.Contract { Kind = BHome.Domain.TenantContracts.ContractKind.Holding,
-            RentAmount = 3000000, RequiredDeposit = 900000, TenantUserId = Guid.NewGuid(), Terms = p.Terms };
+        var c = new BHome.Domain.TenantContracts.Contract
+        {
+            Kind = BHome.Domain.TenantContracts.ContractKind.Holding,
+            RentAmount = 3000000,
+            RequiredDeposit = 900000,
+            TenantUserId = Guid.NewGuid(),
+            Terms = p.Terms
+        };
         HoldingPriceCharge[] charges = [new(Guid.NewGuid(), "RENT", (int)BHome.Domain.PropertyManagement.ChargeCategory.Rent,
             (int)BHome.Domain.PropertyManagement.ChargingMethod.FixedPerRoomPerMonth, 3000000, new(2026, 12, 4), null, 1)];
         var snapshot = new HoldingPriceSnapshot(c.RentAmount, c.RequiredDeposit, default, default, default, "Fixture", DateTimeOffset.UtcNow, charges);
         var document = new ContractDocument(c.Id, c.RoomId, c.OwnerSignerId, c.TenantUserId.Value, c.RepresentativeResidentId,
-            [], default, default, c.RentAmount, c.RequiredDeposit, null, 0, c.Terms, "") { AgreedCharges = charges };
+            [], default, default, c.RentAmount, c.RequiredDeposit, null, 0, c.Terms, "")
+        { AgreedCharges = charges };
         Assert.DoesNotContain("HoldingPolicy", JsonSerializer.Serialize(document));
         var policy = HoldingPolicyRules.Quote(p, 3000000, 7);
         c.AgreedPriceSnapshot = JsonSerializer.Serialize(snapshot with { HoldingPolicy = policy });

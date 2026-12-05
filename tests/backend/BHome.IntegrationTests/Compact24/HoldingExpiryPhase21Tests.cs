@@ -38,9 +38,16 @@ public sealed partial class Compact24OwnerSetupTests
             {
                 await BHome.Infrastructure.Contracts.NativeInvitationPersistence.SaveAsync(
                     s.ServiceProvider.GetRequiredService<Compact24DbContext>(), new ContractSigningInvitation
-                    { ContractId = main.Id, ResidentId = (await invitationRepo.FindAsync(main.Id, default))!.RepresentativeResidentId,
-                        ApprovedByUserId = w.Owner.Id, TokenHash = Guid.NewGuid().ToString("N"), SnapshotHash = "synthetic",
-                        SessionHash = "synthetic-session", OtpHash = "synthetic-otp", ExpiresAt = DateTimeOffset.UtcNow.AddDays(30) }, default);
+                    {
+                        ContractId = main.Id,
+                        ResidentId = (await invitationRepo.FindAsync(main.Id, default))!.RepresentativeResidentId,
+                        ApprovedByUserId = w.Owner.Id,
+                        TokenHash = Guid.NewGuid().ToString("N"),
+                        SnapshotHash = "synthetic",
+                        SessionHash = "synthetic-session",
+                        OtpHash = "synthetic-otp",
+                        ExpiresAt = DateTimeOffset.UtcNow.AddDays(30)
+                    }, default);
                 return true;
             }, default);
         }

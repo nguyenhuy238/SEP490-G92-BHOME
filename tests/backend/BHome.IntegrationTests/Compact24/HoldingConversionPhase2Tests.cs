@@ -39,20 +39,42 @@ public sealed partial class Compact24OwnerSetupTests
         }
         var room = await db.Set<Room>().Include(r => r.Location).SingleAsync(r => r.Id == w.Room);
         room.Status = RoomStatus.OnHold;
-        var resident = new Resident { RoomId = w.Room, OwnerUserId = w.Owner.Id, TenantUserId = w.Tenant.Id,
-            DisplayLabel = "Synthetic Phase2 Tenant", VerificationStatus = IdentityVerificationStatus.Verified };
+        var resident = new Resident
+        {
+            RoomId = w.Room,
+            OwnerUserId = w.Owner.Id,
+            TenantUserId = w.Tenant.Id,
+            DisplayLabel = "Synthetic Phase2 Tenant",
+            VerificationStatus = IdentityVerificationStatus.Verified
+        };
         var identity = JsonSerializer.SerializeToUtf8Bytes(new IdentityConfirmation(true, "000000000123", "Synthetic Phase2 Tenant",
             new(2000, 1, 1), "Synthetic address", "VN", null, null, new(2020, 1, 1), new(2030, 1, 1)));
         try { resident.IdentityData = JsonSerializer.Serialize(scope.ServiceProvider.GetRequiredService<IIdentityProtection>().Encrypt(identity, new(w.Owner.Id, resident.Id))); }
         finally { CryptographicOperations.ZeroMemory(identity); }
         db.Add(resident);
-        var c = new Contract { RoomId = w.Room, Room = room, OwnerSignerId = w.Owner.Id, TenantUserId = w.Tenant.Id,
-            RepresentativeResidentId = resident.Id, Kind = ContractKind.Holding, Status = ContractStatus.Active,
-            StartDate = BusinessDate, EndDate = BusinessDate.AddDays(7), HoldingExpiryAt = DateTimeOffset.UtcNow.AddDays(7),
-            RentAmount = 3000000, RequiredDeposit = required, Terms = "Synthetic Holding terms only",
-            ApprovedAt = DateTimeOffset.UtcNow, ApprovedByUserId = w.Owner.Id, ActivatedAt = DateTimeOffset.UtcNow,
-            ActivatedByUserId = w.Owner.Id, PriceLockedAt = DateTimeOffset.UtcNow, PriceLockTrigger = "SigningAndDepositCompleted",
-            PaymentMode = "Live" };
+        var c = new Contract
+        {
+            RoomId = w.Room,
+            Room = room,
+            OwnerSignerId = w.Owner.Id,
+            TenantUserId = w.Tenant.Id,
+            RepresentativeResidentId = resident.Id,
+            Kind = ContractKind.Holding,
+            Status = ContractStatus.Active,
+            StartDate = BusinessDate,
+            EndDate = BusinessDate.AddDays(7),
+            HoldingExpiryAt = DateTimeOffset.UtcNow.AddDays(7),
+            RentAmount = 3000000,
+            RequiredDeposit = required,
+            Terms = "Synthetic Holding terms only",
+            ApprovedAt = DateTimeOffset.UtcNow,
+            ApprovedByUserId = w.Owner.Id,
+            ActivatedAt = DateTimeOffset.UtcNow,
+            ActivatedByUserId = w.Owner.Id,
+            PriceLockedAt = DateTimeOffset.UtcNow,
+            PriceLockTrigger = "SigningAndDepositCompleted",
+            PaymentMode = "Live"
+        };
         c.Residents = [new ContractResident { ContractId = c.Id, ResidentId = resident.Id, Role = ResidentType.Representative, ResidenceFrom = c.StartDate }];
         ContractChargeSnapshot.Store(c, [
             new(Guid.NewGuid(), "RENT", (int)ChargeCategory.Rent, (int)ChargingMethod.FixedPerRoomPerMonth, 3000000, BusinessDate, null, 1),
@@ -66,8 +88,15 @@ public sealed partial class Compact24OwnerSetupTests
         await db.SaveChangesAsync();
         if (paid > 0)
         {
-            db.Add(new DepositVerification { ContractId = c.Id, Amount = paid, BankTransactionReference = "SYNTHETIC-PHASE2-" + Guid.NewGuid(),
-                VerificationReason = "Synthetic fixture verified bank receipt", VerifiedByUserId = w.Owner.Id, VerifiedAt = DateTimeOffset.UtcNow });
+            db.Add(new DepositVerification
+            {
+                ContractId = c.Id,
+                Amount = paid,
+                BankTransactionReference = "SYNTHETIC-PHASE2-" + Guid.NewGuid(),
+                VerificationReason = "Synthetic fixture verified bank receipt",
+                VerifiedByUserId = w.Owner.Id,
+                VerifiedAt = DateTimeOffset.UtcNow
+            });
             await db.SaveChangesAsync();
         }
         await BHome.IntegrationTests.Fixtures.MainDraftTestSettings.ResetOwnerPolicyAsync(db, w.Owner.Id);
@@ -103,9 +132,17 @@ public sealed partial class Compact24OwnerSetupTests
         await using (var changed = fixture.Factory!.Services.CreateAsyncScope())
         {
             var archive = changed.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
-            archive.Add(new BillingPolicy { LocationId = w.Location, RoomId = w.Room, Category = ChargeCategory.Rent,
-                ChargeCode = "RENT", Name = "Synthetic new rent", Method = ChargingMethod.FixedPerRoomPerMonth,
-                Rate = 3500000, EffectiveFrom = BusinessDate });
+            archive.Add(new BillingPolicy
+            {
+                LocationId = w.Location,
+                RoomId = w.Room,
+                Category = ChargeCategory.Rent,
+                ChargeCode = "RENT",
+                Name = "Synthetic new rent",
+                Method = ChargingMethod.FixedPerRoomPerMonth,
+                Rate = 3500000,
+                EffectiveFrom = BusinessDate
+            });
             await archive.SaveChangesAsync();
         }
         var preparation = await Read<MainDraftPreparation>(await staff.GetAsync(

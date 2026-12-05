@@ -92,20 +92,20 @@ Skill UI context báo PRODUCT.md Mobile dùng schema cũ; có thể cập nhật
 
 Các test 500k/7 ngày dùng fixture tổng hợp; không gọi đây là E2E từ Owner Settings hoặc payment/provider production.
 
-| Case | Bằng chứng và giới hạn |
-|---|---|
-| 1. 500k credit / cọc 3m | Unit + native: thiếu 2.5m, mandatory 5.5m; quote khớp native ledger balance |
-| 2. Credit 3m | Unit + native: thiếu cọc 0, mandatory 3m |
-| 3. Credit 4m | Unit + native: lỗi rõ ràng, không Main/allocation, tiền nhận và room/source giữ nguyên |
-| 4. Holding 7 ngày/Main 6 tháng | Unit + native: lưu ngày Main riêng, Holding snapshot/hash/expiry giữ nguyên |
-| 5. Giá live 3.5m | Native thêm live RENT 3.5m; quote và Main vẫn dùng locked rent 3m |
-| 6. Holding nhận thiếu | Unit + native reject trước allocation |
-| 7. Retry/concurrency | Native cùng key, khác key và hai request song song: một Main/một source allocation |
-| 8. Thiếu initial payment | Unit + native readiness có initial_payment_required dù client false; legacy signing regression kiểm tra không activate chỉ với deposit |
-| 9. Expiry | Unit trước conversion và sau credit; native job sau credit: Holding Expired, Main không activate, allocation còn nguyên. Xử lý pending credit còn blocker |
-| 10. Hợp đồng cũ | Unit return Main các status Draft/PendingSigning/PendingActivation/Active không sửa JSON nghĩa vụ/hash/reference; source native snapshot unchanged. Không quét dữ liệu/PDF nghiệp vụ thật |
-| 11. Advance/shared | Native quote/conversion nhiều kỳ và regression advance/shared guard; không viết lại checkout. Không khẳng định mọi tổ hợp shared/Holding đã E2E |
-| 12. Rollback | Native wrapper gọi Persist thực rồi throw: DB không còn Main/allocation/command; receipt Holding còn; retry key cũ thành công |
+| Case                           | Bằng chứng và giới hạn                                                                                                                                                                    |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. 500k credit / cọc 3m        | Unit + native: thiếu 2.5m, mandatory 5.5m; quote khớp native ledger balance                                                                                                               |
+| 2. Credit 3m                   | Unit + native: thiếu cọc 0, mandatory 3m                                                                                                                                                  |
+| 3. Credit 4m                   | Unit + native: lỗi rõ ràng, không Main/allocation, tiền nhận và room/source giữ nguyên                                                                                                    |
+| 4. Holding 7 ngày/Main 6 tháng | Unit + native: lưu ngày Main riêng, Holding snapshot/hash/expiry giữ nguyên                                                                                                               |
+| 5. Giá live 3.5m               | Native thêm live RENT 3.5m; quote và Main vẫn dùng locked rent 3m                                                                                                                         |
+| 6. Holding nhận thiếu          | Unit + native reject trước allocation                                                                                                                                                     |
+| 7. Retry/concurrency           | Native cùng key, khác key và hai request song song: một Main/một source allocation                                                                                                        |
+| 8. Thiếu initial payment       | Unit + native readiness có initial_payment_required dù client false; legacy signing regression kiểm tra không activate chỉ với deposit                                                    |
+| 9. Expiry                      | Unit trước conversion và sau credit; native job sau credit: Holding Expired, Main không activate, allocation còn nguyên. Xử lý pending credit còn blocker                                 |
+| 10. Hợp đồng cũ                | Unit return Main các status Draft/PendingSigning/PendingActivation/Active không sửa JSON nghĩa vụ/hash/reference; source native snapshot unchanged. Không quét dữ liệu/PDF nghiệp vụ thật |
+| 11. Advance/shared             | Native quote/conversion nhiều kỳ và regression advance/shared guard; không viết lại checkout. Không khẳng định mọi tổ hợp shared/Holding đã E2E                                           |
+| 12. Rollback                   | Native wrapper gọi Persist thực rồi throw: DB không còn Main/allocation/command; receipt Holding còn; retry key cũ thành công                                                             |
 
 Số liệu thực thi cuối cùng được ghi trong TEST_RESULTS.md và TRX. Những lần thử ban đầu lỗi fixture/build cũng được ghi, không gộp thành pass rate giả.
 

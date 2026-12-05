@@ -25,8 +25,13 @@ internal sealed class AdvanceRentPayments(BHomePersistenceContext db, TimeProvid
             if (periods != 1) throw ContractException.Conflict("advance_rent_runtime_unavailable");
             var required = rent + Math.Max(0, requiredDeposit - holdingCredit);
             return new AdvanceRentSummary(1, 0, false, 1, required, 0, required, 0, 0, "UNAVAILABLE", plan)
-            { MonthlyRent = rent, RequiredDeposit = requiredDeposit, HoldingCredit = holdingCredit,
-                OutstandingDeposit = Math.Max(0, requiredDeposit - holdingCredit), InitialRent = rent };
+            {
+                MonthlyRent = rent,
+                RequiredDeposit = requiredDeposit,
+                HoldingCredit = holdingCredit,
+                OutstandingDeposit = Math.Max(0, requiredDeposit - holdingCredit),
+                InitialRent = rent
+            };
         }
         if (await AdvanceRentUsage.RoomClosingAsync(db, roomId, mode, token))
             throw ContractException.Conflict("shared_initial_payment_requires_review");
@@ -104,9 +109,14 @@ internal sealed class AdvanceRentPayments(BHomePersistenceContext db, TimeProvid
             """).ToArrayAsync(token);
         return new AdvanceRentSummary(periods, 0, !busy, maximum, mandatory, optional,
             mandatory + optional, 0, 0, busy ? "UNAVAILABLE" : "REGISTERED", plan)
-        { RoomPaidPeriods = roomPaidPeriods.Length == 0 ? null : roomPaidPeriods,
-            MonthlyRent = rent, RequiredDeposit = requiredDeposit, HoldingCredit = holdingCredit,
-            OutstandingDeposit = shared ? 0 : Math.Max(0, requiredDeposit - holdingCredit), InitialRent = shared ? 0 : rent };
+        {
+            RoomPaidPeriods = roomPaidPeriods.Length == 0 ? null : roomPaidPeriods,
+            MonthlyRent = rent,
+            RequiredDeposit = requiredDeposit,
+            HoldingCredit = holdingCredit,
+            OutstandingDeposit = shared ? 0 : Math.Max(0, requiredDeposit - holdingCredit),
+            InitialRent = shared ? 0 : rent
+        };
     }
 
     public async Task RegisterAsync(Contract contract, int periods, CancellationToken token)

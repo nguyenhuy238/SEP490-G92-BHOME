@@ -2,14 +2,14 @@
 
 Ngày 04/12/2026, working tree member/Long. Số liệu cuối từ TRX/JSON; không cộng lần chạy lặp lại.
 
-| Phạm vi | PASS | FAIL | SKIP | Evidence |
-|---|---:|---:|---:|---|
-| Backend application unit được chọn | 141 | 0 | 0 | unit.trx |
-| Native core PostgreSQL16 | 20 | 0 | 0 | native-core.trx |
-| Native shared-room advance lifecycle | 1 | 0 | 0 | native.trx |
-| Owner Web, 3 files | 33 | 0 | 0 | owner-web.json |
-| Mobile, 4 files | 44 | 0 | 0 | mobile.json |
-| Tổng tập được chọn | **239** | **0** | **0** | Không phải coverage toàn hệ thống |
+| Phạm vi                              |    PASS |  FAIL |  SKIP | Evidence                          |
+| ------------------------------------ | ------: | ----: | ----: | --------------------------------- |
+| Backend application unit được chọn   |     141 |     0 |     0 | unit.trx                          |
+| Native core PostgreSQL16             |      20 |     0 |     0 | native-core.trx                   |
+| Native shared-room advance lifecycle |       1 |     0 |     0 | native.trx                        |
+| Owner Web, 3 files                   |      33 |     0 |     0 | owner-web.json                    |
+| Mobile, 4 files                      |      44 |     0 |     0 | mobile.json                       |
+| Tổng tập được chọn                   | **239** | **0** | **0** | Không phải coverage toàn hệ thống |
 
 20 native core gồm 7 case Phase2 mới (credit 500k/3m, nhiều kỳ, thiếu/thừa, rollback, expiry); 2 cancellation; 2 pricing lock; 1 HoldingTransfer; 5 advance checkout; 2 shared-initial migration; 1 Holding ký bằng synthetic test signer → Main → sandbox bank → activation. Đây là thực thi tài liệu/ledger/HTTP trên dữ liệu tổng hợp, không phải giao dịch hoặc provider production.
 

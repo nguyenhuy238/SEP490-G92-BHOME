@@ -41,9 +41,15 @@ async function imageDimensions(uri: string, bytes: Uint8Array<ArrayBuffer>) {
   if (Platform.OS !== 'web') {
     return await Promise.race([
       new Promise<{ width: number; height: number }>((resolve) =>
-        Image.getSize(uri, (width, height) => resolve({ width, height }), () => resolve({ width: 0, height: 0 })),
+        Image.getSize(
+          uri,
+          (width, height) => resolve({ width, height }),
+          () => resolve({ width: 0, height: 0 }),
+        ),
       ),
-      new Promise<{ width: number; height: number }>((resolve) => setTimeout(() => resolve({ width: 0, height: 0 }), 250)),
+      new Promise<{ width: number; height: number }>((resolve) =>
+        setTimeout(() => resolve({ width: 0, height: 0 }), 250),
+      ),
     ]);
   }
   const url = URL.createObjectURL(new Blob([bytes]));
@@ -54,13 +60,16 @@ async function imageDimensions(uri: string, bytes: Uint8Array<ArrayBuffer>) {
       image.onerror = () => resolve({ width: 0, height: 0 });
       image.src = url;
     });
-  } finally { URL.revokeObjectURL(url); }
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 async function resizePhoto(uri: string) {
   const module = await import('expo-image-manipulator');
   let result = await module.manipulateAsync(uri, [{ resize: { width: 1920, height: 1920 } }], {
-    compress: 0.82, format: module.SaveFormat.JPEG,
+    compress: 0.82,
+    format: module.SaveFormat.JPEG,
   });
   if (Platform.OS !== 'web') {
     const { File, Paths } = await import('expo-file-system');
@@ -69,7 +78,8 @@ async function resizePhoto(uri: string) {
       if (output.size > 5 * 1024 * 1024) {
         if (output.exists && result.uri.startsWith(Paths.cache.uri)) output.delete();
         result = await module.manipulateAsync(uri, [{ resize: { width: 1280, height: 1280 } }], {
-          compress: 0.68, format: module.SaveFormat.JPEG,
+          compress: 0.68,
+          format: module.SaveFormat.JPEG,
         });
         output = new File(result.uri);
       }

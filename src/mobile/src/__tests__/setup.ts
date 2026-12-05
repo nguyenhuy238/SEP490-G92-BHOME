@@ -16,3 +16,4 @@ vi.mock('expo', async () => {
   const { randomUUID } = await import('node:crypto');
   return { uuid: { v4: randomUUID }, requireOptionalNativeModule: () => null };
 });
+vi.mock('expo-constants', () => ({ default: { expoConfig: {} } }));

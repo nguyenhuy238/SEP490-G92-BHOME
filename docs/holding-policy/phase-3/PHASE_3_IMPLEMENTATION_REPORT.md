@@ -17,7 +17,7 @@ Lưu ở `users.business_profile.holdingContractPolicy`, với `current` và `ve
 Legacy vẫn giữ:
 
 ```json
-{"holdingMonths":1,"depositRentMonths":"1","terms":"...","version":4}
+{ "holdingMonths": 1, "depositRentMonths": "1", "terms": "...", "version": 4 }
 ```
 
 Không có `policySchemaVersion` được đọc là schema 1. Không chuyển một tháng dương lịch thành 30 ngày. Legacy preparation giữ `Today.AddMonths(1)` và tiền giữ chỗ bằng giá thuê tháng đã chuẩn hóa như trước.
@@ -25,7 +25,16 @@ Không có `policySchemaVersion` được đọc là schema 1. Không chuyển m
 Owner chủ động gửi đủ ba thông số mới sẽ ghi schema 2:
 
 ```json
-{"policySchemaVersion":2,"holdingMonths":0,"depositRentMonths":"0","maxHoldingDays":15,"minimumDepositPercentage":30,"paymentDeadlineHours":24,"terms":"...","version":5}
+{
+  "policySchemaVersion": 2,
+  "holdingMonths": 0,
+  "depositRentMonths": "0",
+  "maxHoldingDays": 15,
+  "minimumDepositPercentage": 30,
+  "paymentDeadlineHours": 24,
+  "terms": "...",
+  "version": 5
+}
 ```
 
 Hai trường legacy bằng 0 ở schema 2 có nghĩa không áp dụng; không dùng chúng để tính tiền hoặc ngày. Không tự upgrade policy hiện tại. Request Terms-only giữ nguyên cả ba thông số và schema; request một phần các thông số mới bị từ chối để tránh cấu hình ngầm. No-op không tăng version. History được append bằng JSONB trực tiếp, giữ nguyên các version cũ thay vì deserialize/rewrite sang schema mới. Không migration hoặc backfill.
@@ -43,7 +52,21 @@ Ví dụ R=3.000.000, P=30%, D=7: daily=700.000, minimum=900.000, required=900.0
 Tái sử dụng `HoldingPriceSnapshot` trong agreed-price JSON. Các trường cũ (AgreedRent, HoldingDeposit, ngày legacy, Charges, Trigger, LockedAt, HoldingSettingsVersion) giữ nguyên. Bổ sung optional `HoldingPolicy` gồm:
 
 ```json
-{"PolicySchemaVersion":2,"PolicyVersion":5,"MonthlyRent":"3000000","HoldingDays":7,"MaxHoldingDays":15,"MinimumDepositPercentage":30,"PaymentDeadlineHours":24,"DailyBasedDeposit":"700000","MinimumDeposit":"900000","RequiredHoldingDeposit":"900000","CalculationRule":"MAX_DAILY_AND_MINIMUM","DailyRentDivisor":30,"RoundingRule":"AwayFromZero"}
+{
+  "PolicySchemaVersion": 2,
+  "PolicyVersion": 5,
+  "MonthlyRent": "3000000",
+  "HoldingDays": 7,
+  "MaxHoldingDays": 15,
+  "MinimumDepositPercentage": 30,
+  "PaymentDeadlineHours": 24,
+  "DailyBasedDeposit": "700000",
+  "MinimumDeposit": "900000",
+  "RequiredHoldingDeposit": "900000",
+  "CalculationRule": "MAX_DAILY_AND_MINIMUM",
+  "DailyRentDivisor": 30,
+  "RoundingRule": "AwayFromZero"
+}
 ```
 
 Raw snapshot dùng PascalCase theo serializer hiện có; API dùng camelCase. Snapshot được kiểm tra lại tính nhất quán khi đọc. Store giữ nguyên policy đã chốt khi cập nhật metadata và từ chối thay policy đã tồn tại. Optional `ContractDocument.HoldingPolicy` tham gia hash khi có; null bị bỏ khỏi serialization để bảo toàn hash legacy. Không reseal/backfill hợp đồng đã tồn tại. Signed PDF dynamic chưa được tạo trong Phase 3; dữ liệu thời hạn tương đối và rendering thuộc Phase 3.1.
@@ -85,5 +108,3 @@ Kết quả chi tiết và lệnh thực thi ở [TEST_RESULTS.md](TEST_RESULTS.
 Manual Refund Completion là backlog được người dùng xác nhận hoãn trong Phase 3. Giữ nguyên tiền đóng thêm PendingManualReview, không tuyên bố đã hoàn trả. Các giới hạn real-provider/visual acceptance của Phase 2.1 vẫn còn; không mở rộng refund trong phase này.
 
 **Ready for Phase 3.1: NO** cho bước triển khai lifecycle tiếp theo. **Production-ready: NO**. Dynamic creation đang bị chặn chủ động; Phase 3.1, UI Phase 4 và E2E thực tế chưa hoàn thành. Không tự triển khai Phase 3.1.
-
-

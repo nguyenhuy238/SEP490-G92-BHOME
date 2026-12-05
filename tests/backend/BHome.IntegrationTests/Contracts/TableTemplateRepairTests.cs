@@ -62,7 +62,8 @@ public sealed class TableTemplateRepairTests
         Assert.True(recognized.IsValid);
         var data = Data();
         var processed = new DocxPlaceholderProcessor().Process(recognized.NormalizedDocx, ContractKind.Main, ContractTemplateData.ForMain(data, data.Contract.StartDate));
-        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
             ["MainDraft:LibreOfficeContainerImage"] = Environment.GetEnvironmentVariable("BHOME_TEMPLATE_CONVERTER_IMAGE"),
             ["MainDraft:LibreOfficePath"] = Environment.GetEnvironmentVariable("BHOME_TEMPLATE_LIBREOFFICE_PATH")
         }).Build();

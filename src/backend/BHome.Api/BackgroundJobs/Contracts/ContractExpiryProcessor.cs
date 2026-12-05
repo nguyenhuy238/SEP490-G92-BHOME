@@ -248,10 +248,24 @@ internal sealed partial class ContractExpiryProcessor(BHomePersistenceContext db
                             var received = await repository.DepositTotalAsync(c.Id, t);
                             var reviewKey = $"dynamic-holding-payment-deadline:{c.Id:N}";
                             if (received > 0 && !(await repository.SettlementReviewsAsync(c.Id, t)).Any(r => r.LedgerReference == reviewKey))
-                                repository.Add(new ContractSettlementReview { ContractId = c.Id, Decision = "PendingManualReview", LedgerReference = reviewKey,
-                                    Settled = false, ReviewedByUserId = c.OwnerSignerId, ReviewedAt = now,
-                                    FinancialSnapshot = JsonSerializer.Serialize(new { Kind = "DynamicHoldingPaymentDeadline", Received = received,
-                                        Required = c.RequiredDeposit, PaymentDeadlineAt = deadline, BothPartiesSignedAt = signed, AutomaticRefund = false }) });
+                                repository.Add(new ContractSettlementReview
+                                {
+                                    ContractId = c.Id,
+                                    Decision = "PendingManualReview",
+                                    LedgerReference = reviewKey,
+                                    Settled = false,
+                                    ReviewedByUserId = c.OwnerSignerId,
+                                    ReviewedAt = now,
+                                    FinancialSnapshot = JsonSerializer.Serialize(new
+                                    {
+                                        Kind = "DynamicHoldingPaymentDeadline",
+                                        Received = received,
+                                        Required = c.RequiredDeposit,
+                                        PaymentDeadlineAt = deadline,
+                                        BothPartiesSignedAt = signed,
+                                        AutomaticRefund = false
+                                    })
+                                });
                             foreach (var invite in await NativeInvitationPersistence.ListAsync(compact, c.Id, null, null, t))
                             { invite.RevokedAt ??= now; invite.OtpHash = null; invite.SessionHash = null; await NativeInvitationPersistence.SaveAsync(compact, invite, t); }
                             if (room.Status == RoomStatus.OnHold)

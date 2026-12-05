@@ -17,11 +17,12 @@ export function mobileRequestUrl(base: string, path: string): string {
     (path === '/health/ready' || path.startsWith('/api/v1/'))
   ) {
     const nativeHost = Constants.expoConfig?.hostUri;
-    const relayOrigin = origin && /^http:\/\/(localhost|127\.0\.0\.1):\d{1,5}$/.test(origin)
-      ? origin
-      : nativeHost && /^\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}$/.test(nativeHost)
-        ? `http://${nativeHost}`
-        : undefined;
+    const relayOrigin =
+      origin && /^http:\/\/(localhost|127\.0\.0\.1):\d{1,5}$/.test(origin)
+        ? origin
+        : nativeHost && /^\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}$/.test(nativeHost)
+          ? `http://${nativeHost}`
+          : undefined;
     if (relayOrigin) return relayOrigin + '/__bhome_local' + path;
   }
   if (

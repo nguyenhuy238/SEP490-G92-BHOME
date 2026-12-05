@@ -289,9 +289,14 @@ function ResidenceContent({
         )}
         {members.length > 1 && (
           <Text variant="bodySmall" style={s.muted}>
-            {task.householdCompleted ? 'Các thành viên đã được xác nhận.' : 'Tiến độ hộ gia đình: ' +
-              members.filter((member) => member.status === 'Completed' && member.ownerConfirmed).length + '/' +
-              members.filter((member) => member.registrationRequired !== false).length + ' người đã xác nhận.'}
+            {task.householdCompleted
+              ? 'Các thành viên đã được xác nhận.'
+              : 'Tiến độ hộ gia đình: ' +
+                members.filter((member) => member.status === 'Completed' && member.ownerConfirmed)
+                  .length +
+                '/' +
+                members.filter((member) => member.registrationRequired !== false).length +
+                ' người đã xác nhận.'}
           </Text>
         )}
         {task.ownerConfirmedAt && (
@@ -314,29 +319,46 @@ function ResidenceContent({
       </View>
       <View style={s.guide}>
         <View style={s.row}>
-          <Text variant="titleSmall" style={s.title}>Thực hiện ngoài BHOME</Text>
+          <Text variant="titleSmall" style={s.title}>
+            Thực hiện ngoài BHOME
+          </Text>
           <Button compact onPress={() => setGuide(!guide)}>
             {guide ? 'Thu gọn' : 'Hướng dẫn'}
           </Button>
         </View>
         {!guide ? (
-          <Text variant="bodySmall">Bạn tự đăng ký trên VNeID, sau đó quay lại đây cập nhật kết quả.</Text>
+          <Text variant="bodySmall">
+            Bạn tự đăng ký trên VNeID, sau đó quay lại đây cập nhật kết quả.
+          </Text>
         ) : (
           <Text variant="bodySmall">
-            Mở ứng dụng VNeID chính thức để thực hiện đăng ký. BHOME chỉ lưu tiến độ và ảnh minh chứng; không nộp hồ sơ thay bạn. Liên hệ Owner nếu cần xác nhận thông tin chỗ ở.
+            Mở ứng dụng VNeID chính thức để thực hiện đăng ký. BHOME chỉ lưu tiến độ và ảnh minh
+            chứng; không nộp hồ sơ thay bạn. Liên hệ Owner nếu cần xác nhận thông tin chỗ ở.
           </Text>
         )}
         {task.registrationDeadline && (
-          <Text variant="bodySmall" style={s.muted}>Hạn được Owner ghi nhận: {displayContractDate(task.registrationDeadline)}</Text>
+          <Text variant="bodySmall" style={s.muted}>
+            Hạn được Owner ghi nhận: {displayContractDate(task.registrationDeadline)}
+          </Text>
         )}
       </View>
       <View style={s.section}>
         <View style={s.sectionHead}>
-          <Text variant="titleMedium" style={s.title}>Cập nhật tiến độ</Text>
-          <Text variant="bodySmall" style={s.muted}>{completed ? 'Đã có kết quả' : task.status === 'InProgress' ? 'Đang tiến hành' : 'Chưa bắt đầu'}</Text>
+          <Text variant="titleMedium" style={s.title}>
+            Cập nhật tiến độ
+          </Text>
+          <Text variant="bodySmall" style={s.muted}>
+            {completed
+              ? 'Đã có kết quả'
+              : task.status === 'InProgress'
+                ? 'Đang tiến hành'
+                : 'Chưa bắt đầu'}
+          </Text>
         </View>
         {task.status === 'Pending' && (
-          <Text variant="bodySmall" style={s.muted}>Bắt đầu theo dõi trước; chỉ ghi ngày có kết quả sau khi đã đăng ký bên ngoài.</Text>
+          <Text variant="bodySmall" style={s.muted}>
+            Bắt đầu theo dõi trước; chỉ ghi ngày có kết quả sau khi đã đăng ký bên ngoài.
+          </Text>
         )}
         {task.resultAt && <Text>Thời điểm có kết quả: {formatInstant(task.resultAt)}</Text>}
         {members.length > 1 && task.status !== 'Pending' && (
@@ -373,7 +395,8 @@ function ResidenceContent({
             reviewRequired={record.review}
             upload={async (bytes) => {
               const success = await record.mutate(
-                () => api.upload(task, bytes, selectedMembers.length > 1 ? selectedMembers : undefined),
+                () =>
+                  api.upload(task, bytes, selectedMembers.length > 1 ? selectedMembers : undefined),
                 'Đã lưu ảnh minh chứng cho các thành viên được chọn.',
               );
               if (!success) throw record.error || new Error('Chưa lưu được ảnh minh chứng.');
@@ -412,12 +435,14 @@ function ResidenceContent({
                 />
               </>
             )}
-            {task.status !== 'Pending' && <ContractDateField
-              label="Ngày cư trú thực tế (dd/MM/yyyy)"
-              value={actual}
-              onChange={setActual}
-              disabled={disabled}
-            />}
+            {task.status !== 'Pending' && (
+              <ContractDateField
+                label="Ngày cư trú thực tế (dd/MM/yyyy)"
+                value={actual}
+                onChange={setActual}
+                disabled={disabled}
+              />
+            )}
             {task.status !== 'Pending' && (
               <>
                 <ContractDateField
@@ -437,12 +462,14 @@ function ResidenceContent({
                 />
               </>
             )}
-            {task.status !== 'Pending' && <ContractDateField
-              label="Ngày hết hạn tạm trú (nếu có)"
-              value={expiresOn}
-              onChange={setExpiresOn}
-              disabled={disabled}
-            />}
+            {task.status !== 'Pending' && (
+              <ContractDateField
+                label="Ngày hết hạn tạm trú (nếu có)"
+                value={expiresOn}
+                onChange={setExpiresOn}
+                disabled={disabled}
+              />
+            )}
             <TextInput
               mode="outlined"
               label="Ghi chú (không bắt buộc)"
@@ -521,10 +548,27 @@ function HistoryNote({ note }: { note: string }) {
 const s = StyleSheet.create({
   page: { gap: 14, paddingBottom: 24 },
   hero: { padding: 16, gap: 6, borderRadius: 16, backgroundColor: c.soft },
-  guide: { paddingVertical: 12, paddingHorizontal: 14, gap: 6, borderLeftWidth: 3, borderColor: c.blue, backgroundColor: c.tint },
+  guide: {
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    gap: 6,
+    borderLeftWidth: 3,
+    borderColor: c.blue,
+    backgroundColor: c.tint,
+  },
   section: { gap: 12, paddingTop: 4 },
-  sectionHead: { gap: 2, paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border },
-  history: { gap: 10, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.border },
+  sectionHead: {
+    gap: 2,
+    paddingBottom: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: c.border,
+  },
+  history: {
+    gap: 10,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderColor: c.border,
+  },
   card: {
     padding: 14,
     gap: 8,

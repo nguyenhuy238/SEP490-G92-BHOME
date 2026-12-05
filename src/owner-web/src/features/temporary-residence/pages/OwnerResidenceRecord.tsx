@@ -165,7 +165,14 @@ export function OwnerResidenceRecord({
             ) : task.evidence?.length ? (
               <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', gap: 2 }}>
                 {task.evidence.map((item, index) => (
-                  <EvidencePreview key={item.id} api={api} task={task} evidenceId={item.id} index={index} revision={record.revision} />
+                  <EvidencePreview
+                    key={item.id}
+                    api={api}
+                    task={task}
+                    evidenceId={item.id}
+                    index={index}
+                    revision={record.revision}
+                  />
                 ))}
               </Stack>
             ) : (
@@ -234,23 +241,90 @@ export function OwnerResidenceRecord({
 }
 
 function EvidencePreview({
-  api, task, evidenceId, index, revision,
-}: { api: ResidenceClient; task: ResidenceTask; evidenceId: string; index: number; revision: number }) {
+  api,
+  task,
+  evidenceId,
+  index,
+  revision,
+}: {
+  api: ResidenceClient;
+  task: ResidenceTask;
+  evidenceId: string;
+  index: number;
+  revision: number;
+}) {
   const [retry, setRetry] = useState(0);
-  const image = usePrivateImage(api, `${task.contractId}:${task.residentId}:${evidenceId}:${revision}:${retry}`,
-    (signal) => api.evidenceImage(task, evidenceId, signal, 'preview'));
-  if (image.error) return <Alert severity="warning" action={<Button onClick={() => setRetry((value) => value + 1)}>Tải lại</Button>}>Ảnh {index + 1}: {residenceError(image.error)}</Alert>;
-  if (!image.uri) return <Box sx={{ width: 180, height: 120, display: 'grid', placeItems: 'center' }}><LinearProgress sx={{ width: '100%' }} /></Box>;
-  return <a href={image.uri} target="_blank" rel="noreferrer"><img src={image.uri} alt={`Ảnh minh chứng tạm trú ${index + 1}`} style={{ width: 180, height: 150, objectFit: 'contain', borderRadius: 8, background: '#f5f7fb' }} /></a>;
+  const image = usePrivateImage(
+    api,
+    `${task.contractId}:${task.residentId}:${evidenceId}:${revision}:${retry}`,
+    (signal) => api.evidenceImage(task, evidenceId, signal, 'preview'),
+  );
+  if (image.error)
+    return (
+      <Alert
+        severity="warning"
+        action={<Button onClick={() => setRetry((value) => value + 1)}>Tải lại</Button>}
+      >
+        Ảnh {index + 1}: {residenceError(image.error)}
+      </Alert>
+    );
+  if (!image.uri)
+    return (
+      <Box sx={{ width: 180, height: 120, display: 'grid', placeItems: 'center' }}>
+        <LinearProgress sx={{ width: '100%' }} />
+      </Box>
+    );
+  return (
+    <a href={image.uri} target="_blank" rel="noreferrer">
+      <img
+        src={image.uri}
+        alt={`Ảnh minh chứng tạm trú ${index + 1}`}
+        style={{
+          width: 180,
+          height: 150,
+          objectFit: 'contain',
+          borderRadius: 8,
+          background: '#f5f7fb',
+        }}
+      />
+    </a>
+  );
 }
 
-function LegacyEvidencePreview({ api, task, revision }: { api: ResidenceClient; task: ResidenceTask; revision: number }) {
+function LegacyEvidencePreview({
+  api,
+  task,
+  revision,
+}: {
+  api: ResidenceClient;
+  task: ResidenceTask;
+  revision: number;
+}) {
   const [retry, setRetry] = useState(0);
-  const image = usePrivateImage(api, `${task.contractId}:${task.residentId}:${revision}:${retry}:legacy`,
-    (signal) => api.image(task, signal, 'preview'));
-  if (image.error) return <Alert severity="warning" action={<Button onClick={() => setRetry((value) => value + 1)}>Tải lại</Button>}>{residenceError(image.error)}</Alert>;
+  const image = usePrivateImage(
+    api,
+    `${task.contractId}:${task.residentId}:${revision}:${retry}:legacy`,
+    (signal) => api.image(task, signal, 'preview'),
+  );
+  if (image.error)
+    return (
+      <Alert
+        severity="warning"
+        action={<Button onClick={() => setRetry((value) => value + 1)}>Tải lại</Button>}
+      >
+        {residenceError(image.error)}
+      </Alert>
+    );
   if (!image.uri) return <LinearProgress />;
-  return <a href={image.uri} target="_blank" rel="noreferrer"><img src={image.uri} alt="Ảnh minh chứng tạm trú" style={{ maxWidth: '100%', maxHeight: 320, objectFit: 'contain' }} /></a>;
+  return (
+    <a href={image.uri} target="_blank" rel="noreferrer">
+      <img
+        src={image.uri}
+        alt="Ảnh minh chứng tạm trú"
+        style={{ maxWidth: '100%', maxHeight: 320, objectFit: 'contain' }}
+      />
+    </a>
+  );
 }
 
 function ResidenceSettings({

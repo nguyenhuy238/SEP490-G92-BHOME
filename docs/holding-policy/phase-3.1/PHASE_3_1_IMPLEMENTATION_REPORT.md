@@ -51,5 +51,3 @@ Ngày 04/12/2026. Nhánh `member/Long`. Working tree có thay đổi từ các p
 ## Readiness
 
 **Dynamic Draft enabled: NO.** **Ready for Phase 4: NO.** **Production-ready: NO.** Complete PostgreSQL integration coverage, fix/report remaining job/payment review gaps, and verify rendered PDF before reconsidering the guard. Do not begin Phase 4 from this incomplete phase.
-
-

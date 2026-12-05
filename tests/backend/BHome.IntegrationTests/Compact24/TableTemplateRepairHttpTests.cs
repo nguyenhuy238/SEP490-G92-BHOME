@@ -18,13 +18,16 @@ public sealed partial class Compact24OwnerSetupTests
         await using var connection = new Npgsql.NpgsqlConnection(fixture.Connection); await connection.OpenAsync();
         await using (var command = new Npgsql.NpgsqlCommand(await reader.ReadToEndAsync(), connection)) await command.ExecuteNonQueryAsync();
         var workspace = await Seed();
-        var files = new FaultFiles();
+        var files = new TableRepairFiles();
         var apiPort = LoopbackBrowserApiBridge.AvailablePort(); var webPort = LoopbackBrowserApiBridge.AvailablePort();
         using var host = Host().WithWebHostBuilder(builder => builder
             .ConfigureServices(services => services.AddSingleton<IObjectStorage>(files))
-            .ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?> {
+            .ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
+            {
                 ["MainDraft:LibreOfficeContainerImage"] = "bhome/contract-converter:local",
-                ["Cors:AllowedOrigins:0"] = $"http://127.0.0.1:{webPort}", ["AuthWeb:AllowedOrigins:0"] = $"http://127.0.0.1:{webPort}" })));
+                ["Cors:AllowedOrigins:0"] = $"http://127.0.0.1:{webPort}",
+                ["AuthWeb:AllowedOrigins:0"] = $"http://127.0.0.1:{webPort}"
+            })));
         using var owner = await Client(workspace.Owner, host);
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root is not null && !File.Exists(Path.Combine(root.FullName, "AGENTS.md"))) root = root.Parent;
@@ -62,8 +65,15 @@ public sealed partial class Compact24OwnerSetupTests
         await using var bridge = new LoopbackBrowserApiBridge(host.CreateClient(), apiPort);
         var output = Path.Combine(root.FullName, ".tools/template-repair/browser"); Directory.CreateDirectory(output);
         var configFile = Path.Combine(output, "fixture.json");
-        await File.WriteAllTextAsync(configFile, System.Text.Json.JsonSerializer.Serialize(new {
-            root = root.FullName, output, api = $"http://127.0.0.1:{apiPort}", web = $"http://127.0.0.1:{webPort}", email = workspace.Owner.Email, password = Password }));
+        await File.WriteAllTextAsync(configFile, System.Text.Json.JsonSerializer.Serialize(new
+        {
+            root = root.FullName,
+            output,
+            api = $"http://127.0.0.1:{apiPort}",
+            web = $"http://127.0.0.1:{webPort}",
+            email = workspace.Owner.Email,
+            password = Password
+        }));
         var start = new System.Diagnostics.ProcessStartInfo("node") { WorkingDirectory = root.FullName, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         start.ArgumentList.Add(Path.Combine(root.FullName, "scripts/Test-ContractTemplateRepairBrowser.mjs")); start.ArgumentList.Add(configFile);
         using var process = System.Diagnostics.Process.Start(start)!;
@@ -72,5 +82,21 @@ public sealed partial class Compact24OwnerSetupTests
         try { await process.WaitForExitAsync(timeout.Token); } finally { if (!process.HasExited) process.Kill(true); }
         await File.WriteAllTextAsync(Path.Combine(output, "browser.log"), await stdout + "\n" + await stderr);
         Assert.True(process.ExitCode == 0, "Browser verification failed; inspect .tools/template-repair/browser/browser.log.");
+    }
+    private sealed class TableRepairFiles : IObjectStorage
+    {
+        private readonly Dictionary<string, byte[]> data = [];
+        public async Task PutAsync(string key, Stream stream, long length, string type, CancellationToken token)
+        {
+            using var bytes = new MemoryStream();
+            await stream.CopyToAsync(bytes, token);
+            data[key] = bytes.ToArray();
+        }
+        public Task CopyToAsync(string key, Stream destination, CancellationToken token) => destination.WriteAsync(data[key], token).AsTask();
+        public Task DeleteAsync(string key, CancellationToken token)
+        {
+            data.Remove(key);
+            return Task.CompletedTask;
+        }
     }
 }

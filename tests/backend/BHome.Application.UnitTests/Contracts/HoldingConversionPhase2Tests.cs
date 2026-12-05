@@ -116,11 +116,24 @@ public sealed partial class ContractServiceTests
     public async Task Phase2LegacyMainIsReturnedWithoutRecalculatingOrResealing(ContractStatus status)
     {
         var (r, source) = await ConversionFixture(4000000, 4000000);
-        var oldMain = new Contract { RoomId = source.RoomId, Room = r.Room, Kind = ContractKind.Main,
-            HoldingContractId = source.Id, Status = status, RentAmount = 3000000, RequiredDeposit = 4000000,
-            AppliedHoldingDeposit = 4000000, InitialPaymentRequired = false, StartDate = source.StartDate,
-            EndDate = source.EndDate, Terms = "Historical sealed terms", SnapshotHashOrEmpty = "historical-hash",
-            AgreedPriceSnapshot = "historical-snapshot", HoldingAllocationReference = "historical-allocation" };
+        var oldMain = new Contract
+        {
+            RoomId = source.RoomId,
+            Room = r.Room,
+            Kind = ContractKind.Main,
+            HoldingContractId = source.Id,
+            Status = status,
+            RentAmount = 3000000,
+            RequiredDeposit = 4000000,
+            AppliedHoldingDeposit = 4000000,
+            InitialPaymentRequired = false,
+            StartDate = source.StartDate,
+            EndDate = source.EndDate,
+            Terms = "Historical sealed terms",
+            SnapshotHashOrEmpty = "historical-hash",
+            AgreedPriceSnapshot = "historical-snapshot",
+            HoldingAllocationReference = "historical-allocation"
+        };
         r.Contracts.Add(oldMain);
         source.Status = ContractStatus.Converted;
         var before = JsonSerializer.Serialize(oldMain);

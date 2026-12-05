@@ -49,8 +49,12 @@ public static class ContractChargeSnapshot
         var lifecycle = ReadLifecycle(c);
         if (lifecycle.BothPartiesSignedAt is not null) return Task.CompletedTask;
         var signedAt = both.Value.ToUniversalTime();
-        StoreLifecycle(c, lifecycle with { SchemaVersion = 2, BothPartiesSignedAt = signedAt,
-            PaymentDeadlineAt = signedAt.AddHours(policy.PaymentDeadlineHours) });
+        StoreLifecycle(c, lifecycle with
+        {
+            SchemaVersion = 2,
+            BothPartiesSignedAt = signedAt,
+            PaymentDeadlineAt = signedAt.AddHours(policy.PaymentDeadlineHours)
+        });
         repository.Audit(c.OwnerSignerId, "DynamicHoldingBothPartiesSigned", c.Id, clock.GetUtcNow());
         return Task.CompletedTask;
     }

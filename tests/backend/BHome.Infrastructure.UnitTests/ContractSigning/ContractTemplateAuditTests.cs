@@ -24,15 +24,23 @@ public sealed class ContractTemplateAuditTests
         while (root is not null && !File.Exists(Path.Combine(root.FullName, "AGENTS.md"))) root = root.Parent;
         var output = Path.Combine(root!.FullName, "docs/contract-template-hardening/corpus-analysis");
         Directory.CreateDirectory(output);
-        var observations = new {
+        var observations = new
+        {
             StaticClauseHeadingNotAccepted = true,
             FreeSentenceAmountMismatchNotDetected = true,
             MainAreaRequiredAtRender = area.RequiresData(ContractKind.Main),
             HoldingExpiryRequiredAtRender = expiry.RequiresData(ContractKind.Holding),
-            Fields = ContractPlaceholderCatalog.All.Select(field => new {
-                field.Key, field.Meaning, Type = field.Type.ToString(), field.Source,
-                Kinds = field.Kinds.Select(kind => kind.ToString()), field.RequiredInTemplate,
-                field.RequiredWhenReferenced, field.RequiredDataCondition, field.EmptyValue,
+            Fields = ContractPlaceholderCatalog.All.Select(field => new
+            {
+                field.Key,
+                field.Meaning,
+                Type = field.Type.ToString(),
+                field.Source,
+                Kinds = field.Kinds.Select(kind => kind.ToString()),
+                field.RequiredInTemplate,
+                field.RequiredWhenReferenced,
+                field.RequiredDataCondition,
+                field.EmptyValue,
                 Presentation = ContractPlaceholderAliases.Presentation(field.Key),
                 MainRequiresData = field.Kinds.Contains(ContractKind.Main) && field.RequiresData(ContractKind.Main),
                 HoldingRequiresData = field.Kinds.Contains(ContractKind.Holding) && field.RequiresData(ContractKind.Holding)
