@@ -147,13 +147,13 @@ public sealed partial class ContractLifecycleApiTests
         Assert.Equal(HttpStatusCode.NotFound, (await outside.Staff.Client.GetAsync($"/api/v1/contracts/holdings/preparation?roomId={w.Room}")).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await w.Owner.Client.PutAsJsonAsync(path, config)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await w.Owner.Client.PutAsJsonAsync(path, config with { Terms = "Updated global terms " + Guid.NewGuid().ToString("N"), ExpectedVersion = initialVersion + 1 })).StatusCode);
-        var stale = new HoldingDraftInput(w.Room, w.Owner.Id, w.Tenant.Id, w.Resident, [w.Resident], quote.StartDate, quote.EndDate!.Value, quote.ExpiresAt!.Value, quote.HoldingDeposit, quote.Terms, 1, quote.SettingsVersion);
+        var stale = new HoldingDraftInput(w.Room, w.Owner.Id, w.Tenant.Id, w.Resident, [w.Resident], quote.StartDate, quote.EndDate, quote.ExpiresAt, quote.HoldingDeposit, quote.Terms, 1, quote.SettingsVersion);
         Assert.Equal(HttpStatusCode.Conflict, (await Post(w.Staff, "/api/v1/contracts/holdings", stale)).StatusCode);
         quote = await Success<HoldingPreparation>(await w.Staff.Client.GetAsync($"/api/v1/contracts/holdings/preparation?roomId={w.Room}"));
-        var id = (await Success<ContractId>(await Post(w.Staff, "/api/v1/contracts/holdings", stale with { StartDate = quote.StartDate, EndDate = quote.EndDate!.Value, ExpiresAt = quote.ExpiresAt!.Value, HoldingDeposit = quote.HoldingDeposit, Terms = quote.Terms, SettingsVersion = quote.SettingsVersion }))).Id;
+        var id = (await Success<ContractId>(await Post(w.Staff, "/api/v1/contracts/holdings", stale with { StartDate = quote.StartDate, EndDate = quote.EndDate, ExpiresAt = quote.ExpiresAt, HoldingDeposit = quote.HoldingDeposit, Terms = quote.Terms, SettingsVersion = quote.SettingsVersion }))).Id;
         Assert.Equal(HttpStatusCode.NoContent, (await w.Owner.Client.PutAsJsonAsync(path, config with { Terms = "Next global terms " + Guid.NewGuid().ToString("N"), ExpectedVersion = initialVersion + 2 })).StatusCode);
         var created = await Success<ContractView>(await w.Staff.Client.GetAsync(Path(id)));
-        Assert.Equal(3000000, created.RequiredDeposit); Assert.Equal(quote.EndDate!.Value, created.EndDate);
+        Assert.Equal(3000000, created.RequiredDeposit); Assert.Equal(quote.EndDate, created.EndDate);
     }
     [Fact]
     public async Task StaffListIncludesHoldingAndMainWithTypeSpecificFieldsAndPreservesLocationScope()
@@ -178,9 +178,9 @@ public sealed partial class ContractLifecycleApiTests
             await db.SaveChangesAsync();
         }
         var quote = await ConfigureHoldingPolicyAsync(holding, "Synthetic Holding list terms");
-        var expiry = quote.ExpiresAt!.Value;
+        var expiry = quote.ExpiresAt;
         var input = new HoldingDraftInput(holding.Room, holding.Owner.Id, holding.Tenant.Id, holding.Resident,
-            [holding.Resident], quote.StartDate, quote.EndDate!.Value, expiry, quote.HoldingDeposit, quote.Terms, 1, quote.SettingsVersion);
+            [holding.Resident], quote.StartDate, quote.EndDate, expiry, quote.HoldingDeposit, quote.Terms, 1, quote.SettingsVersion);
         var holdingId = (await Success<ContractId>(await Post(holding.Staff, "/api/v1/contracts/holdings", input))).Id;
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
         {

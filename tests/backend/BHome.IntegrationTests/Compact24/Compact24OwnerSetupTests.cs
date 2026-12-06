@@ -615,7 +615,7 @@ public sealed partial class Compact24OwnerSetupTests : IClassFixture<Compact24Fi
         { client.DefaultRequestHeaders.Remove("Idempotency-Key"); client.DefaultRequestHeaders.Add("Idempotency-Key", Guid.NewGuid().ToString()); return input is null ? await client.PostAsync(path, null) : await client.PostAsJsonAsync(path, input); }
         await BHome.IntegrationTests.Fixtures.OwnerInventoryTestSetup.ConfirmAsync(owner, w.Location, w.Room);
         var quote = await ConfigureHoldingPolicyAsync(owner, w.Room, "Synthetic Holding terms");
-        var input = new HoldingDraftInput(w.Room, w.Owner.Id, w.Tenant.Id, resident, [resident], quote.StartDate, quote.EndDate!.Value, quote.ExpiresAt!.Value, quote.HoldingDeposit, quote.Terms, 1, quote.SettingsVersion);
+        var input = new HoldingDraftInput(w.Room, w.Owner.Id, w.Tenant.Id, resident, [resident], quote.StartDate, quote.EndDate, quote.ExpiresAt, quote.HoldingDeposit, quote.Terms, 1, quote.SettingsVersion);
         var a = (await Read<ContractId>(await Post(owner, "/api/v1/contracts/holdings", input))).Id;
         var b = (await Read<ContractId>(await Post(owner, "/api/v1/contracts/holdings", input))).Id;
         foreach (var id in new[] { a, b }) await Read<ContractView>(await Post(owner, $"/api/v1/contracts/{id}/holding-approval", new HoldingDecisionInput("Synthetic Owner approval")));
@@ -632,7 +632,7 @@ public sealed partial class Compact24OwnerSetupTests : IClassFixture<Compact24Fi
         Assert.Equal("SigningAndDepositCompleted", (await owner.GetFromJsonAsync<ContractView>($"/api/v1/contracts/{a}"))!.PriceLockTrigger);
         await Read<ContractView>(await Post(owner, $"/api/v1/contracts/{a}/holding-activation"));
         Assert.Equal(RoomStatus.OnHold, (await owner.GetFromJsonAsync<RoomDto>($"/api/v1/rooms/{w.Room}"))!.Status);
-        using var future = host.WithWebHostBuilder(builder => builder.ConfigureServices(s => s.AddSingleton<TimeProvider>(new Clock(quote.ExpiresAt!.Value.AddSeconds(1)))));
+        using var future = host.WithWebHostBuilder(builder => builder.ConfigureServices(s => s.AddSingleton<TimeProvider>(new Clock(quote.ExpiresAt.AddSeconds(1)))));
         await using (var scope = future.Services.CreateAsyncScope()) await scope.ServiceProvider.GetServices<IBackgroundJobHandler>().Single(j => j.Name == "contract-expiry").ExecuteAsync(new(Guid.NewGuid(), "synthetic-expiry", "{}"), default);
         Assert.Equal("Expired", (await Read<ContractView>(await Post(owner, $"/api/v1/contracts/{a}/signing/sync"))).Status);
         Assert.Equal(3000000, (await owner.GetFromJsonAsync<HoldingDepositStatus>($"/api/v1/contracts/{a}/holding-deposit"))!.Verified);

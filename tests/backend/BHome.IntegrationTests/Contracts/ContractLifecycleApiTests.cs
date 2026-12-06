@@ -1730,7 +1730,7 @@ public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFi
         }
         var quote = await ConfigureHoldingPolicyAsync(w, "SYNTHETIC protected Holding terms");
         var holdingInput = new HoldingDraftInput(w.Room, w.Owner.Id, w.Tenant.Id, w.Resident, [w.Resident],
-            quote.StartDate, quote.EndDate!.Value, quote.ExpiresAt!.Value, quote.HoldingDeposit, quote.Terms, 1, quote.SettingsVersion);
+            quote.StartDate, quote.EndDate, quote.ExpiresAt, quote.HoldingDeposit, quote.Terms, 1, quote.SettingsVersion);
         var holding = (await Success<ContractId>(await Post(w.Staff, "/api/v1/contracts/holdings", holdingInput))).Id;
         Assert.Equal(HttpStatusCode.Forbidden, (await Post(w.Staff, Path(holding, "holding-approval"), new HoldingDecisionInput("Not allowed"))).StatusCode);
         await Success<ContractView>(await Post(w.Owner, Path(holding, "holding-approval"), new HoldingDecisionInput("Owner reviewed and approved")));
@@ -1761,7 +1761,7 @@ public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFi
                 "Synthetic payment terms", "Synthetic Main terms", new("Synthetic Owner", new(1980, 1, 1), "000000000456",
                     new(2020, 1, 1), "Synthetic issuer", "Synthetic address", "0900000000"), 0), w.Owner.Id, default);
         }
-        var conversion = new HoldingConversionInput(3000000, RequireInitialPayment: false, StartDate: Today, EndDate: Today.AddMonths(6));
+        var conversion = new HoldingConversionInput(3000000, RequireInitialPayment: true);
         var main = (await Success<ContractId>(await Post(w.Staff, Path(holding, "holding-conversion"), conversion, conversionKey))).Id;
         Assert.Equal(main, (await Success<ContractId>(await Post(w.Staff, Path(holding, "holding-conversion"), conversion, conversionKey))).Id);
         Assert.Equal("Active", (await w.Owner.Client.GetFromJsonAsync<ContractView>(Path(holding)))!.Status);

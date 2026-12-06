@@ -28,14 +28,29 @@ export function HoldingDepositPanel({
     <ChartCard title="Cọc giữ chỗ và thời hạn">
       <Stack spacing={2}>
         <OwnerFeedback busy={q.isFetching} error={q.error} />
-        <Typography>
-          Hết hạn:{' '}
-          {c.holdingExpiresAt
-            ? new Date(c.holdingExpiresAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })
-            : 'Chưa có'}{' '}
-        </Typography>
+        {c.holdingDays != null && (
+          <Typography>Giữ phòng {c.holdingDays} ngày kể từ khi kích hoạt.</Typography>
+        )}
+        {(c.holdingDays == null || c.status !== 'PendingActivation') && (
+          <Typography>
+            {c.holdingDays != null && !c.activatedAt ? 'Hạn hoàn tất ký' : 'Hết hạn giữ chỗ'}:{' '}
+            {c.holdingExpiresAt
+              ? new Date(c.holdingExpiresAt).toLocaleString('vi-VN', {
+                  timeZone: 'Asia/Ho_Chi_Minh',
+                })
+              : 'Chưa có'}
+          </Typography>
+        )}
         {q.data && (
           <>
+            {q.data.paymentDueAt && (
+              <Typography>
+                Hạn thanh toán:{' '}
+                {new Date(q.data.paymentDueAt).toLocaleString('vi-VN', {
+                  timeZone: 'Asia/Ho_Chi_Minh',
+                })}
+              </Typography>
+            )}
             <Typography>
               Yêu cầu {formatContractMoney(q.data.required)} · Đã xác minh{' '}
               {formatContractMoney(q.data.verified)} · Còn thiếu{' '}

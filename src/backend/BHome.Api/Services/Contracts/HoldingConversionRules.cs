@@ -1,45 +1,72 @@
-using BHome.Domain.PropertyManagement;
+using System.Globalization;
+using BHome.Application.PaymentsDebt;
 using BHome.Domain.TenantContracts;
 
 namespace BHome.Application.Contracts;
 
-// Shared by the conversion quote and command. All amounts are persisted, locked terms;
-// a Holding obligation is never proof that the bank actually received the money.
 internal static class HoldingConversionRules
 {
-    internal const string SnapshotTrigger = "HoldingConvertedV2";
+    internal static bool ValidSource(Contract main, Contract? holding, DateTimeOffset now) =>
+        holding is
+        {
+            Kind: ContractKind.Holding, Status: ContractStatus.Active, PriceLockedAt: not null,
+            HoldingExpiryAt: { } expiry, ConvertedMainContractId: null
+        } &&
+        expiry > now && holding.Id == main.HoldingContractId && holding.RoomId == main.RoomId &&
+        holding.OwnerSignerId == main.OwnerSignerId && holding.TenantUserId == main.TenantUserId &&
+        holding.RepresentativeResidentId == main.RepresentativeResidentId &&
+        holding.StartDate == main.StartDate && holding.EndDate == main.EndDate &&
+        holding.RentAmount == main.RentAmount && SameTerms(main, holding) &&
+        main.RequiredDeposit == Math.Max(holding.RentAmount, holding.RequiredDeposit) &&
+        main.AppliedHoldingDeposit == holding.RequiredDeposit &&
+        ContractPaymentModes.Of(holding) == ContractPaymentModes.Of(main) &&
+        ContractChargeSnapshot.SameChargeTerms(holding, main) && ConfiguredTermsIntact(holding, main);
 
-    internal static void Source(Contract holding, DateTimeOffset now)
+    // Historical contracts retain their existing hash representation. New
+    // configured Holdings must reproduce the sealed document on both sides,
+    // including the one-period conversion where no extra rent clause exists.
+    internal static bool ConfiguredTermsIntact(Contract holding, Contract? main = null)
     {
-        if (holding.Kind != ContractKind.Holding || holding.Status != ContractStatus.Active ||
-            holding.HoldingExpiryAt is null || holding.HoldingExpiryAt <= now ||
-            holding.Room.Status != RoomStatus.OnHold || holding.PriceLockedAt is null)
-            throw ContractException.Conflict("holding_not_convertible");
-        _ = ContractChargeSnapshot.Read(holding);
+        try
+        {
+            return ContractChargeSnapshot.Read(holding).HoldingPolicy is null ||
+                ContractChargeSnapshot.IsIntact(holding) && (main is null || ContractChargeSnapshot.IsIntact(main));
+        }
+        catch (ContractException) { return false; }
     }
 
-    internal static decimal Deposit(Contract holding, decimal verified)
+    // Conversion copies the Holding terms verbatim, then RegisterAsync may
+    // append the server-generated advance-rent clause before sealing Main.
+    // Reconstruct the entire clause from the sealed dates and financial values;
+    // a matching prefix alone must never authorize arbitrary additional terms.
+    internal static bool SameTerms(Contract main, Contract holding)
     {
-        var required = holding.RentAmount;
-        if (required <= 0 || decimal.Truncate(required) != required)
-            throw ContractException.Invalid("invalid_vnd_amount");
-        if (verified != holding.RequiredDeposit)
-            throw ContractException.Conflict("holding_deposit_cannot_be_applied");
-        if (verified > required)
-            throw ContractException.Conflict("holding_credit_exceeds_main_deposit");
-        return required;
+        if (main.Terms == holding.Terms) return true;
+        var prefix = holding.Terms + "\nThanh toán tiền thuê ";
+        if (!main.InitialPaymentRequired || !main.Terms.StartsWith(prefix, StringComparison.Ordinal) ||
+            !ContractChargeSnapshot.IsIntact(main)) return false;
+        var suffix = main.Terms.AsSpan(prefix.Length);
+        var separator = suffix.IndexOf(' ');
+        if (separator <= 0 || !int.TryParse(suffix[..separator], NumberStyles.None, CultureInfo.InvariantCulture, out var count) ||
+            count < 2 || count > AdvanceRentPlan.Maximum(main.StartDate, main.EndDate)) return false;
+        try
+        {
+            var periods = AdvanceRentPlan.Create(main.StartDate, main.EndDate, main.RentAmount, count);
+            var mandatory = main.RentAmount + Math.Max(0, main.RequiredDeposit - main.AppliedHoldingDeposit);
+            var optional = periods.Skip(1).Sum(p => p.Amount);
+            var plan = new AdvanceRentSummary(count, 0, true, count, mandatory, optional, mandatory + optional,
+                0, 0, "REGISTERED", periods);
+            return main.Terms == string.Join("\n", holding.Terms, AdvanceRentPlan.Terms(plan));
+        }
+        catch (ContractException) { return false; }
+        catch (OverflowException) { return false; }
     }
 
-    internal static void Deadline(Contract holding, DateOnly start)
+    internal static async Task RequireSourceAsync(IContractRepository repository, Contract main,
+        DateTimeOffset now, CancellationToken token)
     {
-        var earliest = new DateTimeOffset(start.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(7)).ToUniversalTime();
-        if (holding.HoldingExpiryAt is null || earliest >= holding.HoldingExpiryAt)
-            throw ContractException.Invalid("main_start_after_holding_deadline");
-    }
-
-    internal static bool IndependentTerms(Contract main)
-    {
-        try { return ContractChargeSnapshot.Read(main).Trigger == SnapshotTrigger; }
-        catch (ContractException) { return false; } // Readiness already reports an invalid/missing snapshot.
+        if (main.HoldingContractId is { } source && main.Status != ContractStatus.Active &&
+            !ValidSource(main, await repository.FindAsync(source, token), now))
+            throw ContractException.Conflict("source_holding_not_convertible");
     }
 }

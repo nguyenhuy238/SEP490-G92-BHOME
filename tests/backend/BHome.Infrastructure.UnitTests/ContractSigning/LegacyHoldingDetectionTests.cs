@@ -12,7 +12,7 @@ public sealed class LegacyHoldingDetectionTests
     public void LegacySnapshotDoesNotEnterDynamicLifecycleButStillRequiresExplicitPricing(string? snapshot)
     {
         var contract = new Contract { Kind = ContractKind.Holding, AgreedPriceSnapshot = snapshot! };
-        Assert.False(ContractChargeSnapshot.Dynamic(contract));
+        Assert.Null(HoldingPaymentDeadline.ViewHoldingDays(contract));
         Assert.Throws<ContractException>(() => ContractChargeSnapshot.Read(contract));
     }
 
@@ -20,6 +20,6 @@ public sealed class LegacyHoldingDetectionTests
     public void MalformedHoldingSnapshotIsRejectedInsteadOfTreatedAsLegacy()
     {
         var contract = new Contract { Kind = ContractKind.Holding, AgreedPriceSnapshot = "{invalid" };
-        Assert.Throws<ContractException>(() => ContractChargeSnapshot.Dynamic(contract));
+        Assert.Throws<ContractException>(() => ContractChargeSnapshot.Read(contract));
     }
 }

@@ -195,7 +195,7 @@ internal static class PaymentLedgerWrites
             (a.TargetDepositContractId is null ? 0 : 1) + (a.InvoiceId is null ? 0 : 1) + (a.TargetSettlementContractId is null ? 0 : 1) != 1 ||
             await allocations.AnyAsync(x => x.SourcePaymentId == receipt, token)) throw Conflict();
         var transfer = await PaymentLedgerQueries.ReceiptEntities(db).Where(p => p.Id == receipt)
-            .Select(p => new { p.Amount, Reference = p.VerificationData.GetProperty("compactState").GetProperty("normalizedReference").GetString() ?? "" })
+            .Select(p => new { p.Amount, p.ReceivedAt, p.VerifiedAt, Reference = p.VerificationData.GetProperty("compactState").GetProperty("normalizedReference").GetString() ?? "" })
             .SingleAsync(token);
         var claimed = ClaimedReferences(db);
         if (a.TargetSettlementContractId is { } settlementContract)
@@ -223,9 +223,9 @@ internal static class PaymentLedgerWrites
                 contract.Status is not (ContractStatus.Draft or ContractStatus.PendingSigning or ContractStatus.PendingActivation or ContractStatus.Active) ||
                 contract.Kind == ContractKind.Holding &&
                 ((contract.ApprovedAt is null && !BHome.Application.Contracts.AnonymousContractSigningService.HoldingOwnerHasSigned(contract)) ||
-                (BHome.Application.Contracts.ContractChargeSnapshot.Dynamic(contract)
-                    ? BHome.Application.Contracts.ContractChargeSnapshot.ReadLifecycle(contract).PaymentDeadlineAt is not { } deadline || a.AllocatedAt >= deadline
-                    : contract.HoldingExpiryAt is null || contract.HoldingExpiryAt <= a.AllocatedAt)) || a.Amount <= 0 ||
+                !BHome.Application.Contracts.HoldingPaymentDeadline.CanPay(contract, a.AllocatedAt) ||
+                transfer.VerifiedAt is not { } verifiedAt ||
+                !BHome.Application.Contracts.HoldingPaymentDeadline.ReceiptWithinWindow(contract, transfer.ReceivedAt, verifiedAt)) || a.Amount <= 0 ||
                 a.Amount != Math.Min(transfer.Amount, contract.RequiredDeposit - paid) ||
                 await claimed.AnyAsync(c => c == transfer.Reference, token)) throw Conflict();
             return;

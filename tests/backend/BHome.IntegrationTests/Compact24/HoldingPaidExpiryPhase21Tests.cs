@@ -8,6 +8,6 @@ public sealed class HoldingPaidExpiryPhase21Tests
         await using var fixture = new Compact24Fixture();
         await fixture.InitializeAsync();
         await new AnonymousSigningTests(fixture).AnonymousHoldingWorkflow(ownerSession: true, deferredContacts: true,
-            qrPreview: true, expireAfterInitialPayment: true);
+            qrPreview: true, configuredPolicy: true, rentPaymentPeriods: 2, expireLinkedMainSigned: true, expiryScenario: "funded");
     }
 }

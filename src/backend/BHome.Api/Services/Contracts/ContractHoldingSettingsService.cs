@@ -1,3 +1,4 @@
+using BHome.Application.Common;
 using BHome.Domain.IdentityAccess;
 
 namespace BHome.Application.Contracts;
@@ -5,6 +6,12 @@ namespace BHome.Application.Contracts;
 public sealed partial class ContractService
 {
     private IHoldingSettingsData HoldingSettingsData => holdingSettings ?? throw new ContractException(503, "holding_settings_unavailable");
+
+    public HoldingPolicyFields GlobalHoldingDefaults()
+    {
+        Role(Roles.Owner);
+        return HoldingPolicyFields.Defaults;
+    }
 
     public Task<HoldingSettings?> GlobalHoldingSettingsAsync(CancellationToken t)
     {
@@ -23,6 +30,12 @@ public sealed partial class ContractService
         Role(Roles.Owner);
         Validate(input);
         if (string.IsNullOrWhiteSpace(input.Terms)) throw ContractException.Invalid("invalid_holding_configuration");
+        if (input.MaxHoldingDays.HasValue || input.MinDepositPercent.HasValue || input.DailyDepositPercent.HasValue || input.PaymentDeadlineHours.HasValue)
+        {
+            var policy = new HoldingPolicyFields(input.MaxHoldingDays ?? 0, input.MinDepositPercent ?? 0, input.DailyDepositPercent ?? -1, input.PaymentDeadlineHours ?? 0);
+            if (!policy.Valid() || !HoldingPaymentDeadline.CanRepresent(clock.GetUtcNow().AddDays(policy.MaxHoldingDays), policy.PaymentDeadlineHours))
+                throw ContractException.Invalid("invalid_holding_configuration");
+        }
         await HoldingSettingsData.SetForOwnerAsync(Actor, input with { Terms = input.Terms.Trim() }, Actor, clock.GetUtcNow(), t);
     }
 
@@ -58,24 +71,27 @@ public sealed partial class ContractService
         var prices = await repository.ResolvePricesAsync(roomId, Today, t);
         var rent = prices.Charges.SingleOrDefault(p => p.ChargeCode == "RENT")?.Rate
             ?? throw ContractException.Conflict("rent_policy_required");
-        if (settings.PolicySchemaVersion == 2) Money(rent, false);
-        else Money(decimal.Truncate(rent), false);
-        if (settings.PolicySchemaVersion == 2)
-        {
-            var quote = HoldingPolicyRules.Quote(settings, rent, holdingDays);
-            return new(roomId, room.LocationId, room.RoomNumber, settings.Version, 0, Today, null, null,
-                rent, quote.RequiredHoldingDeposit, settings.Terms, 2, quote.HoldingDays, quote.MaxHoldingDays,
-                quote.MinimumDepositPercentage, quote.PaymentDeadlineHours, quote.DailyBasedDeposit, quote.MinimumDeposit,
-                quote.RequiredHoldingDeposit, rent, rent - quote.RequiredHoldingDeposit,
-                DynamicDraftEnabled: HoldingPolicyRules.DynamicDraftEnabled(hostEnvironment?.EnvironmentName,
-                    configuration?.GetValue<bool>("HoldingDraft:DynamicLifecycleTestEnabled") == true));
-        }
-        if (settings.PolicySchemaVersion != 1) throw ContractException.Conflict("holding_policy_schema_unsupported");
-        if (holdingDays is not null) throw ContractException.Invalid("holding_days_require_dynamic_policy");
+        Money(decimal.Truncate(rent), false);
         var end = Today.AddMonths(1);
         var expiry = new DateTimeOffset(end.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(7)).ToUniversalTime();
         var monthlyRent = decimal.Truncate(rent);
+        if (!settings.IsLegacyPolicy)
+        {
+            var policy = settings.Policy();
+            var days = holdingDays ?? policy.MaxHoldingDays;
+            var amounts = policy.Calculate(monthlyRent, days);
+            var realToday = DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(TimeSpan.FromHours(7)).DateTime);
+            var holdingExpiry = new DateTimeOffset(realToday.AddDays(days).ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(7)).ToUniversalTime();
+            if (amounts.Deposit <= 0 || amounts.Deposit > monthlyRent ||
+                !HoldingPaymentDeadline.CanRepresent(holdingExpiry, policy.PaymentDeadlineHours))
+                throw ContractException.Conflict("invalid_holding_configuration");
+            return new(roomId, room.LocationId, room.RoomNumber, settings.Version, 1, Today, end, holdingExpiry,
+                monthlyRent, amounts.Deposit, settings.Terms, days, policy.MaxHoldingDays, policy.MinDepositPercent,
+                policy.DailyDepositPercent, policy.PaymentDeadlineHours, amounts.Minimum, amounts.Daily, monthlyRent, false,
+                monthlyRent - amounts.Deposit);
+        }
+        if (holdingDays.HasValue) throw ContractException.Conflict("holding_configuration_changed_reload");
         return new(roomId, room.LocationId, room.RoomNumber, settings.Version, 1, Today, end, expiry,
-            monthlyRent, monthlyRent, settings.Terms);
+            monthlyRent, monthlyRent, settings.Terms, ExpectedSecurityDeposit: monthlyRent, RemainingSecurityDeposit: 0);
     }
 }

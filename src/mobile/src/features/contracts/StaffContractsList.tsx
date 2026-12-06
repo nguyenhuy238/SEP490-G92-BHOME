@@ -346,7 +346,9 @@ export function StaffContractsList({
                     </Text>
                     <Text variant="labelSmall" style={ui.muted}>
                       {contract.kind === 'Holding'
-                        ? `Hạn giữ chỗ: ${contract.holdingExpiresAt ? formatInstant(contract.holdingExpiresAt) : 'Chưa có thông tin'}`
+                        ? contract.holdingDays != null && contract.status === 'PendingActivation'
+                          ? `Giữ phòng ${contract.holdingDays} ngày kể từ khi kích hoạt`
+                          : `${contract.holdingDays != null && ['Draft', 'PendingSigning'].includes(contract.status) ? 'Hạn hoàn tất ký' : 'Hạn giữ chỗ'}: ${contract.holdingExpiresAt ? formatInstant(contract.holdingExpiresAt) : 'Chưa có thông tin'}`
                         : `${displayContractDate(contract.startDate)} – ${displayContractDate(contract.endDate)}`}
                     </Text>
                     <Text variant="titleMedium" style={[ui.money, styles.rent]}>

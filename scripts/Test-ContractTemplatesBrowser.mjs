@@ -86,6 +86,26 @@ try {
     await page.getByRole('button', { name: 'Thêm mẫu', exact: true }).waitFor({ state: 'visible' });
     await page.waitForFunction(() => !document.querySelector('[role=progressbar]'));
   };
+  stage = 'holding-template-navigation';
+  await page.goto(config.web + '/configuration/holding-contracts');
+  const holdingTemplatesLink = page.getByRole('link', { name: 'Tải và quản lý mẫu giữ chỗ' });
+  await holdingTemplatesLink.waitFor({ state: 'visible' });
+  await shot('00-holding-settings-desktop.png');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shot('00-holding-settings-mobile.png');
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await holdingTemplatesLink.click();
+  await loaded();
+  assert.equal(new URL(page.url()).searchParams.get('type'), 'Holding');
+  assert.equal(
+    await page
+      .getByRole('tab', { name: 'Hợp đồng giữ chỗ', exact: true })
+      .getAttribute('aria-selected'),
+    'true',
+  );
+  await shot('00-holding-template-direct-link.png');
+  await page.getByRole('tab', { name: 'Hợp đồng chính thức', exact: true }).click();
+  stage = 'owner-template-workflow';
   await loaded();
   await shot('01-template-library-main.png');
   for (const kind of ['Main', 'Holding']) {

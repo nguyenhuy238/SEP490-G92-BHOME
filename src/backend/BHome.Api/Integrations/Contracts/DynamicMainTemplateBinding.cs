@@ -135,7 +135,9 @@ public sealed class DynamicMainTemplateBinding(BHomePersistenceContext db, IObje
         return ContractPlaceholderCatalog.Find(key)!.Type switch
         {
             PlaceholderType.Currency => value.GetDecimal(),
-            PlaceholderType.Date => key == "Holding.ExpiresAt" ? (object)value.Deserialize<DateTimeOffset>() : value.Deserialize<DateOnly>(),
+            PlaceholderType.Date => key == "Holding.ExpiresAt"
+                ? value.TryGetDateTimeOffset(out var expiry) ? (object)expiry : value.GetString()
+                : value.Deserialize<DateOnly>(),
             PlaceholderType.List => value.Deserialize<string[]>(),
             _ => value.ValueKind == JsonValueKind.String ? value.GetString() : value.ToString()
         };

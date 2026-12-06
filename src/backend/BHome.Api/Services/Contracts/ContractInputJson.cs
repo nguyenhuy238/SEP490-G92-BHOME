@@ -23,14 +23,6 @@ internal static class ContractInputJson
                     if (property.Name == "Notes")
                         property.ShouldSerialize = (_, value) => value is not "";
                 }
-            if (type.Type == typeof(HoldingConversionInput))
-                foreach (var property in type.Properties)
-                {
-                    if (property.Name is "StartDate" or "EndDate")
-                        property.ShouldSerialize = (_, value) => value is not null;
-                    if (property.Name == "Notes")
-                        property.ShouldSerialize = (_, value) => value is not "";
-                }
         });
         return new JsonSerializerOptions { TypeInfoResolver = resolver };
     }

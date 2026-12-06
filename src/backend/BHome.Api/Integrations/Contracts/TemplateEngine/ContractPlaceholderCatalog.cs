@@ -100,6 +100,7 @@ internal static class ContractPlaceholderCatalog
         {
             PlaceholderType.Date when value is DateOnly date && date != default && field.Key != "Holding.ExpiresAt" => date.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
             PlaceholderType.Date when value is DateTimeOffset date && field.Key == "Holding.ExpiresAt" => date.ToOffset(TimeSpan.FromHours(7)).ToString("HH:mm dd/MM/yyyy", CultureInfo.InvariantCulture),
+            PlaceholderType.Date when value is string timing && field.Key == "Holding.ExpiresAt" => timing,
             PlaceholderType.Currency when value is decimal amount => amount.ToString("#,0.####", CultureInfo.GetCultureInfo("vi-VN")),
             PlaceholderType.List when value is IReadOnlyList<string> list && list.All(x => x is not null) => string.Join('\n', list),
             PlaceholderType.Text when field.Key == "Utilities.WaterUnit" && value is string unit => unit switch

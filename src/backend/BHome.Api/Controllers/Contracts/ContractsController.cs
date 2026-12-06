@@ -45,6 +45,8 @@ public sealed class ContractsController(ContractService service, ContractExpiryS
     public Task<ContractWorkflowConfiguration> Configuration(CancellationToken t) => service.ConfigurationAsync(t);
     [HttpGet("holding-settings"), Authorize(Roles = Roles.Owner)]
     public Task<HoldingSettings?> GlobalHoldingSettings(CancellationToken t) => service.GlobalHoldingSettingsAsync(t);
+    [HttpGet("holding-settings/defaults"), Authorize(Roles = Roles.Owner)]
+    public HoldingPolicyFields GlobalHoldingDefaults() => service.GlobalHoldingDefaults();
     [HttpGet("holding-settings/versions"), Authorize(Roles = Roles.Owner)]
     public Task<IReadOnlyList<HoldingSettings>> GlobalHoldingSettingsHistory(CancellationToken t) => service.GlobalHoldingSettingsHistoryAsync(t);
     [HttpPut("holding-settings"), Authorize(Roles = Roles.Owner)]
@@ -58,7 +60,7 @@ public sealed class ContractsController(ContractService service, ContractExpiryS
     public async Task<IActionResult> HoldingSettings(Guid locationId, HoldingSettingsInput input, CancellationToken t)
     { await service.SetHoldingSettingsAsync(locationId, input, t); return NoContent(); }
     [HttpGet("holdings/preparation"), Authorize(Roles = Roles.Owner + "," + Roles.Staff)]
-    public Task<HoldingPreparation> HoldingPreparation(Guid roomId, CancellationToken t, int? holdingDays = null) => service.HoldingPreparationAsync(roomId, t, holdingDays);
+    public Task<HoldingPreparation> HoldingPreparation(Guid roomId, CancellationToken t, [FromQuery] int? holdingDays = null) => service.HoldingPreparationAsync(roomId, t, holdingDays);
     [HttpGet("expiry-reminders"), Authorize(Roles = Roles.Owner + "," + Roles.Tenant)]
     public Task<IReadOnlyList<ContractExpiryNoticeView>> ExpiryReminders(CancellationToken t) => expiry.ListAsync(t);
     [HttpGet("preparation"), Authorize(Roles = Roles.Owner + "," + Roles.Staff)]

@@ -40,6 +40,10 @@ internal sealed class HoldingSettingsData(BHomePersistenceContext db) : IHolding
         if (ownerId.Length != 1) throw ContractException.Conflict("holding_owner_scope_unavailable");
         if (!await db.Database.SqlQuery<Guid>($"SELECT id AS \"Value\" FROM public.locations WHERE id={locationId} AND is_active").AnyAsync(t))
             throw ContractException.Missing();
+        // During draft creation, serialize the policy read against Owner updates.
+        // Preview requests remain read-only without holding a transaction open.
+        if (db.Database.CurrentTransaction is not null)
+            await db.Database.SqlQuery<Guid>($"SELECT id AS \"Value\" FROM public.users WHERE id={ownerId[0]} FOR SHARE").ToArrayAsync(t);
         return await GetForOwnerAsync(ownerId[0], t);
     }
 
@@ -58,17 +62,25 @@ internal sealed class HoldingSettingsData(BHomePersistenceContext db) : IHolding
         if (locked == Guid.Empty) throw ContractException.Missing();
         var current = await GetForOwnerAsync(ownerUserId, t);
         if ((current?.Version ?? 0) != input.ExpectedVersion) throw ContractException.Conflict("holding_settings_changed_reload");
-        var settings = HoldingPolicyRules.Next(current, ownerUserId, input, actor, now);
-        if (current is not null && settings with { Version = current.Version, UpdatedAt = current.UpdatedAt, UpdatedByUserId = current.UpdatedByUserId } == current)
+        var maxDays = input.MaxHoldingDays ?? current?.MaxHoldingDays;
+        var minPercent = input.MinDepositPercent ?? current?.MinDepositPercent;
+        var dailyPercent = input.DailyDepositPercent ?? current?.DailyDepositPercent;
+        var hours = input.PaymentDeadlineHours ?? current?.PaymentDeadlineHours;
+        if (current is not null && current.Terms == input.Terms &&
+            current.MaxHoldingDays == maxDays && current.MinDepositPercent == minPercent &&
+            current.DailyDepositPercent == dailyPercent && current.PaymentDeadlineHours == hours)
         {
             await tx.CommitAsync(t);
             return;
         }
 
-        var policy = JsonSerializer.Serialize(settings, JsonOptions);
+        var settings = new HoldingSettings(ownerUserId, 1, 1m, input.Terms, input.ExpectedVersion + 1, now, actor,
+            maxDays, minPercent, dailyPercent, hours);
+        var versions = await HistoryForOwnerAsync(ownerUserId, t);
+        var history = versions.Append(settings).OrderBy(x => x.Version).ToArray();
+        var policy = JsonSerializer.Serialize(new { current = settings, versions = history }, JsonOptions);
         var legacy = JsonSerializer.Serialize(new { recordType = "GlobalHoldingPolicyConfigured", recordedAt = now, actorId = actor, state = settings }, JsonOptions);
-        // Append raw historical JSON rather than deserialize/rewrite older schema versions.
-        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE public.users SET business_profile=jsonb_set(COALESCE(business_profile,'{{}}'::jsonb), '{{holdingContractPolicy}}', jsonb_build_object('current',CAST({policy} AS jsonb),'versions',COALESCE(business_profile->'holdingContractPolicy'->'versions','[]'::jsonb)||jsonb_build_array(CAST({policy} AS jsonb))), true), history=history||jsonb_build_array(CAST({legacy} AS jsonb)) WHERE id={ownerUserId}", t);
+        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE public.users SET business_profile=jsonb_set(COALESCE(business_profile,'{{}}'::jsonb), '{{holdingContractPolicy}}', CAST({policy} AS jsonb), true), history=history||jsonb_build_array(CAST({legacy} AS jsonb)) WHERE id={ownerUserId}", t);
         await SecurityAuditWrites.AppendAsync(db, new(Guid.NewGuid(), actor, null, null,
             "GlobalHoldingPolicyConfigured", true, now, "Owner", ownerUserId), t);
         await tx.CommitAsync(t);

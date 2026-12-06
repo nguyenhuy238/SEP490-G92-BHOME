@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import {
   Alert,
   Box,
@@ -31,6 +32,7 @@ import { useAuth } from '../../../../../packages/client-core/src/auth';
 import {
   createApiClient,
   getUserFriendlyMessage,
+  infrastructureError,
 } from '../../../../../packages/client-core/src/api';
 import { apiBaseUrl } from '../../services/config';
 import { PageHeader } from '../../components/common/PortalUI';
@@ -71,7 +73,8 @@ export default function ContractTemplatesPage() {
     [client],
   );
   const api = useMemo(() => templateApi(request), [request]);
-  const [kind, setKind] = useState<Kind>('Main');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const kind: Kind = searchParams.get('type') === 'Holding' ? 'Holding' : 'Main';
   const [area, setArea] = useState(0);
   const [libraries, setLibraries] = useState<Library[]>([]);
   const [recognition, setRecognition] = useState<RecognitionItem[]>([]);
@@ -110,12 +113,12 @@ export default function ContractTemplatesPage() {
   const reload = useCallback(async () => {
     setLoading(true);
     try {
-      const [list, places, runtime] = await Promise.all([
+      const [list, places] = await Promise.all([
         api.list(kind),
         request<{ items: { id: string; name: string; isActive: boolean }[] }>(
           '/api/v1/locations?page=1&pageSize=100',
         ),
-        api.flags(),
+        api.flags().then(setFlags),
       ]);
       const all = [...places.items];
       for (let page = 2; ; page++) {
@@ -129,7 +132,6 @@ export default function ContractTemplatesPage() {
       const active = all.filter((x) => x.isActive);
       setLibraries(list);
       setLocations(active);
-      setFlags(runtime);
       const values = await Promise.all(
         active.map(async (x) => [x.id, await api.assignment(x.id, kind)] as const),
       );
@@ -145,7 +147,7 @@ export default function ContractTemplatesPage() {
   }, [api, kind, request]);
   useEffect(() => {
     const task = setTimeout(() => {
-      void reload().catch((e) => setError(getUserFriendlyMessage(e)));
+      void reload().catch((e) => setError(infrastructureError(e) ?? getUserFriendlyMessage(e)));
     }, 0);
     return () => clearTimeout(task);
   }, [reload]);
@@ -157,7 +159,7 @@ export default function ContractTemplatesPage() {
     try {
       await action();
     } catch (e) {
-      setError(getUserFriendlyMessage(e));
+      setError(infrastructureError(e) ?? getUserFriendlyMessage(e));
     } finally {
       lock.current = false;
       setBusy(false);
@@ -245,14 +247,18 @@ export default function ContractTemplatesPage() {
             setLoading(true);
             setLibraries([]);
             setAssignments({});
-            setKind(value);
+            setSearchParams((current) => {
+              const next = new URLSearchParams(current);
+              next.set('type', value);
+              return next;
+            });
           }
         }}
       >
         <Tab value="Main" label="Hợp đồng chính thức" />
         <Tab value="Holding" label="Hợp đồng giữ chỗ" />
       </Tabs>
-      {!enabled && (
+      {!enabled && (flags || !error) && (
         <Alert severity="info">
           {flags
             ? 'Mẫu có thể được xác nhận và cấu hình, nhưng chức năng áp dụng mẫu động chưa được kích hoạt. Việc xác nhận mẫu không tự bật chức năng này.'
@@ -362,7 +368,7 @@ export default function ContractTemplatesPage() {
               </TableBody>
             </Table>
           </Paper>
-          {!loading && !libraries.length && (
+          {!loading && !error && !libraries.length && (
             <Typography color="text.secondary">
               Chưa có mẫu riêng. Tải file Word của bạn để bắt đầu.
             </Typography>

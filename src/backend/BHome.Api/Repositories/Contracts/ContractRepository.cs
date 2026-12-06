@@ -103,7 +103,7 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
                 Summary = new ContractSummary(c.Id, c.RoomId, c.Room.LocationId, c.Room.Location.Name, c.Room.RoomNumber,
                 c.Kind.ToString(), c.Status.ToString(), c.StartDate, c.EndDate, c.RentAmount,
                 c.Kind == ContractKind.Main && c.DraftMetadata != "{}" && c.Status == ContractStatus.Draft,
-                c.RequiredDeposit, c.HoldingExpiryAt, null, null, null),
+                c.RequiredDeposit, c.HoldingExpiryAt, null, null, null, null),
                 c.AgreedPriceSnapshot,
                 c.RepresentativeResidentId,
                 c.OwnerSignerId
@@ -120,9 +120,12 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
             if (summary.Kind != "Holding") return summary;
             if (customers.TryGetValue(row.RepresentativeResidentId, out var resident))
                 summary = summary with { HoldingCustomer = ReadHoldingCustomer(resident) };
-            if (summary.HoldingExpiresAt is not null) return summary;
             // Legacy contracts retain the original expiry in their immutable price snapshot.
-            try { return summary with { HoldingExpiresAt = JsonSerializer.Deserialize<HoldingPriceSnapshot>(row.AgreedPriceSnapshot)?.HoldingExpiresAt }; }
+            try
+            {
+                var snapshot = JsonSerializer.Deserialize<HoldingPriceSnapshot>(row.AgreedPriceSnapshot);
+                return summary with { HoldingExpiresAt = summary.HoldingExpiresAt ?? snapshot?.HoldingExpiresAt, HoldingDays = snapshot?.HoldingPolicy?.HoldingDays };
+            }
             catch (JsonException) { return summary; }
         }).ToArray(), page, pageSize, total);
     }
@@ -172,12 +175,14 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
                 summary = WithRepresentative(summary, resident, scope, c.OwnerSignerId);
             if (c.Kind != BHome.Domain.TenantContracts.ContractKind.Holding) return summary;
             if (resident is not null) summary = summary with { HoldingCustomer = ReadHoldingCustomer(resident) };
-            if (summary.HoldingExpiresAt is not null) return summary;
             try
             {
                 var snapshot = c.History.EnumerateArray().Reverse().FirstOrDefault(e => e.ValueKind == JsonValueKind.Object && e.TryGetProperty("recordType", out var type) && type.ValueKind == JsonValueKind.String && type.GetString() == "Contract");
                 if (snapshot.ValueKind == JsonValueKind.Object && snapshot.TryGetProperty("state", out var state) && state.ValueKind == JsonValueKind.Object && state.TryGetProperty("agreedPriceSnapshot", out var price) && price.ValueKind == JsonValueKind.String)
-                    return summary with { HoldingExpiresAt = JsonSerializer.Deserialize<HoldingPriceSnapshot>(price.GetString()!)?.HoldingExpiresAt };
+                {
+                    var agreed = JsonSerializer.Deserialize<HoldingPriceSnapshot>(price.GetString()!);
+                    return summary with { HoldingExpiresAt = summary.HoldingExpiresAt ?? agreed?.HoldingExpiresAt, HoldingDays = agreed?.HoldingPolicy?.HoldingDays };
+                }
             }
             catch (JsonException) { }
             return summary;

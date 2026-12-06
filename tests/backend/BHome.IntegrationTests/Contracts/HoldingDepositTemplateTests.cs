@@ -123,6 +123,28 @@ public sealed class HoldingDepositTemplateTests
     }
 
     [Fact]
+    public void ConfiguredHoldingDocumentBindsRelativeDurationAndPaymentWindow()
+    {
+        var contract = Draft();
+        var policy = new HoldingPolicyFields(15, 20, 50, 24);
+        var amounts = policy.Calculate(contract.RentAmount, 3);
+        contract.RequiredDeposit = amounts.Deposit;
+        ContractChargeSnapshot.Store(contract,
+            [new(Guid.Empty, "RENT", (int)ChargeCategory.Rent, (int)ChargingMethod.FixedPerRoomPerMonth,
+                contract.RentAmount, contract.StartDate, null, 0)],
+            "HoldingDraft", contract.CreatedAt, holdingPolicy: new(policy, 3, contract.HoldingExpiryAt!.Value,
+                amounts.Minimum, amounts.Daily, contract.RentAmount));
+        var docx = HoldingDepositRenderer.Docx(contract, Owner, Tenant, "0911111111");
+        using var archive = new ZipArchive(new MemoryStream(docx));
+        using var stream = archive.GetEntry("word/document.xml")!.Open();
+        XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        var text = string.Concat(XDocument.Load(stream).Descendants(w + "t").Select(node => node.Value));
+        Assert.Contains("trong 3 ngày kể từ khi hợp đồng giữ chỗ được kích hoạt", text);
+        Assert.Contains("thanh toán trong 24 giờ kể từ khi hai bên hoàn tất ký", text);
+        Assert.Contains("hoàn tất ký trước 00:00 25/11/2026", text);
+    }
+
+    [Fact]
     public void LegacyPolicyBindingMetadataIsReplacedByReadablePolicyHeadingAndContentIsKept()
     {
         var contract = Draft();

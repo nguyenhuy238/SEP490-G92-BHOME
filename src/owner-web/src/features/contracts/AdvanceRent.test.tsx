@@ -215,7 +215,7 @@ it('registers extra rent periods during Holding conversion using a quote with ve
       requestedPeriods: Number(
         new URL(path, 'https://example.invalid').searchParams.get('rentPaymentPeriods') ?? 1,
       ),
-      mandatoryAmount: '3000000',
+      mandatoryAmount: '5500000',
       monthlyRent: '3000000',
       requiredDeposit: '3000000',
       holdingCredit: '500000',
@@ -241,10 +241,7 @@ it('registers extra rent periods during Holding conversion using a quote with ve
       action={{
         operation: 'holding-conversion',
         label: 'Chuyển sang MAIN',
-        fields: [
-          { name: 'startDate', label: 'Ngày bắt đầu thuê', type: 'date' },
-          { name: 'endDate', label: 'Ngày kết thúc thuê', type: 'date' },
-        ],
+        fields: [],
         warning: '',
       }}
       keys={mutationKeys(() => 'key')}
@@ -253,35 +250,24 @@ it('registers extra rent periods during Holding conversion using a quote with ve
       onSuccess={vi.fn()}
     />,
   );
-  fireEvent.change(screen.getByLabelText('Ngày bắt đầu thuê'), { target: { value: '2026-12-10' } });
-  fireEvent.change(screen.getByLabelText('Ngày kết thúc thuê'), {
-    target: { value: '2027-06-10' },
-  });
   const choice = screen.getByRole('combobox', { name: 'Số kỳ tiền thuê thanh toán' });
   await waitFor(() => expect(choice).not.toHaveAttribute('aria-disabled', 'true'));
   expect(transport.mock.calls[0][0]).toContain('contractId=holding');
-  expect(transport.mock.calls[0][0]).toContain('effectiveOn=2026-12-10');
-  expect(transport.mock.calls[0][0]).toContain('endDate=2027-06-10');
-  expect(screen.getByText('Tiền cọc chính thức').parentElement).toHaveTextContent('3.000.000');
-  expect(screen.getByText('Đã thanh toán giữ chỗ').parentElement).toHaveTextContent('500.000');
+  expect(transport.mock.calls[0][0]).toContain('effectiveOn=2026-11-01');
+  expect(transport.mock.calls[0][0]).toContain('endDate=2027-01-31');
   expect(screen.getByText('Tiền cọc còn thiếu').parentElement).toHaveTextContent('2.500.000');
   expect(screen.getByText('Khoản thanh toán bắt buộc').parentElement).toHaveTextContent(
-    '3.000.000',
+    '5.500.000',
   );
   fireEvent.mouseDown(choice);
   fireEvent.click(screen.getByRole('option', { name: '3 kỳ' }));
-  await waitFor(() => expect(choice).not.toHaveAttribute('aria-disabled', 'true'));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Xác nhận' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
   await waitFor(() =>
     expect(mutate).toHaveBeenCalledWith(
       'holding',
       'holding-conversion',
-      {
-        requireInitialPayment: true,
-        rentPaymentPeriods: 3,
-        startDate: '2026-12-10',
-        endDate: '2027-06-10',
-      },
+      { requireInitialPayment: true, rentPaymentPeriods: 3 },
       'key',
     ),
   );

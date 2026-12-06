@@ -24,6 +24,7 @@ import {
   type ContractDepositInstructions,
 } from '../../../../../../packages/client-core/src/payments';
 import { formatInstant } from '../../../../../../packages/client-core/src/localization';
+import { demoBusinessNow } from '../../../../../../packages/client-core/src/demoClock';
 import { Action, Heading, ui } from '../../../components/WorkspaceKit';
 import { randomUUID } from '../../../lib/randomUUID';
 import { mobileContractActions } from '../contractSections';
@@ -162,8 +163,18 @@ export function HoldingContractFlow({
         </View>
         <ReadOnly
           label="Thời hạn giữ chỗ"
-          value={`${displayContractDate(c.startDate)} – ${displayContractDate(c.endDate)}`}
+          value={
+            c.holdingDays != null
+              ? `${c.holdingDays} ngày kể từ khi kích hoạt`
+              : `${displayContractDate(c.startDate)} – ${displayContractDate(c.endDate)}`
+          }
         />
+        {c.holdingDays != null && c.holdingExpiresAt && c.status !== 'PendingActivation' && (
+          <ReadOnly
+            label={c.activatedAt ? 'Hạn giữ chỗ' : 'Hạn hoàn tất ký'}
+            value={formatInstant(c.holdingExpiresAt)}
+          />
+        )}
         {step < 7 && (
           <ReadOnly label="Tiền giữ chỗ" value={formatContractMoney(c.requiredDeposit)} />
         )}
@@ -643,9 +654,24 @@ function HoldingPayment({
   const [qr, setQr] = useState<ContractDepositInstructions | null>(null);
   const [qrError, setQrError] = useState('');
   const [qrRevision, setQrRevision] = useState(0);
+  const remaining = data?.deposit.remaining;
+  const due = data?.deposit.paymentDueAt;
+  const paymentExpired =
+    !!due && Date.parse(due) <= (c.holdingDays != null ? checkedAt : demoBusinessNow());
+  const canRequestQr =
+    c.status === 'PendingActivation' &&
+    data !== null &&
+    !paymentExpired &&
+    data?.deposit.status !== 'Verified' &&
+    !data?.deposit.requiresManualReview;
+  const currentQr =
+    qr &&
+    (!remaining || qr.outstandingAmount.replace(/\.0+$/, '') === remaining.replace(/\.0+$/, ''))
+      ? qr
+      : null;
   useEffect(() => {
     const controller = new AbortController();
-    if (c.status !== 'Active')
+    if (canRequestQr)
       void paymentClient(api.transport)
         .depositInstructions(c.id, controller.signal)
         .then((result) => {
@@ -668,7 +694,7 @@ function HoldingPayment({
           }
         });
     return () => controller.abort();
-  }, [api, c.id, c.status, qrRevision]);
+  }, [api, c.id, canRequestQr, remaining, qrRevision]);
   const [error, setError] = useState('');
   const refreshedPayment = useRef('');
   useEffect(() => {
@@ -758,6 +784,15 @@ function HoldingPayment({
             </View>
             <ReadOnly label="Đã xác minh" value={formatContractMoney(data.deposit.verified)} />
             <ReadOnly label="Còn thiếu" value={formatContractMoney(data.deposit.remaining)} />
+            {due && (
+              <ReadOnly
+                label="Hạn thanh toán"
+                value={new Date(due).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}
+              />
+            )}
+            {paymentExpired && data.deposit.status !== 'Verified' && (
+              <Text style={ui.red}>Đã hết hạn thanh toán. Liên hệ Owner để xử lý.</Text>
+            )}
             {data.deposit.requiresManualReview && (
               <Text style={ui.red}>Cần Owner kiểm tra và đối chiếu giao dịch.</Text>
             )}
@@ -767,47 +802,47 @@ function HoldingPayment({
         )}
         {!!error && <ContractNotice message={error} />}
       </HoldingSectionCard>
-      {!success && data?.deposit.status !== 'Verified' && (
+      {!success && canRequestQr && (
         <HoldingSectionCard title="Thông tin chuyển khoản">
           <HoldingStatusBadge
             label={testPayment ? 'SePay Test · QR sandbox' : 'Chuyển khoản ngân hàng'}
             tone="warning"
           />
-          {!qr && !qrError && <Text style={ui.muted}>Đang tải mã QR chuyển khoản…</Text>}
-          {qr && (
+          {!currentQr && !qrError && <Text style={ui.muted}>Đang tải mã QR chuyển khoản…</Text>}
+          {currentQr && (
             <>
-              {qr.qrImageDataUri && (
+              {currentQr.qrImageDataUri && (
                 <View style={holdingPaymentStyles.qrFrame}>
                   <Image
                     accessibilityLabel={testPayment ? 'QR chuyển khoản sandbox' : 'QR chuyển khoản'}
-                    source={{ uri: qr.qrImageDataUri }}
+                    source={{ uri: currentQr.qrImageDataUri }}
                     style={holdingPaymentStyles.qrImage}
                     resizeMode="contain"
                   />
                 </View>
               )}
-              <ReadOnly label="Ngân hàng (BIN)" value={qr.bankIdentifier ?? ''} />
+              <ReadOnly label="Ngân hàng (BIN)" value={currentQr.bankIdentifier ?? ''} />
               <ReadOnly
-                label={qr.mode === 'Test' ? 'Số tài khoản Test' : 'Số tài khoản'}
-                value={qr.accountNumber ?? ''}
+                label={currentQr.mode === 'Test' ? 'Số tài khoản Test' : 'Số tài khoản'}
+                value={currentQr.accountNumber ?? ''}
               />
-              <ReadOnly label="Chủ tài khoản" value={qr.accountHolder ?? ''} />
+              <ReadOnly label="Chủ tài khoản" value={currentQr.accountHolder ?? ''} />
               <ReadOnly
                 label="Số tiền chuyển khoản"
-                value={formatContractMoney(qr.outstandingAmount)}
+                value={formatContractMoney(currentQr.outstandingAmount)}
               />
               <View style={holdingPaymentStyles.transferReference}>
                 <Text style={holdingPaymentStyles.referenceLabel}>Nội dung chuyển khoản</Text>
                 <Text selectable style={holdingPaymentStyles.referenceValue}>
-                  {qr.transferReference}
+                  {currentQr.transferReference}
                 </Text>
               </View>
               <Text style={holdingPaymentStyles.paymentNote}>
-                {qr.mode === 'Test'
+                {currentQr.mode === 'Test'
                   ? 'SePay Sandbox · Giao dịch Test được đối soát qua cùng luồng thanh toán. Không chuyển tiền thật vào tài khoản Test.'
                   : 'Chuyển đúng số tiền và nội dung bên trên để hệ thống tự đối soát.'}
               </Text>
-              {!qr.qrImageDataUri && (
+              {!currentQr.qrImageDataUri && (
                 <Text style={ui.muted}>
                   Backend chưa trả ảnh QR. Dùng thông tin Test bên trên hoặc thử lại.
                 </Text>

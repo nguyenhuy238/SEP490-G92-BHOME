@@ -270,7 +270,7 @@
   "invalid_estimated_time": "Nhập thời gian sửa chữa dự kiến từ 1 phút.",
   "invalid_handover_input": "Kiểm tra ngày bàn giao, hiện trạng, chìa khóa, tài sản và từ 1 đến 5 ảnh.",
   "invalid_handover_quantities": "Kiểm tra số lượng: tổng tốt, hao mòn và hỏng phải bằng thực tế; số giao không vượt thực tế.",
-  "invalid_holding_configuration": "Kiểm tra số tháng giữ chỗ, hệ số tiền cọc và điều khoản.",
+  "invalid_holding_configuration": "Kiểm tra số ngày giữ chỗ, tỷ lệ cọc, hạn thanh toán và điều khoản.",
   "invalid_household_input": "Kiểm tra và xác nhận thông tin thành viên trước khi tiếp tục.",
   "invalid_household_members": "Kiểm tra họ tên, ngày sinh, quan hệ và số điện thoại/CCCD của thành viên nếu có.",
   "invalid_identity_retention_review": "Chọn thao tác metadata hợp lệ, nhập lý do và xác nhận đã đọc hồ sơ.",

@@ -424,32 +424,162 @@ public sealed partial class ContractServiceTests
         Assert.Equal(3, result.SettingsVersion);
     }
     [Fact]
-    public async Task Phase3DynamicPreparationHasNoExpiryAndDraftIsBlockedWithoutWrites()
-    {
-        var r = new Rig();
-        r.Settings.GetForLocationAsync(r.Room.LocationId, default).ReturnsForAnyArgs(
-            new HoldingSettings(Guid.NewGuid(), 0, 0, "Synthetic Holding terms", 3, DateTimeOffset.UtcNow, Guid.NewGuid(), 2, 15, 30, 24));
-        var q = await r.Service.HoldingPreparationAsync(r.Room.Id, default, 7);
-        Assert.Null(q.EndDate); Assert.Null(q.ExpiresAt); Assert.False(q.DynamicDraftEnabled);
-        Assert.Equal(900000, q.HoldingDeposit); Assert.Equal(700000, q.DailyBasedDeposit);
-        Assert.Equal(2100000, q.RemainingMainDepositAfterHolding);
-        var input = new HoldingDraftInput(r.Room.Id, Guid.NewGuid(), null, Guid.NewGuid(), [Guid.NewGuid()],
-            q.StartDate, q.StartDate, default, q.HoldingDeposit, q.Terms, 1, q.SettingsVersion, 7, PolicySchemaVersion: 2);
-        var blocked = await Assert.ThrowsAsync<ContractException>(() => r.Service.CreateHoldingAsync(input, Guid.NewGuid(), default));
-        Assert.Contains("dynamic_holding_lifecycle_not_ready", blocked.Message);
-        Assert.Empty(r.Contracts);
-        var stale = await Assert.ThrowsAsync<ContractException>(() => r.Service.CreateHoldingAsync(input with { SettingsVersion = 2 }, Guid.NewGuid(), default));
-        Assert.Contains("holding_configuration_changed_reload", stale.Message);
-        var tampered = await Assert.ThrowsAsync<ContractException>(() => r.Service.CreateHoldingAsync(input with { HoldingDeposit = 1 }, Guid.NewGuid(), default));
-        Assert.Contains("holding_configuration_changed_reload", tampered.Message);
-    }
-    [Fact]
     public async Task HoldingPreparationDoesNotInventMissingLocationConfiguration()
     {
         var rig = new Rig();
         rig.Settings.GetForLocationAsync(rig.Room.LocationId, default).ReturnsForAnyArgs((HoldingSettings?)null);
         var error = await Assert.ThrowsAsync<ContractException>(() => rig.Service.HoldingPreparationAsync(rig.Room.Id, default));
         Assert.Equal("holding_settings_required", error.Code);
+    }
+    [Theory]
+    [InlineData(1, 50, 600000)]
+    [InlineData(12, 50, 600000)]
+    [InlineData(13, 50, 650000)]
+    [InlineData(15, 50, 750000)]
+    [InlineData(15, 100, 1500000)]
+    [InlineData(15, 0, 600000)]
+    public void HoldingPolicyCalculatesMaximumWithoutIntermediateRounding(int days, int daily, int expected)
+    {
+        var policy = new HoldingPolicyFields(15, 20, daily, 24);
+        Assert.Equal(expected, policy.Calculate(3000000, days).Deposit);
+        Assert.Equal(1001m, new HoldingPolicyFields(30, 5, 100, 24).Calculate(10005m, 3).Deposit);
+        Assert.Throws<ContractException>(() => policy.Calculate(3000000, 16));
+        Assert.Throws<ContractException>(() => policy.Calculate(3000000, 0));
+        Assert.Throws<ContractException>(() => policy.Calculate(0, 1));
+    }
+    [Fact]
+    public async Task NewHoldingPolicyRejectsTamperingAndKeepsAgreedSnapshot()
+    {
+        var rig = new Rig();
+        var settings = new HoldingSettings(Guid.NewGuid(), 1, 1m, "Synthetic Holding terms", 3, DateTimeOffset.UtcNow, Guid.NewGuid(), 15, 20, 50, 24);
+        rig.Settings.GetForLocationAsync(rig.Room.LocationId, default).ReturnsForAnyArgs(settings);
+        var quote = await rig.Service.HoldingPreparationAsync(rig.Room.Id, default, 15);
+        Assert.Equal(750000, quote.HoldingDeposit);
+        Assert.Equal(3000000, quote.ExpectedSecurityDeposit);
+        var input = rig.HoldingDraft with { HoldingDays = 15, PreviewMonthlyRent = quote.MonthlyRent, ExpiresAt = quote.ExpiresAt, HoldingDeposit = quote.HoldingDeposit };
+        foreach (var invalid in new[] { input with { HoldingDeposit = 1 }, input with { PreviewMonthlyRent = 1 }, input with { SettingsVersion = 2 }, input with { HoldingDays = null } })
+        {
+            var error = await Assert.ThrowsAsync<ContractException>(() => rig.Service.CreateHoldingAsync(invalid, Guid.NewGuid(), default));
+            Assert.Equal("holding_configuration_changed_reload", error.Code);
+        }
+        rig.InventoryGate.IsConfirmedAsync(rig.Room.Id, Arg.Any<CancellationToken>()).Returns(false);
+        await rig.Service.CreateHoldingAsync(input, Guid.NewGuid(), default);
+        var contract = Assert.Single(rig.Contracts);
+        rig.Settings.GetForLocationAsync(rig.Room.LocationId, default).ReturnsForAnyArgs(settings with { Version = 4, DailyDepositPercent = 100 });
+        Assert.Equal(750000, contract.RequiredDeposit);
+        Assert.Equal(50, ContractChargeSnapshot.Read(contract).HoldingPolicy!.Policy.DailyDepositPercent);
+        Assert.True(ContractChargeSnapshot.IsIntact(contract));
+        Assert.Null(HoldingPaymentDeadline.DueAt(contract));
+    }
+
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 0)]
+    [InlineData(true, 7)]
+    [InlineData(false, -7)]
+    public async Task HoldingDeadlineStartsAtLastSignatureAndActiveDurationStartsAtDelayedActivation(bool ownerFirst, int demoShiftDays)
+    {
+        var clock = new Clock();
+        var demo = new DemoBusinessClock(clock);
+        if (demoShiftDays != 0)
+            Assert.NotNull(demo.ChangeTime(clock.Now.AddDays(demoShiftDays), 0));
+        var rig = new Rig(clock: demo);
+        rig.Settings.GetForLocationAsync(rig.Room.LocationId, default).ReturnsForAnyArgs(
+            new HoldingSettings(Guid.NewGuid(), 1, 1m, "Synthetic Holding terms", 3, clock.Now, Guid.NewGuid(), 15, 20, 50, 24));
+        var quote = await rig.Service.HoldingPreparationAsync(rig.Room.Id, default, 1);
+        var realTomorrow = DateOnly.FromDateTime(clock.Now.ToOffset(TimeSpan.FromHours(7)).DateTime).AddDays(1);
+        Assert.Equal(new DateTimeOffset(realTomorrow.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(7)).ToUniversalTime(), quote.ExpiresAt);
+        Assert.Equal(demo.BusinessToday(), quote.StartDate);
+        var id = (await rig.Service.CreateHoldingAsync(rig.HoldingDraft with
+        {
+            HoldingDays = 1,
+            PreviewMonthlyRent = quote.MonthlyRent,
+            ExpiresAt = quote.ExpiresAt,
+            HoldingDeposit = quote.HoldingDeposit,
+            StartDate = quote.StartDate,
+            EndDate = quote.EndDate
+        }, Guid.NewGuid(), default)).Id;
+        var c = Assert.Single(rig.Contracts);
+        Assert.False(HoldingPaymentDeadline.LifecycleExpired(c, HoldingPaymentDeadline.LifecycleNow(c, demo), 0));
+        var originalHash = c.SnapshotHashOrEmpty;
+        var signedPdf = "%PDF-1.7 SYNTHETIC HOLDING"u8.ToArray();
+        var signedHash = Convert.ToHexString(SHA256.HashData(signedPdf));
+        rig.Storage.CopyToAsync(default!, default!, default).ReturnsForAnyArgs(async x => await x.Arg<Stream>().WriteAsync(signedPdf));
+        var first = ownerFirst ? c.OwnerSignerId : c.TenantUserId!.Value;
+        var second = ownerFirst ? c.TenantUserId!.Value : c.OwnerSignerId;
+        void Sign(Guid signer, DateTimeOffset when) => c.Signatures.Add(new ContractSigning
+        {
+            ContractId = id,
+            SignerUserId = signer,
+            Status = SignatureStatus.Signed,
+            SnapshotHash = c.SnapshotHashOrEmpty,
+            SignedObjectKey = "synthetic-signed",
+            SignedHash = signedHash,
+            ProviderReference = "synthetic",
+            SignedAt = when
+        });
+        c.Status = ContractStatus.PendingSigning;
+        Sign(first, clock.Now);
+        Assert.Null(HoldingPaymentDeadline.DueAt(c));
+        Assert.False(HoldingPaymentDeadline.CanPay(c, clock.Now));
+        clock.Now = quote.ExpiresAt.AddMinutes(-10);
+        Sign(second, clock.Now);
+        c.Status = ContractStatus.PendingActivation;
+        var due = clock.Now.AddHours(24);
+        Assert.Equal(due, HoldingPaymentDeadline.DueAt(c));
+        Assert.True(due > quote.ExpiresAt);
+        Assert.False(HoldingPaymentDeadline.CanPay(c, clock.Now.AddTicks(-1)));
+        Assert.True(HoldingPaymentDeadline.CanPay(c, due.AddTicks(-1)));
+        Assert.False(HoldingPaymentDeadline.CanPay(c, due));
+        var signedTerms = c.Terms;
+        c.Terms += "\nUnapproved change";
+        Assert.False(HoldingPaymentDeadline.CanPay(c, due.AddTicks(-1)));
+        c.Terms = signedTerms;
+        clock.Now = due.AddMinutes(-5);
+        var half = c.RequiredDeposit / 2;
+        Assert.False(HoldingPaymentDeadline.LifecycleExpired(c, HoldingPaymentDeadline.LifecycleNow(c, demo), 0));
+        await rig.Service.VerifyDepositAsync(id, new("PARTIAL-HOLD", half, "Synthetic bank statement"), Guid.NewGuid(), default);
+        Assert.Null(c.PriceLockedAt);
+        Assert.False((await rig.Service.ReadinessAsync(id, default)).Ready);
+        clock.Now = due;
+        var late = await Assert.ThrowsAsync<ContractException>(() => rig.Service.VerifyDepositAsync(id,
+            new("LATE-HOLD", half, "Synthetic bank statement"), Guid.NewGuid(), default));
+        Assert.Equal("holding_deposit_requires_manual_review", late.Code);
+        Assert.Single(rig.Deposits);
+        Assert.Contains("holding_expired", (await rig.Service.ReadinessAsync(id, default)).Blockers);
+        clock.Now = due.AddMinutes(-1);
+        await rig.Service.VerifyDepositAsync(id, new("FINAL-HOLD", half, "Synthetic bank statement"), Guid.NewGuid(), default);
+        Assert.Equal(clock.Now, c.PriceLockedAt);
+        clock.Now = due.AddDays(2);
+        Assert.True((await rig.Service.ReadinessAsync(id, default)).Ready);
+        var key = Guid.NewGuid();
+        var activated = await rig.Service.ActivateHoldingAsync(id, key, default);
+        Assert.Equal(demo.BusinessUtcNow().AddDays(1), activated.HoldingExpiresAt);
+        Assert.Equal(demo.BusinessUtcNow(), c.ActivatedAt);
+        Assert.Equal(originalHash, c.SnapshotHashOrEmpty);
+        Assert.True(ContractChargeSnapshot.IsIntact(c));
+        Assert.Equal(quote.ExpiresAt, ContractChargeSnapshot.Read(c).HoldingPolicy!.ExpiresAt);
+        Assert.Equal(quote.StartDate, c.StartDate);
+        Assert.Equal(quote.EndDate, c.EndDate);
+        Assert.Equal(RoomStatus.OnHold, rig.Room.Status);
+        Assert.False(HoldingPaymentDeadline.CanPay(c, clock.Now));
+        var expiry = c.HoldingExpiryAt;
+        clock.Now = clock.Now.AddHours(1);
+        await rig.Service.ActivateHoldingAsync(id, key, default);
+        Assert.Equal(expiry, c.HoldingExpiryAt);
+        Assert.False(HoldingPaymentDeadline.LifecycleExpired(c, HoldingPaymentDeadline.LifecycleNow(c, demo), c.RequiredDeposit));
+        Assert.NotNull(demo.ChangeTime(expiry, demo.Read().Version));
+        Assert.True(HoldingPaymentDeadline.LifecycleExpired(c, HoldingPaymentDeadline.LifecycleNow(c, demo), c.RequiredDeposit));
+    }
+
+    [Fact]
+    public async Task UnrepresentableHoldingPaymentWindowCannotBeQuoted()
+    {
+        var rig = new Rig();
+        rig.Settings.GetForLocationAsync(rig.Room.LocationId, default).ReturnsForAnyArgs(
+            new HoldingSettings(Guid.NewGuid(), 1, 1m, "Synthetic Holding terms", 3, DateTimeOffset.UtcNow, Guid.NewGuid(), 15, 20, 50, int.MaxValue));
+        var error = await Assert.ThrowsAsync<ContractException>(() => rig.Service.HoldingPreparationAsync(rig.Room.Id, default, 1));
+        Assert.Equal("invalid_holding_configuration", error.Code);
     }
     [Fact]
     public async Task HoldingCreationCannotBypassMissingOrStaleGlobalPolicy()
@@ -510,7 +640,6 @@ public sealed partial class ContractServiceTests
         public readonly IContractHandoverRepository Handovers = Substitute.For<IContractHandoverRepository>();
         public readonly IContractDepositPosition Positions = Substitute.For<IContractDepositPosition>();
         public readonly IHoldingSettingsData Settings = Substitute.For<IHoldingSettingsData>();
-        public readonly IMainDraftData MainData = Substitute.For<IMainDraftData>();
         public readonly IContractRoomInventoryGate InventoryGate = Substitute.For<IContractRoomInventoryGate>();
         public readonly List<Contract> Contracts = [];
         public readonly List<ContractMoveOut> Moves = [];
@@ -569,9 +698,7 @@ public sealed partial class ContractServiceTests
             Positions.ReadAsync(default!, default, default!).ReturnsForAnyArgs(call => (DepositLedgerPosition?)new(Deposits.Where(d => call.Arg<Guid[]>().Contains(d.ContractId)).Sum(d => d.Amount), 0, 0, 0));
             SigningMethodsConfig.IsEnabled(SigningMethods.Otp).Returns(true);
             InventoryGate.IsConfirmedAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(true);
-            MainData.SettingsAsync(default, default, default).ReturnsForAnyArgs(new MainContractSettings(User.UserId!.Value, Today.AddYears(-1), null,
-                "Synthetic payment terms", "Synthetic Main terms", new("SYNTHETIC OWNER", Today.AddYears(-30), "000000000001", Today.AddYears(-1), "Synthetic", "Synthetic", "0900000001"), 1));
-            Service = new(Repo, User, new ResourceAccess(User, Staff), Signing, Storage, Files, Images, Ledger, Holdings, clock ?? new Clock(), InventoryGate, renderer: renderer, workflowRepository: workflowRepository, handoverRepository: Handovers, handoverInventory: inventory, depositPositions: Positions, holdingSettings: Settings, holdingTestScope: testScope, initialPayments: withInitialPayments ? InitialPayments : null, signingInvitations: signingInvitations, acceptanceRenderer: acceptanceRenderer, signingMethods: SigningMethodsConfig, handoverPartyData: MainData);
+            Service = new(Repo, User, new ResourceAccess(User, Staff), Signing, Storage, Files, Images, Ledger, Holdings, clock ?? new Clock(), InventoryGate, renderer: renderer, workflowRepository: workflowRepository, handoverRepository: Handovers, handoverInventory: inventory, depositPositions: Positions, holdingSettings: Settings, holdingTestScope: testScope, initialPayments: withInitialPayments ? InitialPayments : null, signingInvitations: signingInvitations, acceptanceRenderer: acceptanceRenderer, signingMethods: SigningMethodsConfig);
         }
         public ContractDraftInput Draft => new(Room.Id, User.UserId!.Value, Tenant, Resident.Id, [Resident.Id], Today.AddDays(-10), Today.AddDays(30), 3000000, 3000000, "Synthetic approved terms");
         public HoldingDraftInput HoldingDraft => new(Room.Id, User.UserId!.Value, Tenant, Resident.Id, [Resident.Id],
@@ -798,19 +925,17 @@ public sealed partial class ContractServiceTests
         await r.Service.ApproveHoldingAsync(id.Id, new("Owner approved terms"), Guid.NewGuid(), default);
         var holding = r.Contracts.Single(); holding.Status = ContractStatus.Active;
         holding.RequiredDeposit = 2000000; // Historical signed Holding, created before the one-month rule.
-        r.Deposits.Add(new DepositVerification { ContractId = holding.Id, Amount = 2000000 });
         holding.PriceLockedAt = new Clock().GetUtcNow(); r.Room.Status = RoomStatus.OnHold;
         var charges = ContractChargeSnapshot.Read(holding).Charges;
         r.Repo.ClearReceivedCalls();
         r.Holdings.ApplyAsync(default, default, default, default, default, default).ReturnsForAnyArgs(call =>
             new HoldingDepositApplication(holding.Id, holding.RoomId, holding.TenantUserId!.Value, 2000000, "allocation-once"));
         r.InventoryGate.IsConfirmedAsync(r.Room.Id, Arg.Any<CancellationToken>()).Returns(false);
-        var request = new HoldingConversionInput(clientDeposit, StartDate: Today, EndDate: Today.AddMonths(6));
-        var denied = await Assert.ThrowsAsync<ContractException>(() => r.Service.ConvertHoldingAsync(holding.Id, request, Guid.NewGuid(), default));
+        var denied = await Assert.ThrowsAsync<ContractException>(() => r.Service.ConvertHoldingAsync(holding.Id, new(clientDeposit), Guid.NewGuid(), default));
         Assert.Equal("room_inventory_confirmation_required", denied.Code);
         Assert.Single(r.Contracts);
         r.InventoryGate.IsConfirmedAsync(r.Room.Id, Arg.Any<CancellationToken>()).Returns(true);
-        var mainId = await r.Service.ConvertHoldingAsync(holding.Id, request, Guid.NewGuid(), default);
+        var mainId = await r.Service.ConvertHoldingAsync(holding.Id, new(clientDeposit), Guid.NewGuid(), default);
         var main = r.Contracts.Single(c => c.Id == mainId.Id);
         Assert.Equal(holding.Id, main.HoldingContractId); Assert.Equal(2000000, main.AppliedHoldingDeposit);
         Assert.Equal(3000000, main.RequiredDeposit);
@@ -933,14 +1058,52 @@ public sealed partial class ContractServiceTests
         var r = new Rig(); var holdingId = (await r.Service.CreateHoldingAsync(r.HoldingDraft, Guid.NewGuid(), default)).Id;
         var holding = r.Contracts.Single(); holding.Status = ContractStatus.Active; holding.PriceLockedAt = new Clock().GetUtcNow(); r.Room.Status = RoomStatus.OnHold;
         holding.RequiredDeposit = 1000000;
-        r.Deposits.Add(new DepositVerification { ContractId = holding.Id, Amount = 1000000 });
         r.Holdings.ApplyAsync(default, default, default, default, default, default).ReturnsForAnyArgs(new HoldingDepositApplication(holdingId, r.Room.Id, r.Tenant, 1000000, "synthetic-allocation"));
         var key = Guid.NewGuid(); var input = r.Draft with { HoldingContractId = holdingId, StartDate = holding.StartDate, EndDate = holding.EndDate, Terms = holding.Terms, MonthlyRent = holding.RentAmount };
         var one = await r.Service.CreateAsync(input, key, default); var two = await r.Service.CreateAsync(input, key, default);
         Assert.Equal(one, two);
         var ready = await r.Service.ReadinessAsync(one.Id, default);
         Assert.Equal(1000000, ready.VerifiedDeposit); Assert.Equal(2000000, ready.RemainingDeposit);
-        await r.Holdings.Received(1).ApplyAsync(holdingId, one.Id, r.Room.Id, r.Tenant, 3000000, default);
+        await r.Holdings.Received(1).ApplyAsync(holdingId, one.Id, r.Room.Id, r.Tenant, holding.RentAmount, default);
+        holding.HoldingExpiryAt = new Clock().GetUtcNow();
+        var error = await Assert.ThrowsAsync<ContractException>(() => r.Service.VerifyDepositAsync(one.Id,
+            new("EXPIRED-SOURCE", 1000000, "Synthetic statement"), Guid.NewGuid(), default));
+        Assert.Equal("source_holding_not_convertible", error.Code);
+        Assert.Empty(r.Deposits);
+        var main = r.Contracts.Single(c => c.Id == one.Id);
+        main.Status = ContractStatus.PendingSigning;
+        var pdf = "%PDF-1.7 SYNTHETIC PENDING"u8.ToArray();
+        var pending = new ContractSigning
+        {
+            ContractId = main.Id,
+            SignerUserId = main.OwnerSignerId,
+            Status = SignatureStatus.Pending,
+            CredentialId = "SIMULATED-NO-CERTIFICATE",
+            SnapshotHash = main.SnapshotHashOrEmpty,
+            PreparedHashOrEmpty = Convert.ToHexString(SHA256.HashData(pdf))
+        };
+        main.Signatures.Add(pending);
+        r.Storage.CopyToAsync(default!, default!, default).ReturnsForAnyArgs(async x => await x.Arg<Stream>().WriteAsync(pdf));
+        r.Signing.PollAsync(default!, default!, default).ReturnsForAnyArgs(new SigningOutcome("Pending"));
+        var syncError = await Assert.ThrowsAsync<ContractException>(() => r.Service.SyncSigningAsync(main.Id, default));
+        Assert.Equal("source_holding_not_convertible", syncError.Code);
+        await r.Signing.DidNotReceive().PollAsync(Arg.Any<ContractSigning>(), Arg.Any<byte[]>(), default);
+        pending.CredentialId = "external-credential";
+        await r.Service.SyncSigningAsync(main.Id, default);
+        await r.Signing.Received(1).PollAsync(pending, Arg.Any<byte[]>(), default);
+        Assert.Equal(SignatureStatus.Pending, pending.Status);
+        // A provider response for an existing attempt is evidence, not a new
+        // signing request. Preserve it without reopening the expired source.
+        pending.ProviderReference = "synthetic-existing-provider-reference";
+        r.Signing.PollAsync(default!, default!, default).ReturnsForAnyArgs(new SigningOutcome("Signed", pdf));
+        await r.Service.SyncSigningAsync(main.Id, default);
+        Assert.Equal(SignatureStatus.Signed, pending.Status);
+        Assert.NotNull(pending.SignedAt);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(pdf)), pending.SignedHash);
+        await r.Files.Received(1).PutAsync(main.RoomId, pending.SignedObjectKey!, Arg.Is<byte[]>(bytes => bytes.SequenceEqual(pdf)), "application/pdf", default);
+        Assert.Equal(ContractStatus.PendingSigning, main.Status);
+        Assert.Equal(1000000m, main.AppliedHoldingDeposit);
+        Assert.Empty(r.Deposits);
     }
     [Fact]
     public async Task RepeatedBankReferenceCreditsExactlyOnceAndCannotBeReallocated()

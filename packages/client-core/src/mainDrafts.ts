@@ -42,6 +42,11 @@ export interface MainDraftPreparation {
   ownerName: string | null;
   blockers: string[];
   advanceRent?: AdvanceRentSummary | null;
+  holdingConversion?: {
+    requiredDeposit: string;
+    eligibleCredit: string;
+    remainingDeposit: string;
+  } | null;
 }
 export interface MainDraftView {
   id: string;

@@ -910,9 +910,15 @@ function LiveContractDetail({
             </Text>
             {c.kind === 'Holding' && (
               <>
-                <Text>
-                  Hạn giữ chỗ: {c.holdingExpiresAt ? formatInstant(c.holdingExpiresAt) : '—'}
-                </Text>
+                {c.holdingDays != null && (
+                  <Text>Thời gian giữ phòng: {c.holdingDays} ngày kể từ khi kích hoạt</Text>
+                )}
+                {(c.holdingDays == null || c.status !== 'PendingActivation') && (
+                  <Text>
+                    {c.holdingDays != null && !c.activatedAt ? 'Hạn hoàn tất ký' : 'Hạn giữ chỗ'}:{' '}
+                    {c.holdingExpiresAt ? formatInstant(c.holdingExpiresAt) : '—'}
+                  </Text>
+                )}
                 <Text>Owner: {c.approvedAt ? 'Đã duyệt' : 'Chờ duyệt'}</Text>
                 <Text>
                   Giá thuê được máy chủ xác định theo chính sách phòng. Hệ thống tự động giữ phòng

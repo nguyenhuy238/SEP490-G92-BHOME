@@ -62,8 +62,8 @@ public sealed partial class Compact24OwnerSetupTests
             Kind = ContractKind.Holding,
             Status = ContractStatus.Active,
             StartDate = BusinessDate,
-            EndDate = BusinessDate.AddDays(7),
-            HoldingExpiryAt = DateTimeOffset.UtcNow.AddDays(7),
+            EndDate = BusinessDate.AddMonths(6),
+            HoldingExpiryAt = null,
             RentAmount = 3000000,
             RequiredDeposit = required,
             Terms = "Synthetic Holding terms only",
@@ -75,14 +75,14 @@ public sealed partial class Compact24OwnerSetupTests
             PriceLockTrigger = "SigningAndDepositCompleted",
             PaymentMode = "Live"
         };
+        c.HoldingExpiryAt = c.ActivatedAt!.Value.AddDays(7);
         c.Residents = [new ContractResident { ContractId = c.Id, ResidentId = resident.Id, Role = ResidentType.Representative, ResidenceFrom = c.StartDate }];
         ContractChargeSnapshot.Store(c, [
             new(Guid.NewGuid(), "RENT", (int)ChargeCategory.Rent, (int)ChargingMethod.FixedPerRoomPerMonth, 3000000, BusinessDate, null, 1),
             new(Guid.NewGuid(), "ELECTRICITY", (int)ChargeCategory.Electricity, (int)ChargingMethod.Metered, 3500, BusinessDate, null, 1),
             new(Guid.NewGuid(), "WATER", (int)ChargeCategory.Water, (int)ChargingMethod.Metered, 15000, BusinessDate, null, 1)
         ], "SigningAndDepositCompleted", DateTimeOffset.UtcNow,
-            holdingPolicy: required == 900000 ? HoldingPolicyRules.Quote(new(w.Owner.Id, 0, 0, c.Terms, 5,
-                DateTimeOffset.UtcNow, w.Owner.Id, 2, 15, 30, 24), 3000000, 7) : null);
+            holdingPolicy: required == 900000 ? new HoldingPolicySnapshot(new(15, 30, 100, 24), 7, c.HoldingExpiryAt!.Value, 900000, 700000, 3000000) : null);
         c.SnapshotHashOrEmpty = ContractDocumentSnapshot.Hash(ContractService.Document(c));
         db.Add(c);
         await db.SaveChangesAsync();
@@ -128,7 +128,7 @@ public sealed partial class Compact24OwnerSetupTests
             Assert.Throws<ContractException>(() => ContractChargeSnapshot.Store(before, snapshot.Charges, snapshot.Trigger, snapshot.LockedAt,
                 holdingPolicy: snapshot.HoldingPolicy with { HoldingDays = 1 }));
         }
-        var from = BusinessDate.AddDays(2); var through = from.AddMonths(6);
+        var from = before.StartDate; var through = before.EndDate;
         await using (var changed = fixture.Factory!.Services.CreateAsyncScope())
         {
             var archive = changed.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
@@ -153,7 +153,7 @@ public sealed partial class Compact24OwnerSetupTests
         Assert.Equal(total, preparation.AdvanceRent.MandatoryAmount);
         Assert.Equal(total + (rentPeriods - 1) * 3000000, preparation.AdvanceRent.TotalAmount);
         var path = $"/api/v1/contracts/{holding}/holding-conversion";
-        var request = new HoldingConversionInput(9999999, RequireInitialPayment: false, RentPaymentPeriods: rentPeriods, StartDate: from, EndDate: through);
+        var request = new HoldingConversionInput(9999999, RequireInitialPayment: true, RentPaymentPeriods: rentPeriods, StartDate: from, EndDate: through);
         var key = Guid.NewGuid();
         var first = await Read<ContractId>(await Keyed(staff, path, request, key));
         Assert.Equal(first, await Read<ContractId>(await Keyed(staff, path, request, key)));
@@ -188,7 +188,7 @@ public sealed partial class Compact24OwnerSetupTests
         using var host = Host().WithWebHostBuilder(b => b.ConfigureServices(s => s.AddSingleton(identityOptions)));
         using var owner = await Client(w.Owner, host);
         var conversionResponse = await Keyed(owner, $"/api/v1/contracts/{holding}/holding-conversion",
-            new HoldingConversionInput(StartDate: BusinessDate, EndDate: BusinessDate.AddMonths(6)), Guid.NewGuid());
+            new HoldingConversionInput(), Guid.NewGuid());
         Assert.True(conversionResponse.IsSuccessStatusCode, await conversionResponse.Content.ReadAsStringAsync() + string.Join(";", ApiFactory.Diagnostics.TakeLast(3)));
         var result = (await conversionResponse.Content.ReadFromJsonAsync<ContractId>())!;
         AdvanceTo(BusinessDate.AddDays(8));
@@ -218,7 +218,7 @@ public sealed partial class Compact24OwnerSetupTests
         }));
         using var owner = await Client(w.Owner, broken);
         var key = Guid.NewGuid();
-        var input = new HoldingConversionInput(StartDate: BusinessDate, EndDate: BusinessDate.AddMonths(6));
+        var input = new HoldingConversionInput();
         var response = await Keyed(owner, $"/api/v1/contracts/{holding}/holding-conversion", input, key);
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
@@ -246,14 +246,13 @@ public sealed partial class Compact24OwnerSetupTests
     }
 
     [CompactPostgresTheory]
-    [InlineData(4000000, 4000000, "holding_credit_exceeds_main_deposit")]
     [InlineData(3000000, 500000, "holding_deposit_cannot_be_applied")]
     public async Task Phase2NativeRejectedCreditLeavesMoneyAndRoomUnchanged(decimal required, decimal paid, string error)
     {
         var (w, holding) = await Phase2Holding(required, paid);
         using var owner = await Client(w.Owner);
         var response = await Keyed(owner, $"/api/v1/contracts/{holding}/holding-conversion",
-            new HoldingConversionInput(StartDate: BusinessDate, EndDate: BusinessDate.AddMonths(6)), Guid.NewGuid());
+            new HoldingConversionInput(), Guid.NewGuid());
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Contains(error, await response.Content.ReadAsStringAsync());
         await using var scope = fixture.Factory!.Services.CreateAsyncScope();
@@ -264,5 +263,13 @@ public sealed partial class Compact24OwnerSetupTests
         Assert.Equal(paid, await repo.DepositTotalAsync(holding, default));
         var source = (await repo.FindAsync(holding, default))!;
         Assert.Equal(ContractStatus.Active, source.Status); Assert.Equal(RoomStatus.OnHold, source.Room.Status);
+    }
+
+    [CompactPostgresFact]
+    public async Task Phase2NativeDatabaseRejectsOverallocatedHoldingDeposit()
+    {
+        var error = await Assert.ThrowsAsync<DbUpdateException>(() => Phase2Holding(3000000, 4000000));
+        Assert.IsType<Npgsql.PostgresException>(error.InnerException);
+        Assert.Equal("23514", ((Npgsql.PostgresException)error.InnerException!).SqlState);
     }
 }

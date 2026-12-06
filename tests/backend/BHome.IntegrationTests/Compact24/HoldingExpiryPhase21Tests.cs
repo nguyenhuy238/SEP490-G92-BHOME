@@ -17,14 +17,14 @@ public sealed partial class Compact24OwnerSetupTests
     [InlineData(ContractStatus.Draft, 0)]
     [InlineData(ContractStatus.PendingSigning, 0)]
     [InlineData(ContractStatus.PendingActivation, 2400000)]
-    public async Task Phase21ExpiryCancelsPendingMainPreservesReceiptsAndSeparatesExtraDeposit(ContractStatus status, decimal extra)
+    public async Task Phase21ExpiryPreservesInvitedOrFundedMainAndRequiresOwnerReview(ContractStatus status, decimal extra)
     {
         var (w, holding) = await Phase2Holding(600000, 600000);
         var keys = fixture.Factory!.Services.GetRequiredService<IOptions<IdentityProtectionOptions>>();
         using var host = Host().WithWebHostBuilder(b => b.ConfigureServices(s => s.AddSingleton(keys)));
         using var owner = await Client(w.Owner, host);
         var main = await Read<ContractId>(await Keyed(owner, $"/api/v1/contracts/{holding}/holding-conversion",
-            new HoldingConversionInput(StartDate: BusinessDate, EndDate: BusinessDate.AddMonths(6)), Guid.NewGuid()));
+            new HoldingConversionInput(), Guid.NewGuid()));
         if (extra > 0)
             await Read<ContractId>(await Keyed(owner, $"/api/v1/contracts/{main.Id}/deposit-verifications",
                 new DepositInput("SYNTHETIC-EXPIRY-" + Guid.NewGuid(), extra, "Synthetic verified statement"), Guid.NewGuid()));
@@ -55,28 +55,24 @@ public sealed partial class Compact24OwnerSetupTests
         await Task.WhenAll(RunExpiryJob(host.Services), RunExpiryJob(host.Services));
         await RunExpiryJob(host.Services);
         var view = await Read<ContractView>(await owner.GetAsync($"/api/v1/contracts/{main.Id}"));
-        Assert.Equal("Cancelled", view.Status);
-        Assert.Equal(HoldingExpiryDisposition.Reason, view.CancellationReason);
-        Assert.Equal(600000, view.HoldingExpiry!.ForfeitedHolding);
-        Assert.Equal(extra, view.HoldingExpiry.AdditionalDeposit);
-        Assert.Equal(extra, view.HoldingExpiry.RefundOrReviewRequired);
-        Assert.True(view.HoldingExpiry.HoldingCreditEnded);
-        Assert.Equal(extra == 0 ? "Forfeited" : "PendingManualReview", view.HoldingExpiry.FinancialStatus);
+        Assert.Equal(status.ToString(), view.Status);
+        Assert.Null(view.HoldingExpiry);
         Assert.False((await owner.PostAsync($"/api/v1/contracts/{main.Id}/initial-payment/transfer-instructions", null)).IsSuccessStatusCode);
         Assert.False((await Keyed(owner, $"/api/v1/contracts/{main.Id}/activate", new { }, Guid.NewGuid())).IsSuccessStatusCode);
         await using var scope = host.Services.CreateAsyncScope();
         var repo = scope.ServiceProvider.GetRequiredService<IContractRepository>();
         var source = (await repo.FindAsync(holding, default))!;
         Assert.Equal(ContractStatus.Expired, source.Status);
-        Assert.Equal(RoomStatus.Available, source.Room.Status);
-        Assert.Single(await repo.SettlementReviewsAsync(main.Id, default), r => r.Decision == HoldingExpiryDisposition.Decision);
-        Assert.Single(await repo.SettlementReviewsAsync(holding, default), r => r.Decision == HoldingExpiryDisposition.Decision);
+        Assert.Equal(RoomStatus.OnHold, source.Room.Status);
+        Assert.DoesNotContain(await repo.SettlementReviewsAsync(main.Id, default), r => r.Decision == HoldingExpiryDisposition.Decision);
+        var review = Assert.Single(await repo.SettlementReviewsAsync(holding, default), r => r.Decision == "PendingManualReview");
+        Assert.False(review.Settled);
         Assert.Equal(600000, await repo.DepositTotalAsync(holding, default));
         Assert.Equal(extra, await repo.DepositTotalAsync(main.Id, default));
         var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
         Assert.Equal(1, await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM payment_allocations WHERE source_deposit_contract_id={holding}").SingleAsync());
         var invite = Assert.Single(await scope.ServiceProvider.GetRequiredService<IAnonymousSigningRepository>().ListAsync(main.Id, default));
-        Assert.NotNull(invite.RevokedAt); Assert.Null(invite.SessionHash); Assert.Null(invite.OtpHash);
+        Assert.Null(invite.RevokedAt); Assert.NotNull(invite.SessionHash); Assert.NotNull(invite.OtpHash);
     }
 
     [CompactPostgresFact]
@@ -87,7 +83,7 @@ public sealed partial class Compact24OwnerSetupTests
         using var host = Host().WithWebHostBuilder(b => b.ConfigureServices(s => s.AddSingleton(keys)));
         using var owner = await Client(w.Owner, host);
         var main = await Read<ContractId>(await Keyed(owner, $"/api/v1/contracts/{holding}/holding-conversion",
-            new HoldingConversionInput(StartDate: BusinessDate, EndDate: BusinessDate.AddMonths(6)), Guid.NewGuid()));
+            new HoldingConversionInput(), Guid.NewGuid()));
         await using (var s = host.Services.CreateAsyncScope())
         {
             var archive = s.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
@@ -107,7 +103,7 @@ public sealed partial class Compact24OwnerSetupTests
     }
 
     [CompactPostgresFact]
-    public async Task Phase21ExpiryWithoutMainRecordsForfeitureAndImpossibleStartIsRejected()
+    public async Task Phase21ExpiryWithoutMainRequiresReviewAndRejectsChangedTerms()
     {
         var (w, holding) = await Phase2Holding(600000, 600000);
         var keys = fixture.Factory!.Services.GetRequiredService<IOptions<IdentityProtectionOptions>>();
@@ -115,14 +111,18 @@ public sealed partial class Compact24OwnerSetupTests
         using var owner = await Client(w.Owner, host);
         var denied = await Keyed(owner, $"/api/v1/contracts/{holding}/holding-conversion",
             new HoldingConversionInput(StartDate: BusinessDate.AddDays(8), EndDate: BusinessDate.AddMonths(6)), Guid.NewGuid());
-        Assert.Equal(HttpStatusCode.BadRequest, denied.StatusCode);
-        Assert.Contains("main_start_after_holding_deadline", await denied.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);
+        Assert.Contains("holding_conversion_terms_mismatch", await denied.Content.ReadAsStringAsync());
         AdvanceTo(BusinessDate.AddDays(8));
         await RunExpiryJob(host.Services);
         var source = await Read<ContractView>(await owner.GetAsync($"/api/v1/contracts/{holding}"));
         Assert.Equal("Expired", source.Status);
-        Assert.Equal(600000, source.HoldingExpiry!.ForfeitedHolding);
-        Assert.Equal(0, source.HoldingExpiry.RefundOrReviewRequired);
+        Assert.Null(source.HoldingExpiry);
+        await using var scope = host.Services.CreateAsyncScope();
+        var repo = scope.ServiceProvider.GetRequiredService<IContractRepository>();
+        var review = Assert.Single(await repo.SettlementReviewsAsync(holding, default), r => r.Decision == "PendingManualReview");
+        Assert.False(review.Settled);
+        Assert.Equal(600000, await repo.DepositTotalAsync(holding, default));
     }
 
     [CompactPostgresFact]
@@ -133,7 +133,7 @@ public sealed partial class Compact24OwnerSetupTests
         using var host = Host().WithWebHostBuilder(b => b.ConfigureServices(s => s.AddSingleton(keys)));
         using var owner = await Client(w.Owner, host);
         var main = await Read<ContractId>(await Keyed(owner, $"/api/v1/contracts/{holding}/holding-conversion",
-            new HoldingConversionInput(StartDate: BusinessDate, EndDate: BusinessDate.AddMonths(6)), Guid.NewGuid()));
+            new HoldingConversionInput(), Guid.NewGuid()));
         await using var scope = host.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
         // Failure injection exists only in the disposable database; no production schema changes.

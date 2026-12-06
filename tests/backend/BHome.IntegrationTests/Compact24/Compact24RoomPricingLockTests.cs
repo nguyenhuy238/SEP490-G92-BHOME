@@ -67,7 +67,7 @@ public sealed partial class Compact24OwnerSetupTests
         await BHome.IntegrationTests.Fixtures.OwnerInventoryTestSetup.ConfirmAsync(owner, w.Location, w.Room);
         var quote = await ConfigureHoldingPolicyAsync(owner, w.Room, "Synthetic holding pricing lock");
         var input = new HoldingDraftInput(w.Room, w.Owner.Id, w.Tenant.Id, residentId, [residentId], quote.StartDate,
-            quote.EndDate!.Value, quote.ExpiresAt!.Value, quote.HoldingDeposit, quote.Terms, 1, quote.SettingsVersion);
+            quote.EndDate, quote.ExpiresAt, quote.HoldingDeposit, quote.Terms, 1, quote.SettingsVersion);
         var charge = new PolicyWrite(w.Location, w.Room, ChargeCategory.Water, "WATER", "Water",
             ChargingMethod.Metered, 15000, Today, null);
         var water = await Read<PolicyDto>(await owner.PostAsJsonAsync("/api/v1/billing-policies", charge));
@@ -150,7 +150,7 @@ public sealed partial class Compact24OwnerSetupTests
         await BHome.IntegrationTests.Fixtures.OwnerInventoryTestSetup.ConfirmAsync(owner, w.Location, w.Room);
         var quote = await ConfigureHoldingPolicyAsync(owner, w.Room, "Synthetic successor holding");
         var holdingInput = new HoldingDraftInput(w.Room, w.Owner.Id, w.Tenant.Id, residentId, [residentId], quote.StartDate,
-            quote.EndDate!.Value, quote.ExpiresAt!.Value, quote.HoldingDeposit, quote.Terms, 1, quote.SettingsVersion);
+            quote.EndDate, quote.ExpiresAt, quote.HoldingDeposit, quote.Terms, 1, quote.SettingsVersion);
         var holding = await Read<ContractId>(await Keyed(owner, "/api/v1/contracts/holdings", holdingInput, Guid.NewGuid()));
         await Read<ContractView>(await Keyed(owner, $"/api/v1/contracts/{holding.Id}/holding-approval", new HoldingDecisionInput("Approved"), Guid.NewGuid()));
 
@@ -218,15 +218,15 @@ public sealed partial class Compact24OwnerSetupTests
         futureOwner.DefaultRequestHeaders.Authorization = owner.DefaultRequestHeaders.Authorization;
         var nextQuote = await Read<HoldingPreparation>(await futureOwner.GetAsync($"/api/v1/contracts/holdings/preparation?roomId={w.Room}"));
         Assert.Equal(cutover, nextQuote.StartDate);
-        Assert.Equal(cutover.AddMonths(1), nextQuote.EndDate!.Value);
+        Assert.Equal(cutover.AddMonths(1), nextQuote.EndDate);
         Assert.Equal(successors[0].Rate, nextQuote.HoldingDeposit);
         var newHolding = await Read<ContractId>(await Keyed(futureOwner, "/api/v1/contracts/holdings",
-            holdingInput with { StartDate = nextQuote.StartDate, EndDate = nextQuote.EndDate!.Value, ExpiresAt = nextQuote.ExpiresAt!.Value, HoldingDeposit = nextQuote.HoldingDeposit, Terms = nextQuote.Terms, SettingsVersion = nextQuote.SettingsVersion }, Guid.NewGuid()));
+            holdingInput with { StartDate = nextQuote.StartDate, EndDate = nextQuote.EndDate, ExpiresAt = nextQuote.ExpiresAt, HoldingDeposit = nextQuote.HoldingDeposit, Terms = nextQuote.Terms, SettingsVersion = nextQuote.SettingsVersion }, Guid.NewGuid()));
         await Read<ContractView>(await Keyed(futureOwner, $"/api/v1/contracts/{newHolding.Id}/holding-approval", new HoldingDecisionInput("Approved successor"), Guid.NewGuid()));
         var nextSnapshot = ContractChargeSnapshot.Read(await LoadContract(newHolding.Id));
         Assert.All(successors, p => Assert.Equal(p.Id, nextSnapshot.Charges.Single(c => c.ChargeCode == p.ChargeCode).PolicyId));
         Assert.Equal(edited.Rate, nextSnapshot.Charges.Single(c => c.ChargeCode == edited.ChargeCode).Rate);
         Assert.Equal(0, (await LoadPolicy(originals[0].Id)).BindingContractCount);
-        Assert.Equal(nextQuote.EndDate!.Value, (await LoadPolicy(successors[0].Id)).LastContractEndDate);
+        Assert.Equal(nextQuote.EndDate, (await LoadPolicy(successors[0].Id)).LastContractEndDate);
     }
 }

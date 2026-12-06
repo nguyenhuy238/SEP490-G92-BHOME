@@ -47,12 +47,7 @@ export interface ContractSummary {
   monthlyRent: string;
   requiredDeposit?: string;
   holdingExpiresAt?: string | null;
-  policySchemaVersion?: number;
   holdingDays?: number | null;
-  paymentDeadlineHours?: number | null;
-  bothPartiesSignedAt?: string | null;
-  paymentDeadlineAt?: string | null;
-  fullPaymentConfirmedAt?: string | null;
 }
 export interface HoldingExpiryDisposition {
   forfeitedHolding: string;
@@ -133,12 +128,7 @@ export interface ContractView {
   occupants?: { id: string; label: string; representative: boolean }[] | null;
   roomOccupants?: { id: string; label: string }[] | null;
   holdingExpiresAt?: string | null;
-  policySchemaVersion?: number;
   holdingDays?: number | null;
-  paymentDeadlineHours?: number | null;
-  bothPartiesSignedAt?: string | null;
-  paymentDeadlineAt?: string | null;
-  fullPaymentConfirmedAt?: string | null;
   approvedAt?: string | null;
   priceLockedAt?: string | null;
   convertedMainContractId?: string | null;
@@ -499,6 +489,7 @@ export interface SettlementSummary {
   transferVerificationStatus: string;
 }
 export interface HoldingDepositStatus {
+  paymentDueAt?: string | null;
   contractId: string;
   status: string;
   required: string;
@@ -1119,7 +1110,7 @@ export function contractClient(request: ContractRequest) {
       request<ContractConfiguration>(root + '/configuration', { signal }),
     holdingPreparation: (roomId: string, signal?: AbortSignal, holdingDays?: number) =>
       request<HoldingPreparation>(
-        `${root}/holdings/preparation?roomId=${encodeURIComponent(roomId)}${holdingDays === undefined ? '' : `&holdingDays=${encodeURIComponent(holdingDays)}`}`,
+        `${root}/holdings/preparation?roomId=${encodeURIComponent(roomId)}${holdingDays == null ? '' : '&holdingDays=' + holdingDays}`,
         { signal },
       ),
     handover: (id: string, signal?: AbortSignal) =>
@@ -1356,20 +1347,24 @@ export function certificateStatus(certificate: Certificate, now = Date.now()) {
 export const canUseCertificate = (certificate: Certificate) =>
   certificateStatus(certificate) === 'Có thể dùng';
 export const labels: Record<string, string> = {
-  invalid_holding_days:
-    'Số ngày giữ chỗ phải là số nguyên dương và không vượt giới hạn Owner đã cấu hình.',
-  holding_days_require_dynamic_policy:
-    'Chính sách hiện tại dùng một tháng dương lịch, chưa hỗ trợ chọn số ngày.',
-  dynamic_holding_lifecycle_not_ready: 'Chính sách giữ chỗ linh hoạt chưa được mở để tạo hợp đồng.',
-  invalid_dynamic_holding_configuration:
-    'Kiểm tra số ngày tối đa (1–30), tỷ lệ tối thiểu (5–100%) và hạn thanh toán (12, 24, 48 hoặc 72 giờ).',
-  holding_policy_parameters_required: 'Cần gửi đầy đủ ba thông số khi thay đổi chính sách giữ chỗ.',
   holding_settings_required:
     'Cơ sở chưa có cấu hình giữ chỗ. Owner cần lưu cấu hình trên Owner Web.',
   holding_settings_changed_reload: 'Cấu hình giữ chỗ đã thay đổi. Hãy tải lại trước khi lưu.',
   holding_configuration_changed_reload:
     'Giá phòng hoặc cấu hình giữ chỗ đã thay đổi. Hãy tải lại trước khi tạo hợp đồng.',
-  invalid_holding_configuration: 'Kiểm tra số tháng giữ chỗ, hệ số tiền cọc và điều khoản.',
+  invalid_holding_configuration:
+    'Kiểm tra số ngày giữ chỗ, tỷ lệ cọc, hạn thanh toán và điều khoản.',
+  holding_conversion_in_progress: 'Hợp đồng giữ chỗ đã có hợp đồng thuê đang xử lý.',
+  holding_conversion_terms_mismatch:
+    'Chuyển đổi phải giữ kỳ hạn và điều khoản đã chốt của hợp đồng giữ chỗ. Hãy tải lại hồ sơ.',
+  holding_deposit_already_applied: 'Tiền giữ chỗ đã được chuyển sang hợp đồng thuê.',
+  holding_deposit_cannot_be_applied:
+    'Tiền giữ chỗ chưa đủ điều kiện chuyển đổi; Owner cần đối soát.',
+  holding_ledger_unavailable: 'Chưa thể xác minh số dư tiền giữ chỗ. Vui lòng thử lại.',
+  holding_not_convertible: 'Hợp đồng giữ chỗ không đủ điều kiện chuyển đổi.',
+  source_holding_not_convertible:
+    'Hợp đồng giữ chỗ nguồn không còn đủ điều kiện chuyển đổi. Cần Owner kiểm tra.',
+  receipt_excess_refund_pending: 'Còn tiền dư giao dịch cần đối soát hoặc hoàn lại.',
   Main: 'Hợp đồng thuê',
   Holding: 'Giữ chỗ',
   Addendum: 'Phụ lục',
@@ -1714,12 +1709,6 @@ export function contractError(error: unknown): string {
     problem?: { code?: string };
   } | null;
   const code = e?.code ?? e?.problem?.code;
-  if (code === 'main_start_after_holding_deadline')
-    return 'Ngày bắt đầu thuê không cho phép kích hoạt trước hạn giữ chỗ. Chọn ngày sớm hơn; thời hạn giữ chỗ không được gia hạn.';
-  if (code === 'holding_credit_exceeds_main_deposit')
-    return 'Tiền giữ chỗ đã thanh toán vượt quá tiền cọc chính thức. Cần xử lý khoản chênh lệch trước khi chuyển đổi hợp đồng.';
-  if (code === 'holding_conversion_dates_required')
-    return 'Nhập ngày bắt đầu và ngày kết thúc thuê chính thức trước khi chuyển đổi. Hãy cập nhật ứng dụng nếu chưa có các trường này.';
   const diagnostic = e ? requestDiagnostic(e) : '';
   const infrastructure = infrastructureError(error);
   if (infrastructure) return infrastructure + diagnostic;
@@ -1919,7 +1908,9 @@ export function contractActions(
       ),
     );
   if (c.kind === 'Holding') {
-    const expired = !!c.holdingExpiresAt && Date.parse(c.holdingExpiresAt) <= demoBusinessNow();
+    const cutoffClock =
+      c.holdingDays != null && c.status !== 'Active' ? Date.now() : demoBusinessNow();
+    const expired = !!c.holdingExpiresAt && Date.parse(c.holdingExpiresAt) <= cutoffClock;
     if (owner && c.status === 'Draft' && !c.approvedAt && !expired)
       result.push(
         action(
@@ -1943,11 +1934,8 @@ export function contractActions(
         action(
           'holding-conversion',
           'Chuyển sang hợp đồng thuê chính',
-          [
-            { name: 'startDate', label: 'Ngày bắt đầu thuê', type: 'date' },
-            { name: 'endDate', label: 'Ngày kết thúc thuê', type: 'date' },
-          ],
-          'Tiền cọc chính thức bằng một tháng tiền thuê đã chốt. Tiền giữ chỗ đã xác minh được khấu trừ vào cọc; hợp đồng chỉ được kích hoạt sau khi đủ chữ ký và thanh toán bắt buộc.',
+          [],
+          'Tạo bản nháp hợp đồng thuê chính và áp dụng tiền giữ chỗ đã xác minh, đủ điều kiện vào cọc đảm bảo; phần còn thiếu phải thanh toán theo hợp đồng thuê.',
         ),
       );
     return result;
@@ -2085,16 +2073,6 @@ export function earlyTerminationDate(
   return date;
 }
 
-export function holdingConversionDates(values: Record<string, string>) {
-  const parse = (value: string) =>
-    dateOnly(/^\d{2}-\d{2}-\d{4}$/.test(value) ? value.replaceAll('-', '/') : value);
-  const startDate = parse(values.startDate ?? '');
-  const endDate = parse(values.endDate ?? '');
-  if (endDate <= startDate)
-    throw new UserFeedbackError('Ngày kết thúc thuê phải sau ngày bắt đầu thuê.');
-  return { startDate, endDate };
-}
-
 export function actionPayload(
   a: ContractAction,
   values: Record<string, string>,
@@ -2103,11 +2081,12 @@ export function actionPayload(
   if (a.operation === 'signing' && c.isDevelopmentDemo)
     return { certificateId: '00000000-0000-0000-0000-000000000000' };
   if (a.operation === 'holding-conversion') {
-    const dates = holdingConversionDates(values);
     const rentPaymentPeriods = Number(values.rentPaymentPeriods ?? '1');
     if (!Number.isSafeInteger(rentPaymentPeriods) || rentPaymentPeriods < 1)
       throw new UserFeedbackError('Chọn số kỳ tiền thuê nguyên trong giới hạn hợp đồng.');
-    return { ...dates, rentPaymentPeriods, requireInitialPayment: true };
+    return rentPaymentPeriods === 1
+      ? undefined
+      : { rentPaymentPeriods, requireInitialPayment: true };
   }
   if (!a.fields.length) return undefined;
   const body: Record<string, unknown> = {};
@@ -2184,21 +2163,18 @@ export function draftPayload(values: Record<string, string>, residentIds: string
 }
 export function holdingDraftPayload(values: Record<string, string>, residentIds: string[]) {
   const capacity = Number(values.reservedCapacity || residentIds.length);
-  const dynamic = Number(values.policySchemaVersion) === 2;
-  const expires = dynamic ? null : new Date((values.expiresAt ?? '') + ':00+07:00');
+  const expires = new Date((values.expiresAt ?? '') + ':00+07:00');
   if (
     !Number.isInteger(capacity) ||
     capacity < residentIds.length ||
     capacity > 32767 ||
-    (!dynamic && !Number.isFinite(expires!.getTime()))
+    !Number.isFinite(expires.getTime())
   )
     throw new UserFeedbackError('Kiểm tra số người giữ chỗ và thời điểm hết hạn.');
   return {
     ...draftCore(values, residentIds, values.tenantUserId ? guid(values.tenantUserId) : null),
     holdingDeposit: vnd(values.requiredDeposit ?? ''),
-    expiresAt: dynamic ? null : expires!.toISOString(),
-    holdingDays: dynamic ? Number(values.holdingDays) : null,
-    policySchemaVersion: dynamic ? 2 : 1,
+    expiresAt: expires.toISOString(),
     reservedCapacity: capacity,
   };
 }

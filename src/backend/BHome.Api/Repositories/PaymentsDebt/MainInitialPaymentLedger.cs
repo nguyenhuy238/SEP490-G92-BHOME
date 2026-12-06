@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore;
 namespace BHome.Infrastructure.PaymentsDebt;
 
 internal sealed class MainInitialPaymentLedger(BHomePersistenceContext db, IPaymentRepository payments, IHoldingTestScope testScope,
-    IAdvanceRentPayments? advanceRent = null, TimeProvider? clock = null) : IMainInitialPaymentLedger
+    TimeProvider clock, IAdvanceRentPayments? advanceRent = null) : IMainInitialPaymentLedger
 {
     internal const string Kind = "MainInitialPaymentV1";
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -77,7 +77,6 @@ internal sealed class MainInitialPaymentLedger(BHomePersistenceContext db, IPaym
     public async Task<bool> SatisfiedAsync(Guid id, CancellationToken token)
     {
         var c = await ContractAsync(id, token);
-        if (c is { Status: ContractStatus.Cancelled or ContractStatus.Expired }) return false;
         var order = await ReadAsync(id, token);
         if (c is not null && await AdvanceRentUsage.RequiresRoomPaymentReviewAsync(db, c, order, token)) return false;
         if (order is null) return c is not null && !c.InitialPaymentRequired;
@@ -92,12 +91,12 @@ internal sealed class MainInitialPaymentLedger(BHomePersistenceContext db, IPaym
     {
         var order = await ReadAsync(id, token) ?? throw new PaymentException(409, "initial_payment_order_required");
         var c = await ContractAsync(id, token) ?? throw new PaymentException(404, "contract_not_found");
-        if (c.Status != ContractStatus.Active && c.HoldingContractId is { } holdingId)
-        {
-            var holding = await ContractAsync(holdingId, token);
-            if (holding is null || holding.Status != ContractStatus.Active || holding.HoldingExpiryAt <= (clock ?? TimeProvider.System).BusinessUtcNow())
-                throw new PaymentException(409, "source_holding_not_convertible");
-        }
+        // Converted Main terms are validated against the sealed document. The
+        // lightweight ledger projection omits resident/signature evidence and
+        // cannot reproduce that hash (notably for multi-period rent terms).
+        // Use the same aggregate as QR issuance while holding the payment lock.
+        if (c.HoldingContractId is not null && c.Status != ContractStatus.Active && db is Compact24DbContext compact)
+            c = await NativeContractSnapshot.LoadAsync(compact, id, token) ?? throw new PaymentException(404, "contract_not_found");
         if (await AdvanceRentUsage.RequiresRoomPaymentReviewAsync(db, c, order, token))
             throw new PaymentException(409, "shared_initial_payment_requires_review");
         if (MainSandboxAcceptance.Read(c) is not null && !AnonymousContractSigningService.Complete(c))
@@ -105,6 +104,14 @@ internal sealed class MainInitialPaymentLedger(BHomePersistenceContext db, IPaym
         if (c.Kind != ContractKind.Main || c.PreviousContractId is not null || c.Status is not (ContractStatus.PendingActivation or ContractStatus.Active) ||
             c.SnapshotHashOrEmpty != order.SnapshotHash || ContractPaymentModes.IsTest(c) != receipt.IsDevelopmentDemo)
             throw new PaymentException(409, "initial_contract_not_payable");
+        if (c.Status != ContractStatus.Active && c.HoldingContractId is { } sourceId)
+        {
+            var source = db is Compact24DbContext sourceDb
+                ? await NativeContractSnapshot.LoadAsync(sourceDb, sourceId, token)
+                : await ContractAsync(sourceId, token);
+            if (!HoldingConversionRules.ValidSource(c, source, clock.BusinessUtcNow()))
+                throw new PaymentException(409, "source_holding_not_convertible");
+        }
         if (!order.RoomScopeResolved && order.SharedDepositContractId is null && order.SharedRentContractId is null &&
             order.SharedInvoiceId is null)
         {
@@ -135,14 +142,31 @@ internal sealed class MainInitialPaymentLedger(BHomePersistenceContext db, IPaym
         var plan = order.RentPaymentPeriods > 1 && advanceRent is not null ? await advanceRent.ReadAsync(id, false, token) : null;
         var additional = plan is null ? 0 : AdvanceRentPlan.FundedAdditional(receipt.Amount, deposit + rent, plan.Periods);
         var totalRent = rent + (plan?.Periods.Skip(1).Take(additional).Sum(p => p.Amount) ?? 0);
-        if (deposit > 0) await payments.AddAsync(new PaymentAllocation { TransferId = receipt.Id, TargetDepositContractId = id, Amount = deposit, AllocatedAt = receipt.ReceiptVerifiedAt }, token);
-        PaymentAllocation? rental = totalRent <= 0 ? null : new PaymentAllocation { TransferId = receipt.Id, TargetInitialContractId = id, Amount = totalRent, AllocatedAt = receipt.ReceiptVerifiedAt };
-        if (rental is not null) await payments.AddAsync(rental, token);
-        if (advanceRent is not null && plan is not null)
+        // SePay retains a verified receipt on a business conflict for manual
+        // review. Roll back every allocation, reference claim and advance-rent
+        // effect from this attempt before returning that conflict to its caller.
+        var transaction = db.Database.CurrentTransaction
+            ?? throw new InvalidOperationException("Initial payment allocation requires the protected ledger transaction.");
+        const string savepoint = "main_initial_payment_allocation";
+        await transaction.CreateSavepointAsync(savepoint, token);
+        try
         {
-            await advanceRent.FundAsync(c, receipt, rental?.Id, additional, token);
-            await AdvanceRentUsage.ApplyRoomInvoicesAsync(db, c.RoomId, token);
+            if (deposit > 0) await payments.AddAsync(new PaymentAllocation { TransferId = receipt.Id, TargetDepositContractId = id, Amount = deposit, AllocatedAt = receipt.ReceiptVerifiedAt }, token);
+            PaymentAllocation? rental = totalRent <= 0 ? null : new PaymentAllocation { TransferId = receipt.Id, TargetInitialContractId = id, Amount = totalRent, AllocatedAt = receipt.ReceiptVerifiedAt };
+            if (rental is not null) await payments.AddAsync(rental, token);
+            if (advanceRent is not null && plan is not null)
+            {
+                await advanceRent.FundAsync(c, receipt, rental?.Id, additional, token);
+                await AdvanceRentUsage.ApplyRoomInvoicesAsync(db, c.RoomId, token);
+            }
         }
+        catch (PaymentException e) when (e.Status == 409)
+        {
+            await transaction.RollbackToSavepointAsync(savepoint, token);
+            await transaction.ReleaseSavepointAsync(savepoint, token);
+            throw;
+        }
+        await transaction.ReleaseSavepointAsync(savepoint, token);
         // The common scheduler enqueues only after signatures, payment and effective-date checks pass.
     }
     private async Task<Contract?> ContractAsync(Guid id, CancellationToken t)

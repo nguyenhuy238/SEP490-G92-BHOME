@@ -17,7 +17,8 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
     IHoldingTestScope? paymentScope = null, BHome.Application.PaymentsDebt.IPaymentRepository? paymentAccounts = null,
     BHome.Application.PaymentsDebt.SePay.ISePayOwnerConnections? paymentConnections = null,
     BHome.Application.PaymentsDebt.IAdvanceRentPayments? advanceRent = null,
-    IDynamicContractTemplateBinding? dynamicTemplates = null)
+    IDynamicContractTemplateBinding? dynamicTemplates = null,
+    IContractHoldingLedger? holdingLedger = null)
 {
     private Guid Actor => user.UserId is { } id && id != Guid.Empty ? id : throw new ContractException(401, "authentication_required");
     private void Role() { _ = Actor; if (!user.IsInRole(Roles.Staff) && !user.IsInRole(Roles.Owner)) throw new ContractException(403, "contract_role_forbidden"); }
@@ -80,40 +81,43 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
     public async Task<MainDraftPreparation> PrepareAsync(Guid roomId, Guid representative, Guid[] ids, DateOnly on, CancellationToken t,
         DateOnly? endDate = null, int rentPaymentPeriods = 1, Guid? contractId = null)
     {
-        if (contractId is { } sourceId)
-        {
-            await Room(roomId, t);
-            var holdingSource = await repository.FindAsync(sourceId, t) ?? throw ContractException.Missing();
-            if (holdingSource.RoomId != roomId) throw ContractException.Missing();
-            if (holdingSource.Kind == ContractKind.Holding)
-                return await repository.InTransactionAsync(roomId, async () =>
-                {
-                    holdingSource = await repository.FindAsync(sourceId, t) ?? throw ContractException.Missing();
-                    HoldingConversionRules.Source(holdingSource, clock.BusinessUtcNow());
-                    if (endDate is null) throw ContractException.Invalid("holding_conversion_dates_required");
-                    ValidatePeriod(on, endDate.Value);
-                    HoldingConversionRules.Deadline(holdingSource, on);
-                    if (holdingSource.RepresentativeResidentId != representative || ids is null ||
-                        !holdingSource.Residents.Select(r => r.ResidentId).Order().SequenceEqual(ids.Order()))
-                        throw ContractException.Conflict("holding_conversion_terms_mismatch");
-                    var credit = await repository.DepositTotalAsync(holdingSource.Id, t);
-                    var deposit = HoldingConversionRules.Deposit(holdingSource, credit);
-                    var prepared = await PrepareCoreAsync(roomId, representative, ids, on, true, t, holdingSource);
-                    if (await repository.ConflictsAsync(roomId, Guid.Empty, on, endDate.Value, ids, t))
-                        prepared = prepared with { Blockers = prepared.Blockers.Append("room_contract_conflict").Distinct().ToArray() };
-                    var quote = await (advanceRent ?? throw ContractException.Conflict("advance_rent_runtime_unavailable"))
-                        .QuoteAsync(roomId, on, endDate.Value, holdingSource.RentAmount, rentPaymentPeriods,
-                            ContractPaymentModes.Of(holdingSource), holdingSource.Id, t, deposit, credit);
-                    return prepared with { AdvanceRent = quote };
-                }, t);
-        }
         var preparation = await PrepareCoreAsync(roomId, representative, ids, on, requireInventory: true, t);
-        if (advanceRent is null || endDate is null) return preparation;
+        if (endDate is null) return preparation;
         var room = await Room(roomId, t);
         var source = contractId is { } existing ? await repository.FindAsync(existing, t) ?? throw ContractException.Missing() : null;
         if (source is not null && source.RoomId != roomId) throw ContractException.Missing();
         var owner = (await repository.ResidentsAsync(roomId, [representative], t)).Single().OwnerUserId;
         var mode = await ContractPaymentModes.ConfiguredAsync(paymentOptions, paymentAccounts, room.LocationId, owner, t, paymentConnections);
+        if (source?.Kind == ContractKind.Holding)
+        {
+            if (source.StartDate != on || source.EndDate != endDate || source.Status != ContractStatus.Active ||
+                source.HoldingExpiryAt is not { } expiry || expiry <= clock.BusinessUtcNow() || source.PriceLockedAt is null ||
+                source.RepresentativeResidentId != representative ||
+                !source.Residents.Select(r => r.ResidentId).Order().SequenceEqual(ids.Order()))
+                throw ContractException.Invalid("holding_not_convertible");
+            var holdingPrices = ContractChargeSnapshot.Read(source);
+            ContractChargeSnapshot.RequireComplete(source);
+            var required = holdingPrices.HoldingPolicy?.ExpectedSecurityDeposit ?? Math.Max(source.RentAmount, source.RequiredDeposit);
+            if (await repository.MainForHoldingAsync(source.Id, t) is not null)
+                throw ContractException.Conflict("holding_conversion_in_progress");
+            var credit = await (holdingLedger ?? throw new ContractException(503, "holding_ledger_unavailable"))
+                .EligibleCreditAsync(source.Id, roomId, source.TenantUserId, required, t);
+            return preparation with
+            {
+                SecurityDeposit = required,
+                Charges = holdingPrices.Charges.Select(p => new PolicyDto(p.PolicyId, p.PolicyLocationId ?? room.LocationId,
+                    p.PolicyRoomId, (ChargeCategory)p.Category, p.ChargeCode, p.Name ?? p.ChargeCode, (ChargingMethod)p.Method,
+                    p.Rate, p.EffectiveFrom, p.EffectiveTo, p.Version)
+                { RoomTypeId = p.PolicyRoomTypeId }).ToArray(),
+                Blockers = preparation.Blockers.Where(b => b != "room_not_available" && b != "unsupported_contract_charge_unit" &&
+                    !b.StartsWith("missing_policy_", StringComparison.Ordinal)).ToArray(),
+                HoldingConversion = new(required, credit, required - credit),
+                AdvanceRent = advanceRent is null ? null : await advanceRent.QuoteAsync(roomId, source.StartDate, source.EndDate,
+                source.RentAmount, rentPaymentPeriods, ContractPaymentModes.Of(source), source.Id, t,
+                    required, credit)
+            };
+        }
+        if (advanceRent is null) return preparation;
         if (preparation.SecurityDeposit is not > 0) return preparation;
         return preparation with
         {
@@ -122,7 +126,7 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
         };
     }
 
-    private async Task<MainDraftPreparation> PrepareCoreAsync(Guid roomId, Guid representative, Guid[] ids, DateOnly on, bool requireInventory, CancellationToken t, Contract? holding = null)
+    private async Task<MainDraftPreparation> PrepareCoreAsync(Guid roomId, Guid representative, Guid[] ids, DateOnly on, bool requireInventory, CancellationToken t)
     {
         var room = await Room(roomId, t);
         if (on == default || ids is null || ids.Length is < 1 or > 50 || ids.Distinct().Count() != ids.Length || !ids.Contains(representative)) throw ContractException.Invalid("invalid_contract_period_or_residents");
@@ -130,18 +134,15 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
         var residents = await repository.ResidentsAsync(roomId, ids, t);
         if (residents.Count != ids.Length || residents.Any(r => !BHome.Application.Ocr.ContractResidentEligibility.Ready(r, representative))) throw ContractException.Invalid("verified_residents_required");
         var settings = await data.SettingsAsync(residents.Single(r => r.Id == representative).OwnerUserId, on, t);
-        var pricing = holding is null ? await prices.ResolvePricesAsync(roomId, on, t) : null;
-        IReadOnlyList<PolicyDto> charges = holding is null ? pricing!.Charges : ContractChargeSnapshot.Read(holding).Charges.Select(p =>
-            new PolicyDto(p.PolicyId, room.LocationId, roomId, (ChargeCategory)p.Category, p.ChargeCode, p.Name ?? p.ChargeCode,
-                (ChargingMethod)p.Method, p.Rate, p.EffectiveFrom, p.EffectiveTo, p.Version)).ToArray();
+        var pricing = await prices.ResolvePricesAsync(roomId, on, t);
         var blockers = new List<string>();
         if (residents.Single(r => r.Id == representative).ResidentType != ResidentType.Representative || residents.Any(r => r.Id != representative && r.ResidentType == ResidentType.Representative)) blockers.Add("individual_representatives_require_separate_contracts");
-        if (holding is null && room.Status is not (RoomStatus.Available or RoomStatus.Occupied)) blockers.Add("room_not_available");
+        if (room.Status is not (RoomStatus.Available or RoomStatus.Occupied)) blockers.Add("room_not_available");
         if (requireInventory && !await inventoryGate.IsConfirmedAsync(roomId, t)) blockers.Add("room_inventory_confirmation_required");
         if (string.IsNullOrWhiteSpace(room.Location.Address)) blockers.Add("location_address_required");
         if (settings is null) blockers.Add("owner_contract_settings_required");
-        if (pricing is not null) blockers.AddRange(pricing.MissingRequiredCharges.Select(code => "missing_policy_" + code.ToLowerInvariant()));
-        if (charges.Any(p => !PropertyRules.ValidCharge(p.Category, p.Method, p.ChargeCode))) blockers.Add("unsupported_contract_charge_unit");
+        blockers.AddRange(pricing.MissingRequiredCharges.Select(code => "missing_policy_" + code.ToLowerInvariant()));
+        if (pricing.Charges.Any(p => !PropertyRules.ValidCharge(p.Category, p.Method, p.ChargeCode))) blockers.Add("unsupported_contract_charge_unit");
         var summaries = new List<DraftTenantSummary>();
         foreach (var r in residents)
         {
@@ -154,18 +155,13 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
             summaries.Add(new(r.Id, identity.FullName, number is { Length: >= 4 } ? "********" + number[^4..] : "Chưa cung cấp", identity.DateOfIssue, r.Id == representative,
                 member?.Phone ?? await data.PhoneAsync(roomId, r.Id, t), r.Id == representative ? await data.EmailAsync(roomId, r.Id, t) : null, identity.DateOfBirth, member?.Relationship));
         }
-        return new(roomId, room.LocationId, room.Location.Name, room.RoomNumber, room.Location.Address, on, summaries, charges,
-            holding?.RentAmount ?? charges.SingleOrDefault(p => p.ChargeCode == "RENT")?.Rate,
+        return new(roomId, room.LocationId, room.Location.Name, room.RoomNumber, room.Location.Address, on, summaries, pricing.Charges,
+            pricing.Charges.SingleOrDefault(p => p.ChargeCode == "RENT")?.Rate,
             settings?.PaymentTerms, settings?.Owner.FullName, blockers.Distinct().ToArray());
-    }
-    internal static void ValidatePeriod(DateOnly start, DateOnly end)
-    {
-        if (start == default || end <= start) throw ContractException.Invalid("invalid_main_draft_input");
     }
     private static void Validate(MainDraftInput x)
     {
-        ValidatePeriod(x.StartDate, x.EndDate);
-        if (x.Notes is null || x.Notes.Length > 4000 ||
+        if (x.StartDate == default || x.EndDate <= x.StartDate || x.Notes is null || x.Notes.Length > 4000 ||
            x.TenantPhone?.Length > 30 || x.TenantPlaceOfIssue is null || x.TenantPlaceOfIssue.Length > 200 ||
            x.TenantEmail is { } email && (string.IsNullOrWhiteSpace(email) || email.Length > 256 || !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(email)))
             throw ContractException.Invalid("invalid_main_draft_input");

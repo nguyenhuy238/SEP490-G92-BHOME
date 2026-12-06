@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { Button, Dialog, Portal, Text } from 'react-native-paper';
 import { formatContractMoney } from '../../../../../../packages/client-core/src/contracts';
+import type { HoldingPreparation } from '../../../../../../packages/client-core/src/holdingSettings';
 import { displayDate, inputDate } from '../../../lib/identity';
 import { HoldingInfoRow, HoldingSectionCard, HoldingStatusBadge } from './HoldingUi';
 
@@ -27,6 +28,7 @@ export function HoldingConfirmationSummary({
   startDate,
   endDate,
   terms,
+  preparation,
 }: {
   location?: string;
   room?: string;
@@ -38,6 +40,7 @@ export function HoldingConfirmationSummary({
   startDate?: string;
   endDate?: string;
   terms?: string | null;
+  preparation?: HoldingPreparation;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -69,8 +72,54 @@ export function HoldingConfirmationSummary({
             </Text>
           }
         />
-        <HoldingInfoRow label="Bắt đầu" value={dateText(startDate)} />
-        <HoldingInfoRow label="Hết hạn" value={dateText(endDate)} />
+        {preparation?.holdingDays != null && !preparation.isLegacyPolicy ? (
+          <>
+            <HoldingInfoRow
+              label="Giá thuê tháng"
+              value={formatContractMoney(preparation.monthlyRent)}
+            />
+            <HoldingInfoRow label="Số ngày giữ chỗ" value={`${preparation.holdingDays} ngày`} />
+            <HoldingInfoRow
+              label="Cọc tối thiểu"
+              value={`${formatContractMoney(preparation.minDepositAmount ?? '')} (${preparation.minDepositPercent}%)`}
+            />
+            <HoldingInfoRow
+              label="Cọc theo số ngày"
+              value={`${formatContractMoney(preparation.dailyDepositAmount ?? '')} (${preparation.dailyDepositPercent}% giá thuê ngày)`}
+            />
+            <HoldingInfoRow
+              label="Hạn thanh toán"
+              value={`${preparation.paymentDeadlineHours} giờ sau khi hai bên hoàn tất ký`}
+            />
+            <HoldingInfoRow
+              label="Hạn hoàn tất ký"
+              value={new Date(preparation.expiresAt).toLocaleString('vi-VN', {
+                timeZone: 'Asia/Ho_Chi_Minh',
+              })}
+            />
+            <HoldingInfoRow
+              label="Cọc đảm bảo dự kiến"
+              value={formatContractMoney(preparation.expectedSecurityDeposit ?? '')}
+            />
+            <HoldingInfoRow
+              label="Cọc đảm bảo còn thiếu dự kiến"
+              value={
+                preparation.remainingSecurityDeposit != null
+                  ? formatContractMoney(preparation.remainingSecurityDeposit)
+                  : missing
+              }
+            />
+            <Text>
+              Thời gian giữ phòng bắt đầu khi hợp đồng được kích hoạt sau khi xác minh đủ tiền giữ
+              chỗ. Tiền giữ chỗ đủ điều kiện sẽ được chuyển sang cọc đảm bảo khi thuê chính thức.
+            </Text>
+          </>
+        ) : (
+          <>
+            <HoldingInfoRow label="Bắt đầu" value={dateText(startDate)} />
+            <HoldingInfoRow label="Hết hạn" value={dateText(endDate)} />
+          </>
+        )}
         {!!terms?.trim() && (
           <HoldingInfoRow
             label="Điều khoản hợp đồng"
