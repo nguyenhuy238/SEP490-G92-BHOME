@@ -86,7 +86,9 @@ internal sealed class HoldingDepositRenderer(IConfiguration configuration, Dynam
                     "Khoản tiền giữ chỗ chỉ được ghi nhận đã thanh toán sau khi giao dịch được xác minh. " +
                     "Khi hai bên giao kết hợp đồng thuê chính thức, khoản tiền giữ chỗ đã được xác minh được cấn trừ vào tiền đặt cọc của hợp đồng thuê chính thức.",
                 [39] = "2.2 Hai bên thực hiện việc giao kết hợp đồng thuê phòng trọ/nhà trọ trong thời hạn giữ chỗ.",
-                [40] = $"Hạn giữ chỗ: {deadline} (giờ Việt Nam).",
+                [40] = HoldingPaymentDeadline.SignedTimingTerms(contract) is { } timing
+                    ? $"Thời hạn giữ chỗ: {timing}."
+                    : $"Hạn giữ chỗ: {deadline} (giờ Việt Nam).",
                 [55] = $"Ngày lập hợp đồng: {Date(created)}."
             };
             foreach (var (position, value) in fields)

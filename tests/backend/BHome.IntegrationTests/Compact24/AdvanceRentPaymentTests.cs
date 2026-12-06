@@ -158,6 +158,98 @@ public sealed partial class SePayIntegrationTests
     }
 
     [CompactPostgresFact]
+    public async Task InitialPaymentReviewRollsBackAllocationsAndAdvanceRentEffectsAfterInvoiceConflict()
+    {
+        await using var scenario = await Create(isolatedDatabase: true);
+        var contract = await AdvanceContract(scenario, periods: 3);
+        using var owner = await scenario.Client(scenario.Owner);
+        var route = $"/api/v1/contracts/{contract.Id}/initial-payment";
+        var instructions = await owner.PostAsync(route + "/transfer-instructions", null);
+        instructions.EnsureSuccessStatusCode();
+        var quote = (await instructions.Content.ReadFromJsonAsync<MainInitialPaymentView>())!;
+        Assert.Equal(9100000m, quote.OutstandingAmount);
+        Assert.NotNull(quote.TransferReference);
+
+        await using var scope = scenario.Host.Services.CreateAsyncScope();
+        var archive = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
+        var runtime = scope.ServiceProvider.GetRequiredService<BHomePersistenceContext>();
+        var month = new DateOnly(contract.StartDate.Year, contract.StartDate.Month, 1);
+        Invoice HistoricalInvoice(DateOnly period, string calculationSnapshot) => new()
+        {
+            LocationId = scenario.Location,
+            RoomId = contract.RoomId,
+            RoomNumber = "SYNTHETIC PA1",
+            LocationName = "SYNTHETIC",
+            RepresentativeContractId = contract.Id,
+            RepresentativeTenantUserId = scenario.Tenants[0],
+            BillingPeriod = period,
+            Total = 3000000,
+            CreatedByUserId = scenario.Owner,
+            ScheduledFinalDate = period,
+            DueDate = period.AddMonths(1),
+            ScheduleSnapshot = "{}",
+            Recipients = [new InvoiceRecipient { TenantUserId = scenario.Tenants[0] }],
+            Lines = [new InvoiceItem
+            {
+                ChargeCode = "RENT", Category = ChargeCategory.Rent, Name = "SYNTHETIC RENT",
+                Rate = 3000000, Quantity = 1, Amount = 3000000, RateDate = period,
+                OccupiedDays = 30, PeriodDays = 30, UtilityCalculationSnapshot = calculationSnapshot
+            }]
+        };
+        // Simulate imported final invoices arriving after the checkout was issued.
+        // The first consumes one funded optional period; the next is invalid and
+        // raises a PaymentException 409 after allocation and funding have written.
+        var valid = HistoricalInvoice(month.AddMonths(1), "{}");
+        var invalid = HistoricalInvoice(month.AddMonths(2), """{"kind":"FixedChargeCoverage/v1","source":null}""");
+        archive.AddRange(valid, invalid);
+        await archive.SaveChangesAsync();
+        foreach (var invoice in new[] { valid, invalid })
+        {
+            invoice.Status = InvoiceStatus.Final;
+            invoice.FinalizedAt = DateTimeOffset.UtcNow;
+            invoice.FinalizedByUserId = scenario.Owner;
+        }
+        await archive.SaveChangesAsync();
+        var eventId = Guid.NewGuid().ToString();
+        var reference = "SYN-PA1-REVIEW-" + Guid.NewGuid().ToString("N");
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var callback = await scenario.Send(quote.OutstandingAmount, reference, quote.TransferReference, eventId: eventId);
+            Assert.True(callback.IsSuccessStatusCode, await callback.Content.ReadAsStringAsync());
+        }
+
+        var eventJson = await runtime.Database.SqlQuery<string>($"""
+            SELECT task_data::text AS "Value" FROM operational_tasks
+            WHERE task_data->>'recordType'='SePayEventV1' AND task_data->'transaction'->>'id'={eventId}
+            """).SingleAsync();
+        using var evidence = JsonDocument.Parse(eventJson);
+        Assert.Equal("ManualReview", evidence.RootElement.GetProperty("status").GetString());
+        Assert.Equal("advance_rent_charge_period_invalid", evidence.RootElement.GetProperty("reason").GetString());
+        archive.ChangeTracker.Clear();
+        var receipt = Assert.Single(await archive.Set<Payment>().Where(p => p.TransferDescription.Contains(quote.TransferReference!)).ToArrayAsync());
+        Assert.Equal(quote.OutstandingAmount, receipt.Amount);
+        Assert.Empty(await archive.Set<PaymentAllocation>().Where(a => a.TransferId == receipt.Id ||
+            a.TargetInitialContractId == contract.Id || a.TargetDepositContractId == contract.Id).ToArrayAsync());
+        Assert.False(await runtime.Database.SqlQuery<bool>($"""
+            SELECT EXISTS(SELECT 1 FROM payments p CROSS JOIN LATERAL jsonb_array_elements(p.history) h
+                WHERE p.id={receipt.Id} AND h->>'recordType' IN ('BankReferenceClaim','PaymentAllocation')) AS "Value"
+            """).SingleAsync());
+        var advance = scope.ServiceProvider.GetRequiredService<IAdvanceRentPayments>();
+        var summary = (await advance.ReadAsync(contract.Id, true, default))!;
+        Assert.Equal("REGISTERED", summary.Status);
+        Assert.Equal(0, summary.PaidPeriods);
+        Assert.Null(summary.SourcePaymentId);
+        Assert.All(summary.Periods, period => Assert.Equal("REGISTERED", period.Status));
+        Assert.Empty(summary.Allocations!);
+        Assert.Equal(0, await runtime.Database.SqlQuery<int>($"""
+            SELECT count(*)::integer AS "Value" FROM advance_rent_usages WHERE invoice_id IN ({valid.Id},{invalid.Id})
+            """).SingleAsync());
+        Assert.Equal(0, (await scope.ServiceProvider.GetRequiredService<IPaymentRepository>().FinancialsAsync(valid.Id, default)).PrepaidRentApplied);
+        Assert.False(await scope.ServiceProvider.GetRequiredService<IMainInitialPaymentLedger>().SatisfiedAsync(contract.Id, default));
+        Assert.Equal(ContractStatus.PendingActivation, (await archive.Set<Contract>().SingleAsync(c => c.Id == contract.Id)).Status);
+    }
+
+    [CompactPostgresFact]
     public async Task TwoDistinctBankTransfersForTheSameAdvanceQrCannotFundTheRoomTwice()
     {
         await using var scenario = await Create();

@@ -536,7 +536,40 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
         await new AnonymousSigningTests(isolated).AnonymousHoldingWorkflow(ownerSession: true, qrPreview: true, dynamicHolding: true, finalChecks: true);
     }
 
-    internal async Task AnonymousHoldingWorkflow(HoldingCancellationCause? cancellationCause = null, bool externalOwner = false, bool ownerSession = false, bool deferredContacts = false, bool qrPreview = false, bool ownerFirst = false, bool dynamicMain = false, bool dynamicHolding = false, bool finalChecks = false)
+    [CompactPostgresTheory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task ConfiguredHoldingPartialCreditFlowsThroughSigningQrAllocationAndActivation(int rentPaymentPeriods)
+    {
+        await using var isolated = new Compact24Fixture();
+        await isolated.InitializeAsync();
+        await new AnonymousSigningTests(isolated).AnonymousHoldingWorkflow(ownerSession: true, deferredContacts: true, qrPreview: true, configuredPolicy: true, rentPaymentPeriods: rentPaymentPeriods);
+    }
+
+    [CompactPostgresTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConfiguredHoldingExpiryCancelsOnlyUnsignedUnfundedMainDraft(bool signedMain)
+    {
+        await using var isolated = new Compact24Fixture();
+        await isolated.InitializeAsync();
+        await new AnonymousSigningTests(isolated).AnonymousHoldingWorkflow(ownerSession: true, qrPreview: true,
+            configuredPolicy: true, rentPaymentPeriods: 2, expireLinkedMainSigned: signedMain);
+    }
+
+    [CompactPostgresTheory]
+    [InlineData("in-progress")]
+    [InlineData("funded")]
+    [InlineData("late-receipt")]
+    public async Task ConfiguredHoldingExpiryPreservesSigningAndBankEvidence(string scenario)
+    {
+        await using var isolated = new Compact24Fixture();
+        await isolated.InitializeAsync();
+        await new AnonymousSigningTests(isolated).AnonymousHoldingWorkflow(ownerSession: true, qrPreview: true,
+            configuredPolicy: true, rentPaymentPeriods: 2, expireLinkedMainSigned: scenario != "in-progress", expiryScenario: scenario);
+    }
+
+    internal async Task AnonymousHoldingWorkflow(HoldingCancellationCause? cancellationCause = null, bool externalOwner = false, bool ownerSession = false, bool deferredContacts = false, bool qrPreview = false, bool ownerFirst = false, bool dynamicMain = false, bool dynamicHolding = false, bool finalChecks = false, bool configuredPolicy = false, int rentPaymentPeriods = 1, bool? expireLinkedMainSigned = null, string? expiryScenario = null)
     {
         if (dynamicMain || dynamicHolding)
         {
@@ -546,7 +579,7 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
         }
         var delivery = new Delivery();
         const string sandboxSecret = "SYNTHETIC-SANDBOX-WEBHOOK-SECRET-ONLY-123456";
-        var sandboxDate = DateTimeOffset.UtcNow.AddSeconds(-5).ToOffset(TimeSpan.FromHours(7)).ToString("yyyy-MM-dd HH:mm:ss");
+        var sandboxDates = new Dictionary<string, string>();
         using var host = fixture.Factory!.WithWebHostBuilder(b =>
         {
             if (dynamicHolding) b.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?> { ["HoldingDraft:DynamicTemplates:Enabled"] = "true", ["HoldingDraft:DynamicTemplates:OwnerLegalContentApproved"] = "true" }));
@@ -573,7 +606,7 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
             }));
             b.ConfigureTestServices(s =>
             {
-                if (finalChecks) s.AddSingleton<TimeProvider>(fixture.Clock);
+                if (finalChecks || expireLinkedMainSigned.HasValue) s.AddSingleton<TimeProvider>(fixture.Clock);
                 s.Insert(0, ServiceDescriptor.Singleton<Microsoft.AspNetCore.Diagnostics.IExceptionHandler, Diagnostic>());
                 s.AddSingleton<IObjectStorage>(new Compact24WorkflowFixture.TestObjectStorage());
                 s.RemoveAll<INotificationChannelProvider>(); s.AddSingleton<INotificationChannelProvider>(delivery);
@@ -605,6 +638,10 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
         }
         async Task<HttpResponseMessage> SendSandbox(string code, decimal amount)
         {
+            // A real transfer occurs after signing and QR issuance. Replayed
+            // provider events must retain the original transaction timestamp.
+            if (!sandboxDates.TryGetValue(code, out var sandboxDate))
+                sandboxDates[code] = sandboxDate = DateTimeOffset.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
             var eventId = new Guid(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(code))[..16]).ToString();
             var body = JsonSerializer.Serialize(new
             {
@@ -677,7 +714,11 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
                 await db.SaveChangesAsync();
             }
         }
-        Assert.Equal(HttpStatusCode.NoContent, (await owner.PutAsJsonAsync("/api/v1/contracts/holding-settings", new HoldingSettingsInput("Synthetic holding terms", 0))).StatusCode);
+        var policy = configuredPolicy
+            ? new HoldingSettingsInput("Synthetic holding terms", 0, 15, 20, 50, 24)
+            : new HoldingSettingsInput("Synthetic holding terms", 0);
+        Assert.Equal(HttpStatusCode.Forbidden, (await assignedStaff.PutAsJsonAsync("/api/v1/contracts/holding-settings", policy)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.PutAsJsonAsync("/api/v1/contracts/holding-settings", policy)).StatusCode);
         await BHome.IntegrationTests.Fixtures.OwnerInventoryTestSetup.ConfirmSampleEmptyRoomAsync(owner, 40);
         ManagedContractTemplateView? holdingLibrary = null;
         ContractTemplateVersionView? holdingVersion = null;
@@ -702,7 +743,17 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
         ContractId? finalRecovered = null;
         var draftInput = new HoldingDraftInput(
             Compact24SampleSeed.Id(40), Compact24SampleSeed.Id(1), null, residentId, [residentId], holdingQuote.StartDate, holdingQuote.EndDate,
-            holdingQuote.ExpiresAt, holdingQuote.HoldingDeposit, holdingQuote.Terms, 1, holdingQuote.SettingsVersion);
+            holdingQuote.ExpiresAt, holdingQuote.HoldingDeposit, holdingQuote.Terms, 1, holdingQuote.SettingsVersion,
+            holdingQuote.HoldingDays, configuredPolicy ? holdingQuote.MonthlyRent : null);
+        if (configuredPolicy)
+        {
+            Assert.Equal(750000, holdingQuote.HoldingDeposit);
+            Assert.Equal(600000, holdingQuote.MinDepositAmount);
+            Assert.Equal(750000, holdingQuote.DailyDepositAmount);
+            Assert.Equal(2250000m, holdingQuote.RemainingSecurityDeposit);
+            Assert.Equal(15, holdingQuote.HoldingDays);
+            Assert.Equal(HttpStatusCode.Conflict, (await Post(assignedStaff, "/api/v1/contracts/holdings", draftInput with { HoldingDeposit = 1 })).StatusCode);
+        }
 
         if (finalChecks)
         {
@@ -860,7 +911,7 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
             AssertBothSignatures(finalPdf, path == root ? HoldingDepositRenderer.TemplateId : MainTemplateSignatureSlots.TemplateId, ownerFirst);
         }
         // Payment before signing must not mark the room held or create a login.
-        const decimal holdingDeposit = 3000000;
+        var holdingDeposit = configuredPolicy ? 750000m : 3000000m;
         if (!qrPreview) (await Post(owner, root + "/deposit-verifications", new DepositInput("HOLD-SYNTHETIC-" + Guid.NewGuid(), holdingDeposit, "Synthetic statement verified"))).EnsureSuccessStatusCode();
         await using (var scope = host.Services.CreateAsyncScope())
         {
@@ -874,7 +925,7 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
         {
             var qr = (await assignedStaff.GetFromJsonAsync<BHome.Application.PaymentsDebt.ContractDepositInstructions>(qrPath))!;
             Assert.False(qr.PreviewOnly); Assert.Equal("Test", qr.Mode);
-            Assert.Equal("3000000", qr.OutstandingAmount);
+            Assert.Equal(configuredPolicy ? "750000" : "3000000", qr.OutstandingAmount);
             Assert.StartsWith("data:image/png;base64,", qr.QrImageDataUri);
             Assert.Matches("^BH[0-9]{8}$", qr.TransferReference);
             var repeat = (await assignedStaff.GetFromJsonAsync<BHome.Application.PaymentsDebt.ContractDepositInstructions>(qrPath))!;
@@ -883,6 +934,7 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
             Assert.Equal("PendingActivation", (await owner.GetFromJsonAsync<ContractView>(root))!.Status);
             var unpaid = (await owner.GetFromJsonAsync<HoldingDepositStatus>(root + "/holding-deposit"))!;
             Assert.Equal(0m, unpaid.Verified);
+            if (configuredPolicy) Assert.NotNull(unpaid.PaymentDueAt);
             await using (var scope = host.Services.CreateAsyncScope())
                 Assert.False(await scope.ServiceProvider.GetRequiredService<ContractService>().AutomaticActivationReadyAsync(holding.Id, default));
             (await SendSandbox(qr.TransferReference, holdingDeposit)).EnsureSuccessStatusCode();
@@ -1000,15 +1052,161 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
             Assert.NotNull(holdingBinding); Assert.Equal("Holding", holdingBinding.ContractType);
             var path = Path.Combine(Environment.GetEnvironmentVariable("BHOME_CONTRACT_QA_DIR") ?? Path.GetTempPath(), $"dynamic-holding-main-{dynamicMain}.pdf"); Directory.CreateDirectory(Path.GetDirectoryName(path)!); await File.WriteAllBytesAsync(path, originalHolding);
         }
-        var main = await Result<ContractId>(await Post(owner, root + "/holding-conversion", new HoldingConversionInput(RequireInitialPayment: qrPreview)));
-        var convertedAgain = await Result<ContractId>(await Post(owner, root + "/holding-conversion", new HoldingConversionInput(RequireInitialPayment: qrPreview)));
+        var conversionPreparationPath = $"/api/v1/contracts/main-drafts/preparation?roomId={Compact24SampleSeed.Id(40)}&representativeResidentId={residentId}&residentIds={residentId}&effectiveOn={holdingQuote.StartDate:yyyy-MM-dd}&endDate={holdingQuote.EndDate:yyyy-MM-dd}&contractId={holding.Id}";
+        BHome.Application.Finance.FinanceManagementBasis? financeBeforeConversion = null;
+        var conversionReportFilter = new BHome.Application.Finance.ReportFilter(new(2000, 1, 1), new(2100, 12, 31), RoomId: Compact24SampleSeed.Id(40));
+        if (configuredPolicy)
+        {
+            await using var financeScope = host.Services.CreateAsyncScope();
+            var beforeReport = await financeScope.ServiceProvider.GetRequiredService<BHome.Application.Finance.IFinancialReportRepository>()
+                .ReadAsync(conversionReportFilter, default);
+            financeBeforeConversion = Assert.Single(beforeReport.Locations).Management!;
+            Assert.NotNull(financeBeforeConversion);
+            var preparation = await Result<MainDraftPreparation>(await owner.GetAsync(conversionPreparationPath));
+            Assert.Equal(3000000m, preparation.HoldingConversion!.RequiredDeposit);
+            Assert.Equal(750000m, preparation.HoldingConversion.EligibleCredit);
+            Assert.Equal(2250000m, preparation.HoldingConversion.RemainingDeposit);
+            Assert.Equal(5250000m, preparation.AdvanceRent!.MandatoryAmount);
+            Assert.DoesNotContain("room_not_available", preparation.Blockers);
+            Assert.Equal(HttpStatusCode.BadRequest, (await Post(owner, root + "/holding-conversion", new HoldingConversionInput(RequireInitialPayment: true, RentPaymentPeriods: 0))).StatusCode);
+            Assert.Equal(preparation.HoldingConversion, (await Result<MainDraftPreparation>(await owner.GetAsync(conversionPreparationPath))).HoldingConversion);
+        }
+        var conversionInput = new HoldingConversionInput(RequireInitialPayment: qrPreview, RentPaymentPeriods: rentPaymentPeriods);
+        var conversions = await Task.WhenAll(Post(owner, root + "/holding-conversion", conversionInput),
+            Post(owner, root + "/holding-conversion", conversionInput));
+        var main = await Result<ContractId>(conversions[0]);
+        var convertedAgain = await Result<ContractId>(conversions[1]);
         Assert.Equal(main.Id, convertedAgain.Id);
+        if (configuredPolicy)
+        {
+            await using var integrityScope = host.Services.CreateAsyncScope();
+            var contracts = integrityScope.ServiceProvider.GetRequiredService<IContractRepository>();
+            var source = (await contracts.FindAsync(holding.Id, default))!;
+            var target = (await contracts.FindAsync(main.Id, default))!;
+            Assert.True(HoldingConversionRules.ValidSource(target, source, fixture.Clock.BusinessUtcNow()));
+            var hash = source.SnapshotHashOrEmpty;
+            source.SnapshotHashOrEmpty = new string('0', 64);
+            Assert.False(HoldingConversionRules.ValidSource(target, source, fixture.Clock.BusinessUtcNow()));
+            source.SnapshotHashOrEmpty = hash;
+            target.SnapshotHashOrEmpty = new string('0', 64);
+            Assert.False(HoldingConversionRules.ValidSource(target, source, fixture.Clock.BusinessUtcNow()));
+            // These are detached review mutations; do not persist the synthetic corruption.
+        }
+        if (configuredPolicy) Assert.Equal(HttpStatusCode.Conflict, (await owner.GetAsync(conversionPreparationPath)).StatusCode);
         if (originalHolding is not null)
         {
             var records = (await owner.GetFromJsonAsync<ContractDocumentView[]>(root + "/previews"))!;
             Assert.Equal(originalHolding, await owner.GetByteArrayAsync(root + $"/previews/{records[0].Id}"));
         }
         var mainRoot = $"/api/v1/contracts/{main.Id}";
+        if (rentPaymentPeriods > 1)
+        {
+            // A registered advance plan on an unsigned Main is not a receipt.
+            Assert.Equal(HttpStatusCode.Conflict, (await owner.GetAsync(mainRoot + "/initial-payment")).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsync(mainRoot + "/initial-payment/transfer-instructions", null)).StatusCode);
+        }
+        if (expireLinkedMainSigned is { } signedMain)
+        {
+            var invitationOnly = expiryScenario == "in-progress";
+            var funded = expiryScenario == "funded";
+            var retained = signedMain || invitationOnly;
+            SigningInvitationResult? pendingInvitation = null;
+            if (invitationOnly)
+            {
+                var draft = (await owner.GetFromJsonAsync<ContractView>(mainRoot))!;
+                pendingInvitation = await Result<SigningInvitationResult>(await Post(owner, mainRoot + "/signing-invitations",
+                    new SigningInvitationInput(DateTimeOffset.UtcNow.AddHours(1), draft.SnapshotHash)));
+            }
+            if (signedMain) await Sign(mainRoot);
+            var signedDocument = signedMain ? await owner.GetByteArrayAsync(mainRoot + "/document") : null;
+            BHome.Application.PaymentsDebt.MainInitialPaymentView? expiryQuote = null;
+            if (funded || expiryScenario == "late-receipt")
+            {
+                expiryQuote = await Result<BHome.Application.PaymentsDebt.MainInitialPaymentView>(await owner.PostAsync(mainRoot + "/initial-payment/transfer-instructions", null));
+                Assert.Equal(8250000m, expiryQuote.OutstandingAmount);
+                if (funded)
+                {
+                    (await SendSandbox(expiryQuote.TransferReference!, expiryQuote.OutstandingAmount)).EnsureSuccessStatusCode();
+                    Assert.True((await owner.GetFromJsonAsync<BHome.Application.PaymentsDebt.MainInitialPaymentView>(mainRoot + "/initial-payment"))!.Paid);
+                }
+            }
+            var expectedStatus = signedMain ? "PendingActivation" : invitationOnly ? "PendingSigning" : "Draft";
+            var mainBeforeExpiry = (await owner.GetFromJsonAsync<ContractView>(mainRoot))!;
+            Assert.Equal(expectedStatus, mainBeforeExpiry.Status);
+            var activeHolding = (await owner.GetFromJsonAsync<ContractView>(root))!;
+            Assert.NotNull(activeHolding.HoldingExpiresAt);
+            Assert.NotNull(fixture.Clock.ChangeTime(activeHolding.HoldingExpiresAt, fixture.Clock.Read().Version));
+            for (var pass = 0; pass < 2; pass++)
+            {
+                await using var jobScope = host.Services.CreateAsyncScope();
+                await jobScope.ServiceProvider.GetServices<BHome.Application.Jobs.IBackgroundJobHandler>()
+                    .Single(j => j.Name == "contract-expiry").ExecuteAsync(new(Guid.NewGuid(), "synthetic-linked-expiry", "{}"), default);
+            }
+            Assert.Equal("Expired", (await owner.GetFromJsonAsync<ContractView>(root))!.Status);
+            var mainAfterExpiry = (await owner.GetFromJsonAsync<ContractView>(mainRoot))!;
+            Assert.Equal(retained ? expectedStatus : "Cancelled", mainAfterExpiry.Status);
+            Assert.Equal(mainBeforeExpiry.SnapshotHash, mainAfterExpiry.SnapshotHash);
+            Assert.Equal(HttpStatusCode.Conflict, (await Post(owner, root + "/holding-conversion", conversionInput)).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsync(mainRoot + "/initial-payment/transfer-instructions", null)).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await Post(owner, mainRoot + "/activate", new { })).StatusCode);
+            if (signedDocument is not null)
+                Assert.Equal(signedDocument, await owner.GetByteArrayAsync(mainRoot + "/document"));
+            if (pendingInvitation is not null)
+                Assert.Equal(HttpStatusCode.Conflict, (await Post(owner, mainRoot + "/signing-invitations",
+                    new SigningInvitationInput(DateTimeOffset.UtcNow.AddHours(1), mainAfterExpiry.SnapshotHash))).StatusCode);
+            if (expiryScenario == "late-receipt")
+            {
+                (await SendSandbox(expiryQuote!.TransferReference!, expiryQuote.OutstandingAmount)).EnsureSuccessStatusCode();
+                (await SendSandbox(expiryQuote.TransferReference!, expiryQuote.OutstandingAmount)).EnsureSuccessStatusCode();
+            }
+            await using var expiryScope = host.Services.CreateAsyncScope();
+            var db = expiryScope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
+            Assert.Equal(retained ? BHome.Domain.PropertyManagement.RoomStatus.OnHold : BHome.Domain.PropertyManagement.RoomStatus.Available,
+                (await db.Set<BHome.Domain.PropertyManagement.Room>().AsNoTracking().SingleAsync(r => r.Id == Compact24SampleSeed.Id(40))).Status);
+            var repository = expiryScope.ServiceProvider.GetRequiredService<IContractRepository>();
+            var review = Assert.Single(await repository.SettlementReviewsAsync(holding.Id, default));
+            Assert.Equal("PendingManualReview", review.Decision);
+            using var evidence = JsonDocument.Parse(review.FinancialSnapshot);
+            Assert.Equal(main.Id, evidence.RootElement.GetProperty("linkedMainId").GetGuid());
+            Assert.Equal(retained ? "RetainedForOwnerReview" : "UnsignedDraftCancelled",
+                evidence.RootElement.GetProperty("linkedMainDisposition").GetString());
+            Assert.Equal(holdingDeposit, await db.Database.SqlQuery<decimal>($"""
+                SELECT COALESCE(sum(amount),0) AS "Value" FROM payment_allocations
+                WHERE source_deposit_contract_id={holding.Id} AND target_deposit_contract_id={main.Id}
+                """).SingleAsync());
+            Assert.Equal(funded ? "FUNDED" : retained ? "REGISTERED" : "CANCELLED", await db.Database.SqlQuery<string>($"""
+                SELECT status AS "Value" FROM advance_rent_batches WHERE source_contract_id={main.Id}
+                """).SingleAsync());
+            Assert.Equal(funded ? 8250000m : 0m, await db.Database.SqlQuery<decimal>($"""
+                SELECT COALESCE(sum(amount),0) AS "Value" FROM payment_allocations
+                WHERE source_payment_id IS NOT NULL AND (target_deposit_contract_id={main.Id} OR target_initial_contract_id={main.Id})
+                """).SingleAsync());
+            Assert.Equal(0L, await db.Database.SqlQuery<long>($"""
+                SELECT count(*) AS "Value" FROM refund_requests WHERE source_deposit_contract_id IN ({holding.Id},{main.Id})
+                """).SingleAsync());
+            if (pendingInvitation is not null)
+            {
+                var invitations = expiryScope.ServiceProvider.GetRequiredService<IAnonymousSigningRepository>();
+                var invitation = await invitations.FindAsync(pendingInvitation.Id, default);
+                Assert.NotNull(invitation);
+                Assert.Equal(mainAfterExpiry.SnapshotHash, invitation.SnapshotHash);
+                Assert.Null(invitation.RevokedAt);
+                Assert.Null(invitation.AcceptedAt);
+            }
+            if (expiryScenario == "late-receipt")
+            {
+                var eventId = new Guid(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(expiryQuote!.TransferReference!))[..16]).ToString();
+                var decision = await db.Database.SqlQuery<string>($"""
+                    SELECT task_data::text AS "Value" FROM operational_tasks
+                    WHERE task_data->>'recordType'='SePayEventV1' AND task_data->'transaction'->>'id'={eventId}
+                    """).SingleAsync();
+                using var payload = JsonDocument.Parse(decision);
+                Assert.Equal("ManualReview", payload.RootElement.GetProperty("status").GetString());
+                Assert.Equal("source_holding_not_convertible", payload.RootElement.GetProperty("reason").GetString());
+                Assert.False(await expiryScope.ServiceProvider.GetRequiredService<ContractService>().AutomaticActivationReadyAsync(main.Id, default));
+            }
+            return;
+        }
         var preview = await Result<ContractDocumentView>(await Post(assignedStaff, mainRoot + "/previews", new { }));
         var previews = await assignedStaff.GetFromJsonAsync<ContractDocumentView[]>(mainRoot + "/previews");
         Assert.Contains(previews!, p => p.Id == preview.Id);
@@ -1044,16 +1242,35 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
             var quote = await Result<BHome.Application.PaymentsDebt.MainInitialPaymentView>(await owner.PostAsync(mainRoot + "/initial-payment/transfer-instructions", null));
             Assert.True(quote.IsDevelopmentDemo);
             Assert.Equal(holdingDeposit, quote.HoldingCredit); Assert.Equal(holdingDeposit, quote.VerifiedDeposit);
-            Assert.Equal(0m, quote.OutstandingDeposit);
+            Assert.Equal(configuredPolicy ? 2250000m : 0m, quote.OutstandingDeposit);
             Assert.DoesNotContain(quote.Charges, p => p.Code is "SYN_INTERNET" or "SYN_PERSON" or "ELECTRICITY" or "WATER");
             Assert.Empty(quote.MeteredRates);
             var mainView = (await owner.GetFromJsonAsync<ContractView>(mainRoot))!;
             Assert.Equal(mainView.MonthlyRent, quote.FirstMonthRent);
-            Assert.Equal(quote.RequiredDeposit - quote.VerifiedDeposit + quote.FirstMonthRent, quote.OutstandingAmount);
+            Assert.Equal(quote.RequiredDeposit - quote.VerifiedDeposit + quote.FirstMonthRent * rentPaymentPeriods, quote.OutstandingAmount);
+            if (configuredPolicy)
+            {
+                Assert.Equal(3000000m, quote.RequiredDeposit);
+                Assert.Equal(5250000m + (rentPaymentPeriods - 1) * 3000000m, quote.OutstandingAmount);
+            }
             Assert.Equal(mainView.MonthlyRent, Assert.Single(quote.Charges, p => p.Code == "RENT").Amount);
             Assert.StartsWith("data:image/png;base64,", quote.QrImageDataUri);
             (await SendSandbox(quote.TransferReference!, quote.OutstandingAmount)).EnsureSuccessStatusCode();
             (await SendSandbox(quote.TransferReference!, quote.OutstandingAmount)).EnsureSuccessStatusCode();
+            // Webhook success acknowledges delivery, not financial allocation.
+            // Assert the actual reconciliation decision, including replay.
+            await using (var receiptScope = host.Services.CreateAsyncScope())
+            {
+                var receiptDb = receiptScope.ServiceProvider.GetRequiredService<Compact24DbContext>();
+                var eventId = new Guid(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(quote.TransferReference!))[..16]).ToString();
+                var decision = await receiptDb.Database.SqlQuery<string>($"""
+                    SELECT task_data::text AS "Value" FROM operational_tasks
+                    WHERE task_data->>'recordType'='SePayEventV1' AND task_data->'transaction'->>'id'={eventId}
+                    """).SingleAsync();
+                using var payload = JsonDocument.Parse(decision);
+                Assert.Equal("Completed", payload.RootElement.GetProperty("status").GetString());
+                Assert.Equal("verified_main_initial_payment", payload.RootElement.GetProperty("reason").GetString());
+            }
             var paid = (await owner.GetFromJsonAsync<BHome.Application.PaymentsDebt.MainInitialPaymentView>(mainRoot + "/initial-payment"))!;
             Assert.True(paid.Paid); Assert.Equal(0m, paid.OutstandingAmount);
             await RunAutomaticActivation(main.Id);
@@ -1064,7 +1281,24 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
             Assert.Equal(usersBefore + 1, await db.Users.CountAsync());
             Assert.Equal(ContractStatus.Converted, (await db.Set<Contract>().SingleAsync(c => c.Id == holding.Id)).Status);
             Assert.Equal(BHome.Domain.PropertyManagement.RoomStatus.Occupied, (await db.Set<BHome.Domain.PropertyManagement.Room>().SingleAsync(r => r.Id == activated.RoomId)).Status);
-            Assert.Equal(1, await db.Set<BHome.Domain.PaymentsDebt.PaymentAllocation>().CountAsync(a => a.TransferId != null && (a.TargetDepositContractId == main.Id || a.TargetInitialContractId == main.Id)));
+            var allocations = await db.Set<BHome.Domain.PaymentsDebt.PaymentAllocation>().Where(a => a.TransferId != null && (a.TargetDepositContractId == main.Id || a.TargetInitialContractId == main.Id)).ToArrayAsync();
+            Assert.Single(allocations.Select(a => a.TransferId).Distinct());
+            Assert.Equal(configuredPolicy ? 2 : 1, allocations.Length);
+            Assert.Equal(quote.OutstandingAmount, allocations.Sum(a => a.Amount));
+            Assert.Equal(1, await db.Set<BHome.Domain.PaymentsDebt.PaymentAllocation>().CountAsync(a => a.SourceDepositContractId == holding.Id));
+            if (configuredPolicy)
+            {
+                var report = await scope.ServiceProvider.GetRequiredService<BHome.Application.Finance.IFinancialReportRepository>()
+                    .ReadAsync(conversionReportFilter, default);
+                var management = Assert.Single(report.Locations).Management!;
+                // The original Holding bank receipt was already counted before
+                // conversion. Its internal credit is not a second cash receipt.
+                Assert.Equal(quote.OutstandingDeposit, management.DepositReceipts - financeBeforeConversion!.DepositReceipts);
+                Assert.Equal(quote.FirstMonthRent * rentPaymentPeriods,
+                    management.InitialRentAndFeeCollections - financeBeforeConversion.InitialRentAndFeeCollections);
+                Assert.Equal(quote.FirstMonthRent * rentPaymentPeriods,
+                    management.ActualBusinessCollections - financeBeforeConversion.ActualBusinessCollections);
+            }
             var tenant = (await db.Set<Contract>().SingleAsync(c => c.Id == main.Id)).TenantUserId!.Value;
             var mailContent = scope.ServiceProvider.GetRequiredService<BHome.Infrastructure.Modules.Notifications.NotificationEmailContent>();
             var attachments = await mailContent.MainAttachmentsAsync(main.Id, tenant, deliveryEmail, default);

@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using System.Text.Json;
+using BHome.Application.Common;
 using BHome.Application.Contracts;
 using BHome.Application.IdentityAccess;
 using BHome.Domain.PropertyManagement;
@@ -43,14 +44,16 @@ public sealed class SePayHoldingPreviewController(IPaymentRepository repository,
     }
     private async Task<HoldingSandboxState> State(Contract c, CancellationToken token)
     {
-        var previewOnly = PreviewOnly(c);
+        var configured = HoldingPaymentDeadline.Policy(c) is not null;
+        var previewOnly = !configured && PreviewOnly(c);
         var signs = SandboxSignatures.Read(c);
         var evidence = AnonymousContractSigningService.AcceptedEvidence(c);
         var ownerConfirmed = AnonymousContractSigningService.Complete(c) || signs.OwnerConfirmed(c);
         var tenantAccepted = evidence?.SnapshotHash == c.SnapshotHashOrEmpty || signs.TenantAt is not null;
         var verified = await contractRepository.DepositTotalAsync(c.Id, token);
+        var canShowQr = configured ? ContractChargeSnapshot.IsIntact(c) && HoldingPaymentDeadline.CanPay(c, clock.GetUtcNow()) : previewOnly || ownerConfirmed && tenantAccepted;
         return new("Test", c.Id, false, signs.TenantAt is not null,
-            previewOnly || ownerConfirmed && tenantAccepted, c.RequiredDeposit > 0 && verified == c.RequiredDeposit,
+            canShowQr, c.RequiredDeposit > 0 && verified == c.RequiredDeposit,
             c.RequiredDeposit.ToString("0", System.Globalization.CultureInfo.InvariantCulture), verified.ToString("0", System.Globalization.CultureInfo.InvariantCulture),
             c.Status == ContractStatus.Active && c.Room.Status == RoomStatus.OnHold, c.Status.ToString());
     }
@@ -73,7 +76,8 @@ public sealed class SePayHoldingPreviewController(IPaymentRepository repository,
         return await contractRepository.InTransactionAsync(before.RoomId, async () =>
         {
             var c = await Scoped(id, token);
-            if (c.Status is not (ContractStatus.Draft or ContractStatus.PendingSigning or ContractStatus.PendingActivation) || c.HoldingExpiryAt <= clock.GetUtcNow())
+            if (HoldingPaymentDeadline.Policy(c) is not null ||
+                c.Status is not (ContractStatus.Draft or ContractStatus.PendingSigning or ContractStatus.PendingActivation) || c.HoldingExpiryAt <= clock.GetUtcNow())
                 throw new PaymentException(409, "holding_not_payable");
             if (!PreviewOnly(c))
             {
@@ -102,6 +106,8 @@ public sealed class SePayHoldingPreviewController(IPaymentRepository repository,
             var c = await Scoped(id, token);
             if (c.HoldingExpiryAt <= clock.GetUtcNow() || c.Status is not (ContractStatus.Draft or ContractStatus.PendingSigning or ContractStatus.PendingActivation))
                 throw new PaymentException(409, "sandbox_holding_not_ready");
+            if (HoldingPaymentDeadline.Policy(c) is not null && !ContractChargeSnapshot.IsIntact(c))
+                throw new PaymentException(409, "signed_terms_changed");
             if (c.Signatures.Count > 0 || c.InternalAcceptance != "{}")
                 throw new PaymentException(409, "sandbox_existing_signing_evidence");
             var signs = SandboxSignatures.Read(c); var now = clock.GetUtcNow();
@@ -122,7 +128,11 @@ public sealed class SePayHoldingPreviewController(IPaymentRepository repository,
         {
             var c = await Scoped(id, token); var state = await State(c, token);
             if (state.OnHold) return state;
-            if (!state.CanShowQr || !state.DepositVerified || !SandboxSignatures.Read(c).OwnerConfirmed(c) || c.HoldingExpiryAt <= clock.GetUtcNow() ||
+            var policy = HoldingPaymentDeadline.Policy(c);
+            var signs = SandboxSignatures.Read(c);
+            if (!state.DepositVerified || signs.TenantAt is null || !signs.OwnerConfirmed(c) ||
+                HoldingPaymentDeadline.LifecycleExpired(c, clock.GetUtcNow(), c.RequiredDeposit) ||
+                policy is not null && (!ContractChargeSnapshot.IsIntact(c) || !HoldingPaymentDeadline.TimelyDeposit(c)) ||
                 c.Status is not (ContractStatus.Draft or ContractStatus.PendingSigning or ContractStatus.PendingActivation) ||
                 !c.Room.Location.IsActive || c.Room.RoomType is { IsActive: false } ||
                 !PropertyRules.CanChangeRoomStatus(c.Room.Status, RoomStatus.OnHold, RoomTransitionSource.HoldingActivation) ||
@@ -131,7 +141,8 @@ public sealed class SePayHoldingPreviewController(IPaymentRepository repository,
             var now = clock.GetUtcNow(); var room = c.Room;
             var previous = JsonSerializer.Serialize(new { room.Status, room.Version });
             room.Status = RoomStatus.OnHold; room.Version++;
-            c.Status = ContractStatus.Active; c.ActivatedAt = now; c.ActivatedByUserId = actor.UserId!.Value;
+            c.Status = ContractStatus.Active; c.ActivatedAt = policy is null ? now : clock.BusinessUtcNow(); c.ActivatedByUserId = actor.UserId!.Value;
+            if (policy is not null) c.HoldingExpiryAt = c.ActivatedAt.Value.AddDays(policy.HoldingDays);
             contractRepository.Add(new PropertyChange
             {
                 ActorId = actor.UserId.Value,
@@ -161,9 +172,9 @@ public sealed class SePayHoldingPreviewController(IPaymentRepository repository,
             !new[] { contract.OwnerSignerId, contract.TenantUserId }.All(signer => signer is not null &&
                 contract.Signatures.Any(s => s.SignerUserId == signer && s.Status == SignatureStatus.Signed && s.SnapshotHash == contract.SnapshotHashOrEmpty))))
             throw new PaymentException(409, "verified_signature_evidence_required");
-        if (!contract.IsDevelopmentDemo && !ContractChargeSnapshot.IsIntact(contract)) throw new PaymentException(409, "signed_terms_changed");
+        if ((!contract.IsDevelopmentDemo || HoldingPaymentDeadline.Policy(contract) is not null) && !ContractChargeSnapshot.IsIntact(contract)) throw new PaymentException(409, "signed_terms_changed");
         if (contract.Status is not (ContractStatus.Draft or ContractStatus.PendingSigning or ContractStatus.PendingActivation) ||
-            contract.HoldingExpiryAt is null || contract.HoldingExpiryAt <= clock.GetUtcNow())
+            !HoldingPaymentDeadline.CanPay(contract, clock.GetUtcNow()))
             throw new PaymentException(409, "holding_not_payable");
         if (contract.IsDevelopmentDemo && actor.IsInRole(Roles.Staff) && !(await State(contract, token)).CanShowQr)
             throw new PaymentException(409, "sandbox_simulated_signatures_required");

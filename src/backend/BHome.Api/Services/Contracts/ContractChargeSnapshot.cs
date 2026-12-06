@@ -25,6 +25,20 @@ public static class ContractChargeSnapshot
             rent.Rate != contract.RentAmount || rent.Category != (int)ChargeCategory.Rent ||
             rent.Method != (int)ChargingMethod.FixedPerRoomPerMonth)
             throw ContractException.Conflict("contract_price_snapshot_invalid");
+        if (snapshot.HoldingPolicy is { } policy)
+        {
+            if (contract.Kind != ContractKind.Holding || !policy.Policy.Valid() || policy.HoldingDays < 1 ||
+                policy.HoldingDays > policy.Policy.MaxHoldingDays ||
+                (contract.ActivatedAt is { } activated
+                    ? contract.HoldingExpiryAt != activated.AddDays(policy.HoldingDays)
+                    : policy.ExpiresAt != contract.HoldingExpiryAt) ||
+                snapshot.HoldingDeposit != contract.RequiredDeposit || policy.ExpectedSecurityDeposit != contract.RentAmount)
+                throw ContractException.Conflict("contract_price_snapshot_invalid");
+            var amounts = policy.Policy.Calculate(contract.RentAmount, policy.HoldingDays);
+            if (amounts.Minimum != policy.MinimumDeposit || amounts.Daily != policy.DepositByDays ||
+                amounts.Deposit != contract.RequiredDeposit || amounts.Deposit > policy.ExpectedSecurityDeposit)
+                throw ContractException.Conflict("contract_price_snapshot_invalid");
+        }
         return snapshot;
     }
 
@@ -82,15 +96,19 @@ public static class ContractChargeSnapshot
                 : pair.First == pair.Second);
 
     internal static void Store(Contract contract, IReadOnlyList<HoldingPriceCharge> charges, string trigger, DateTimeOffset at,
-        int? holdingSettingsVersion = null)
+        int? holdingSettingsVersion = null, HoldingPolicySnapshot? holdingPolicy = null)
     {
         if (contract.Kind == ContractKind.Holding && holdingSettingsVersion is null && !string.IsNullOrWhiteSpace(contract.AgreedPriceSnapshot) &&
             contract.AgreedPriceSnapshot != "{}")
-            holdingSettingsVersion = Read(contract).HoldingSettingsVersion;
+        {
+            var existing = Read(contract);
+            holdingSettingsVersion = existing.HoldingSettingsVersion;
+            holdingPolicy = existing.HoldingPolicy;
+        }
         contract.AgreedPriceSnapshot = JsonSerializer.Serialize(new HoldingPriceSnapshot(contract.RentAmount,
             contract.RequiredDeposit, contract.StartDate, contract.EndDate, contract.HoldingExpiryAt ?? default,
             trigger, at.ToUniversalTime(), charges)
-        { SnapshotVersion = 1, HoldingSettingsVersion = holdingSettingsVersion });
+        { SnapshotVersion = 1, HoldingSettingsVersion = holdingSettingsVersion, HoldingPolicy = holdingPolicy });
         _ = Read(contract);
     }
 

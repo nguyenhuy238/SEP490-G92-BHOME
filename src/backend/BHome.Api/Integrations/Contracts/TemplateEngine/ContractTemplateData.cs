@@ -65,7 +65,8 @@ internal static class ContractTemplateData
         values["Location.Name"] = c.Room.Location.Name; values["Location.Address"] = c.Room.Location.Address; values["Room.Number"] = c.Room.RoomNumber;
         values["Document.SigningPlace"] = c.Room.Location.Address;
         values["Room.Area"] = c.Room.RoomType?.AreaM2?.ToString("0.##", CultureInfo.GetCultureInfo("vi-VN"));
-        values["Holding.DepositAmount"] = c.RequiredDeposit; values["Holding.ExpiresAt"] = c.HoldingExpiryAt;
+        values["Holding.DepositAmount"] = c.RequiredDeposit;
+        values["Holding.ExpiresAt"] = (object?)HoldingPaymentDeadline.SignedTimingTerms(c) ?? c.HoldingExpiryAt;
         return values;
     }
 }

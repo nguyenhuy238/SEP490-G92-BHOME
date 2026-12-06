@@ -17,7 +17,8 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
     IHoldingTestScope? paymentScope = null, BHome.Application.PaymentsDebt.IPaymentRepository? paymentAccounts = null,
     BHome.Application.PaymentsDebt.SePay.ISePayOwnerConnections? paymentConnections = null,
     BHome.Application.PaymentsDebt.IAdvanceRentPayments? advanceRent = null,
-    IDynamicContractTemplateBinding? dynamicTemplates = null)
+    IDynamicContractTemplateBinding? dynamicTemplates = null,
+    IContractHoldingLedger? holdingLedger = null)
 {
     private Guid Actor => user.UserId is { } id && id != Guid.Empty ? id : throw new ContractException(401, "authentication_required");
     private void Role() { _ = Actor; if (!user.IsInRole(Roles.Staff) && !user.IsInRole(Roles.Owner)) throw new ContractException(403, "contract_role_forbidden"); }
@@ -81,7 +82,7 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
         DateOnly? endDate = null, int rentPaymentPeriods = 1, Guid? contractId = null)
     {
         var preparation = await PrepareCoreAsync(roomId, representative, ids, on, requireInventory: true, t);
-        if (advanceRent is null || endDate is null) return preparation;
+        if (endDate is null) return preparation;
         var room = await Room(roomId, t);
         var source = contractId is { } existing ? await repository.FindAsync(existing, t) ?? throw ContractException.Missing() : null;
         if (source is not null && source.RoomId != roomId) throw ContractException.Missing();
@@ -89,14 +90,34 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
         var mode = await ContractPaymentModes.ConfiguredAsync(paymentOptions, paymentAccounts, room.LocationId, owner, t, paymentConnections);
         if (source?.Kind == ContractKind.Holding)
         {
-            if (source.StartDate != on || source.EndDate != endDate || source.Status != ContractStatus.Active) throw ContractException.Invalid("holding_not_convertible");
+            if (source.StartDate != on || source.EndDate != endDate || source.Status != ContractStatus.Active ||
+                source.HoldingExpiryAt is not { } expiry || expiry <= clock.BusinessUtcNow() || source.PriceLockedAt is null ||
+                source.RepresentativeResidentId != representative ||
+                !source.Residents.Select(r => r.ResidentId).Order().SequenceEqual(ids.Order()))
+                throw ContractException.Invalid("holding_not_convertible");
+            var holdingPrices = ContractChargeSnapshot.Read(source);
+            ContractChargeSnapshot.RequireComplete(source);
+            var required = holdingPrices.HoldingPolicy?.ExpectedSecurityDeposit ?? Math.Max(source.RentAmount, source.RequiredDeposit);
+            if (await repository.MainForHoldingAsync(source.Id, t) is not null)
+                throw ContractException.Conflict("holding_conversion_in_progress");
+            var credit = await (holdingLedger ?? throw new ContractException(503, "holding_ledger_unavailable"))
+                .EligibleCreditAsync(source.Id, roomId, source.TenantUserId, required, t);
             return preparation with
             {
-                AdvanceRent = await advanceRent.QuoteAsync(roomId, source.StartDate, source.EndDate,
+                SecurityDeposit = required,
+                Charges = holdingPrices.Charges.Select(p => new PolicyDto(p.PolicyId, p.PolicyLocationId ?? room.LocationId,
+                    p.PolicyRoomId, (ChargeCategory)p.Category, p.ChargeCode, p.Name ?? p.ChargeCode, (ChargingMethod)p.Method,
+                    p.Rate, p.EffectiveFrom, p.EffectiveTo, p.Version)
+                { RoomTypeId = p.PolicyRoomTypeId }).ToArray(),
+                Blockers = preparation.Blockers.Where(b => b != "room_not_available" && b != "unsupported_contract_charge_unit" &&
+                    !b.StartsWith("missing_policy_", StringComparison.Ordinal)).ToArray(),
+                HoldingConversion = new(required, credit, required - credit),
+                AdvanceRent = advanceRent is null ? null : await advanceRent.QuoteAsync(roomId, source.StartDate, source.EndDate,
                 source.RentAmount, rentPaymentPeriods, ContractPaymentModes.Of(source), source.Id, t,
-                Math.Max(source.RentAmount, source.RequiredDeposit), await repository.DepositTotalAsync(source.Id, t))
+                    required, credit)
             };
         }
+        if (advanceRent is null) return preparation;
         if (preparation.SecurityDeposit is not > 0) return preparation;
         return preparation with
         {

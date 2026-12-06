@@ -35,6 +35,7 @@ public sealed partial class ContractService
             if (Actor != c.OwnerSignerId && Actor != c.TenantUserId) throw new ContractException(403, "contract_signer_required");
             if (session && Actor != c.OwnerSignerId) throw new ContractException(403, "owner_session_signing_owner_only");
             if (await Replay(key, "sign", new { id, x }, t) is not null) return true;
+            await HoldingConversionRules.RequireSourceAsync(repository, c, clock.BusinessUtcNow(), t);
             await ValidateHoldingOwnerSigningAsync(c, t);
             if (c.Kind == ContractKind.Holding && await repository.HoldingConflictAsync(c.RoomId, c.Id, c.StartDate, c.EndDate, t)) throw ContractException.Conflict("room_contract_conflict");
             if (c.Status is not (ContractStatus.Draft or ContractStatus.PendingSigning) || !Intact(c)) throw ContractException.Conflict("contract_not_signable");
@@ -64,6 +65,7 @@ public sealed partial class ContractService
             if (Actor != c.OwnerSignerId && Actor != c.TenantUserId) throw new ContractException(403, "contract_signer_required");
             if (session && Actor != c.OwnerSignerId) throw new ContractException(403, "owner_session_signing_owner_only");
             if (await Replay(key, "sign", new { id, x }, t) is { } prior) return prior;
+            await HoldingConversionRules.RequireSourceAsync(repository, c, clock.BusinessUtcNow(), t);
             await ValidateHoldingOwnerSigningAsync(c, t);
             if (c.Kind == ContractKind.Holding && await repository.HoldingConflictAsync(c.RoomId, c.Id, c.StartDate, c.EndDate, t)) throw ContractException.Conflict("room_contract_conflict");
             if (c.Status is not (ContractStatus.Draft or ContractStatus.PendingSigning) || !Intact(c)) throw ContractException.Conflict("contract_not_signable");
@@ -104,11 +106,12 @@ public sealed partial class ContractService
             }
             Remember(key, "sign", new { id, x }, s.Id); return s.Id;
         }, t);
-        var dispatch = await Mutate(id, [Roles.Owner, Roles.Tenant], c =>
+        var dispatch = await Mutate(id, [Roles.Owner, Roles.Tenant], async c =>
         {
             var s = c.Signatures.Single(s => s.Id == signatureId);
-            if (s.Status != SignatureStatus.Prepared) return Task.FromResult(false);
-            s.Status = SignatureStatus.Dispatching; Audit("ContractSigningDispatching", id); return Task.FromResult(true);
+            if (s.Status != SignatureStatus.Prepared) return false;
+            await HoldingConversionRules.RequireSourceAsync(repository, c, clock.BusinessUtcNow(), t);
+            s.Status = SignatureStatus.Dispatching; Audit("ContractSigningDispatching", id); return true;
         }, t);
         if (dispatch)
         {
@@ -146,6 +149,10 @@ public sealed partial class ContractService
             if (c.Status is ContractStatus.Cancelled or ContractStatus.Terminated or ContractStatus.Superseded or ContractStatus.Expired or ContractStatus.Converted or ContractStatus.Applied) return View(c);
             var s = c.Signatures.Where(s => s.SignerUserId == Actor).OrderBy(s => s.CreatedAt).ThenBy(s => s.Id).LastOrDefault() ?? throw ContractException.Missing();
             if (s.Status != SignatureStatus.Pending) return View(c);
+            // Local polling can create a signature rather than retrieve external evidence.
+            // Do not complete a new local signature after the source Holding expires.
+            if (s.CredentialId is OwnerSessionCredential or "BHOME-TENANT-SESSION" or "SIMULATED-NO-CERTIFICATE")
+                await HoldingConversionRules.RequireSourceAsync(repository, c, clock.BusinessUtcNow(), t);
             var prepared = await PreparedPdfAsync(c, s, t);
             completed = await ApplyOutcomeAsync(c, s, await signing.PollAsync(s, prepared, t), t);
             return View(c);
@@ -165,6 +172,7 @@ public sealed partial class ContractService
             RequireSigningMode(c);
             if (Actor != c.OwnerSignerId && Actor != c.TenantUserId) throw new ContractException(403, "contract_signer_required");
             if (await Replay(key, "sign-confirm", id, t) is not null) return View(c);
+            await HoldingConversionRules.RequireSourceAsync(repository, c, clock.BusinessUtcNow(), t);
             var s = PendingOtpSignature(c);
             if (s.Status != SignatureStatus.Pending) throw ContractException.Conflict("signing_not_pending");
             var prepared = await PreparedPdfAsync(c, s, t);
@@ -182,6 +190,7 @@ public sealed partial class ContractService
     {
         RequireSigningMode(c);
         if (Actor != c.OwnerSignerId && Actor != c.TenantUserId) throw new ContractException(403, "contract_signer_required");
+        await HoldingConversionRules.RequireSourceAsync(repository, c, clock.BusinessUtcNow(), t);
         var s = PendingOtpSignature(c);
         if (s.Status is not (SignatureStatus.Pending or SignatureStatus.Dispatching or SignatureStatus.ManualReview)) throw ContractException.Conflict("signing_not_pending");
         if (!Intact(c) || s.SnapshotHash != c.SnapshotHashOrEmpty) throw ContractException.Conflict("signed_terms_changed");
@@ -236,6 +245,9 @@ public sealed partial class ContractService
     {
         if (answer.State is "Signed" or "Simulated" && answer.SignedPdf is { Length: > 0 } pdf)
         {
+            if (c.Kind == ContractKind.Holding && HoldingPaymentDeadline.Policy(c) is { } policy &&
+                (clock.GetUtcNow() >= policy.ExpiresAt || c.Status is not (ContractStatus.Draft or ContractStatus.PendingSigning)))
+                throw ContractException.Conflict("holding_expired");
             if ((answer.State == "Simulated") != c.IsDevelopmentDemo) throw ContractException.Conflict("signing_mode_mismatch");
             s.SignedObjectKey = $"contracts/{c.Id:N}/signatures/{s.Id:N}/signed.pdf";  // 372–377 (CopyDocumentAsync): Kiểm tra đúng quyền Owner/Tenant rồi gọi storage.CopyToAsync tải PDF từ MinIO.
             await files.PutAsync(c.RoomId, s.SignedObjectKey, pdf, "application/pdf", t);
