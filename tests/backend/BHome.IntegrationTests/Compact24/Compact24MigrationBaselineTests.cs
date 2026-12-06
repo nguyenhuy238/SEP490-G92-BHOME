@@ -126,11 +126,8 @@ public sealed class Compact24MigrationBaselineTests
         await using var postgres = new PostgreSqlBuilder("postgres:16-alpine").Build();
         await postgres.StartAsync();
         await using var db = new Compact24DbContext(new DbContextOptionsBuilder<Compact24DbContext>().UseNpgsql(postgres.GetConnectionString()).Options);
-        await using var schema = typeof(Compact24DbContext).Assembly.GetManifestResourceStream("BHome.Compact24.Schema.sql")!;
-        using var reader = new StreamReader(schema);
         await db.Database.OpenConnectionAsync();
-        await using (var create = new NpgsqlCommand(await reader.ReadToEndAsync(), (NpgsqlConnection)db.Database.GetDbConnection()))
-            await create.ExecuteNonQueryAsync();
+        await Compact24Schema.ApplyToEmptyDatabaseAsync((NpgsqlConnection)db.Database.GetDbConnection(), default);
         await Assert.ThrowsAsync<PostgresException>(() => db.Database.MigrateAsync());
         Assert.True(await db.IsSchemaReadyAsync());
         Assert.Empty(await db.Database.GetAppliedMigrationsAsync());

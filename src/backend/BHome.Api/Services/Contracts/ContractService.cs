@@ -144,9 +144,9 @@ public sealed partial class ContractService(IContractRepository repository, ICur
         HoldingExpiresAt: c.HoldingExpiryAt, ReservedCapacity: c.ReservedCapacity, ApprovedAt: c.ApprovedAt,
         PriceLockedAt: c.PriceLockedAt, PriceLockTrigger: c.PriceLockTrigger, ConvertedMainContractId: c.ConvertedMainContractId,
         SigningMode: c.SigningMode, SnapshotHash: c.SnapshotHashOrEmpty, AgreedCharges: ContractChargeSnapshot.ViewCharges(c), InitialPaymentRequired: c.InitialPaymentRequired, OwnerOnlySandboxConfirmed: MainSandboxAcceptance.Read(c)?.ConfirmedAt is not null, SandboxTenantSimulated: MainSandboxAcceptance.Read(c)?.TenantSimulatedAt is not null, PaymentMode: ContractPaymentModes.Of(c),
-        PolicySchemaVersion: ContractChargeSnapshot.Read(c).HoldingPolicy?.PolicySchemaVersion ?? 1,
-        HoldingDays: ContractChargeSnapshot.Read(c).HoldingPolicy?.HoldingDays,
-        PaymentDeadlineHours: ContractChargeSnapshot.Read(c).HoldingPolicy?.PaymentDeadlineHours,
+        PolicySchemaVersion: ContractChargeSnapshot.DocumentHoldingPolicy(c)?.PolicySchemaVersion ?? 1,
+        HoldingDays: ContractChargeSnapshot.DocumentHoldingPolicy(c)?.HoldingDays,
+        PaymentDeadlineHours: ContractChargeSnapshot.DocumentHoldingPolicy(c)?.PaymentDeadlineHours,
         BothPartiesSignedAt: ContractChargeSnapshot.ReadLifecycle(c).BothPartiesSignedAt,
         PaymentDeadlineAt: ContractChargeSnapshot.ReadLifecycle(c).PaymentDeadlineAt,
         FullPaymentConfirmedAt: ContractChargeSnapshot.ReadLifecycle(c).FullPaymentConfirmedAt);

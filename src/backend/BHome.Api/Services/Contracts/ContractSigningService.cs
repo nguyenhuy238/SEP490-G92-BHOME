@@ -141,9 +141,9 @@ public sealed partial class ContractService
         var completed = false;
         var view = await Mutate(id, [Roles.Owner, Roles.Tenant], async c =>
         {
-            RequireSigningMode(c);
             if (Actor != c.OwnerSignerId && Actor != c.TenantUserId) throw new ContractException(403, "contract_signer_required");
             if (c.Status is ContractStatus.Cancelled or ContractStatus.Terminated or ContractStatus.Superseded or ContractStatus.Expired or ContractStatus.Converted or ContractStatus.Applied) return View(c);
+            RequireSigningMode(c);
             var s = c.Signatures.Where(s => s.SignerUserId == Actor).OrderBy(s => s.CreatedAt).ThenBy(s => s.Id).LastOrDefault() ?? throw ContractException.Missing();
             if (s.Status != SignatureStatus.Pending) return View(c);
             var prepared = await PreparedPdfAsync(c, s, t);
