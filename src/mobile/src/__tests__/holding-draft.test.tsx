@@ -663,6 +663,72 @@ it('uses the room location Holding quote for dates, deposit and configuration ve
   );
   expect(prepare).not.toHaveBeenCalled();
 });
+it('refreshes the server quote after Staff changes holding days and submits only the reviewed quote', async () => {
+  const api = makeApi();
+  const quote = {
+    roomId: ids[1],
+    locationId: ids[0],
+    roomNumber: 'P101',
+    settingsVersion: 2,
+    holdingMonths: 1,
+    startDate: '2099-01-01',
+    endDate: '2099-02-01',
+    expiresAt: '2099-01-15T17:00:00Z',
+    monthlyRent: '3000000',
+    holdingDeposit: '750000',
+    terms: 'Điều khoản giữ chỗ',
+    holdingDays: 15,
+    maxHoldingDays: 15,
+    minDepositPercent: 20,
+    dailyDepositPercent: 50,
+    paymentDeadlineHours: 24,
+    minDepositAmount: '600000',
+    dailyDepositAmount: '750000',
+    expectedSecurityDeposit: '3000000',
+    remainingSecurityDeposit: '2250000',
+    isLegacyPolicy: false,
+  };
+  api.holdingPreparation = vi
+    .fn()
+    .mockImplementation(async (_room: string, _signal?: AbortSignal, days?: number) =>
+      days === 7
+        ? {
+            ...quote,
+            holdingDays: 7,
+            expiresAt: '2099-01-07T17:00:00Z',
+            holdingDeposit: '600000',
+            dailyDepositAmount: '350000',
+            remainingSecurityDeposit: '2400000',
+          }
+        : quote,
+    );
+  mount(api);
+  await confirmApplicant();
+  const select = await screen.findByRole('combobox', { name: 'Số ngày giữ chỗ' });
+  expect((select as HTMLSelectElement).value).toBe('15');
+  expect(screen.queryByRole('option', { name: '16 ngày' })).toBeNull();
+  fireEvent.change(select, { target: { value: '7' } });
+  await waitFor(() =>
+    expect(api.holdingPreparation).toHaveBeenLastCalledWith(ids[1], expect.any(AbortSignal), 7),
+  );
+  await waitFor(() => expect((submit() as HTMLButtonElement).disabled).toBe(false));
+  expect(screen.getByText('Cọc đảm bảo còn thiếu dự kiến')).toBeTruthy();
+  expect(screen.getByText(/2\.400\.000/)).toBeTruthy();
+  fireEvent.click(submit());
+  await waitFor(() =>
+    expect(api.mutate).toHaveBeenCalledWith(
+      null,
+      'holdings',
+      expect.objectContaining({
+        holdingDays: 7,
+        previewMonthlyRent: '3000000',
+        holdingDeposit: '600000',
+        settingsVersion: 2,
+      }),
+      expect.any(String),
+    ),
+  );
+});
 it('shows step 4 skeleton during creation and restores the verified form after an error', async () => {
   let rejectSave!: (reason: unknown) => void;
   const save = vi.fn(

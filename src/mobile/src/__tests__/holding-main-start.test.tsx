@@ -3,6 +3,7 @@ import React from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ContractClient, ContractView } from '../../../../packages/client-core/src/contracts';
+import type { MainDraftPreparation } from '../../../../packages/client-core/src/mainDrafts';
 import { HoldingMainStart } from '../features/contracts/holding/HoldingMainStart';
 vi.mock('react-native', () => ({
   StyleSheet: { create: (styles: unknown) => styles },
@@ -76,6 +77,11 @@ function setup(
   preparationFails = false,
   blockers: string[] = [],
   advance = false,
+  holdingConversion: MainDraftPreparation['holdingConversion'] = {
+    requiredDeposit: '2300000',
+    eligibleCredit: '2300000',
+    remainingDeposit: '0',
+  },
 ) {
   const holding = {
     id: 'holding',
@@ -98,6 +104,7 @@ function setup(
   const mutate = vi.fn().mockResolvedValue({ id: 'main' });
   const transport = vi.fn().mockResolvedValue({
     securityDeposit,
+    holdingConversion,
     blockers,
     residents: [
       {
@@ -153,6 +160,24 @@ it('uses the selected Holding resident and confirmed CCCD without creating anoth
     { requireInitialPayment: true },
     expect.any(String),
   );
+});
+it('shows the authoritative remaining security deposit after partial Holding credit', async () => {
+  setup({ requiredDeposit: '750000' }, '3000000', false, [], false, {
+    requiredDeposit: '3000000',
+    eligibleCredit: '750000',
+    remainingDeposit: '2250000',
+  });
+  await screen.findByText(/Cọc đảm bảo còn thiếu: 2.250.000/);
+  expect(screen.getByText(/Tiền cọc đảm bảo: 3.000.000/)).toBeTruthy();
+});
+it('blocks conversion if the server does not confirm an eligible credit', async () => {
+  const r = setup({}, '3000000', false, [], false, null);
+  await screen.findByText(/Chưa xác minh được khoản cọc đủ điều kiện chuyển đổi/);
+  expect(screen.getByRole('button', { name: 'Tiếp tục tạo hợp đồng chính thức' })).toHaveProperty(
+    'disabled',
+    true,
+  );
+  expect(r.mutate).not.toHaveBeenCalled();
 });
 it('keeps holding intact and blocks conversion to rental until Owner confirms inventory', async () => {
   const r = setup({}, '3000000', false, ['room_inventory_confirmation_required']);
