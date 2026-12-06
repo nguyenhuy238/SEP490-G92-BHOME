@@ -4,11 +4,11 @@ Phạm vi: dọn tài nguyên phát sinh có thể tạo lại theo yêu cầu n
 
 ## Kết quả đo
 
-| Workspace | Dung lượng |
-| --- | ---: |
-| Trước | 48,36 GiB |
-| Sau | 29,31 GiB |
-| Giảm | 19,05 GiB (khoảng 39,4%) |
+| Workspace |               Dung lượng |
+| --------- | -----------------------: |
+| Trước     |                48,36 GiB |
+| Sau       |                29,31 GiB |
+| Giảm      | 19,05 GiB (khoảng 39,4%) |
 
 Số liệu là tổng kích thước tệp, không đi theo symlink/junction. Thời điểm kiểm kê cuối: 10:15 ngày 06/12/2026, Asia/Ho_Chi_Minh; tài liệu này được thêm sau kiểm kê. Số block thực tế trên ổ đĩa có thể khác.
 
@@ -27,12 +27,12 @@ Nguyên nhân chính: output .NET sao chép các thư viện native OCR/PDF nhi�
 
 Docker Desktop ban đầu tắt; đã khởi động để kiểm tra và dọn, sau đó tắt lại. Giữ container phát triển/demo cùng cấu hình restart.
 
-| Chỉ số từ `docker system df` | Trước | Sau |
-| --- | ---: | ---: |
-| Build cache | 22,6 GB / 169 mục | 0 B |
-| Images | 7,126 GB / 16 images | 2,191 GB / 7 images |
-| Containers | 12 | 7 |
-| Volumes | 5,659 GB / 104 volumes | 5,134 GB / 99 volumes |
+| Chỉ số từ `docker system df` |                  Trước |                   Sau |
+| ---------------------------- | ---------------------: | --------------------: |
+| Build cache                  |      22,6 GB / 169 mục |                   0 B |
+| Images                       |   7,126 GB / 16 images |   2,191 GB / 7 images |
+| Containers                   |                     12 |                     7 |
+| Volumes                      | 5,659 GB / 104 volumes | 5,134 GB / 99 volumes |
 
 Đã xóa 9 image thuộc các đợt CI/review BHOME và 5 container PostgreSQL kiểm thử đã dừng, được nhận diện bằng nhãn `io.bhome.task=pa1-ci`; xóa kèm đúng 5 anonymous volume của chúng. Không prune hàng loạt volume. Cả 5 named volume của môi trường phát triển/demo và các volume chưa đủ bằng chứng là dữ liệu bỏ được đều giữ lại. Đối chiếu danh sách volume không phát hiện mất volume ngoài danh sách CI đã duyệt. Số liệu Docker có lớp dữ liệu dùng chung; không cộng các dòng để tuyên bố dung lượng vật lý đã giải phóng.
 

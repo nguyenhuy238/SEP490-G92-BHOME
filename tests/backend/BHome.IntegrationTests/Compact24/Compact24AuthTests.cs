@@ -440,6 +440,17 @@ public sealed class Compact24Fixture : IAsyncLifetime
                 await using var connection = new NpgsqlConnection(admin); await connection.OpenAsync();
                 // The server may have canceled CREATE before the database existed.
                 // Only this fixture's random, validated name can be cleaned up.
+                await using var exists = new NpgsqlCommand("SELECT EXISTS(SELECT 1 FROM pg_database WHERE datname=@name)", connection);
+                exists.Parameters.AddWithValue("name", name);
+                if (await exists.ExecuteScalarAsync() is true)
+                {
+                    // FORCE terminates existing sessions, but a different scoped pool
+                    // can reconnect during the drop. Close admission to this fixture's
+                    // database first; other fixture databases remain available.
+                    await using var close = new NpgsqlCommand($"ALTER DATABASE \"{name}\" WITH ALLOW_CONNECTIONS false", connection);
+                    close.CommandTimeout = DatabaseDdlTimeoutSeconds;
+                    await close.ExecuteNonQueryAsync();
+                }
                 await using var command = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)", connection);
                 command.CommandTimeout = DatabaseDdlTimeoutSeconds;
                 await command.ExecuteNonQueryAsync();
