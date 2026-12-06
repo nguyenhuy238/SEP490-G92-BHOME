@@ -2,6 +2,38 @@
 
 ## Holding templates after the develop integration (06/12/2026)
 
+Local upgrade verification on 06/12/2026 found that the active development
+database had the AdvanceRent migration but neither template migration. Both
+library endpoints returned HTTP 503 with `database_schema_incompatible` while
+`runtime-status` returned HTTP 200. Main/Holding runtime switches do not install
+the template schema, and the public Compact24 readiness check alone does not
+verify the optional `bhome_templates` extension.
+
+Apply the existing EF migrations `20261201000100_ContractTemplateManagement`
+and `20261202000100_MainTemplateBindings` through a reviewed migration script
+after backing up and verifying the target. For this repair the script was
+generated with `dotnet ef migrations script
+20261129000100_DirectWorkOrderExecution 20261202000100_MainTemplateBindings
+--idempotent --context Compact24DbContext --project src/backend/BHome.Api
+--startup-project src/backend/BHome.Api` (with the direct target supplied through
+the existing private `BHOME_COMPACT24_DIRECT` configuration). It creates only
+the template extension and its migration history; it does not recreate the
+database or change existing contracts/payments. Verify afterward with
+`deploy/vps/contract-template-preflight.sql`. Do not blindly run a database
+recreation or mark migrations applied without executing their DDL.
+
+The template page now preserves the independently loaded runtime status,
+displays the existing localized schema error and suppresses the empty-library
+message when loading fails. Retrying after the migration reloads the library.
+
+Repair evidence: before applying the script, both authenticated list requests
+through `localhost:5173` returned 503/`database_schema_incompatible`. After a
+private local backup and the two migrations, the release preflight returned
+`ready = true`; Main/Holding list, default DOCX, default PDF and Location
+assignment reads all returned 200. Anonymous list requests remained 401.
+Seven focused Owner Web tests, typecheck, ESLint and formatting checks passed.
+Local evidence and the backup are ignored under `.tools/template-503/`.
+
 The Holding settings page links to `/configuration/contract-templates?type=Holding`.
 It uses the same template library, DOCX upload/download, recognition, PDF review,
 explicit Owner confirmation, version history and Location assignment as Main.

@@ -14,7 +14,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../../../../../packages/client-core/src/auth', () => ({
   useAuth: () => ({ client: mocks.client }),
 }));
-vi.mock('../../../../../packages/client-core/src/api', () => ({
+vi.mock('../../../../../packages/client-core/src/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../../../packages/client-core/src/api')>()),
   createApiClient: () => mocks.request,
   getUserFriendlyMessage: (error: Error) => error.message,
 }));
@@ -54,6 +55,20 @@ function renderHolding() {
     </MemoryRouter>,
   );
 }
+
+it('explains a missing database migration, keeps runtime status and recovers on reload', async () => {
+  mocks.list.mockRejectedValueOnce({ code: 'database_schema_incompatible' });
+  renderHolding();
+  await screen.findByText(
+    'Máy chủ và cơ sở dữ liệu chưa đồng bộ. Cần quản trị viên cập nhật hệ thống.',
+  );
+  await waitFor(() => expect(mocks.flags).toHaveBeenCalled());
+  expect(screen.queryByText('Đang kiểm tra trạng thái áp dụng mẫu động.')).toBeNull();
+  expect(screen.queryByText('Chưa có mẫu riêng. Tải file Word của bạn để bắt đầu.')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Tải lại dữ liệu' }));
+  await screen.findByText('Chưa có mẫu riêng. Tải file Word của bạn để bắt đầu.');
+  expect(screen.queryByText(/Máy chủ và cơ sở dữ liệu chưa đồng bộ/)).toBeNull();
+});
 
 it('opens the Holding library directly and downloads its standard DOCX', async () => {
   vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:holding-docx');
