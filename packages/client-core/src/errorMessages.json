@@ -1,4 +1,5 @@
 {
+  "contract_template_version_in_use_or_changed": "Phiên bản mẫu đang được cơ sở sử dụng hoặc đã thay đổi. Hãy đổi mẫu áp dụng cho cơ sở và tải lại dữ liệu trước khi xóa hoặc lưu trữ.",
   "contract_template_signature_heading_unresolved": "Chưa xác định an toàn tiêu đề vùng ký trong PDF. Mẫu chưa thể xác nhận; cần kiểm tra bố cục vùng ký.",
   "contract_template_signature_heading_wrapped": "Tiêu đề và vùng ký bị tách dòng hoặc tách trang. Mẫu chưa thể dùng để ký.",
   "contract_template_signature_layout_changed": "Bố cục PDF thay đổi khi kiểm tra vùng ký. Hệ thống đã chặn xác nhận để tránh ký sai vị trí.",

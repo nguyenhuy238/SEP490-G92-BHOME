@@ -36,7 +36,13 @@ public sealed class HoldingDepositTemplateTests
                 RoomType = new RoomType { AreaM2 = 23 }
             }
         };
-        contract.Stamp(new DateTimeOffset(2026, 11, 22, 3, 0, 0, TimeSpan.Zero), isNew: true);
+        var createdAt = new DateTimeOffset(2026, 11, 22, 3, 0, 0, TimeSpan.Zero);
+        contract.AgreedPriceSnapshot = System.Text.Json.JsonSerializer.Serialize(new HoldingPriceSnapshot(
+            contract.RentAmount, contract.RequiredDeposit, contract.StartDate, contract.EndDate,
+            contract.HoldingExpiryAt!.Value, "HoldingDraft", createdAt,
+            [new HoldingPriceCharge(Guid.NewGuid(), "RENT", (int)ChargeCategory.Rent,
+                (int)ChargingMethod.FixedPerRoomPerMonth, contract.RentAmount, contract.StartDate, null, 1)]));
+        contract.Stamp(createdAt, isNew: true);
         return contract;
     }
 

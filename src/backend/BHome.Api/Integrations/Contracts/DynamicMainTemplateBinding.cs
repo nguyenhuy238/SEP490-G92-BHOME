@@ -35,6 +35,12 @@ public sealed class DynamicMainTemplateBinding(BHomePersistenceContext db, IObje
     }
     public async Task<string?> ReadTemplateHashAsync(Guid contractId, CancellationToken token) =>
         (await ReadAsync(contractId, token))?.TemplateHash;
+    public async Task<bool> HasAssignedTemplateAsync(Guid locationId, ContractKind kind, CancellationToken token)
+    {
+        var exists = await db.Database.SqlQuery<bool>($"SELECT to_regclass('bhome_templates.main_bindings') IS NOT NULL AS \"Value\"").SingleAsync(token);
+        if (!exists) return false;
+        return await db.Database.SqlQuery<bool>($"SELECT EXISTS(SELECT 1 FROM bhome_templates.assignments WHERE location_id={locationId} AND contract_type={kind.ToString()}) AS \"Value\"").SingleAsync(token);
+    }
     public async Task BindAsync(Contract contract, Guid locationId, MainDraftRenderData render, CancellationToken token, bool allowNew = true)
     {
         await BindCoreAsync(contract, locationId, Presentation(contract, render, DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(TimeSpan.FromHours(7)).DateTime)), token, allowNew);

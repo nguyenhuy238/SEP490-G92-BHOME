@@ -32,6 +32,12 @@ public static class Compact24PropertyUpgrade
             using var reader = new StreamReader(stream);
             await using var command = new NpgsqlCommand(await reader.ReadToEndAsync(token), connection, tx);
             await command.ExecuteNonQueryAsync(token);
+            // Existing databases also need the date constraint used by the current
+            // canonical schema. Keep it in this transaction before verification.
+            await using var datesStream = typeof(Compact24Schema).Assembly.GetManifestResourceStream("BHome.Compact24.DynamicHoldingDateConstraint.sql")!;
+            using var datesReader = new StreamReader(datesStream);
+            await using var datesCommand = new NpgsqlCommand(await datesReader.ReadToEndAsync(token), connection, tx);
+            await datesCommand.ExecuteNonQueryAsync(token);
             if (!await db.IsSchemaReadyAsync(token)) throw new DevelopmentDatabaseException("property_upgrade_verification_failed");
             await tx.CommitAsync(token);
             return new("UPGRADED");

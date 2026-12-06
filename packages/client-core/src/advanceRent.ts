@@ -19,6 +19,11 @@ export interface AdvanceRentSummary {
   periods: AdvanceRentPeriod[];
   /** Sanitized periods already funded for the current shared Room tenancy. */
   roomPaidPeriods?: AdvanceRentPeriod[];
+  monthlyRent?: string | null;
+  requiredDeposit?: string | null;
+  holdingCredit?: string | null;
+  outstandingDeposit?: string | null;
+  initialRent?: string | null;
   /** Returned only to an authorized Owner. */
   sourcePaymentId?: string | null;
   allocations?: {
@@ -28,6 +33,19 @@ export interface AdvanceRentSummary {
     periodStart: string;
     periodEnd: string;
   }[];
+}
+
+export function conversionPaymentRows(summary: AdvanceRentSummary): [string, string][] {
+  const fields: [string, string | null | undefined][] = [
+    ['Giá thuê tháng', summary.monthlyRent],
+    ['Tiền cọc chính thức', summary.requiredDeposit],
+    ['Đã thanh toán giữ chỗ', summary.holdingCredit],
+    ['Tiền cọc còn thiếu', summary.outstandingDeposit],
+    ['Tiền thuê kỳ đầu', summary.initialRent],
+  ];
+  return fields.every(([, value]) => value != null)
+    ? fields.map(([label, value]) => [label, value!])
+    : [];
 }
 
 export const advanceRentTerms =

@@ -27,7 +27,7 @@ public static class ContractChargeSnapshot
             throw ContractException.Conflict("contract_price_snapshot_invalid");
         if (snapshot.HoldingPolicy is { } policy)
         {
-            if (contract.Kind != ContractKind.Holding || !policy.Policy.Valid() || policy.HoldingDays < 1 ||
+            if (contract.Kind != ContractKind.Holding || policy.Policy is null || !policy.Policy.Valid() || policy.HoldingDays < 1 ||
                 policy.HoldingDays > policy.Policy.MaxHoldingDays ||
                 (contract.ActivatedAt is { } activated
                     ? contract.HoldingExpiryAt != activated.AddDays(policy.HoldingDays)
@@ -98,12 +98,19 @@ public static class ContractChargeSnapshot
     internal static void Store(Contract contract, IReadOnlyList<HoldingPriceCharge> charges, string trigger, DateTimeOffset at,
         int? holdingSettingsVersion = null, HoldingPolicySnapshot? holdingPolicy = null)
     {
+        if (contract.Kind == ContractKind.Holding && !string.IsNullOrWhiteSpace(contract.AgreedPriceSnapshot) && contract.AgreedPriceSnapshot != "{}")
+        {
+            var existingPolicy = Read(contract).HoldingPolicy;
+            if (existingPolicy is not null && holdingPolicy is not null && existingPolicy != holdingPolicy)
+                throw ContractException.Conflict("contract_holding_policy_snapshot_immutable");
+            holdingPolicy ??= existingPolicy;
+        }
         if (contract.Kind == ContractKind.Holding && holdingSettingsVersion is null && !string.IsNullOrWhiteSpace(contract.AgreedPriceSnapshot) &&
             contract.AgreedPriceSnapshot != "{}")
         {
             var existing = Read(contract);
             holdingSettingsVersion = existing.HoldingSettingsVersion;
-            holdingPolicy = existing.HoldingPolicy;
+            holdingPolicy ??= existing.HoldingPolicy;
         }
         contract.AgreedPriceSnapshot = JsonSerializer.Serialize(new HoldingPriceSnapshot(contract.RentAmount,
             contract.RequiredDeposit, contract.StartDate, contract.EndDate, contract.HoldingExpiryAt ?? default,

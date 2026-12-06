@@ -21,7 +21,8 @@ public sealed record HoldingDraftInput(Guid RoomId, Guid OwnerSignerId, Guid? Te
 public sealed record HoldingDecisionInput([Required, StringLength(2000, MinimumLength = 1)] string Reason);
 public sealed record HoldingConversionInput(
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal? RequiredSecurityDeposit = null, bool RequireInitialPayment = true,
-    int RentPaymentPeriods = 1);
+    int RentPaymentPeriods = 1, DateOnly? StartDate = null, DateOnly? EndDate = null,
+    [StringLength(4000)] string Notes = "");
 public sealed record HoldingPriceCharge(Guid PolicyId, string ChargeCode, int Category, int Method,
     [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal Rate,
     DateOnly EffectiveFrom, DateOnly? EffectiveTo, int Version)
@@ -140,7 +141,8 @@ public sealed record ContractView(Guid Id, Guid RoomId, string Kind, string Stat
     DateTimeOffset? PriceLockedAt = null, string? PriceLockTrigger = null, Guid? ConvertedMainContractId = null,
     string SigningMode = "", string SnapshotHash = "", IReadOnlyList<HoldingPriceCharge>? AgreedCharges = null, bool InitialPaymentRequired = false,
     bool OwnerOnlySandboxConfirmed = false, bool SandboxTenantSimulated = false, string? PaymentMode = null, HoldingCustomerView? HoldingCustomer = null,
-    IReadOnlyList<RoomOccupantView>? RoomOccupants = null, int? HoldingDays = null);
+    IReadOnlyList<RoomOccupantView>? RoomOccupants = null, int? HoldingDays = null,
+    HoldingExpiryDisposition? HoldingExpiry = null, string? CancellationReason = null);
 public sealed record ActivationReadiness(bool Ready, [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal VerifiedDeposit, [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal RemainingDeposit,
     IReadOnlyList<string> Blockers);
 public interface IAdministrativeContractReadiness
@@ -297,6 +299,7 @@ public interface IContractRepository
         Guid? roomId = null, string? stage = null);
     Task<IReadOnlyList<ContractChoice>> MoveOutInboxRoomsAsync(Guid locationId, CancellationToken t);
     Task<decimal> DepositTotalAsync(Guid contractId, CancellationToken t);
+    Task<IReadOnlyList<DepositVerification>> DepositEntriesAsync(Guid contractId, CancellationToken t) => Task.FromResult<IReadOnlyList<DepositVerification>>([]);
     Task<DepositVerification?> BankReferenceAsync(string reference, CancellationToken t);
     Task<ResolvedPrices> ResolvePricesAsync(Guid roomId, DateOnly effectiveOn, CancellationToken t);
     Task<bool> HasUtilityProfileAsync(Guid roomId, DateOnly from, DateOnly to, CancellationToken t);

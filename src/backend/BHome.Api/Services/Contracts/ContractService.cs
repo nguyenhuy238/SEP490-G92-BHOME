@@ -192,7 +192,17 @@ public sealed partial class ContractService(IContractRepository repository, ICur
                 .Select(member => new RoomOccupantView(member.Id, member.Label))
                 .OrderBy(member => member.Label, StringComparer.Ordinal).ToArray();
         }
-        return View(c) with { Occupants = occupants, HoldingCustomer = customer, RoomOccupants = roomOccupants };
+        var historicalExpiry = (await repository.SettlementReviewsAsync(c.Id, t))
+            .Where(r => r.Decision == HoldingExpiryDisposition.Decision)
+            .Select(r => HoldingExpiryDisposition.Read(r.FinancialSnapshot)).FirstOrDefault(r => r is not null);
+        return View(c) with
+        {
+            Occupants = occupants,
+            HoldingCustomer = customer,
+            RoomOccupants = roomOccupants,
+            HoldingExpiry = user.IsInRole(Roles.Staff) ? null : historicalExpiry,
+            CancellationReason = c.LifecycleReason
+        };
     }
 
     public Task<ContractPage> ListAsync(int page, int pageSize, Guid? locationId, string? status, CancellationToken t, string? kind = null, string? search = null)

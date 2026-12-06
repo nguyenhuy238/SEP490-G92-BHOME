@@ -63,7 +63,7 @@ internal static class ContractPlaceholderCatalog
         Add("Location.Name", "Tên cơ sở", PlaceholderType.Text, true, "MainDraftRenderData.LocationName / Contract.Room.Location.Name");
         Add("Location.Address", "Địa chỉ cơ sở", PlaceholderType.Text, true, "MainDraftRenderData.Address / Contract.Room.Location.Address");
         Add("Document.SigningPlace", "Địa điểm lập hợp đồng", PlaceholderType.Text, false, "Địa chỉ Location tương ứng với phòng; quyết định Owner 03/12/2026", requiredData: true);
-        Add("Room.Area", "Diện tích phòng (m²)", PlaceholderType.Text, false, "Contract.Room.RoomType.AreaM2", "Tùy chọn", kinds: [ContractKind.Holding]);
+        Add("Room.Area", "Diện tích phòng (m²)", PlaceholderType.Text, false, "Holding: Contract.Room.RoomType.AreaM2; Main: chưa có trong snapshot", "Tùy chọn");
         Add("Contract.StartDate", "Ngày bắt đầu thuê", PlaceholderType.Date, true, "Contract.StartDate");
         Add("Contract.EndDate", "Ngày kết thúc thuê", PlaceholderType.Date, true, "Contract.EndDate");
         Add("Contract.MonthlyRent", "Giá thuê tháng", PlaceholderType.Currency, true, "Contract.RentAmount");
@@ -71,6 +71,8 @@ internal static class ContractPlaceholderCatalog
         Add("Holding.DepositAmount", "Tiền giữ chỗ", PlaceholderType.Currency, true, "Contract.RequiredDeposit (Holding)", kinds: [ContractKind.Holding]);
         Add("Holding.ExpiresAt", "Hạn giữ chỗ", PlaceholderType.Date, true, "Contract.HoldingExpiryAt", kinds: [ContractKind.Holding]);
         Add("Contract.PaymentTerms", "Điều kiện thanh toán", PlaceholderType.Multiline, true, "MainContractSettings.PaymentTerms", kinds: [ContractKind.Main]);
+        Add("Contract.PaymentDueDay", "Ngày đến hạn thanh toán định kỳ", PlaceholderType.Text, false, "MainDraftState.PaymentSchedule (lịch hóa đơn có hiệu lực tại ngày bắt đầu thuê)", kinds: [ContractKind.Main], requiredData: true);
+        Add("Contract.RentPaymentPeriods", "Chu kỳ thanh toán tiền thuê", PlaceholderType.Text, false, "MainDraftState.Input.RentPaymentPeriods", kinds: [ContractKind.Main], requiredData: true);
         Add("Utilities.ElectricityRate", "Đơn giá điện", PlaceholderType.Currency, true, "MainDraftState.Charges[ELECTRICITY].Rate", kinds: [ContractKind.Main]);
         Add("Utilities.WaterRate", "Đơn giá nước", PlaceholderType.Currency, true, "MainDraftState.Charges[WATER].Rate", kinds: [ContractKind.Main]);
         Add("Utilities.WaterUnit", "Đơn vị tính tiền nước", PlaceholderType.Text, false, "MainDraftState.Charges[WATER].Method", kinds: [ContractKind.Main]);

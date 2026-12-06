@@ -14,7 +14,7 @@ using NSubstitute;
 
 namespace BHome.Application.UnitTests.Contracts;
 
-public sealed class ContractServiceTests
+public sealed partial class ContractServiceTests
 {
     [Theory]
     [InlineData(true, true, true)]

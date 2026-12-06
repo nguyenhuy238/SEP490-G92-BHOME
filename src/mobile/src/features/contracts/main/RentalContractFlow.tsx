@@ -5,6 +5,7 @@ import { Button, Icon, Text } from 'react-native-paper';
 import {
   contractActions,
   contractError,
+  holdingExpiryMessages,
   displayContractDate,
   formatContractMoney,
   mutationKeys,
@@ -150,6 +151,14 @@ export function RentalContractFlow({
         : step === 3
           ? ['activate']
           : [];
+  if (contract.cancellationReason === 'HoldingDeadlineMissed')
+    return (
+      <Box>
+        {holdingExpiryMessages(contract).map((message) => (
+          <Text key={message}>{message}</Text>
+        ))}
+      </Box>
+    );
   return (
     <View style={[styles.flow, role === 'Staff' && styles.staffFlow]}>
       <RentalContractStepper current={state.active ? 3 : step} completed={state.completed} />

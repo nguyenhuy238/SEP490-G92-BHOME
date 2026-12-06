@@ -29,6 +29,8 @@ export interface HoldingCustomerView {
   maskedCitizenNumber: string;
 }
 export interface ContractSummary {
+  cancellationReason?: string | null;
+  holdingExpiry?: HoldingExpiryDisposition | null;
   representativeName?: string | null;
   representativeCitizenNumber?: string | null;
   holdingCustomer?: HoldingCustomerView | null;
@@ -46,6 +48,34 @@ export interface ContractSummary {
   requiredDeposit?: string;
   holdingExpiresAt?: string | null;
   holdingDays?: number | null;
+}
+export interface HoldingExpiryDisposition {
+  forfeitedHolding: string;
+  additionalDeposit: string;
+  initialRent: string;
+  refundOrReviewRequired: string;
+  holdingCreditEnded: boolean;
+  financialStatus: string;
+}
+export function holdingExpiryMessages(contract: {
+  cancellationReason?: string | null;
+  holdingExpiry?: HoldingExpiryDisposition | null;
+}): string[] {
+  if (contract.cancellationReason !== 'HoldingDeadlineMissed') return [];
+  const value = contract.holdingExpiry;
+  return [
+    'Hợp đồng đã bị hủy do hết thời hạn giữ chỗ.',
+    ...(value
+      ? [
+          `Tiền giữ chỗ không hoàn lại: ${formatContractMoney(value.forfeitedHolding)}.`,
+          `Tiền cọc đóng thêm chờ xử lý: ${formatContractMoney(value.additionalDeposit)}.`,
+          `Tiền thuê đã đóng chờ xử lý: ${formatContractMoney(value.initialRent)}.`,
+          value.financialStatus === 'PendingManualReview'
+            ? 'Khoản đóng thêm đang chờ Owner đối soát hoặc hoàn trả. Chưa có xác nhận hoàn tiền.'
+            : 'Không ghi nhận khoản đóng thêm cần hoàn trả tại thời điểm hết hạn.',
+        ]
+      : []),
+  ];
 }
 export interface ContractPage {
   items: ContractSummary[];
@@ -65,6 +95,8 @@ export interface Signature {
   certificateIssuer?: string | null;
 }
 export interface ContractView {
+  cancellationReason?: string | null;
+  holdingExpiry?: HoldingExpiryDisposition | null;
   holdingCustomer?: HoldingCustomerView | null;
   onboardingDraft?: boolean;
   id: string;
@@ -1323,6 +1355,8 @@ export const labels: Record<string, string> = {
   invalid_holding_configuration:
     'Kiểm tra số ngày giữ chỗ, tỷ lệ cọc, hạn thanh toán và điều khoản.',
   holding_conversion_in_progress: 'Hợp đồng giữ chỗ đã có hợp đồng thuê đang xử lý.',
+  holding_conversion_terms_mismatch:
+    'Chuyển đổi phải giữ kỳ hạn và điều khoản đã chốt của hợp đồng giữ chỗ. Hãy tải lại hồ sơ.',
   holding_deposit_already_applied: 'Tiền giữ chỗ đã được chuyển sang hợp đồng thuê.',
   holding_deposit_cannot_be_applied:
     'Tiền giữ chỗ chưa đủ điều kiện chuyển đổi; Owner cần đối soát.',

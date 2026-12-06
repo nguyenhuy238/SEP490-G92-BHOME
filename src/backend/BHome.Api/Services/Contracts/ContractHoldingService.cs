@@ -335,17 +335,24 @@ public sealed partial class ContractService
             input = input with { RequiredSecurityDeposit = holding.RequiredDeposit };
             Money(holding.RequiredDeposit);
             if (await Replay(key, "holding-convert", new { id, input }, token) is { } replay) return new ContractId(replay);
+            if (input.StartDate is { } start && start != holding.StartDate ||
+                input.EndDate is { } end && end != holding.EndDate || !string.IsNullOrEmpty(input.Notes))
+                throw ContractException.Conflict("holding_conversion_terms_mismatch");
+            if (holding.Kind == ContractKind.Holding && holding.Status is ContractStatus.Active or ContractStatus.Converted &&
+                await repository.MainForHoldingAsync(id, token) is { } existing)
+            {
+                Remember(key, "holding-convert", new { id, input }, existing.Id); return new ContractId(existing.Id);
+            }
             if (holding.Kind != ContractKind.Holding || holding.Status != ContractStatus.Active ||
                 holding.HoldingExpiryAt is not { } expiry || expiry <= clock.BusinessUtcNow() ||
                 holding.ConvertedMainContractId is not null ||
                 holding.Room.Status != RoomStatus.OnHold || holding.PriceLockedAt is null ||
                 !HoldingConversionRules.ConfiguredTermsIntact(holding))
                 throw ContractException.Conflict("holding_not_convertible");
-            if (await repository.MainForHoldingAsync(id, token) is { } existing)
-            {
-                Remember(key, "holding-convert", new { id, input }, existing.Id); return new ContractId(existing.Id);
-            }
             await RequireRoomInventoryAsync(holding.RoomId, token);
+            if (await repository.ConflictsAsync(holding.RoomId, Guid.Empty, holding.StartDate, holding.EndDate,
+                holding.Residents.Select(r => r.ResidentId).ToArray(), token))
+                throw ContractException.Conflict("room_contract_conflict");
             var holdingPrices = ContractChargeSnapshot.Read(holding);
             var main = new Contract
             {
@@ -392,7 +399,8 @@ public sealed partial class ContractService
                 var charges = ContractChargeSnapshot.Read(main).Charges.Select(p => new BHome.Application.PropertyManagement.PolicyDto(p.PolicyId, holding.Room.LocationId, main.RoomId, (BHome.Domain.PropertyManagement.ChargeCategory)p.Category, p.ChargeCode, p.Name ?? p.ChargeCode, (BHome.Domain.PropertyManagement.ChargingMethod)p.Method, p.Rate, p.EffectiveFrom, p.EffectiveTo, p.Version)).ToArray();
                 var people = new List<string>(); foreach (var resident in main.Residents.Where(r => r.ResidentId != main.RepresentativeResidentId)) people.Add((await partyData.IdentityAsync(main.RoomId, resident.ResidentId, token)).FullName);
                 var inputState = new MainDraftInput(main.RoomId, main.RepresentativeResidentId, main.Residents.Select(r => r.ResidentId).ToArray(), main.StartDate, main.EndDate, "", await partyData.PhoneAsync(main.RoomId, main.RepresentativeResidentId, token), "");
-                var state = new MainDraftState(inputState, charges, settings.Version, "", "");
+                var state = new MainDraftState(inputState, charges, settings.Version, "", "",
+                    await partyData.PaymentScheduleAsync(holding.Room.LocationId, main.StartDate, token));
                 await dynamicTemplates.BindAsync(main, holding.Room.LocationId, new(main, state, settings, await partyData.IdentityAsync(main.RoomId, main.RepresentativeResidentId, token), holding.Room.Location.Name, holding.Room.RoomNumber, holding.Room.Location.Address, people.ToArray()), token);
             }
             Audit("HoldingConversionPrepared", id); Audit("ContractDraftCreated", main.Id);

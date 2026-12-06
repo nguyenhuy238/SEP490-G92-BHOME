@@ -38,12 +38,28 @@ export function DemoClockWorkspace({ children }: { children: ReactNode }) {
   const cache = useQueryClient();
   const query = useQuery({
     queryKey,
-    queryFn: ({ signal }) => request<DemoClockState>('/api/v1/demo-clock', { signal }),
+    enabled: !!session?.userId,
+    queryFn: async ({ signal }) => {
+      try {
+        return await request<DemoClockState>('/api/v1/demo-clock', { signal });
+      } catch (error) {
+        // Absence is a supported capability result, not a retryable failure.
+        // Cache it as data so focus, reconnect and remount do not repeat 404s.
+        if (error instanceof ApiError && error.status === 404) return null;
+        throw error;
+      }
+    },
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     refetchInterval: (q) =>
-      q.state.error instanceof ApiError && q.state.error.status === 404 ? 30000 : 3000,
+      q.state.data === null ||
+      (q.state.error instanceof ApiError && [401, 403].includes(q.state.error.status))
+        ? false
+        : 3000,
     retry: false,
   });
-  const disabled = query.error instanceof ApiError && query.error.status === 404;
+  const disabled = query.data === null;
   const [expanded, setExpanded] = useState(false);
   const floating = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{ right: number; bottom: number } | null>(null);

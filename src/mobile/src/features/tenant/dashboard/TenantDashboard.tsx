@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { ActivityIndicator, Button, Icon, Text, TouchableRipple } from 'react-native-paper';
 import type { ContractSummary } from '../../../../../../packages/client-core/src/contracts';
+import type { ResidenceHomeTask } from '../../../../../../packages/client-core/src/residence';
 import {
   businessToday,
   displayContractDate,
@@ -28,7 +29,20 @@ type LoadState = {
   updatedAt?: number;
 };
 
+function residenceTaskLabel(status: ResidenceHomeTask['status']) {
+  return (
+    {
+      Pending: 'Chưa thực hiện',
+      InProgress: 'Đang thực hiện',
+      AwaitingConfirmation: 'Chờ chủ nhà xác nhận',
+      Overdue: 'Quá hạn',
+    }[status] ?? 'Cần kiểm tra hồ sơ'
+  );
+}
+
 export interface TenantDashboardProps {
+  residenceTasks?: ResidenceHomeTask[];
+  residenceState?: LoadState;
   contracts?: ContractSummary[];
   month?: string;
   invoice?: Invoice;
@@ -318,6 +332,8 @@ function Shortcut({ icon, title, onPress }: { icon: string; title: string; onPre
 }
 
 export function TenantDashboard({
+  residenceTasks = [],
+  residenceState,
   contracts = [],
   month = businessToday().slice(0, 7),
   invoice,
@@ -359,6 +375,50 @@ export function TenantDashboard({
         </View>
       </TouchableRipple>
       <Feedback state={contractState} />
+
+      {(residenceTasks.length > 0 || residenceState?.loading || residenceState?.error) && (
+        <View style={styles.section}>
+          <Heading title="Việc cần thực hiện" />
+          <Feedback state={residenceState} />
+          {residenceTasks.map((task) => (
+            <TouchableRipple
+              key={task.contractId}
+              style={styles.roomBanner}
+              accessibilityRole="button"
+              accessibilityLabel={`Đăng ký tạm trú phòng ${task.roomNumber}. ${residenceTaskLabel(task.status)}. ${task.completedResidents}/${task.totalResidents} người đã hoàn thành. Xem chi tiết`}
+              onPress={() => go('residence', { contractId: task.contractId })}
+            >
+              <View style={styles.residenceCard}>
+                <View style={styles.roomBannerRow}>
+                  <Icon source="card-account-details-outline" size={24} color={s.blue} />
+                  <View style={styles.grow}>
+                    <Text style={styles.billTitle}>Đăng ký tạm trú</Text>
+                    <Text style={styles.secondary}>Phòng {task.roomNumber}</Text>
+                  </View>
+                  <Icon source="chevron-right" size={22} color={s.blue} />
+                </View>
+                <Text style={styles.billSupporting}>
+                  Vui lòng đăng ký tạm trú và cập nhật kết quả cho chủ nhà.
+                </Text>
+                <Text style={task.status === 'Overdue' ? styles.error : styles.billStatusText}>
+                  {residenceTaskLabel(task.status)}
+                </Text>
+                <Text style={styles.billSupporting}>
+                  {task.completedResidents}/{task.totalResidents} người đã được chủ nhà xác nhận
+                </Text>
+                {task.registrationDeadline && (
+                  <Text style={styles.billSupporting}>
+                    Hạn đăng ký: {displayContractDate(task.registrationDeadline)}
+                  </Text>
+                )}
+                <Text style={styles.residenceAction}>
+                  {task.status === 'AwaitingConfirmation' ? 'Xem chi tiết' : 'Thực hiện ngay'}
+                </Text>
+              </View>
+            </TouchableRipple>
+          ))}
+        </View>
+      )}
 
       <MonthlyInvoice
         month={month}
@@ -424,6 +484,8 @@ export function TenantDashboard({
 }
 
 const styles = StyleSheet.create({
+  residenceCard: { padding: 14, gap: 8, minHeight: 48 },
+  residenceAction: { color: s.blue, fontSize: 14, fontWeight: '700', paddingVertical: 8 },
   page: { width: '100%', minWidth: 0, gap: 14, paddingBottom: 8 },
   grow: { flex: 1, minWidth: 0, gap: 3 },
   secondary: { color: h.muted, fontSize: 12, lineHeight: 18, flexShrink: 1 },

@@ -82,15 +82,19 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
     {
         // Preserve already-valid templates byte-for-byte (including their integrity hashes).
         var existing = Validate(source, kind);
-        if (existing.Count == 0) return (source, existing);
         var result = new DocxTemplateRecognitionEngine().Analyze(source, kind);
+        // Valid canonical tokens do not prove that additional unsupported blanks are safe.
+        if (existing.Count == 0 && result.IsValid && result.RecognitionIssues.Count == 0 &&
+            DocumentRecognitionPolicy.Text(source) == DocumentRecognitionPolicy.Text(result.NormalizedDocx)) return (source, existing);
         var issues = result.Validation.Errors.Select(error =>
         {
             var label = error.Placeholder is null ? null : ContractPlaceholderAliases.Presentation(error.Placeholder)?.Label;
             return error.Code == "placeholder_required"
-                ? new TemplateIssue("recognition_field_missing", "Chưa nhận diện được thông tin cần thiết. Hãy ghi nhãn rõ ràng và chừa vùng trống trong Word.", label ?? error.Placeholder, error.Part)
-                : new TemplateIssue(error.Code, error.Message, label ?? error.Placeholder, error.Part);
-        }).Concat(result.RecognitionIssues.Select(issue => new TemplateIssue(issue.Code, issue.Message, null, issue.Part))).ToArray();
+                ? new TemplateIssue("recognition_field_missing", "BHOME chưa xác định được vùng điền an toàn cho thông tin bắt buộc này. Chưa thể xác nhận mẫu.", label ?? error.Placeholder, error.Part, error.Placeholder)
+                : new TemplateIssue(error.Code, error.Message, label ?? error.Placeholder, error.Part, error.Placeholder);
+        }).Concat(result.RecognitionIssues.Select(issue => new TemplateIssue(issue.Code, issue.Message, null, issue.Part,
+            issue.Field, issue.Severity, issue.Blocking, issue.OriginalText is null || issue.Order is null ? null :
+                new TemplateIssueSource(issue.OriginalText, issue.Order.Value, issue.Start, issue.End, issue.Table, issue.Row, issue.Column, issue.Section, issue.Reason)))).ToArray();
         // Never persist a partly rewritten document when interpretation is ambiguous.
         return (result.IsValid ? result.NormalizedDocx : source, issues);
     }
@@ -106,7 +110,7 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
         var templateId = Guid.NewGuid(); var versionId = Guid.NewGuid(); var now = clock.GetUtcNow();
         var key = $"contract-templates/{owner:N}/{templateId:N}/{versionId:N}/source.docx";
         var previewKey = $"contract-templates/{owner:N}/{templateId:N}/{versionId:N}/preview.pdf";
-        var status = issues.Count == 0 ? "Validated" : "Draft";
+        var status = issues.All(issue => !issue.Blocking) ? "Validated" : "Draft";
         var uploaded = false;
         try
         {
@@ -145,7 +149,7 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
         var versionId = Guid.NewGuid(); var now = clock.GetUtcNow();
         var key = $"contract-templates/{owner:N}/{templateId:N}/{versionId:N}/source.docx";
         var previewKey = $"contract-templates/{owner:N}/{templateId:N}/{versionId:N}/preview.pdf";
-        var status = issues.Count == 0 ? "Validated" : "Draft"; var uploaded = false;
+        var status = issues.All(issue => !issue.Blocking) ? "Validated" : "Draft"; var uploaded = false;
         try
         {
             await storage.PutAsync(key + ".original", new MemoryStream(original, writable: false), original.Length, DocxType, token);
@@ -176,7 +180,11 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
             ORDER BY t.created_at DESC,t.id
             """).ToArrayAsync(token);
         var result = new List<ManagedContractTemplateView>(rows.Length);
-        foreach (var row in rows) result.Add(new(row.Id, row.Name, row.ContractType, row.Status, row.CreatedAt, await VersionsAsync(row.Id, token)));
+        foreach (var row in rows)
+        {
+            var versions = await VersionsAsync(row.Id, token);
+            if (versions.Count > 0) result.Add(new(row.Id, row.Name, row.ContractType, row.Status, row.CreatedAt, versions));
+        }
         return result;
     }
     public async Task<ManagedContractTemplateView> GetAsync(Guid templateId, CancellationToken token)
@@ -193,7 +201,9 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
               v.file_size AS "FileSize",v.sha256 AS "Sha256",v.status AS "Status",v.validation::text AS "ValidationJson",
               v.preview_hash AS "PreviewHash",v.created_at AS "CreatedAt",v.confirmed_at AS "ConfirmedAt"
             FROM bhome_templates.versions v JOIN bhome_templates.templates t ON t.id=v.template_id
-            WHERE t.id={templateId} AND t.owner_id={owner} ORDER BY v.version_number DESC
+            WHERE t.id={templateId} AND t.owner_id={owner}
+              AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v.history) h WHERE h->>'action'='RemovedFromLibrary')
+            ORDER BY v.version_number DESC
             """).ToArrayAsync(token);
         return rows.Select(x => new ContractTemplateVersionView(x.Id, x.TemplateId, x.VersionNumber, x.OriginalFileName,
             x.FileSize, x.Sha256, x.Status, JsonSerializer.Deserialize<TemplateIssue[]>(x.ValidationJson, Json) ?? [],
@@ -270,7 +280,7 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
         byte[] pdf;
         try
         {
-            var rendered = new DocxPlaceholderProcessor().Process(source, kind, SyntheticValues(kind, validation.Placeholders));
+            var rendered = new DocxPlaceholderProcessor().Process(source, kind, SyntheticValues(kind, validation.Placeholders, source));
             pdf = await ContractTemplatePdfProof.RenderAsync(configuration, rendered, token);
         }
         catch (TemplateEngineException error)
@@ -306,7 +316,7 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
         var source = await ReadDefaultAsync(type, token);
         var validation = new DocxTemplateValidator().Validate(source, kind);
         if (!validation.IsValid) throw ContractException.Conflict("contract_template_default_invalid");
-        var processed = new DocxPlaceholderProcessor().Process(source, kind, SyntheticValues(kind, validation.Placeholders));
+        var processed = new DocxPlaceholderProcessor().Process(source, kind, SyntheticValues(kind, validation.Placeholders, source));
         return new(await ContractTemplatePdfProof.RenderAsync(configuration, processed, token), $"BHOME-{type}-preview.pdf", "application/pdf");
     }
 
@@ -380,13 +390,31 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
         return new(locationId, type, row.TemplateVersionId, version.Sha256, false, row.Revision);
     }
 
+    public async Task DeleteVersionAsync(Guid versionId, CancellationToken token)
+    {
+        var owner = Actor;
+        await using var tx = await db.Database.BeginTransactionAsync(token);
+        _ = await ReadVersionForUpdateAsync(versionId, owner, token);
+        var assigned = await db.Database.SqlQuery<bool>($"SELECT EXISTS(SELECT 1 FROM bhome_templates.assignments WHERE template_version_id={versionId}) AS \"Value\"").SingleAsync(token);
+        if (assigned) throw ContractException.Conflict("contract_template_version_in_use_or_changed");
+        var now = clock.GetUtcNow();
+        // Preserve immutable version bytes, references and append-only history for existing contracts.
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE bhome_templates.versions
+            SET history=history||jsonb_build_array(jsonb_build_object('action','RemovedFromLibrary','actorId',{owner},'at',{now}))
+            WHERE id={versionId}
+            """, token);
+        await AuditAsync(owner, "ContractTemplateVersionRemoved", versionId, now, token);
+        await tx.CommitAsync(token);
+    }
+
     public async Task<TemplateAssignmentView> AssignAsync(Guid locationId, string type, TemplateAssignmentInput input, CancellationToken token)
     {
         var owner = Actor; _ = Kind(type); await RequireLocation(locationId, token);
         if (input is null || input.TemplateVersionId == Guid.Empty || input.ExpectedRevision < 0) throw ContractException.Invalid("contract_template_assignment_invalid");
-        var version = await ReadVersionAsync(input.TemplateVersionId, owner, token);
-        if (version.ContractType != type || version.Status != "Confirmed") throw ContractException.Conflict("contract_template_assignment_requires_confirmed_matching_version");
         await using var tx = await db.Database.BeginTransactionAsync(token); var now = clock.GetUtcNow();
+        var version = await ReadVersionForUpdateAsync(input.TemplateVersionId, owner, token);
+        if (version.ContractType != type || version.Status != "Confirmed") throw ContractException.Conflict("contract_template_assignment_requires_confirmed_matching_version");
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({$"contract-template:{locationId:D}:{type}"},0))", token);
         var current = await db.Database.SqlQuery<int>($"SELECT COALESCE((SELECT revision FROM bhome_templates.assignments WHERE location_id={locationId} AND contract_type={type} AND owner_id={owner} FOR UPDATE),0) AS \"Value\"").SingleAsync(token);
         if (current != input.ExpectedRevision) throw ContractException.Conflict("contract_template_assignment_revision_changed");
@@ -424,7 +452,7 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
         using var output = new MemoryStream(); await stream.CopyToAsync(output, token); return output.ToArray();
     }
 
-    private static IReadOnlyDictionary<string, object?> SyntheticValues(ContractKind kind, IReadOnlyList<string> placeholders)
+    private static IReadOnlyDictionary<string, object?> SyntheticValues(ContractKind kind, IReadOnlyList<string> placeholders, byte[] source)
     {
         var values = new Dictionary<string, object?>(StringComparer.Ordinal);
         if (kind == ContractKind.Main) values["Utilities.WaterUnit"] = "metered";
@@ -460,6 +488,18 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
                 }
             };
         }
+        if (kind == ContractKind.Main)
+        {
+            // A library preview has no Room or live billing policy. Its synthetic
+            // values must follow the template's explicit unit, not invent a conversion.
+            using var package = new ZipArchive(new MemoryStream(source));
+            var document = DocxTemplateValidator.Read(package.GetEntry("word/document.xml")!);
+            var waterUnit = (string?)document.Root?.Attribute(DocumentRecognitionPolicy.Namespace + "waterUnit");
+            if (waterUnit is "person" or "room" or "metered" or "fixed") values["Utilities.WaterUnit"] = waterUnit;
+            if (placeholders.Contains("Room.Area")) values["Room.Area"] = null;
+            var staticTerms = DocumentRecognitionPolicy.StaticPaymentTerms(DocumentRecognitionPolicy.Text(source));
+            if (staticTerms.Count == 1) values["Contract.PaymentTerms"] = staticTerms[0];
+        }
         return values;
     }
 
@@ -480,6 +520,7 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
               v.preview_size AS "PreviewSize",v.preview_viewed_by AS "PreviewViewedBy",v.preview_viewed_at AS "PreviewViewedAt",v.created_at AS "CreatedAt",v.confirmed_at AS "ConfirmedAt"
             FROM bhome_templates.versions v JOIN bhome_templates.templates t ON t.id=v.template_id
             WHERE v.id={id} AND t.owner_id={owner}
+              AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v.history) h WHERE h->>'action'='RemovedFromLibrary')
             """).ToArrayAsync(token);
         return rows.SingleOrDefault() ?? throw ContractException.Missing();
     }
@@ -491,7 +532,9 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
               'sha256',v.sha256,'validationJson',v.validation::text,'status',v.status,'previewKey',v.preview_key,'previewHash',v.preview_hash,
               'previewSize',v.preview_size,'previewViewedBy',v.preview_viewed_by,'previewViewedAt',v.preview_viewed_at,'createdAt',v.created_at,'confirmedAt',v.confirmed_at)::text AS "Value"
             FROM bhome_templates.versions v JOIN bhome_templates.templates t ON t.id=v.template_id
-            WHERE v.id={id} AND t.owner_id={owner} FOR UPDATE OF v
+            WHERE v.id={id} AND t.owner_id={owner}
+              AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v.history) h WHERE h->>'action'='RemovedFromLibrary')
+            FOR UPDATE OF v
             """).SingleOrDefaultAsync(token);
         return data is null ? throw ContractException.Missing() : JsonSerializer.Deserialize<VersionRow>(data, Json)!;
     }

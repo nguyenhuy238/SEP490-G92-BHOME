@@ -235,7 +235,8 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
             ContractChargeSnapshot.Store(c, ContractChargeSnapshot.FromPolicies(c, preparation.Charges), "MainDraft", clock.GetUtcNow());
             c.OperatingPolicySnapshot = "";
             if (operatingPolicies is not null) await operatingPolicies.BindDraftAsync(c, t);
-            var state = new MainDraftState(x, preparation.Charges, settings.Version, Hash(settings), renderer.TemplateHash);
+            var state = new MainDraftState(x, preparation.Charges, settings.Version, Hash(settings), renderer.TemplateHash,
+                await data.PaymentScheduleAsync(room.LocationId, x.StartDate, t));
             c.DraftMetadata = data.Protect(c, state); c.SnapshotHashOrEmpty = Snapshot(c, state);
             if (dynamicTemplates is not null && (id is null ? dynamicTemplates.Enabled : await dynamicTemplates.ReadTemplateHashAsync(c.Id, t) is not null))
             {

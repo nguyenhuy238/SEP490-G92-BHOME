@@ -40,9 +40,9 @@ internal static class ImageDeliveryResult
     // The object key must come from a fresh, resource-scoped authorization
     // lookup, not from a query parameter or a public object URL.
     public static async Task<IActionResult> AuthorizedAsync(ControllerBase controller, AuthorizedImageSource source,
-        string? name, CancellationToken token)
+        string? name, CancellationToken token, string? requestedVariant = null)
     {
-        var variant = Variant(controller);
+        var variant = requestedVariant is "thumbnail" or "preview" ? requestedVariant : Variant(controller);
         if (variant is not null)
         {
             var delivery = controller.HttpContext.RequestServices.GetRequiredService<ImageVariantDelivery>();

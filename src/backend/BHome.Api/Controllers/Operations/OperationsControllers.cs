@@ -43,6 +43,10 @@ public sealed class StaffAdministrationController(OperationsService service) : C
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class ResidenceTasksController(OperationsService service) : ControllerBase
 {
+    [HttpGet("owner"), Authorize(Roles = Roles.Owner)]
+    public Task<OwnerResidencePage> OwnerList([FromQuery] OwnerResidenceQuery input, CancellationToken t) => service.OwnerResidenceAsync(input, t);
+    [HttpGet("home"), Authorize(Roles = Roles.Tenant)]
+    public Task<IReadOnlyList<ResidenceHomeTask>> Home(CancellationToken t) => service.ResidenceHomeTasksAsync(t);
     [HttpGet("tracking"), Authorize(Roles = Roles.Staff)]
     public Task<ResidenceTrackingPage> Tracking([FromQuery] ResidenceTrackingQuery input, CancellationToken t) => service.ResidenceTrackingAsync(input, t);
     [HttpGet] public Task<OperationsPage<ResidenceTaskView>> List([FromQuery] ResidenceQuery input, CancellationToken t) => service.ResidenceAsync(input, t);
@@ -58,10 +62,15 @@ public sealed class ResidenceTasksController(OperationsService service) : Contro
         ? service.UploadHouseholdResidenceEvidenceAsync(contractId, residentId, residentIds, Request.Body, t)
         : service.UploadResidenceEvidenceAsync(contractId, residentId, Request.Body, t);
     [HttpGet("{contractId:guid}/{residentId:guid}/evidence")]
-    public async Task<IActionResult> Download(Guid contractId, Guid residentId, CancellationToken t)
+    public async Task<IActionResult> Download(Guid contractId, Guid residentId, CancellationToken t,
+        [FromQuery] string? evidenceId = null, [FromQuery] string? variant = null)
     {
-        var source = await service.ResidenceEvidenceSourceAsync(contractId, residentId, t);
-        return await ImageDeliveryResult.AuthorizedAsync(this, source, "residence-evidence" + (source.ContentType == "image/png" ? ".png" : ".jpg"), t);
+        if (variant is not (null or "thumbnail" or "preview")) return BadRequest();
+        var source = string.IsNullOrWhiteSpace(evidenceId)
+            ? await service.ResidenceEvidenceSourceAsync(contractId, residentId, t)
+            : await service.ResidenceEvidenceSourceAsync(contractId, residentId, evidenceId, t);
+        return await ImageDeliveryResult.AuthorizedAsync(this, source,
+            "residence-evidence" + (source.ContentType == "image/png" ? ".png" : ".jpg"), t, variant);
     }
 }
 
