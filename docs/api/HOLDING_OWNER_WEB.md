@@ -1,5 +1,27 @@
 # Holding Owner Web integration
 
+## Holding templates after the develop integration (06/12/2026)
+
+The Holding settings page links to `/configuration/contract-templates?type=Holding`.
+It uses the same template library, DOCX upload/download, recognition, PDF review,
+explicit Owner confirmation, version history and Location assignment as Main.
+The existing `/api/v1/contract-templates` API remains authoritative; templates
+and assignments remain separated by contract kind and Owner/Location scope.
+Uploaded files never change an existing contract's bound template or signed PDF.
+
+Development enables the existing Holding dynamic-template switches alongside Main.
+Other environments retain their existing switches:
+`HoldingDraft:DynamicTemplates:Enabled` and
+`HoldingDraft:DynamicTemplates:OwnerLegalContentApproved`. The library displays
+the actual runtime status. Uploading or confirming a template does not change
+these switches. Apply the existing template migrations through the approved
+deployment procedure; this task does not update a deployed database.
+
+The merge decision explicitly keeps the current configurable Holding policy,
+payment window and inherited conversion terms. See
+`docs/development/HOLDING_TEMPLATE_DEVELOP_INTEGRATION_2026-12-06.md` for the
+decision, traceability and executed validation.
+
 For the Owner-wide policy read (`GET /api/v1/contracts/holding-settings`),
 an unconfigured policy may be returned as HTTP 204 by ASP.NET Core's null
 response formatter, or as JSON `null`. The shared Holding settings client

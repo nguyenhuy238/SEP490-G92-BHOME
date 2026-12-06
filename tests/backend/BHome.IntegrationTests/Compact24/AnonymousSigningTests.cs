@@ -546,6 +546,15 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
         await new AnonymousSigningTests(isolated).AnonymousHoldingWorkflow(ownerSession: true, deferredContacts: true, qrPreview: true, configuredPolicy: true, rentPaymentPeriods: rentPaymentPeriods);
     }
 
+    [CompactPostgresFact]
+    public async Task ConfiguredHoldingCustomTemplateConvertsToDynamicMainWithVerifiedPayment()
+    {
+        await using var isolated = new Compact24Fixture();
+        await isolated.InitializeAsync();
+        await new AnonymousSigningTests(isolated).AnonymousHoldingWorkflow(ownerSession: true, deferredContacts: true,
+            qrPreview: true, configuredPolicy: true, dynamicHolding: true, dynamicMain: true, rentPaymentPeriods: 2);
+    }
+
     [CompactPostgresTheory]
     [InlineData(false)]
     [InlineData(true)]

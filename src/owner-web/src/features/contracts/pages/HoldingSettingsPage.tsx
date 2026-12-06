@@ -161,7 +161,14 @@ function LiveHoldingSettingsPage() {
 
   return (
     <Stack spacing={2.5} sx={{ maxWidth: 1120, mx: 'auto', minWidth: 0 }}>
-      <PageHeader title="Chính sách hợp đồng giữ chỗ" />
+      <PageHeader
+        title="Chính sách hợp đồng giữ chỗ"
+        actions={
+          <Button variant="outlined" href="/configuration/contract-templates?type=Holding">
+            Tải và quản lý mẫu giữ chỗ
+          </Button>
+        }
+      />
       <Alert severity="info" sx={{ borderRadius: 2 }}>
         Áp dụng thống nhất cho tất cả cơ sở hiện tại và cơ sở tạo mới thuộc Owner này.
       </Alert>

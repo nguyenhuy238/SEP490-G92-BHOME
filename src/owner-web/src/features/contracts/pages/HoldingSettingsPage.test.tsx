@@ -53,6 +53,10 @@ it.each([undefined, null])(
     });
 
     render(<HoldingSettingsPage />);
+    expect(screen.getByRole('link', { name: 'Tải và quản lý mẫu giữ chỗ' })).toHaveAttribute(
+      'href',
+      '/configuration/contract-templates?type=Holding',
+    );
     expect(await screen.findByText(/Chưa có chính sách toàn cục/)).toBeVisible();
     expect(screen.getByRole('slider', { name: 'Thời gian giữ chỗ tối đa' })).toHaveValue('15');
     expect(screen.getByRole('button', { name: 'Lưu chính sách' })).toBeDisabled();

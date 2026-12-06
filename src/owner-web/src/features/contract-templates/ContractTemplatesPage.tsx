@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import {
   Alert,
   Box,
@@ -71,7 +72,8 @@ export default function ContractTemplatesPage() {
     [client],
   );
   const api = useMemo(() => templateApi(request), [request]);
-  const [kind, setKind] = useState<Kind>('Main');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const kind: Kind = searchParams.get('type') === 'Holding' ? 'Holding' : 'Main';
   const [area, setArea] = useState(0);
   const [libraries, setLibraries] = useState<Library[]>([]);
   const [recognition, setRecognition] = useState<RecognitionItem[]>([]);
@@ -245,7 +247,11 @@ export default function ContractTemplatesPage() {
             setLoading(true);
             setLibraries([]);
             setAssignments({});
-            setKind(value);
+            setSearchParams((current) => {
+              const next = new URLSearchParams(current);
+              next.set('type', value);
+              return next;
+            });
           }
         }}
       >
