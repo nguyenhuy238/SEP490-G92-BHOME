@@ -45,6 +45,7 @@ export interface ContractSummary {
   monthlyRent: string;
   requiredDeposit?: string;
   holdingExpiresAt?: string | null;
+  holdingDays?: number | null;
 }
 export interface ContractPage {
   items: ContractSummary[];
@@ -95,6 +96,7 @@ export interface ContractView {
   occupants?: { id: string; label: string; representative: boolean }[] | null;
   roomOccupants?: { id: string; label: string }[] | null;
   holdingExpiresAt?: string | null;
+  holdingDays?: number | null;
   approvedAt?: string | null;
   priceLockedAt?: string | null;
   convertedMainContractId?: string | null;
@@ -455,6 +457,7 @@ export interface SettlementSummary {
   transferVerificationStatus: string;
 }
 export interface HoldingDepositStatus {
+  paymentDueAt?: string | null;
   contractId: string;
   status: string;
   required: string;
@@ -1073,9 +1076,9 @@ export function contractClient(request: ContractRequest) {
     },
     configuration: (signal?: AbortSignal) =>
       request<ContractConfiguration>(root + '/configuration', { signal }),
-    holdingPreparation: (roomId: string, signal?: AbortSignal) =>
+    holdingPreparation: (roomId: string, signal?: AbortSignal, holdingDays?: number) =>
       request<HoldingPreparation>(
-        `${root}/holdings/preparation?roomId=${encodeURIComponent(roomId)}`,
+        `${root}/holdings/preparation?roomId=${encodeURIComponent(roomId)}${holdingDays == null ? '' : '&holdingDays=' + holdingDays}`,
         { signal },
       ),
     handover: (id: string, signal?: AbortSignal) =>
@@ -1317,7 +1320,17 @@ export const labels: Record<string, string> = {
   holding_settings_changed_reload: 'Cấu hình giữ chỗ đã thay đổi. Hãy tải lại trước khi lưu.',
   holding_configuration_changed_reload:
     'Giá phòng hoặc cấu hình giữ chỗ đã thay đổi. Hãy tải lại trước khi tạo hợp đồng.',
-  invalid_holding_configuration: 'Kiểm tra số tháng giữ chỗ, hệ số tiền cọc và điều khoản.',
+  invalid_holding_configuration:
+    'Kiểm tra số ngày giữ chỗ, tỷ lệ cọc, hạn thanh toán và điều khoản.',
+  holding_conversion_in_progress: 'Hợp đồng giữ chỗ đã có hợp đồng thuê đang xử lý.',
+  holding_deposit_already_applied: 'Tiền giữ chỗ đã được chuyển sang hợp đồng thuê.',
+  holding_deposit_cannot_be_applied:
+    'Tiền giữ chỗ chưa đủ điều kiện chuyển đổi; Owner cần đối soát.',
+  holding_ledger_unavailable: 'Chưa thể xác minh số dư tiền giữ chỗ. Vui lòng thử lại.',
+  holding_not_convertible: 'Hợp đồng giữ chỗ không đủ điều kiện chuyển đổi.',
+  source_holding_not_convertible:
+    'Hợp đồng giữ chỗ nguồn không còn đủ điều kiện chuyển đổi. Cần Owner kiểm tra.',
+  receipt_excess_refund_pending: 'Còn tiền dư giao dịch cần đối soát hoặc hoàn lại.',
   Main: 'Hợp đồng thuê',
   Holding: 'Giữ chỗ',
   Addendum: 'Phụ lục',
@@ -1861,7 +1874,9 @@ export function contractActions(
       ),
     );
   if (c.kind === 'Holding') {
-    const expired = !!c.holdingExpiresAt && Date.parse(c.holdingExpiresAt) <= demoBusinessNow();
+    const cutoffClock =
+      c.holdingDays != null && c.status !== 'Active' ? Date.now() : demoBusinessNow();
+    const expired = !!c.holdingExpiresAt && Date.parse(c.holdingExpiresAt) <= cutoffClock;
     if (owner && c.status === 'Draft' && !c.approvedAt && !expired)
       result.push(
         action(
@@ -1886,7 +1901,7 @@ export function contractActions(
           'holding-conversion',
           'Chuyển sang hợp đồng thuê chính',
           [],
-          'Tiền cọc đảm bảo lấy từ tiền giữ chỗ đã lưu. Tạo bản nháp hợp đồng thuê chính và áp dụng tiền giữ chỗ đã xác minh; chưa tự kích hoạt hợp đồng thuê.',
+          'Tạo bản nháp hợp đồng thuê chính và áp dụng tiền giữ chỗ đã xác minh, đủ điều kiện vào cọc đảm bảo; phần còn thiếu phải thanh toán theo hợp đồng thuê.',
         ),
       );
     return result;
