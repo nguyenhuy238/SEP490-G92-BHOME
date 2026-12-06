@@ -3,6 +3,7 @@ import { showAdvanceRentStatus } from '../../../../../../../packages/client-core
 import { Link, Stack, Typography } from '@mui/material';
 import {
   advanceRentStatus,
+  conversionPaymentRows,
   advanceRentTerms,
   type AdvanceRentSummary,
 } from '../../../../../../../packages/client-core/src/advanceRent';
@@ -21,6 +22,7 @@ export function AdvanceRentOverview({
   finance?: boolean;
 }) {
   const values = [
+    ...conversionPaymentRows(summary).map(([label, value]) => [label, formatContractMoney(value)]),
     ['Số kỳ đăng ký / đã thanh toán đủ', `${summary.requestedPeriods} / ${summary.paidPeriods} kỳ`],
     ['Khoản thanh toán bắt buộc', formatContractMoney(summary.mandatoryAmount)],
     ['Tiền thuê bổ sung tự nguyện', formatContractMoney(summary.optionalAmount)],

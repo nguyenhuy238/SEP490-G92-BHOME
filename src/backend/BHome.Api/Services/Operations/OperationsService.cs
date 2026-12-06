@@ -144,15 +144,17 @@ public sealed partial class OperationsService(IOperationsRepository repository, 
     public async Task<OperationsPage<ResidenceTaskView>> ResidenceAsync(ResidenceQuery query, CancellationToken t)
     {
         Validate(query); Page(query.Page, query.PageSize);
-        if (query.LocationId == Guid.Empty || query.Status is not (null or "Pending" or "InProgress" or "Completed"))
+        if (query.LocationId == Guid.Empty || query.ContractId == Guid.Empty || query.Status is not (null or "Pending" or "InProgress" or "Completed"))
             throw OperationsException.Invalid("invalid_residence_filter");
-        if (user.IsInRole(Roles.Owner)) return await repository.ResidenceAsync(query, null, t);
+        if (user.IsInRole(Roles.Owner)) { query.OwnerId = Actor; return await repository.ResidenceAsync(query, null, t); }
         if (user.IsInRole(Roles.Tenant)) return await repository.ResidenceAsync(query, Actor, t);
         throw OperationsException.Forbidden();
     }
 
     public async Task<ResidenceTaskView> ResidenceAsync(Guid contractId, Guid residentId, CancellationToken t)
     {
+        if (user.IsInRole(Roles.Owner) && !await repository.OwnsResidenceAsync(Actor, contractId, residentId, t))
+            throw OperationsException.Missing();
         Guid? tenant = user.IsInRole(Roles.Owner) ? null : user.IsInRole(Roles.Tenant) ? Actor : throw OperationsException.Forbidden();
         return await repository.ResidenceAsync(contractId, residentId, tenant, t) ?? throw OperationsException.Missing();
     }
@@ -176,6 +178,7 @@ public sealed partial class OperationsService(IOperationsRepository repository, 
         if (!user.IsInRole(Roles.Owner)) throw OperationsException.Forbidden();
         Validate(input);
         if (string.IsNullOrWhiteSpace(input.Note)) throw OperationsException.Invalid("confirmation_note_required");
+        _ = await ResidenceAsync(contractId, residentId, t);
         return await repository.ConfirmResidenceAsync(Actor, contractId, residentId,
             input with { Note = input.Note.Trim() }, Now, t);
     }
@@ -187,6 +190,7 @@ public sealed partial class OperationsService(IOperationsRepository repository, 
         Validate(input);
         if (string.IsNullOrWhiteSpace(input.Note) || string.IsNullOrWhiteSpace(input.ExpectedReference))
             throw OperationsException.Invalid("confirmation_note_and_reference_required");
+        _ = await ResidenceAsync(contractId, residentId, t);
         return await repository.ConfirmAccommodationAsync(Actor, contractId, residentId,
             input with { Note = input.Note.Trim() }, Now, t);
     }
@@ -204,7 +208,7 @@ public sealed partial class OperationsService(IOperationsRepository repository, 
         try
         {
             var result = await repository.AttachResidenceEvidenceAsync(Actor, contractId, residentId,
-                new(key, type, content.LongLength, current.Reference), Now, t);
+                new(key, type, content.LongLength, current.Reference, Guid.NewGuid()), Now, t);
             return result;
         }
         catch
@@ -221,8 +225,20 @@ public sealed partial class OperationsService(IOperationsRepository repository, 
     }
     public async Task<BHome.Application.Storage.AuthorizedImageSource> ResidenceEvidenceSourceAsync(Guid contractId, Guid residentId, CancellationToken t)
     {
+        _ = await ResidenceAsync(contractId, residentId, t);
         Guid? tenant = user.IsInRole(Roles.Owner) ? null : user.IsInRole(Roles.Tenant) ? Actor : throw OperationsException.Forbidden();
         var file = await repository.ResidenceEvidenceAsync(contractId, residentId, tenant, t) ?? throw OperationsException.Missing();
+        return new(file.ObjectKey, file.ContentType, (output, token) => files.CopyAsync(file.ObjectKey, output, token));
+    }
+
+    public async Task<BHome.Application.Storage.AuthorizedImageSource> ResidenceEvidenceSourceAsync(Guid contractId,
+        Guid residentId, string evidenceId, CancellationToken t)
+    {
+        if (!Guid.TryParse(evidenceId, out _) && !System.Text.RegularExpressions.Regex.IsMatch(evidenceId, "^[a-f0-9]{32}$"))
+            throw OperationsException.Missing();
+        _ = await ResidenceAsync(contractId, residentId, t);
+        Guid? tenant = user.IsInRole(Roles.Owner) ? null : user.IsInRole(Roles.Tenant) ? Actor : throw OperationsException.Forbidden();
+        var file = await repository.ResidenceEvidenceAsync(contractId, residentId, evidenceId, tenant, t) ?? throw OperationsException.Missing();
         return new(file.ObjectKey, file.ContentType, (output, token) => files.CopyAsync(file.ObjectKey, output, token));
     }
 

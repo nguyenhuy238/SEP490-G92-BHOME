@@ -19,9 +19,15 @@ internal static class DocumentRecognitionPolicy
     {
         "Contract.Id" or "Location.Name" => false,
         "Contract.Terms" => !HasStaticTerms(text),
+        "Contract.PaymentTerms" => StaticPaymentTerms(text).Count == 0,
         "Contract.MonthlyRent" or "Contract.SecurityDeposit" or "Holding.DepositAmount" => !StaticContractFacts.HasFixedAmount(text, field.Key),
         _ => true
     };
+
+    internal static IReadOnlyList<string> StaticPaymentTerms(string text) => text.Split('\n')
+        .Select(line => Regex.Match(line, @"^\s*(?:Điều kiện|Hình thức|Phương thức|Cách thức)\s+thanh toán\s*[:：]\s*(?<terms>[^;\r\n]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)))
+        .Where(match => match.Success && !Regex.IsMatch(match.Groups["terms"].Value, @"[{}]|[.…_]{2,}", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)))
+        .Select(match => match.Groups["terms"].Value.Trim()).Where(value => value.Any(char.IsLetter)).Distinct().ToArray();
 
     // A single explicit room identifier can be checked against the actual room at render time.
     internal static string? FixedRoom(string text)

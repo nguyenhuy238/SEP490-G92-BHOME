@@ -284,6 +284,12 @@ public sealed class AnonymousContractSigningService(IContractRepository contract
         {
             var invite = await invitations.FindAsync(prior.Id, t) ?? throw ContractException.Missing(); Valid(invite);
             var c = await contracts.FindAsync(invite.ContractId, t) ?? throw ContractException.Missing();
+            if (c.HoldingContractId is { } sourceId)
+            {
+                var holding = await contracts.FindAsync(sourceId, t);
+                if (holding is null || holding.Status != ContractStatus.Active || holding.HoldingExpiryAt <= clock.BusinessUtcNow())
+                    throw ContractException.Conflict("source_holding_not_convertible");
+            }
             Intact(c);
             if (invite.SnapshotHash != c.SnapshotHashOrEmpty) throw ContractException.Conflict("signed_terms_changed");
             var result = await work(invite, c);
@@ -435,8 +441,12 @@ public sealed class AnonymousContractSigningService(IContractRepository contract
         if (ownerSignature is not null)
         {
             c.Status = ContractStatus.PendingActivation;
-            if (c.Kind == ContractKind.Holding) await (lifecycle ?? throw new ContractException(503, "holding_workflow_unavailable"))
-                .CompleteInternalHoldingSigningAsync(c, t, anonymousTenant: true);
+            if (c.Kind == ContractKind.Holding)
+            {
+                if (ContractChargeSnapshot.Dynamic(c)) await ContractChargeSnapshot.RecordBothSignedAsync(c, contracts, clock, t);
+                else await (lifecycle ?? throw new ContractException(503, "holding_workflow_unavailable"))
+                    .CompleteInternalHoldingSigningAsync(c, t, anonymousTenant: true);
+            }
         }
         contracts.AuditAnonymous("InternalTenantAcceptanceRecorded", c.Id, Now);
         return true;
@@ -532,7 +542,10 @@ public sealed class AnonymousContractSigningService(IContractRepository contract
             c.InternalAcceptance = JsonSerializer.Serialize(e with { OwnerId = actor.UserId, OwnerAcceptedAt = Now, FinalDocumentKey = key, FinalDocumentHash = Hash(pdf) });
             c.Status = ContractStatus.PendingActivation;
             if (c.Kind == ContractKind.Holding)
-                await (lifecycle ?? throw new ContractException(503, "holding_workflow_unavailable")).CompleteInternalHoldingSigningAsync(c, t);
+            {
+                if (ContractChargeSnapshot.Dynamic(c)) await ContractChargeSnapshot.RecordBothSignedAsync(c, contracts, clock, t);
+                else await (lifecycle ?? throw new ContractException(503, "holding_workflow_unavailable")).CompleteInternalHoldingSigningAsync(c, t);
+            }
             contracts.Audit(actor.UserId.Value, "InternalOwnerAcceptanceConfirmed", id, Now); return true;
         }, t);
     }

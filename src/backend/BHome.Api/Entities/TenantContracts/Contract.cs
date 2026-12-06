@@ -14,6 +14,7 @@ public sealed class Contract : AuditableEntity
     [System.ComponentModel.DataAnnotations.Schema.NotMapped] public bool InitialPaymentRequired { get; set; }
     [System.ComponentModel.DataAnnotations.Schema.NotMapped] public Guid? ParentContractId { get; set; }
     [System.ComponentModel.DataAnnotations.Schema.NotMapped] public string OperatingPolicySnapshot { get; set; } = "";
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped] public string HoldingLifecycleSnapshot { get; set; } = "";
     public Guid RoomId { get; set; }
     public Room Room { get; set; } = null!;
     public Guid OwnerSignerId { get; set; }

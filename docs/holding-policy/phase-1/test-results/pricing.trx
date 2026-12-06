@@ -1,0 +1,64 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="1c70da75-6838-44cd-bfc0-55eec454f9fc" name="baolo@DESKTOP-P7A62OR 2026-12-04 17:09:16" runUser="DESKTOP-P7A62OR\CodexSandboxOffline" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-04T17:09:16.4946263+07:00" queuing="2026-12-04T17:09:16.4946275+07:00" start="2026-12-04T17:09:14.6313789+07:00" finish="2026-12-04T17:09:16.5096398+07:00" />
+  <TestSettings name="default" id="b322adac-f282-4170-8a37-ffe59dfcc8fb">
+    <Deployment runDeploymentRoot="baolo_DESKTOP-P7A62OR_2026-12-04_17_09_16" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="9b5918b2-9d69-4876-83e5-d19ee39ec365" testId="5fc703c4-5e3e-1e2f-c6ad-ca46ecea0927" testName="BHome.IntegrationTests.Compact24.Compact24OwnerSetupTests.ApprovedHoldingLocksRoomChargesUntilCancelledButDoesNotLockLocationOffers" computerName="DESKTOP-P7A62OR" duration="00:00:00.0010000" startTime="2026-12-04T17:09:16.2764006+07:00" endTime="2026-12-04T17:09:16.2764330+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="NotExecuted" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="9b5918b2-9d69-4876-83e5-d19ee39ec365">
+      <Output>
+        <ErrorInfo>
+          <Message>Set BHOME_COMPACT24_TEST_ADMIN to an authorized loopback PostgreSQL admin for disposable databases.</Message>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="73841b19-f18f-4e1d-8557-5dd9858da7d0" testId="b4acb74e-8bbe-d28b-f220-1af967b45213" testName="BHome.IntegrationTests.Compact24.Compact24OwnerSetupTests.SuccessorsAcrossRoomAndLocationScopesPreserveExactHoldingReferencesAndSelectNewOffers" computerName="DESKTOP-P7A62OR" duration="00:00:00.0010000" startTime="2026-12-04T17:09:16.2802638+07:00" endTime="2026-12-04T17:09:16.2802640+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="NotExecuted" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="73841b19-f18f-4e1d-8557-5dd9858da7d0">
+      <Output>
+        <ErrorInfo>
+          <Message>Set BHOME_COMPACT24_TEST_ADMIN to an authorized loopback PostgreSQL admin for disposable databases.</Message>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="BHome.IntegrationTests.Compact24.Compact24OwnerSetupTests.ApprovedHoldingLocksRoomChargesUntilCancelledButDoesNotLockLocationOffers" storage="c:\fpt\test\sep490-g92-bhome\tests\backend\bhome.integrationtests\bin\debug\net8.0\bhome.integrationtests.dll" id="5fc703c4-5e3e-1e2f-c6ad-ca46ecea0927">
+      <Execution id="9b5918b2-9d69-4876-83e5-d19ee39ec365" />
+      <TestMethod codeBase="C:\FPT\Test\SEP490-G92-BHOME\tests\backend\BHome.IntegrationTests\bin\Debug\net8.0\BHome.IntegrationTests.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="BHome.IntegrationTests.Compact24.Compact24OwnerSetupTests" name="ApprovedHoldingLocksRoomChargesUntilCancelledButDoesNotLockLocationOffers" />
+    </UnitTest>
+    <UnitTest name="BHome.IntegrationTests.Compact24.Compact24OwnerSetupTests.SuccessorsAcrossRoomAndLocationScopesPreserveExactHoldingReferencesAndSelectNewOffers" storage="c:\fpt\test\sep490-g92-bhome\tests\backend\bhome.integrationtests\bin\debug\net8.0\bhome.integrationtests.dll" id="b4acb74e-8bbe-d28b-f220-1af967b45213">
+      <Execution id="73841b19-f18f-4e1d-8557-5dd9858da7d0" />
+      <TestMethod codeBase="C:\FPT\Test\SEP490-G92-BHOME\tests\backend\BHome.IntegrationTests\bin\Debug\net8.0\BHome.IntegrationTests.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="BHome.IntegrationTests.Compact24.Compact24OwnerSetupTests" name="SuccessorsAcrossRoomAndLocationScopesPreserveExactHoldingReferencesAndSelectNewOffers" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="5fc703c4-5e3e-1e2f-c6ad-ca46ecea0927" executionId="9b5918b2-9d69-4876-83e5-d19ee39ec365" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="b4acb74e-8bbe-d28b-f220-1af967b45213" executionId="73841b19-f18f-4e1d-8557-5dd9858da7d0" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="2" executed="0" passed="0" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <Output>
+      <StdOut>[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v2.8.2+699d445a1a (64-bit .NET 8.0.34)&#xD;
+[xUnit.net 00:00:00.33]   Discovering: BHome.IntegrationTests&#xD;
+[xUnit.net 00:00:00.82]   Discovered:  BHome.IntegrationTests&#xD;
+[xUnit.net 00:00:00.83]   Starting:    BHome.IntegrationTests&#xD;
+[xUnit.net 00:00:00.88]       Set BHOME_COMPACT24_TEST_ADMIN to an authorized loopback PostgreSQL admin for disposable databases.&#xD;
+[xUnit.net 00:00:00.89]       Set BHOME_COMPACT24_TEST_ADMIN to an authorized loopback PostgreSQL admin for disposable databases.&#xD;
+[xUnit.net 00:00:00.89]   Finished:    BHome.IntegrationTests&#xD;
+Test 'BHome.IntegrationTests.Compact24.Compact24OwnerSetupTests.ApprovedHoldingLocksRoomChargesUntilCancelledButDoesNotLockLocationOffers' was skipped in the test run.&#xD;
+Test 'BHome.IntegrationTests.Compact24.Compact24OwnerSetupTests.SuccessorsAcrossRoomAndLocationScopesPreserveExactHoldingReferencesAndSelectNewOffers' was skipped in the test run.&#xD;
+</StdOut>
+    </Output>
+    <RunInfos>
+      <RunInfo computerName="DESKTOP-P7A62OR" outcome="Warning" timestamp="2026-12-04T17:09:16.2754757+07:00">
+        <Text>[xUnit.net 00:00:00.88]     BHome.IntegrationTests.Compact24.Compact24OwnerSetupTests.ApprovedHoldingLocksRoomChargesUntilCancelledButDoesNotLockLocationOffers [SKIP]</Text>
+      </RunInfo>
+      <RunInfo computerName="DESKTOP-P7A62OR" outcome="Warning" timestamp="2026-12-04T17:09:16.2804503+07:00">
+        <Text>[xUnit.net 00:00:00.89]     BHome.IntegrationTests.Compact24.Compact24OwnerSetupTests.SuccessorsAcrossRoomAndLocationScopesPreserveExactHoldingReferencesAndSelectNewOffers [SKIP]</Text>
+      </RunInfo>
+    </RunInfos>
+  </ResultSummary>
+</TestRun>

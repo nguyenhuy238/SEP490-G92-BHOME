@@ -15,6 +15,7 @@ import {
 } from '@mui/material';
 import {
   actionPayload,
+  holdingConversionDates,
   businessToday,
   contractError,
   displayContractDate,
@@ -48,6 +49,13 @@ export function ContractActionDialog({
 }) {
   const [values, setValues] = useState<Record<string, string>>({});
   const drafts = useMemo(() => mainDraftClient(api.transport), [api]);
+  const dates = (() => {
+    try {
+      return holdingConversionDates(values);
+    } catch {
+      return { startDate: '', endDate: '' };
+    }
+  })();
   const quote = useAdvanceRentQuote(
     drafts,
     {
@@ -55,8 +63,7 @@ export function ContractActionDialog({
       roomId: contract.roomId,
       representativeResidentId: contract.representativeResidentId,
       residentIds: contract.residentIds,
-      startDate: contract.startDate,
-      endDate: contract.endDate,
+      ...dates,
       rentPaymentPeriods: Number(values.rentPaymentPeriods ?? 1),
     },
     action.operation === 'holding-conversion',
@@ -66,7 +73,17 @@ export function ContractActionDialog({
   const lock = useRef(false);
   const [conflicted, setConflicted] = useState(false);
   async function submit() {
-    if (lock.current || conflicted) return;
+    if (
+      lock.current ||
+      conflicted ||
+      (action.operation === 'holding-conversion' &&
+        (!dates.startDate ||
+          quote.loading ||
+          !!quote.error ||
+          !quote.summary ||
+          !!quote.preparation?.blockers.length))
+    )
+      return;
     let body;
     try {
       body = actionPayload(action, values, contract);
@@ -138,6 +155,11 @@ export function ContractActionDialog({
                 <Typography role="status">Đang cập nhật các kỳ thanh toán…</Typography>
               )}
               {quote.error && <Alert severity="error">{quote.error}</Alert>}
+              {!!quote.preparation?.blockers.length && (
+                <Alert severity="warning">
+                  {contractError({ code: quote.preparation.blockers[0] })}
+                </Alert>
+              )}
               {!quote.loading && quote.summary && (
                 <AdvanceRentOverview summary={quote.summary} agreement />
               )}
@@ -242,8 +264,11 @@ export function ContractActionDialog({
             busy ||
             conflicted ||
             (action.operation === 'holding-conversion' &&
-              Number(values.rentPaymentPeriods ?? 1) > 1 &&
-              (quote.loading || !!quote.error || !quote.summary))
+              (!dates.startDate ||
+                quote.loading ||
+                !!quote.error ||
+                !quote.summary ||
+                !!quote.preparation?.blockers.length))
           }
           onClick={() => void submit()}
         >

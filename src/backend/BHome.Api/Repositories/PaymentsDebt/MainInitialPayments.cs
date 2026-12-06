@@ -1,4 +1,5 @@
 using System.Text.Json;
+using BHome.Application.Common;
 using BHome.Application.Contracts;
 using BHome.Application.IdentityAccess;
 using BHome.Application.PaymentsDebt;
@@ -61,6 +62,13 @@ internal sealed class MainInitialPayments(BHomePersistenceContext db, ContractSe
             await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({c.Room.LocationId.ToString()},0))", token);
             await PaymentLedgerWrites.LockRoomAsync(db, c.RoomId, token);
             c = await NativeContractSnapshot.LoadAsync(compact, id, token) ?? throw new PaymentException(404, "contract_not_found");
+            if (c.Status == ContractStatus.Cancelled) throw new PaymentException(409, "initial_contract_not_payable");
+            if (issueQr && c.Status != ContractStatus.Active && c.HoldingContractId is { } holdingId)
+            {
+                var holding = await NativeContractSnapshot.LoadAsync(compact, holdingId, token);
+                if (holding is null || holding.Status != ContractStatus.Active || holding.HoldingExpiryAt <= clock.BusinessUtcNow())
+                    throw new PaymentException(409, "source_holding_not_convertible");
+            }
             await AdvanceRentUsage.JoinCurrentTenancyAsync(db, c, token);
             if (c.Kind != ContractKind.Main || c.PreviousContractId is not null) throw new PaymentException(409, "initial_main_contract_required");
             if (!c.InitialPaymentRequired) throw new PaymentException(409, "initial_payment_not_enabled_for_contract");

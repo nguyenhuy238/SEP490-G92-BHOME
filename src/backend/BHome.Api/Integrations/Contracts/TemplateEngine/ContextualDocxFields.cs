@@ -25,7 +25,7 @@ internal static class ContextualDocxFields
         new(@"(?:so\s+phong|phong\s+so|phong\s+thue)", "Room.Number"),
         new(@"hom\s+nay(?:\s*,\s*|\s+)ngay|ngay\s+lap\s+hop\s+dong", "Document.Date"),
         new(@"ke\s+tu\s+ngay|bat\s+dau\s+tu\s+ngay|co\s+hieu\s+luc\s+tu\s+ngay|tu\s+ngay", "Contract.StartDate"),
-        new(@"den\s+ngay|het\s+han\s+ngay|ket\s+thuc\s+vao\s+ngay", "Contract.EndDate"),
+        new(@"den\s+(?:het\s+)?ngay|het\s+han\s+ngay|ket\s+thuc\s+vao\s+ngay", "Contract.EndDate"),
         new(@"tien\s+dat\s+coc|so\s+tien\s+dat\s+coc|tien\s+coc", "Contract.SecurityDeposit"),
         new(@"dia\s+chi\s+phong\s+tro|dia\s+chi\s+nha\s+tro|dia\s+chi\s+phong\s+thue", "Location.Address"),
         new(@"gia\s+thue|tien\s+thue|gia\s+phong|tien\s+phong", "Contract.MonthlyRent"),
@@ -33,6 +33,9 @@ internal static class ContextualDocxFields
         new(@"tien\s+dien|don\s+gia\s+dien", "Utilities.ElectricityRate"),
         new(@"tien\s+nuoc|don\s+gia\s+nuoc", "Utilities.WaterRate")
     ];
+
+    internal static bool IsPartyField(string text) => Generic.Where(l => l.Party)
+        .Any(l => Rx(@"^\s*(?:" + l.Pattern + @")(?![\p{L}\p{N}])").IsMatch(LogicalDocxParagraph.Fold(text)));
 
     internal static IReadOnlyList<DetectedFieldSpan> Find(LogicalDocxParagraph paragraph, ContractKind kind, string role,
         out IReadOnlyList<RecognitionIssue> issues)
@@ -93,7 +96,8 @@ internal static class ContextualDocxFields
                 continue;
             }
             // Plain spaces are a safe blank only when bounded by two recognized labels.
-            if (rawEnd - rawStart >= 2 && paragraph.Text[rawStart..rawEnd].All(char.IsWhiteSpace))
+            if (rawEnd - rawStart >= 2 && paragraph.Text[rawStart..rawEnd].All(char.IsWhiteSpace) &&
+                (i + 1 < selected.Count || paragraph.Text[rawStart..rawEnd].Contains('\t')))
             {
                 spans.Add(new(label.Key, role, rawStart, rawEnd, "BoundedWhitespace", field.Formatter, label.Rule, "Exact"));
                 continue;

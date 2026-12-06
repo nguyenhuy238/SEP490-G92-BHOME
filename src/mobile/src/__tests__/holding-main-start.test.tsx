@@ -70,12 +70,33 @@ vi.mock('../components/WorkflowControls', () => ({
   ),
 }));
 afterEach(cleanup);
-function setup(
+vi.mock('../components/IdentityDateField', () => ({
+  IdentityDateField: ({
+    label,
+    value,
+    onChange,
+    disabled,
+  }: {
+    label: string;
+    value: string;
+    onChange: (value: string) => void;
+    disabled: boolean;
+  }) => (
+    <input
+      aria-label={label}
+      value={value}
+      disabled={disabled}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  ),
+}));
+async function setup(
   overrides: Partial<ContractView> = {},
   securityDeposit: string | null = '3000000',
   preparationFails = false,
   blockers: string[] = [],
   advance = false,
+  fillDates = true,
 ) {
   const holding = {
     id: 'holding',
@@ -84,7 +105,7 @@ function setup(
     roomNumber: '101',
     startDate: '2026-11-18',
     endDate: '2027-05-17',
-    requiredDeposit: '2300000',
+    requiredDeposit: '500000',
     residentIds: ['existing-resident'],
     representativeResidentId: 'existing-resident',
     holdingExpiresAt: '2099-01-01T00:00:00Z',
@@ -106,23 +127,26 @@ function setup(
         maskedCitizenNumber: '********0001',
       },
     ],
-    ...(advance
-      ? {
-          advanceRent: {
-            registrationAllowed: true,
-            requestedPeriods: 1,
-            paidPeriods: 0,
-            maxPeriods: 6,
-            mandatoryAmount: '3000000',
-            optionalAmount: '6000000',
-            totalAmount: '9000000',
-            receivedAmount: '0',
-            unusedAmount: '0',
-            status: 'REGISTERED',
-            periods: [],
-          },
-        }
-      : {}),
+    ...{
+      advanceRent: {
+        registrationAllowed: true,
+        requestedPeriods: 1,
+        paidPeriods: 0,
+        maxPeriods: 6,
+        mandatoryAmount: '5500000',
+        monthlyRent: '3000000',
+        requiredDeposit: '3000000',
+        holdingCredit: '500000',
+        outstandingDeposit: '2500000',
+        initialRent: '3000000',
+        optionalAmount: advance ? '6000000' : '0',
+        totalAmount: advance ? '11500000' : '5500000',
+        receivedAmount: '0',
+        unusedAmount: '0',
+        status: 'REGISTERED',
+        periods: [],
+      },
+    },
   });
   const converted = vi.fn();
   if (preparationFails) transport.mockRejectedValueOnce(new Error('Không tải được hồ sơ'));
@@ -134,12 +158,26 @@ function setup(
       onConverted={converted}
     />,
   );
+  if (
+    fillDates &&
+    holding.kind === 'Holding' &&
+    holding.roomId === 'room' &&
+    Date.parse(holding.holdingExpiresAt ?? '') > Date.now()
+  ) {
+    await screen.findByLabelText('Ngày bắt đầu thuê');
+    fireEvent.change(screen.getByLabelText('Ngày bắt đầu thuê'), {
+      target: { value: '2026-12-10' },
+    });
+    fireEvent.change(screen.getByLabelText('Ngày kết thúc thuê'), {
+      target: { value: '2027-06-10' },
+    });
+  }
   return { list, get, mutate, transport, converted };
 }
 it('uses the selected Holding resident and confirmed CCCD without creating another resident, and converts once', async () => {
-  const r = setup();
+  const r = await setup();
   await screen.findByText(/Synthetic Tenant · CCCD \*+0001 · Đã xác minh/);
-  expect(screen.getByRole('option', { name: 'Synthetic Tenant · 101' })).toBeTruthy();
+  expect(screen.getByRole('option', { name: 'Phòng 101 · Hợp đồng giữ chỗ' })).toBeTruthy();
   expect(r.transport.mock.calls[0][0]).toContain('representativeResidentId=existing-resident');
   expect(r.transport.mock.calls.every(([path]) => !path.includes('/capture/residents'))).toBe(true);
   const button = screen.getByRole('button', { name: 'Tiếp tục tạo hợp đồng chính thức' });
@@ -150,12 +188,34 @@ it('uses the selected Holding resident and confirmed CCCD without creating anoth
   expect(r.mutate).toHaveBeenCalledWith(
     'holding',
     'holding-conversion',
-    { requireInitialPayment: true },
+    {
+      requireInitialPayment: true,
+      startDate: '2026-12-10',
+      endDate: '2027-06-10',
+      rentPaymentPeriods: 1,
+    },
     expect.any(String),
   );
 });
+it('requires independent rental dates and never quotes using the Holding dates', async () => {
+  const r = await setup({}, '3000000', false, [], false, false);
+  await screen.findByLabelText('Ngày bắt đầu thuê');
+  expect(screen.getByLabelText('Ngày bắt đầu thuê')).toHaveProperty('value', '');
+  expect(screen.getByRole('button', { name: 'Tiếp tục tạo hợp đồng chính thức' })).toHaveProperty(
+    'disabled',
+    true,
+  );
+  expect(r.transport).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('Ngày bắt đầu thuê'), { target: { value: '2026-12-10' } });
+  fireEvent.change(screen.getByLabelText('Ngày kết thúc thuê'), {
+    target: { value: '2026-12-09' },
+  });
+  expect(screen.getByText(/ngày kết thúc thuê phải sau/)).toBeTruthy();
+  expect(r.transport).not.toHaveBeenCalled();
+  expect(r.mutate).not.toHaveBeenCalled();
+});
 it('keeps holding intact and blocks conversion to rental until Owner confirms inventory', async () => {
-  const r = setup({}, '3000000', false, ['room_inventory_confirmation_required']);
+  const r = await setup({}, '3000000', false, ['room_inventory_confirmation_required']);
   await screen.findByText(/Owner chưa xác nhận kiểm kê tài sản/);
   const button = screen.getByRole('button', { name: 'Tiếp tục tạo hợp đồng chính thức' });
   expect(button).toHaveProperty('disabled', true);
@@ -163,14 +223,14 @@ it('keeps holding intact and blocks conversion to rental until Owner confirms in
   expect(r.mutate).not.toHaveBeenCalled();
 });
 it('carries multiple rent periods into MAIN and uses the server quote after Holding credit', async () => {
-  const r = setup({}, '3000000', false, [], true);
+  const r = await setup({}, '3000000', false, [], true);
   await screen.findByText(/Synthetic Tenant · CCCD/);
   expect(r.transport.mock.calls[0][0]).toContain('contractId=holding');
-  expect(r.transport.mock.calls[0][0]).toContain('endDate=2027-05-17');
+  expect(r.transport.mock.calls[0][0]).toContain('endDate=2027-06-10');
   fireEvent.change(screen.getByLabelText('Số kỳ tiền thuê thanh toán'), { target: { value: '3' } });
   await waitFor(() =>
     expect(screen.getByText('Khoản thanh toán bắt buộc').parentElement?.textContent).toContain(
-      '3.000.000',
+      '5.500.000',
     ),
   );
   await waitFor(() =>
@@ -183,13 +243,18 @@ it('carries multiple rent periods into MAIN and uses the server quote after Hold
     expect(r.mutate).toHaveBeenCalledWith(
       'holding',
       'holding-conversion',
-      { requireInitialPayment: true, rentPaymentPeriods: 3 },
+      {
+        requireInitialPayment: true,
+        rentPaymentPeriods: 3,
+        startDate: '2026-12-10',
+        endDate: '2027-06-10',
+      },
       expect.any(String),
     ),
   );
 });
 it('explains a profile loading failure and allows retry before conversion', async () => {
-  const r = setup({}, '3000000', true);
+  const r = await setup({}, '3000000', true);
   const retry = await screen.findByRole('button', { name: 'Tải lại hợp đồng' });
   expect(
     (screen.getByRole('button', { name: 'Tiếp tục tạo hợp đồng chính thức' }) as HTMLButtonElement)
@@ -197,7 +262,7 @@ it('explains a profile loading failure and allows retry before conversion', asyn
   ).toBe(true);
   expect(r.mutate).not.toHaveBeenCalled();
   fireEvent.click(retry);
-  await screen.findByRole('option', { name: 'Synthetic Tenant · 101' });
+  await screen.findByText(/Synthetic Tenant · CCCD/);
   expect(
     (screen.getByRole('button', { name: 'Tiếp tục tạo hợp đồng chính thức' }) as HTMLButtonElement)
       .disabled,
@@ -206,10 +271,17 @@ it('explains a profile loading failure and allows retry before conversion', asyn
 it.each([null, '0', '99000000'])(
   'inherits the persisted Holding deposit independently of Owner default %s',
   async (defaultDeposit) => {
-    const r = setup({}, defaultDeposit);
+    const r = await setup({}, defaultDeposit);
     await screen.findByText(/Synthetic Tenant · CCCD/);
-    expect(screen.queryByRole('textbox')).toBeNull();
-    expect(screen.getByText(/Tiền cọc đảm bảo: 2.300.000/)).toBeTruthy();
+    expect(screen.getByText('Tiền cọc chính thức').parentElement?.textContent).toContain(
+      '3.000.000',
+    );
+    expect(screen.getByText('Đã thanh toán giữ chỗ').parentElement?.textContent).toContain(
+      '500.000',
+    );
+    expect(screen.getByText('Tiền cọc còn thiếu').parentElement?.textContent).toContain(
+      '2.500.000',
+    );
     expect(screen.queryByText(/Chưa có tiền cọc mặc định/)).toBeNull();
     const button = screen.getByRole('button', { name: 'Tiếp tục tạo hợp đồng chính thức' });
     expect((button as HTMLButtonElement).disabled).toBe(false);
@@ -218,7 +290,12 @@ it.each([null, '0', '99000000'])(
     expect(r.mutate).toHaveBeenCalledWith(
       'holding',
       'holding-conversion',
-      { requireInitialPayment: true },
+      {
+        requireInitialPayment: true,
+        startDate: '2026-12-10',
+        endDate: '2027-06-10',
+        rentPaymentPeriods: 1,
+      },
       expect.any(String),
     );
   },
@@ -226,7 +303,7 @@ it.each([null, '0', '99000000'])(
 it.each([{ kind: 'Main' }, { roomId: 'other-room' }, { holdingExpiresAt: '2000-01-01' }])(
   'does not convert an ineligible source %j',
   async (overrides) => {
-    const r = setup(overrides);
+    const r = await setup(overrides);
     await screen.findByText(/Không có hợp đồng giữ chỗ còn hiệu lực/);
     expect(
       (

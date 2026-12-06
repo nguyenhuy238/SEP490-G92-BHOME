@@ -3617,7 +3617,9 @@ it('does not fetch financial features when Tenant Home cannot find an active roo
   await screen.findByText('Chưa có hợp đồng đang hiệu lực');
   // Even a direct Home mount must not request invoices, readings, debts or alerts
   // without an eligible rental; the root navigation gate prevents the mount itself.
-  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(
+    fetcher.mock.calls.filter(([url]) => String(url).includes('/residence-tasks/home')),
+  ).toHaveLength(1);
   expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/contracts?'))).toHaveLength(1);
   expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/invoices?'))).toHaveLength(0);
   expect(
@@ -3625,5 +3627,5 @@ it('does not fetch financial features when Tenant Home cannot find an active roo
   ).toHaveLength(0);
   expect(screen.queryByRole('button', { name: 'Lịch sử hóa đơn' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Báo cáo sự cố' })).toBeNull();
-  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(fetcher).toHaveBeenCalledTimes(2);
 });

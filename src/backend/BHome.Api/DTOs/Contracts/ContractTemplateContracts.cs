@@ -1,7 +1,11 @@
 namespace BHome.Application.Contracts;
 
-public sealed record TemplateIssue(string Code, string Message, string? Placeholder, string? Part);
-public sealed record TemplateRecognitionItem(string State, string Name, string Group, string Location, string Explanation, bool Blocking);
+public sealed record TemplateIssueSource(string OriginalText, int ParagraphIndex, int? Start, int? End,
+    int? TableIndex, int? RowIndex, int? ColumnIndex, string? Section, string? Reason);
+public sealed record TemplateIssue(string Code, string Message, string? Placeholder, string? Part,
+    string? FieldIdentifier = null, string Severity = "Error", bool Blocking = true, TemplateIssueSource? Source = null);
+public sealed record TemplateRecognitionItem(string State, string Name, string Group, string Location, string Explanation, bool Blocking,
+    string Severity = "Passed", string? OriginalText = null, string? Resolution = null);
 public sealed record ManagedContractTemplateView(Guid Id, string Name, string ContractType, string Status, DateTimeOffset CreatedAt,
     IReadOnlyList<ContractTemplateVersionView> Versions);
 public sealed record ContractTemplateVersionView(Guid Id, Guid TemplateId, int VersionNumber, string OriginalFileName,

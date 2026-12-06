@@ -13,6 +13,10 @@ internal static class StaticContractFacts
     internal static IReadOnlyList<TemplateError> Check(string text, IReadOnlyDictionary<string, object?> values)
     {
         var errors = new List<TemplateError>();
+        foreach (var terms in DocumentRecognitionPolicy.StaticPaymentTerms(text))
+            if (!values.TryGetValue("Contract.PaymentTerms", out var suppliedTerms) || suppliedTerms is not string actualTerms ||
+                LogicalDocxParagraph.Fold(terms).Trim().TrimEnd('.') != LogicalDocxParagraph.Fold(actualTerms).Trim().TrimEnd('.'))
+                errors.Add(new("document_data_conflict", "Điều khoản thanh toán cố định không khớp điều kiện đã chốt trong hợp đồng; BHOME giữ nguyên văn bản và không phát hành bản có nội dung mâu thuẫn.", "Contract.PaymentTerms"));
         var room = DocumentRecognitionPolicy.FixedRoom(text);
         if (room is not null && (!values.TryGetValue("Room.Number", out var roomNumber) ||
             LogicalDocxParagraph.Fold(roomNumber?.ToString() ?? "") != room))

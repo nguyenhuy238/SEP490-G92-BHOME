@@ -412,7 +412,10 @@ public sealed class Compact24Fixture : IAsyncLifetime
             await connection.OpenAsync();
             await using var stream = typeof(Compact24DbContext).Assembly.GetManifestResourceStream("BHome.Compact24.Schema.sql")!;
             using var reader = new StreamReader(stream);
-            await using var command = new NpgsqlCommand(await reader.ReadToEndAsync(), connection);
+            var schemaSql = await reader.ReadToEndAsync();
+            using var migration = typeof(Compact24DbContext).Assembly.GetManifestResourceStream("BHome.Compact24.DynamicHoldingDateConstraint.sql")!;
+            using var migrationReader = new StreamReader(migration);
+            await using var command = new NpgsqlCommand(schemaSql + Environment.NewLine + await migrationReader.ReadToEndAsync(), connection);
             await command.ExecuteNonQueryAsync();
         }
         baseFactory = new ApiFactory { ConnectionString = Connection, UseCompact24 = true };

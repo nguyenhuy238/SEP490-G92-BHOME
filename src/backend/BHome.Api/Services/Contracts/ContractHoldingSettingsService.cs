@@ -48,7 +48,7 @@ public sealed partial class ContractService
         await SetGlobalHoldingSettingsAsync(input, t);
     }
 
-    public async Task<HoldingPreparation> HoldingPreparationAsync(Guid roomId, CancellationToken t)
+    public async Task<HoldingPreparation> HoldingPreparationAsync(Guid roomId, CancellationToken t, int? holdingDays = null)
     {
         Role(Roles.Owner, Roles.Staff);
         await ScopeRoom(roomId, t);
@@ -58,7 +58,20 @@ public sealed partial class ContractService
         var prices = await repository.ResolvePricesAsync(roomId, Today, t);
         var rent = prices.Charges.SingleOrDefault(p => p.ChargeCode == "RENT")?.Rate
             ?? throw ContractException.Conflict("rent_policy_required");
-        Money(decimal.Truncate(rent), false);
+        if (settings.PolicySchemaVersion == 2) Money(rent, false);
+        else Money(decimal.Truncate(rent), false);
+        if (settings.PolicySchemaVersion == 2)
+        {
+            var quote = HoldingPolicyRules.Quote(settings, rent, holdingDays);
+            return new(roomId, room.LocationId, room.RoomNumber, settings.Version, 0, Today, null, null,
+                rent, quote.RequiredHoldingDeposit, settings.Terms, 2, quote.HoldingDays, quote.MaxHoldingDays,
+                quote.MinimumDepositPercentage, quote.PaymentDeadlineHours, quote.DailyBasedDeposit, quote.MinimumDeposit,
+                quote.RequiredHoldingDeposit, rent, rent - quote.RequiredHoldingDeposit,
+                DynamicDraftEnabled: HoldingPolicyRules.DynamicDraftEnabled(hostEnvironment?.EnvironmentName,
+                    configuration?.GetValue<bool>("HoldingDraft:DynamicLifecycleTestEnabled") == true));
+        }
+        if (settings.PolicySchemaVersion != 1) throw ContractException.Conflict("holding_policy_schema_unsupported");
+        if (holdingDays is not null) throw ContractException.Invalid("holding_days_require_dynamic_policy");
         var end = Today.AddMonths(1);
         var expiry = new DateTimeOffset(end.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(7)).ToUniversalTime();
         var monthlyRent = decimal.Truncate(rent);

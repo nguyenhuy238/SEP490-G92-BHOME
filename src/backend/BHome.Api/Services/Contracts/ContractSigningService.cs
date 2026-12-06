@@ -141,9 +141,9 @@ public sealed partial class ContractService
         var completed = false;
         var view = await Mutate(id, [Roles.Owner, Roles.Tenant], async c =>
         {
-            RequireSigningMode(c);
             if (Actor != c.OwnerSignerId && Actor != c.TenantUserId) throw new ContractException(403, "contract_signer_required");
             if (c.Status is ContractStatus.Cancelled or ContractStatus.Terminated or ContractStatus.Superseded or ContractStatus.Expired or ContractStatus.Converted or ContractStatus.Applied) return View(c);
+            RequireSigningMode(c);
             var s = c.Signatures.Where(s => s.SignerUserId == Actor).OrderBy(s => s.CreatedAt).ThenBy(s => s.Id).LastOrDefault() ?? throw ContractException.Missing();
             if (s.Status != SignatureStatus.Pending) return View(c);
             var prepared = await PreparedPdfAsync(c, s, t);
@@ -234,6 +234,14 @@ public sealed partial class ContractService
     // Stores a verified signed PDF and moves the contract on when every party has signed. True when a signature completed.
     private async Task<bool> ApplyOutcomeAsync(Contract c, ContractSigning s, SigningOutcome answer, CancellationToken t)
     {
+        if (c.Status is ContractStatus.Cancelled or ContractStatus.Expired)
+            throw ContractException.Conflict("contract_not_open_for_signing");
+        if (c.HoldingContractId is { } sourceId)
+        {
+            var source = await repository.FindAsync(sourceId, t);
+            if (source is null || source.Status != ContractStatus.Active || source.HoldingExpiryAt <= clock.BusinessUtcNow())
+                throw ContractException.Conflict("source_holding_not_convertible");
+        }
         if (answer.State is "Signed" or "Simulated" && answer.SignedPdf is { Length: > 0 } pdf)
         {
             if ((answer.State == "Simulated") != c.IsDevelopmentDemo) throw ContractException.Conflict("signing_mode_mismatch");
@@ -287,14 +295,21 @@ public sealed partial class ContractService
                 });
                 c.Status = ContractStatus.PendingActivation;
                 if (c.Kind == ContractKind.Holding)
-                    await CompleteInternalHoldingSigningAsync(c, t);
+                {
+                    if (ContractChargeSnapshot.Dynamic(c)) await ContractChargeSnapshot.RecordBothSignedAsync(c, repository, clock, t);
+                    else await CompleteInternalHoldingSigningAsync(c, t);
+                }
                 Audit("ContractSignatureVerified", c.Id);
                 return true;
             }
             if (new[] { c.OwnerSignerId, c.TenantUserId }.All(signer => c.Signatures.Any(a => a.SignerUserId == signer && CompleteSignature(a, c))))
             {
                 c.Status = ContractStatus.PendingActivation;
-                if (c.Kind == ContractKind.Holding) await LockHoldingPriceAsync(c, "SigningCompleted", s.SignedAt.Value, t);
+                if (c.Kind == ContractKind.Holding)
+                {
+                    if (ContractChargeSnapshot.Dynamic(c)) await ContractChargeSnapshot.RecordBothSignedAsync(c, repository, clock, t);
+                    else await LockHoldingPriceAsync(c, "SigningCompleted", s.SignedAt.Value, t);
+                }
             }
             Audit(c.IsDevelopmentDemo ? "ContractSignatureSimulated" : "ContractSignatureVerified", c.Id);
             return true;

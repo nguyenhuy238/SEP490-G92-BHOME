@@ -14,6 +14,23 @@ internal static class NativeDepositVerification
     private sealed record ReceiptState(Guid Id, Guid ContractId, string BankTransactionReference, decimal Amount,
         string VerificationReason, Guid VerifiedByUserId, DateTimeOffset VerifiedAt, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
 
+    internal static async Task<IReadOnlyList<DepositVerification>> ListForContractAsync(Compact24DbContext db, Guid contractId, CancellationToken t)
+    {
+        var json = await db.Database.SqlQuery<string>($"""
+            SELECT h.value->'state' AS "Value" FROM payments p CROSS JOIN LATERAL jsonb_array_elements(p.history) h(value)
+            JOIN payment_allocations a ON a.source_payment_id=p.id
+            WHERE a.target_deposit_contract_id={contractId} AND p.status='VERIFIED'
+              AND h.value->>'recordType'='DepositVerification' AND COALESCE(h.value->>'deleted','false')<>'true'
+            ORDER BY (h.value->'state'->>'verifiedAt')::timestamptz,p.id
+            """).ToArrayAsync(t);
+        return json.Select(value =>
+        {
+            var state = JsonSerializer.Deserialize<ReceiptState>(value, Json) ?? throw new InvalidOperationException("Invalid deposit receipt state.");
+            return DepositVerification.Rehydrate(state.Id, state.CreatedAt, state.UpdatedAt, state.ContractId,
+                state.BankTransactionReference, state.Amount, state.VerificationReason, state.VerifiedByUserId, state.VerifiedAt);
+        }).ToArray();
+    }
+
     internal static async Task<DepositVerification?> FindAsync(Compact24DbContext db, string reference, CancellationToken t)
     {
         var json = await db.Database.SqlQuery<string>($"""

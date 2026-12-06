@@ -1730,7 +1730,7 @@ public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFi
         }
         var quote = await ConfigureHoldingPolicyAsync(w, "SYNTHETIC protected Holding terms");
         var holdingInput = new HoldingDraftInput(w.Room, w.Owner.Id, w.Tenant.Id, w.Resident, [w.Resident],
-            quote.StartDate, quote.EndDate, quote.ExpiresAt, quote.HoldingDeposit, quote.Terms, 1, quote.SettingsVersion);
+            quote.StartDate, quote.EndDate!.Value, quote.ExpiresAt!.Value, quote.HoldingDeposit, quote.Terms, 1, quote.SettingsVersion);
         var holding = (await Success<ContractId>(await Post(w.Staff, "/api/v1/contracts/holdings", holdingInput))).Id;
         Assert.Equal(HttpStatusCode.Forbidden, (await Post(w.Staff, Path(holding, "holding-approval"), new HoldingDecisionInput("Not allowed"))).StatusCode);
         await Success<ContractView>(await Post(w.Owner, Path(holding, "holding-approval"), new HoldingDecisionInput("Owner reviewed and approved")));
@@ -1753,21 +1753,29 @@ public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFi
         Assert.Equal("SigningAndDepositCompleted", activeHolding.PriceLockTrigger);
         var conversionKey = Guid.NewGuid();
         Assert.True(new HoldingConversionInput(3000000).RequireInitialPayment);
-        // This regression isolates legacy deposit-credit allocation. Full initial rent/fee collection
-        // and automatic activation are exercised by AnonymousSigningTests' complete Sandbox chain.
-        var conversion = new HoldingConversionInput(3000000, RequireInitialPayment: false);
+        await using (var settingsScope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var data = settingsScope.ServiceProvider.GetRequiredService<IMainDraftData>();
+            await BHome.IntegrationTests.Fixtures.MainDraftTestSettings.ResetOwnerPolicyAsync(settingsScope.ServiceProvider.GetFixturePersistence(), w.Owner.Id);
+            await data.SetSettingsAsync(w.Location, new(w.Owner.Id, Today.AddYears(-1), null,
+                "Synthetic payment terms", "Synthetic Main terms", new("Synthetic Owner", new(1980, 1, 1), "000000000456",
+                    new(2020, 1, 1), "Synthetic issuer", "Synthetic address", "0900000000"), 0), w.Owner.Id, default);
+        }
+        var conversion = new HoldingConversionInput(3000000, RequireInitialPayment: false, StartDate: Today, EndDate: Today.AddMonths(6));
         var main = (await Success<ContractId>(await Post(w.Staff, Path(holding, "holding-conversion"), conversion, conversionKey))).Id;
         Assert.Equal(main, (await Success<ContractId>(await Post(w.Staff, Path(holding, "holding-conversion"), conversion, conversionKey))).Id);
         Assert.Equal("Active", (await w.Owner.Client.GetFromJsonAsync<ContractView>(Path(holding)))!.Status);
         var inherited = (await w.Owner.Client.GetFromJsonAsync<ContractView>(Path(main)))!;
         Assert.Equal(activeHolding.RequiredDeposit, inherited.RequiredDeposit);
         Assert.Equal(inherited.RequiredDeposit, inherited.AppliedHoldingDeposit);
-        await Signed(w, main); await Success<ContractView>(await Post(w.Owner, Path(main, "activate")));
+        await Signed(w, main);
+        Assert.Equal(HttpStatusCode.Conflict, (await Post(w.Owner, Path(main, "activate"))).StatusCode);
         await using var scope = fixture.Factory.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetFixturePersistence();
         Assert.Equal(1, await db.Set<Contract>().CountAsync(c => c.HoldingContractId == holding));
         Assert.Equal(1, await db.Set<BHome.Domain.PaymentsDebt.PaymentAllocation>().CountAsync(a => a.SourceDepositContractId == holding));
-        Assert.Equal(ContractStatus.Converted, (await db.Set<Contract>().SingleAsync(c => c.Id == holding)).Status);
-        Assert.Equal(RoomStatus.Occupied, (await db.Set<Room>().SingleAsync(r => r.Id == w.Room)).Status);
+        Assert.True((await db.Set<Contract>().SingleAsync(c => c.Id == main)).InitialPaymentRequired);
+        Assert.Equal(ContractStatus.Active, (await db.Set<Contract>().SingleAsync(c => c.Id == holding)).Status);
+        Assert.Equal(RoomStatus.OnHold, (await db.Set<Room>().SingleAsync(r => r.Id == w.Room)).Status);
     }
 
     [Fact]

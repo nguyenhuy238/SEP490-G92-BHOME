@@ -122,9 +122,11 @@ export function ContractDraftForm({
   const defaultsLoading = preparationAvailable && !configured && !defaultsError && !!room;
   const defaultsReady =
     !!configured && /^(0|[1-9]\d*)$/.test(configured.holdingDeposit) && !!configured.terms?.trim();
+  const dynamic = configured?.policySchemaVersion === 2;
   let datesReady = false;
   try {
-    datesReady = dateOnly(configured?.endDate ?? '') > dateOnly(configured?.startDate ?? '');
+    datesReady =
+      dynamic || dateOnly(configured?.endDate ?? '') > dateOnly(configured?.startDate ?? '');
   } catch {
     /* Missing configuration must not produce invented dates. */
   }
@@ -151,21 +153,25 @@ export function ContractDraftForm({
           {
             ...values,
             startDate: configured!.startDate,
-            endDate: configured!.endDate,
+            endDate: dynamic ? configured!.startDate : configured!.endDate!,
             requiredDeposit: configured!.holdingDeposit,
             terms: configured!.terms,
             roomId: room!.id,
             locationId: room!.locationId,
             ownerSignerId: owner!.id,
             tenantUserId: representative!.tenantUserId ?? '',
-            expiresAt: `${configured!.endDate}T00:00`,
+            expiresAt: dynamic ? '' : `${configured!.endDate}T00:00`,
+            holdingDays: String(configured!.holdingDays ?? ''),
+            policySchemaVersion: String(configured!.policySchemaVersion ?? 1),
           },
           [representative!.id],
         ),
         settingsVersion: configured!.settingsVersion,
-        expiresAt: configured!.expiresAt,
+        expiresAt: dynamic ? null : configured!.expiresAt,
+        policySchemaVersion: configured!.policySchemaVersion ?? 1,
+        holdingDays: configured!.holdingDays ?? null,
       };
-      if (Date.parse(body.expiresAt) <= demoBusinessNow())
+      if (!dynamic && (!body.expiresAt || Date.parse(body.expiresAt) <= demoBusinessNow()))
         throw new UserFeedbackError('Hạn giữ chỗ phải ở tương lai.');
     } catch (e) {
       setError(contractError(e));
@@ -396,7 +402,7 @@ export function ContractDraftForm({
               verified={!!representative?.verified}
               deposit={configured?.holdingDeposit}
               startDate={configured?.startDate}
-              endDate={configured?.endDate}
+              endDate={configured?.endDate ?? undefined}
               terms={configured?.terms}
             />
             {!datesReady && !defaultsLoading && (

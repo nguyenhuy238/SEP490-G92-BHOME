@@ -17,10 +17,7 @@ public sealed class DatabaseProbeTests
         Assert.Contains("PublicTables=0", empty.ToString());
         await using var connection = new NpgsqlConnection(database.GetConnectionString());
         await connection.OpenAsync();
-        await using var script = typeof(Compact24DbContext).Assembly.GetManifestResourceStream("BHome.Compact24.Schema.sql")!;
-        using var text = new StreamReader(script);
-        await using (var create = new NpgsqlCommand(await text.ReadToEndAsync(), connection))
-            await create.ExecuteNonQueryAsync();
+        await Compact24Schema.ApplyToEmptyDatabaseAsync(connection, default);
         using var ready = new StringWriter();
         Assert.Equal(0, await DatabaseProbe.RunAsync(database.GetConnectionString(), ready));
         Assert.Contains("read_only=on", ready.ToString());

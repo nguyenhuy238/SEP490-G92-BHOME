@@ -5,6 +5,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Checkbox, HelperText, Text } from 'react-native-paper';
 import {
   actionPayload,
+  holdingConversionDates,
   businessToday,
   contractError,
   displayContractDate,
@@ -42,6 +43,13 @@ export function ContractActionForm({
 }) {
   const [values, setValues] = useState<Record<string, string>>({});
   const drafts = useMemo(() => mainDraftClient(api.transport), [api]);
+  const dates = (() => {
+    try {
+      return holdingConversionDates(values);
+    } catch {
+      return { startDate: '', endDate: '' };
+    }
+  })();
   const quote = useAdvanceRentQuote(
     drafts,
     {
@@ -49,8 +57,7 @@ export function ContractActionForm({
       roomId: contract.roomId,
       representativeResidentId: contract.representativeResidentId,
       residentIds: contract.residentIds,
-      startDate: contract.startDate,
-      endDate: contract.endDate,
+      ...dates,
       rentPaymentPeriods: Number(values.rentPaymentPeriods ?? 1),
     },
     action.operation === 'holding-conversion',
@@ -90,8 +97,11 @@ export function ContractActionForm({
       dateError ||
       (decision && (!Number.isSafeInteger(expectedVersion) || expectedVersion! < 0)) ||
       (action.operation === 'holding-conversion' &&
-        Number(values.rentPaymentPeriods ?? 1) > 1 &&
-        (quote.loading || !!quote.error || !quote.summary))
+        (!dates.startDate ||
+          quote.loading ||
+          !!quote.error ||
+          !quote.summary ||
+          !!quote.preparation?.blockers.length))
     )
       return;
     let body;
@@ -163,6 +173,9 @@ export function ContractActionForm({
           />
           {quote.loading && <Text>Đang cập nhật các kỳ thanh toán…</Text>}
           {quote.error && <ContractNotice message={quote.error} />}
+          {!!quote.preparation?.blockers.length && (
+            <ContractNotice message={contractError({ code: quote.preparation.blockers[0] })} />
+          )}
           {!quote.loading && quote.summary && <AdvanceRentText summary={quote.summary} />}
         </>
       )}
@@ -182,7 +195,8 @@ export function ContractActionForm({
         />
       )}
       {action.fields.map((f) =>
-        earlyTermination && f.name === 'proposedDate' ? (
+        ((earlyTermination || ownerReturn) && f.name === 'proposedDate') ||
+        (action.operation === 'holding-conversion' && f.type === 'date') ? (
           <React.Fragment key={f.name}>
             <IdentityDateField
               label={f.label}
@@ -245,8 +259,11 @@ export function ContractActionForm({
           !!dateError ||
           (decision && (!Number.isSafeInteger(expectedVersion) || expectedVersion! < 0)) ||
           (action.operation === 'holding-conversion' &&
-            Number(values.rentPaymentPeriods ?? 1) > 1 &&
-            (quote.loading || !!quote.error || !quote.summary))
+            (!dates.startDate ||
+              quote.loading ||
+              !!quote.error ||
+              !quote.summary ||
+              !!quote.preparation?.blockers.length))
         }
         onPress={() => void submit()}
       >

@@ -106,6 +106,13 @@ public sealed class ContractTemplatesController(ContractTemplateManagementServic
     [HttpPost("versions/{versionId:guid}/archive")]
     public Task<ContractTemplateVersionView> Archive(Guid versionId, CancellationToken token) => service.ArchiveAsync(versionId, token);
 
+    [HttpDelete("versions/{versionId:guid}")]
+    public async Task<IActionResult> Delete(Guid versionId, CancellationToken token)
+    {
+        await service.DeleteVersionAsync(versionId, token);
+        return NoContent();
+    }
+
     [HttpGet("locations/{locationId:guid}/{type}")]
     public Task<TemplateAssignmentView> Assignment(Guid locationId, string type, CancellationToken token) => service.AssignmentAsync(locationId, type, token);
 
