@@ -12,7 +12,7 @@ internal static class ContractTemplateData
 {
     private static Dictionary<string, object?> Common(Contract c, LessorProfile owner, IdentityConfirmation tenant, string? phone, DateOnly date) => new()
     {
-        ["Contract.Id"] = c.Id,
+        ["Contract.Id"] = ContractDisplayCode.For(c),
         ["Document.Date"] = date,
         ["Owner.FullName"] = owner.FullName,
         ["Owner.CitizenNumber"] = owner.CitizenNumber,
@@ -57,7 +57,7 @@ internal static class ContractTemplateData
             .Select(x => $"{x.Name}: {x.Rate.ToString("#,0.####", CultureInfo.GetCultureInfo("vi-VN"))} đ/{(x.Method == ChargingMethod.FixedPerPersonPerMonth ? "người/tháng (tính theo sức chứa phòng)" : "phòng/tháng")}.").ToArray();
         values["Occupants.Names"] = data.Occupants ?? [];
         values["Contract.Terms"] = Regex.Replace(data.Contract.Terms, @"(?m)^NỘI QUY ĐƯỢC THỎA THUẬN [0-9a-fA-F-]{36} / phiên bản [0-9]+ / SHA256 [a-fA-F0-9]{64}\r?\n", "", RegexOptions.None, TimeSpan.FromSeconds(1));
-        values["Document.DraftNotice"] = data.SigningReview ? "" : $"BẢN NHÁP – {data.Contract.Id}";
+        values["Document.DraftNotice"] = data.SigningReview ? "" : $"BẢN NHÁP – {ContractDisplayCode.For(data.Contract)}";
         return values;
     }
     private static string? PaymentDueDay(MainDraftRenderData data)

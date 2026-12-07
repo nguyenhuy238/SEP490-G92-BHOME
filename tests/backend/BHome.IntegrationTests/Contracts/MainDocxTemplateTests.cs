@@ -14,6 +14,21 @@ namespace BHome.IntegrationTests.Contracts;
 public sealed class MainDocxTemplateTests
 {
     [Fact]
+    public async Task MainDisplayCodeIsUsedByLegacyAndDynamicTemplates()
+    {
+        var data = TableTemplateRepairTests.Data("P.201");
+        data.Contract.ContractCode = "ST - P.201 - 07/12/2026 - THUE - 001";
+        var renderer = new MainDraftRenderer(new ConfigurationBuilder().Build(), TimeProvider.System);
+        var bytes = await renderer.DocxAsync(data, default);
+        using var archive = new ZipArchive(new MemoryStream(bytes));
+        using var stream = archive.GetEntry("word/document.xml")!.Open();
+        XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        var text = string.Concat(XDocument.Load(stream).Descendants(w + "t").Select(n => n.Value));
+        Assert.Contains("Mã hợp đồng: " + data.Contract.ContractCode, text);
+        Assert.Equal(data.Contract.ContractCode, BHome.Infrastructure.Contracts.TemplateEngine.ContractTemplateData.ForMain(data, data.Contract.StartDate)["Contract.Id"]);
+    }
+
+    [Fact]
     public async Task SuppliedDocxKeepsClausesFillsDatabaseFieldsAndSeparatesOwnerTenantSignatureSlots()
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>

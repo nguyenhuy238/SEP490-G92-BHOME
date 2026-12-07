@@ -244,7 +244,7 @@ export function ContractDetailPanel({
               size="small"
               aria-label="Sao chép mã hợp đồng"
               onClick={() =>
-                void navigator.clipboard?.writeText(c.id).then(() => {
+                void navigator.clipboard?.writeText(c.contractCode ?? c.id).then(() => {
                   setCopied(true);
                   setTimeout(() => setCopied(false), 1500);
                 })
@@ -274,6 +274,11 @@ export function ContractDetailPanel({
         <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
           {c.locationName || 'Cơ sở'}
         </Typography>
+        {!!c.contractCode && (
+          <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
+            Mã hợp đồng: {c.contractCode}
+          </Typography>
+        )}
         <Tabs
           value={tab}
           onChange={(_, value: number) => setTab(value)}

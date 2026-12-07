@@ -170,6 +170,7 @@ export function RentalContractFlow({
           <Pill tone={state.active ? 'green' : 'amber'}>{text(contract.status)}</Pill>
         </View>
         <Text style={ui.muted}>{contract.locationName}</Text>
+        {!!contract.contractCode && <Value label="Mã hợp đồng" value={contract.contractCode} />}
         <Value label="Đại diện" value={representative ?? 'Theo hồ sơ hợp đồng'} />
         <Value
           label="Thời hạn"

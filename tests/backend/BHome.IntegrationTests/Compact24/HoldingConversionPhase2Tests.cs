@@ -128,7 +128,7 @@ public sealed partial class Compact24OwnerSetupTests
             Assert.Throws<ContractException>(() => ContractChargeSnapshot.Store(before, snapshot.Charges, snapshot.Trigger, snapshot.LockedAt,
                 holdingPolicy: snapshot.HoldingPolicy with { HoldingDays = 1 }));
         }
-        var from = before.StartDate; var through = before.EndDate;
+        var from = before.StartDate.AddDays(1); var through = before.EndDate.AddMonths(6);
         await using (var changed = fixture.Factory!.Services.CreateAsyncScope())
         {
             var archive = changed.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
@@ -148,6 +148,8 @@ public sealed partial class Compact24OwnerSetupTests
         var preparation = await Read<MainDraftPreparation>(await staff.GetAsync(
             $"/api/v1/contracts/main-drafts/preparation?roomId={w.Room}&representativeResidentId={before.RepresentativeResidentId}&residentIds={before.RepresentativeResidentId}&effectiveOn={from:yyyy-MM-dd}&endDate={through:yyyy-MM-dd}&contractId={holding}&rentPaymentPeriods={rentPeriods}"));
         Assert.Equal(3000000, preparation.SecurityDeposit);
+        Assert.Equal(AdvanceRentPlan.Maximum(from, through), preparation.AdvanceRent!.MaxPeriods);
+        Assert.Equal(from, preparation.AdvanceRent.Periods[0].StartDate);
         Assert.Equal(credit, preparation.AdvanceRent!.HoldingCredit);
         Assert.Equal(remaining, preparation.AdvanceRent.OutstandingDeposit);
         Assert.Equal(total, preparation.AdvanceRent.MandatoryAmount);

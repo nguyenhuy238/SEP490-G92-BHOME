@@ -136,7 +136,12 @@ export function MainDraftDetailPanel({
         <Typography>Đang tải bản nháp…</Typography>
       ) : (
         <>
-          <Typography variant="h6">Hợp đồng nháp {draft.id}</Typography>
+          <Typography variant="h6">Hợp đồng nháp</Typography>
+          {!!draft.contractCode && (
+            <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
+              Mã hợp đồng: {draft.contractCode}
+            </Typography>
+          )}
           <Typography>Trạng thái: {draft.status}</Typography>
           <Typography>
             {draft.preparation.locationName} · Phòng {draft.preparation.roomNumber}

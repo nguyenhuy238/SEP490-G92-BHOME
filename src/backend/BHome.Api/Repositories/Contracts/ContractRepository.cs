@@ -30,7 +30,38 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
     private readonly List<ContractOperation> pendingOperations = [];
     private readonly List<SecurityAuditEvent> pendingAudit = [];
     private readonly List<DepositVerification> pendingDeposits = [];
+    private readonly Dictionary<string, int> displayCodeSequences = new(StringComparer.Ordinal);
     private NativeContractMutation? mutation;
+
+    public async Task AssignDisplayCodeAsync(Contract contract, DateTimeOffset at, CancellationToken t)
+    {
+        if (contract.ContractCode is not null || db is not Compact24DbContext) return;
+        if (db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Contract numbering requires the existing Location/Room transaction.");
+        var room = await RoomAsync(contract.RoomId, t) ?? throw ContractException.Missing();
+        var metadata = setup is null ? null : await setup.GetAsync(LocationSetupKeys.Metadata(room.LocationId), "LocationMetadata", t);
+        if (metadata?.Data is not { ValueKind: JsonValueKind.Object } data ||
+            !data.TryGetProperty("code", out var code) || code.ValueKind != JsonValueKind.String ||
+            string.IsNullOrWhiteSpace(code.GetString())) return; // Legacy Locations may not have setup metadata.
+        var created = contract.CreatedAt == default ? at : contract.CreatedAt;
+        var date = DateOnly.FromDateTime(created.ToOffset(TimeSpan.FromHours(7)).DateTime);
+        var kind = contract.Kind.ToString().ToUpperInvariant();
+        var prefix = ContractDisplayCode.Prefix(code.GetString()!, room.RoomNumber, created, contract.Kind);
+        var maximum = await db.Database.SqlQuery<int>($"""
+            SELECT COALESCE(MAX((substring(h.state->>'contractCode' from ' - ([0-9]+)$'))::int),0)::int AS "Value"
+            FROM contracts c
+            CROSS JOIN LATERAL (
+                SELECT e->'state' AS state FROM jsonb_array_elements(c.history) WITH ORDINALITY x(e,n)
+                WHERE e->>'recordType'='Contract' ORDER BY n DESC LIMIT 1
+            ) h
+            WHERE c.room_id={contract.RoomId} AND c.contract_type={kind} AND h.state->>'contractCode' IS NOT NULL
+                AND ((h.state->>'createdAt')::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh')::date={date}
+            """).SingleAsync(t);
+        var next = checked(Math.Max(maximum, displayCodeSequences.GetValueOrDefault(prefix)) + 1);
+        displayCodeSequences[prefix] = next;
+        contract.ContractCode = prefix + next.ToString("D3", System.Globalization.CultureInfo.InvariantCulture);
+        if (contract.CreatedAt == default) contract.CreatedAt = at;
+    }
 
     // Provisioning can also participate in a transaction owned by its caller.
     // Keep its native aggregate attached only for that operation, not the scope.
@@ -103,7 +134,7 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
                 Summary = new ContractSummary(c.Id, c.RoomId, c.Room.LocationId, c.Room.Location.Name, c.Room.RoomNumber,
                 c.Kind.ToString(), c.Status.ToString(), c.StartDate, c.EndDate, c.RentAmount,
                 c.Kind == ContractKind.Main && c.DraftMetadata != "{}" && c.Status == ContractStatus.Draft,
-                c.RequiredDeposit, c.HoldingExpiryAt, null, null, null, null),
+                c.RequiredDeposit, c.HoldingExpiryAt, null, null, null, null, null),
                 c.AgreedPriceSnapshot,
                 c.RepresentativeResidentId,
                 c.OwnerSignerId
@@ -167,10 +198,11 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
         var items = rows.Select(row =>
         {
             var c = row.Contract;
+            NativeContractSnapshot.Read(c);
             var summary = new ContractSummary(c.Id, c.RoomId, row.LocationId, row.LocationName, row.RoomNumber,
                 c.Kind.ToString(), c.Status.ToString(), c.StartDate, c.EndDate, c.RentAmount,
                 c.Kind == BHome.Domain.TenantContracts.ContractKind.Main && c.DraftMetadata != "{}" && c.Status == ContractStatus.Draft,
-                c.RequiredDeposit, c.HoldingExpiryAt);
+                c.RequiredDeposit, c.HoldingExpiryAt, ContractCode: c.ContractCode);
             if (customers.TryGetValue(c.RepresentativeResidentId, out var resident))
                 summary = WithRepresentative(summary, resident, scope, c.OwnerSignerId);
             if (c.Kind != BHome.Domain.TenantContracts.ContractKind.Holding) return summary;

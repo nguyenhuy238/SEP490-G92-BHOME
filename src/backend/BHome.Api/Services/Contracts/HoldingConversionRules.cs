@@ -6,6 +6,28 @@ namespace BHome.Application.Contracts;
 
 internal static class HoldingConversionRules
 {
+    internal const string RentalPeriodTrigger = "HoldingConvertedWithRentalPeriod";
+
+    internal static void ValidatePeriod(DateOnly start, DateOnly end)
+    {
+        if (start == default || end <= start)
+            throw ContractException.Invalid("invalid_contract_period_or_residents");
+    }
+
+    private static bool ValidPeriod(Contract main, Contract holding)
+    {
+        try
+        {
+            var snapshot = ContractChargeSnapshot.Read(main);
+            if (snapshot.Trigger != RentalPeriodTrigger)
+                return holding.StartDate == main.StartDate && holding.EndDate == main.EndDate;
+            return main.StartDate != default && main.EndDate > main.StartDate &&
+                snapshot.TenancyFrom == main.StartDate && snapshot.TenancyTo == main.EndDate &&
+                ContractChargeSnapshot.IsIntact(main);
+        }
+        catch (ContractException) { return false; }
+    }
+
     internal static bool ValidSource(Contract main, Contract? holding, DateTimeOffset now) =>
         holding is
         {
@@ -15,7 +37,7 @@ internal static class HoldingConversionRules
         expiry > now && holding.Id == main.HoldingContractId && holding.RoomId == main.RoomId &&
         holding.OwnerSignerId == main.OwnerSignerId && holding.TenantUserId == main.TenantUserId &&
         holding.RepresentativeResidentId == main.RepresentativeResidentId &&
-        holding.StartDate == main.StartDate && holding.EndDate == main.EndDate &&
+        ValidPeriod(main, holding) &&
         holding.RentAmount == main.RentAmount && SameTerms(main, holding) &&
         main.RequiredDeposit == Math.Max(holding.RentAmount, holding.RequiredDeposit) &&
         main.AppliedHoldingDeposit == holding.RequiredDeposit &&

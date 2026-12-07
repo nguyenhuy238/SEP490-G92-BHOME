@@ -65,7 +65,7 @@ internal sealed class HoldingDepositRenderer(IConfiguration configuration, Dynam
                 throw new ContractException(503, "contract_template_slots_changed");
             var fields = new Dictionary<int, string>
             {
-                [7] = $"Mã hợp đồng: {contract.Id:D}",
+                [7] = $"Mã hợp đồng: {ContractDisplayCode.For(contract)}",
                 [8] = $"Hợp đồng lập ngày {Date(created)} tại địa chỉ: {Provided(address)}.",
                 [12] = $"Ông/bà: {owner.FullName}. Năm sinh: {owner.DateOfBirth.Year}.",
                 [13] = $"CCCD số: {owner.CitizenNumber}. Ngày cấp: {Date(owner.DateOfIssue)}. Nơi cấp: {Provided(owner.PlaceOfIssue)}.",

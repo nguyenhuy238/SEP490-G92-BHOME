@@ -13,6 +13,19 @@ namespace BHome.IntegrationTests.Contracts;
 
 public sealed class HoldingDepositTemplateTests
 {
+    [Fact]
+    public void HoldingDisplayCodeIsPrintedInTheDocument()
+    {
+        var c = Draft();
+        c.ContractCode = "ST - P.201 - 07/12/2026 - GC - 001";
+        using var archive = new ZipArchive(new MemoryStream(HoldingDepositRenderer.Docx(c, Owner, Tenant, null)));
+        using var stream = archive.GetEntry("word/document.xml")!.Open();
+        XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        var text = string.Concat(XDocument.Load(stream).Descendants(w + "t").Select(n => n.Value));
+        Assert.Contains("Mã hợp đồng: " + c.ContractCode, text);
+        Assert.DoesNotContain(c.Id.ToString(), text);
+    }
+
     private static readonly LessorProfile Owner = new("Chủ nhà kiểm thử", new(1980, 1, 1), "000000000001",
         new(2020, 1, 1), "Cơ quan kiểm thử", "Địa chỉ chủ nhà", "0900000000");
     private static readonly IdentityConfirmation Tenant = new(true, "000000000002", "Người thuê kiểm thử",

@@ -18,6 +18,8 @@ import {
   businessToday,
   contractError,
   displayContractDate,
+  holdingConversionPeriod,
+  rentalTermEnd,
   type ContractAction,
   type ContractClient,
   type ContractView,
@@ -46,7 +48,17 @@ export function ContractActionDialog({
   onSuccess: (id?: string) => void;
   onConflict?: () => void;
 }) {
-  const [values, setValues] = useState<Record<string, string>>({});
+  const [values, setValues] = useState<Record<string, string>>((): Record<string, string> => {
+    if (action.operation !== 'holding-conversion') return {};
+    const startDate = businessToday();
+    return { startDate, endDate: rentalTermEnd(startDate, 6) };
+  });
+  let period = { startDate: '', endDate: '' };
+  try {
+    period = holdingConversionPeriod(values);
+  } catch {
+    /* Non-conversion actions have no rental period. */
+  }
   const drafts = useMemo(() => mainDraftClient(api.transport), [api]);
   const quote = useAdvanceRentQuote(
     drafts,
@@ -55,8 +67,7 @@ export function ContractActionDialog({
       roomId: contract.roomId,
       representativeResidentId: contract.representativeResidentId,
       residentIds: contract.residentIds,
-      startDate: contract.startDate,
-      endDate: contract.endDate,
+      ...period,
       rentPaymentPeriods: Number(values.rentPaymentPeriods ?? 1),
     },
     action.operation === 'holding-conversion',
@@ -65,8 +76,15 @@ export function ContractActionDialog({
     [error, setError] = useState('');
   const lock = useRef(false);
   const [conflicted, setConflicted] = useState(false);
+  const conversionBlocked =
+    action.operation === 'holding-conversion' &&
+    (!period.startDate ||
+      quote.loading ||
+      !!quote.error ||
+      !quote.preparation ||
+      quote.preparation.blockers.length > 0);
   async function submit() {
-    if (lock.current || conflicted) return;
+    if (lock.current || conflicted || conversionBlocked) return;
     let body;
     try {
       body = actionPayload(action, values, contract);
@@ -119,6 +137,26 @@ export function ContractActionDialog({
           )}
           {action.operation === 'holding-conversion' && (
             <>
+              <TextField
+                select
+                label="Kỳ thuê"
+                value={values.termMonths ?? '6'}
+                disabled={busy}
+                onChange={(event) =>
+                  setValues((before) => ({
+                    ...before,
+                    termMonths: event.target.value,
+                    endDate: rentalTermEnd(period.startDate, Number(event.target.value) as 6 | 12),
+                    rentPaymentPeriods: '1',
+                  }))
+                }
+              >
+                <MenuItem value="6">6 tháng</MenuItem>
+                <MenuItem value="12">1 năm</MenuItem>
+              </TextField>
+              <Typography>
+                {displayContractDate(period.startDate)} – {displayContractDate(period.endDate)}
+              </Typography>
               <TextField
                 select
                 label="Số kỳ tiền thuê thanh toán"
@@ -238,13 +276,7 @@ export function ContractActionDialog({
         </Button>
         <Button
           variant="contained"
-          disabled={
-            busy ||
-            conflicted ||
-            (action.operation === 'holding-conversion' &&
-              Number(values.rentPaymentPeriods ?? 1) > 1 &&
-              (quote.loading || !!quote.error || !quote.summary))
-          }
+          disabled={busy || conflicted || conversionBlocked}
           onClick={() => void submit()}
         >
           {busy

@@ -25,6 +25,7 @@ import {
 } from '../../../../../../packages/client-core/src/mainDrafts';
 import {
   businessToday,
+  rentalTermEnd,
   contractError,
   displayContractDate,
   mutationKeys,
@@ -44,15 +45,9 @@ import { previewErrorCode, requiresNewDocument } from '../signing/pdfPreview';
 import { deliverWebDocument, openPdfWindow } from '../signing/webContractDocument';
 import { ownerContractSteps } from '../../owner/ownerContractSteps';
 import { AdvanceRentDetails } from './AdvanceRentDetails';
+import { RentalTermField } from './RentalTermField';
 import { ChoiceField } from '../../../components/WorkflowControls';
 
-function endOfTerm(start: string, months: 6 | 12) {
-  const [year, month, day] = start.split('-').map(Number);
-  const lastDay = new Date(Date.UTC(year, month + months, 0)).getUTCDate();
-  return new Date(Date.UTC(year, month + months - 1, Math.min(day, lastDay)))
-    .toISOString()
-    .slice(0, 10);
-}
 function message(error: unknown) {
   const code = previewErrorCode(error);
   if (code === 'pdf_popup_blocked')
@@ -106,9 +101,8 @@ export function MainDraftScreen({
   const hasPreparation = preparation !== null;
   const [start, setStart] = useState(() => displayContractDate(businessToday()));
   const [end, setEnd] = useState(() =>
-    staff ? displayContractDate(endOfTerm(businessToday(), 6)) : '',
+    staff ? displayContractDate(rentalTermEnd(businessToday(), 6)) : '',
   );
-  const [termOpen, setTermOpen] = useState(false);
   const [rentPeriods, setRentPeriods] = useState('1');
   const [phone, setPhone] = useState(''),
     [place, setPlace] = useState(''),
@@ -231,14 +225,14 @@ export function MainDraftScreen({
             {
               ...refs.current,
               startDate: today,
-              endDate: staff ? endOfTerm(today, 6) : undefined,
+              endDate: staff ? rentalTermEnd(today, 6) : undefined,
               rentPaymentPeriods: 1,
             },
             controller.signal,
           );
           if (!controller.signal.aborted) {
             setStart(displayContractDate(today));
-            setEnd(staff ? displayContractDate(endOfTerm(today, 6)) : '');
+            setEnd(staff ? displayContractDate(rentalTermEnd(today, 6)) : '');
             setPreparation(result);
             setRentPeriods('1');
             setPhone(result.residents.find((r) => r.representative)?.phone ?? '');
@@ -340,7 +334,6 @@ export function MainDraftScreen({
     }
     const body = input();
     if (!body) return;
-    setTermOpen(false);
     lock.current = true;
     setSaveAction(preview ? 'preview' : 'draft');
     setBusy(true);
@@ -684,13 +677,6 @@ export function MainDraftScreen({
       : mode === 'signing'
         ? 'Ký hợp đồng'
         : 'Tạo hợp đồng thuê';
-  const termOptions =
-    staff && preparation
-      ? ([6, 12] as const).map((months) => ({
-          label: months === 6 ? '6 tháng' : '1 năm',
-          date: displayContractDate(endOfTerm(inputDate(start)!, months)),
-        }))
-      : [];
   const content = (
     <>
       {owner ? (
@@ -802,6 +788,7 @@ export function MainDraftScreen({
             </>
           ) : (
             <ContractPreviewSummary
+              contractCode={saved?.contractCode}
               showSigner={!(owner && mode === 'signing')}
               preparation={preparation}
               status={saved?.status ?? 'Draft'}
@@ -865,37 +852,12 @@ export function MainDraftScreen({
               <Heading title={staff ? 'Thời hạn thuê' : 'Điều khoản thuê'} />
               {staff ? (
                 <>
-                  <Button
-                    mode="outlined"
-                    icon={termOpen ? 'chevron-up' : 'chevron-down'}
-                    accessibilityLabel="Kỳ thuê"
-                    accessibilityState={{ expanded: termOpen }}
-                    contentStyle={styles.termTrigger}
+                  <RentalTermField
+                    startDate={inputDate(start)!}
+                    endDate={inputDate(end)!}
                     disabled={busy || readOnly}
-                    onPress={() => setTermOpen((open) => !open)}
-                  >
-                    {termOptions.find((option) => option.date === end)?.label ?? 'Chọn kỳ thuê'}
-                  </Button>
-                  {termOpen && (
-                    <View style={styles.termOptions}>
-                      {termOptions.map((option) => (
-                        <Button
-                          key={option.label}
-                          accessibilityState={{ selected: end === option.date }}
-                          contentStyle={styles.termOption}
-                          onPress={() => {
-                            edit(setEnd)(option.date);
-                            setTermOpen(false);
-                          }}
-                        >
-                          {option.label}
-                        </Button>
-                      ))}
-                    </View>
-                  )}
-                  <Text>
-                    {start} – {end}
-                  </Text>
+                    onChange={(date) => edit(setEnd)(displayContractDate(date))}
+                  />
                 </>
               ) : (
                 <>
@@ -1179,9 +1141,6 @@ export function MainDraftScreen({
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: c.background },
   inline: { gap: 12 },
-  termTrigger: { flexDirection: 'row-reverse', justifyContent: 'space-between', minHeight: 48 },
-  termOptions: { borderWidth: 1, borderColor: c.border, borderRadius: 10 },
-  termOption: { justifyContent: 'flex-start', minHeight: 48 },
   grow: { flex: 1 },
   header: { flexDirection: 'row', alignItems: 'center', backgroundColor: s.navy, paddingRight: 16 },
   title: { flex: 1, color: '#FFFFFF', fontSize: 18, lineHeight: 24, fontWeight: '700' },

@@ -28,12 +28,12 @@ public sealed partial class ContractServiceTests
     [Theory]
     [InlineData(500000, 2500000, 5500000)]
     [InlineData(3000000, 0, 3000000)]
-    public async Task Phase2ConversionUsesLockedRentInheritedDatesAndVerifiedCredit(decimal credit, decimal remaining, decimal total)
+    public async Task Phase2ConversionUsesLockedRentRentalDatesAndVerifiedCredit(decimal credit, decimal remaining, decimal total)
     {
         var (r, source) = await ConversionFixture(credit, credit);
         var before = JsonSerializer.Serialize(source);
         var request = new HoldingConversionInput(99000000, RequireInitialPayment: true,
-            StartDate: source.StartDate, EndDate: source.EndDate);
+            StartDate: Today.AddDays(1), EndDate: Today.AddMonths(6));
         var id = await r.Service.ConvertHoldingAsync(source.Id, request, Guid.NewGuid(), default);
         var main = r.Contracts.Single(c => c.Id == id.Id);
         Assert.Equal(3000000, main.RequiredDeposit);
@@ -42,6 +42,9 @@ public sealed partial class ContractServiceTests
         Assert.Equal(total, main.RequiredDeposit - main.AppliedHoldingDeposit + main.RentAmount);
         Assert.Equal(request.StartDate, main.StartDate);
         Assert.Equal(request.EndDate, main.EndDate);
+        Assert.All(main.Residents, resident => Assert.Equal(request.StartDate, resident.ResidenceFrom));
+        await r.Repo.Received(1).ConflictsAsync(source.RoomId, Guid.Empty, request.StartDate!.Value,
+            request.EndDate!.Value, Arg.Any<Guid[]>(), default);
         Assert.True(main.InitialPaymentRequired);
         Assert.Equal(source.Terms, main.Terms);
         Assert.Equal(before, JsonSerializer.Serialize(source));
@@ -72,6 +75,44 @@ public sealed partial class ContractServiceTests
     }
 
     [Fact]
+    public async Task ConversionRejectsPartiallySpecifiedRentalPeriod()
+    {
+        var (r, source) = await ConversionFixture(500000, 500000);
+        foreach (var input in new[] { new HoldingConversionInput(StartDate: Today), new HoldingConversionInput(EndDate: Today.AddMonths(6)) })
+        {
+            var error = await Assert.ThrowsAsync<ContractException>(() => r.Service.ConvertHoldingAsync(source.Id, input, Guid.NewGuid(), default));
+            Assert.Equal("invalid_contract_period_or_residents", error.Code);
+        }
+        Assert.Single(r.Contracts);
+        await r.Holdings.DidNotReceiveWithAnyArgs().ApplyAsync(default, default, default, default, default, default);
+    }
+
+    [Fact]
+    public async Task ConversionRejectsPrepaymentBeyondRentalPeriodBeforeAllocatingMoney()
+    {
+        var (r, source) = await ConversionFixture(500000, 500000);
+        var start = new DateOnly(Today.Year, Today.Month, 1);
+        var end = start.AddDays(10);
+        var error = await Assert.ThrowsAsync<ContractException>(() => r.Service.ConvertHoldingAsync(source.Id,
+            new(StartDate: start, EndDate: end, RentPaymentPeriods: 2), Guid.NewGuid(), default));
+        Assert.Equal("advance_rent_periods_invalid", error.Code);
+        Assert.Single(r.Contracts);
+        await r.Holdings.DidNotReceiveWithAnyArgs().ApplyAsync(default, default, default, default, default, default);
+    }
+
+    [Fact]
+    public async Task ConversionRentalDatesRemainBoundToSealedDocument()
+    {
+        var (r, source) = await ConversionFixture(500000, 500000);
+        var id = await r.Service.ConvertHoldingAsync(source.Id,
+            new(StartDate: Today, EndDate: Today.AddMonths(6)), Guid.NewGuid(), default);
+        var main = r.Contracts.Single(c => c.Id == id.Id);
+        Assert.DoesNotContain("source_holding_not_convertible", (await r.Service.ReadinessAsync(id.Id, default)).Blockers);
+        main.EndDate = main.EndDate.AddDays(1);
+        Assert.Contains("source_holding_not_convertible", (await r.Service.ReadinessAsync(id.Id, default)).Blockers);
+    }
+
+    [Fact]
     public async Task Phase2AbsentDatesInheritSignedHoldingPeriod()
     {
         var (r, source) = await ConversionFixture(500000, 500000);
@@ -90,7 +131,7 @@ public sealed partial class ContractServiceTests
         var (r, source) = await ConversionFixture(500000, 500000);
         var ex = await Assert.ThrowsAsync<ContractException>(() => r.Service.ConvertHoldingAsync(source.Id,
             new(StartDate: Today, EndDate: Today.AddDays(days)), Guid.NewGuid(), default));
-        Assert.Equal("holding_conversion_terms_mismatch", ex.Code);
+        Assert.Equal("invalid_contract_period_or_residents", ex.Code);
         Assert.Single(r.Contracts);
     }
 

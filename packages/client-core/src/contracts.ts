@@ -29,6 +29,7 @@ export interface HoldingCustomerView {
   maskedCitizenNumber: string;
 }
 export interface ContractSummary {
+  contractCode?: string | null;
   cancellationReason?: string | null;
   holdingExpiry?: HoldingExpiryDisposition | null;
   representativeName?: string | null;
@@ -95,6 +96,7 @@ export interface Signature {
   certificateIssuer?: string | null;
 }
 export interface ContractView {
+  contractCode?: string | null;
   cancellationReason?: string | null;
   holdingExpiry?: HoldingExpiryDisposition | null;
   holdingCustomer?: HoldingCustomerView | null;
@@ -1356,7 +1358,7 @@ export const labels: Record<string, string> = {
     'Kiểm tra số ngày giữ chỗ, tỷ lệ cọc, hạn thanh toán và điều khoản.',
   holding_conversion_in_progress: 'Hợp đồng giữ chỗ đã có hợp đồng thuê đang xử lý.',
   holding_conversion_terms_mismatch:
-    'Chuyển đổi phải giữ kỳ hạn và điều khoản đã chốt của hợp đồng giữ chỗ. Hãy tải lại hồ sơ.',
+    'Thông tin chuyển đổi không khớp hồ sơ đã chốt. Hãy tải lại và kiểm tra hợp đồng thuê đã tạo.',
   holding_deposit_already_applied: 'Tiền giữ chỗ đã được chuyển sang hợp đồng thuê.',
   holding_deposit_cannot_be_applied:
     'Tiền giữ chỗ chưa đủ điều kiện chuyển đổi; Owner cần đối soát.',
@@ -1759,6 +1761,13 @@ export function dateOnly(value: string): string {
   return iso;
 }
 export const displayContractDate = (value: string) => value.split('-').reverse().join('/');
+export function rentalTermEnd(start: string, months: 6 | 12) {
+  const [year, month, day] = dateOnly(start).split('-').map(Number);
+  const lastDay = new Date(Date.UTC(year!, month! + months, 0)).getUTCDate();
+  return new Date(Date.UTC(year!, month! + months - 1, Math.min(day!, lastDay)))
+    .toISOString()
+    .slice(0, 10);
+}
 export function businessToday() {
   const simulated = demoBusinessDate();
   if (simulated) return simulated;
@@ -2073,6 +2082,14 @@ export function earlyTerminationDate(
   return date;
 }
 
+export function holdingConversionPeriod(values: Record<string, string>) {
+  const startDate = dateOnly(values.startDate ?? '');
+  const endDate = dateOnly(values.endDate ?? '');
+  if (endDate <= startDate)
+    throw new UserFeedbackError('Ngày kết thúc thuê phải sau ngày bắt đầu.');
+  return { startDate, endDate };
+}
+
 export function actionPayload(
   a: ContractAction,
   values: Record<string, string>,
@@ -2081,12 +2098,11 @@ export function actionPayload(
   if (a.operation === 'signing' && c.isDevelopmentDemo)
     return { certificateId: '00000000-0000-0000-0000-000000000000' };
   if (a.operation === 'holding-conversion') {
+    const period = holdingConversionPeriod(values);
     const rentPaymentPeriods = Number(values.rentPaymentPeriods ?? '1');
     if (!Number.isSafeInteger(rentPaymentPeriods) || rentPaymentPeriods < 1)
       throw new UserFeedbackError('Chọn số kỳ tiền thuê nguyên trong giới hạn hợp đồng.');
-    return rentPaymentPeriods === 1
-      ? undefined
-      : { rentPaymentPeriods, requireInitialPayment: true };
+    return { ...period, rentPaymentPeriods, requireInitialPayment: true };
   }
   if (!a.fields.length) return undefined;
   const body: Record<string, unknown> = {};
