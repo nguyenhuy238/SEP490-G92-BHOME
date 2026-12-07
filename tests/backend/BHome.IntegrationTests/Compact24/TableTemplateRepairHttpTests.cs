@@ -80,8 +80,9 @@ public sealed partial class Compact24OwnerSetupTests
         var stdout = process.StandardOutput.ReadToEndAsync(); var stderr = process.StandardError.ReadToEndAsync();
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
         try { await process.WaitForExitAsync(timeout.Token); } finally { if (!process.HasExited) process.Kill(true); }
-        await File.WriteAllTextAsync(Path.Combine(output, "browser.log"), await stdout + "\n" + await stderr);
-        Assert.True(process.ExitCode == 0, "Browser verification failed; inspect .tools/template-repair/browser/browser.log.");
+        var browserError = await stderr;
+        await File.WriteAllTextAsync(Path.Combine(output, "browser.log"), await stdout + "\n" + browserError);
+        Assert.True(process.ExitCode == 0, "Browser verification failed; inspect .tools/template-repair/browser/browser.log.\n" + browserError);
     }
     private sealed class TableRepairFiles : IObjectStorage
     {
