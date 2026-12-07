@@ -117,3 +117,83 @@ internal static class Pngs
         return crc ^ 0xFFFFFFFFu;
     }
 }
+
+internal sealed class MutableClock(DateTimeOffset start) : TimeProvider
+{
+    public DateTimeOffset Now { get; set; } = start;
+    public override DateTimeOffset GetUtcNow() => Now;
+}
+
+// The store as plain memory, with the same conditional moves the EF store makes.
+internal sealed class InMemoryStore : IDigitalSigningStore
+{
+    public Dictionary<Guid, SigningCertificate> Certificates { get; } = [];
+    public Dictionary<Guid, SigningTransaction> Transactions { get; } = [];
+
+    public Task<IReadOnlyList<SigningCertificate>> CertificatesOfAsync(Guid ownerUserId, CancellationToken cancellationToken)
+        => Task.FromResult<IReadOnlyList<SigningCertificate>>(
+            Certificates.Values.Where(certificate => certificate.OwnerUserId == ownerUserId).ToList());
+
+    public Task<SigningCertificate?> CertificateAsync(Guid id, CancellationToken cancellationToken)
+        => Task.FromResult(Certificates.GetValueOrDefault(id));
+
+    public Task<SigningCertificate?> CertificateAsync(string provider, string serialNumber, CancellationToken cancellationToken)
+        => Task.FromResult(Certificates.Values.SingleOrDefault(
+            certificate => certificate.Provider == provider && certificate.SerialNumber == serialNumber));
+
+    public Task AddCertificateAsync(SigningCertificate certificate, CancellationToken cancellationToken)
+    {
+        Certificates.Add(certificate.Id, certificate);
+        return Task.CompletedTask;
+    }
+
+    public Task RemoveCertificateAsync(Guid id, CancellationToken cancellationToken)
+    {
+        Certificates.Remove(id);
+        return Task.CompletedTask;
+    }
+
+    public Task SetLockedAsync(Guid id, bool locked, CancellationToken cancellationToken)
+    {
+        Certificates[id].Locked = locked;
+        return Task.CompletedTask;
+    }
+
+    public Task AddTransactionAsync(SigningTransaction transaction, CancellationToken cancellationToken)
+    {
+        Transactions.Add(transaction.Id, transaction);
+        return Task.CompletedTask;
+    }
+
+    public Task<SigningTransaction?> TransactionAsync(Guid id, CancellationToken cancellationToken)
+        => Task.FromResult(Transactions.GetValueOrDefault(id));
+
+    public Task SetProviderTransactionAsync(Guid id, string providerTransactionId, DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        Transactions[id].ProviderTransactionId = providerTransactionId;
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> MoveAsync(Guid id, SigningTransactionStatus from, SigningTransactionStatus to, string? errorCode,
+        string? errorMessage, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var transaction = Transactions[id];
+        if (transaction.Status != from) return Task.FromResult(false);
+        transaction.Status = to;
+        transaction.ErrorCode = errorCode;
+        transaction.ErrorMessage = errorMessage;
+        transaction.UpdatedAt = now;
+        return Task.FromResult(true);
+    }
+
+    public Task<bool> CompleteAsync(Guid id, byte[] signedPdf, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var transaction = Transactions[id];
+        if (transaction.Status != SigningTransactionStatus.Signing) return Task.FromResult(false);
+        transaction.Status = SigningTransactionStatus.Signed;
+        transaction.SignedPdf = signedPdf;
+        transaction.UpdatedAt = now;
+        return Task.FromResult(true);
+    }
+}
