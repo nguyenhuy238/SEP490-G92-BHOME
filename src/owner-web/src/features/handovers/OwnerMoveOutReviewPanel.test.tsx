@@ -3,6 +3,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ContractClient } from '../../../../../packages/client-core/src/contracts';
 import { OwnerMoveOutReviewPanel } from './OwnerMoveOutReviewPanel';
+vi.mock('../payments/RefundPanel', () => ({
+  RefundPanel: ({ sourceId, sourceKind }: { sourceId: string; sourceKind: string }) => (
+    <div data-testid="canonical-refund-source">
+      {sourceKind}:{sourceId}
+    </div>
+  ),
+}));
 
 const mutation = vi.fn();
 const inspection = {
@@ -12,6 +19,7 @@ const inspection = {
   baselineVersion: 1,
   baseline: null,
   observed: {
+    date: '2026-11-22',
     electricity: { id: '', value: '1234' },
     water: { id: '', value: '567' },
     assets: [],
@@ -64,6 +72,7 @@ const api = {
   terminationReview: vi.fn(),
   inspections: vi.fn(),
   inspectionPreparation: vi.fn(),
+  settlementSummary: vi.fn(),
   transport: vi.fn(),
   handoverEvidence: vi.fn(),
   evidence: vi.fn(),
@@ -81,6 +90,14 @@ function mount(onChanged = () => {}) {
 }
 
 beforeEach(() => {
+  vi.mocked(api.settlementSummary)
+    .mockReset()
+    .mockResolvedValue({
+      contractId: 'contract-1',
+      reference: 'ledger-1',
+      resolved: false,
+      otherActiveContracts: false,
+    } as never);
   vi.mocked(api.terminationReview).mockReset();
   vi.mocked(api.inspectionPreparation).mockReset().mockResolvedValue({
     baseline: null,
@@ -573,3 +590,57 @@ it.each([
     expect(screen.queryByText('Đã nhận kết quả nhân viên')).not.toBeInTheDocument();
   },
 );
+
+it('offers explicit completion in the canonical drawer only after the server ledger is resolved', async () => {
+  vi.mocked(api.transport).mockResolvedValue({
+    ...review,
+    status: 'Accepted',
+    latestProposal: {
+      id: 'proposal-1',
+      items: [],
+      totalCharges: '0',
+      signedBalance: '0',
+      verifiedDeposit: '0',
+      availableDeposit: '0',
+      tenantFeedback: {
+        confirmed: true,
+        reason: '',
+        settlement: { status: 'Settled', payableAmount: '0', refundAmount: '0' },
+      },
+    },
+  } as never);
+  mutation.mockImplementation(async (_id, operation) => {
+    if (operation === 'move-out/complete') {
+      vi.mocked(api.moveOut).mockResolvedValue({ status: 'Completed' } as never);
+      return { id: 'contract-1', status: 'Terminated' };
+    }
+    return {};
+  });
+  mount();
+  expect(await screen.findByText(/Chưa thể hoàn tất trả phòng/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Hoàn tất trả phòng' })).toBeNull();
+  vi.mocked(api.settlementSummary).mockResolvedValue({
+    contractId: 'contract-1',
+    reference: 'ledger-2',
+    resolved: true,
+    otherActiveContracts: false,
+  } as never);
+  fireEvent.click(screen.getByRole('button', { name: 'Tải lại quyết toán' }));
+  const complete = await screen.findByRole('button', { name: 'Hoàn tất trả phòng' });
+  expect(complete).toBeDisabled();
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Trạng thái phòng sau trả phòng' }));
+  fireEvent.click(await screen.findByRole('option', { name: 'Có thể cho thuê lại' }));
+  fireEvent.click(complete);
+  fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận thực hiện' }));
+  await waitFor(() =>
+    expect(mutation).toHaveBeenCalledWith(
+      'contract-1',
+      'move-out/complete',
+      { actualEndDate: '2026-11-22', roomDisposition: 'Available' },
+      expect.any(String),
+    ),
+  );
+  expect(
+    await screen.findByText(/Máy chủ đã kết thúc hợp đồng và cập nhật trạng thái phòng/),
+  ).toBeInTheDocument();
+});

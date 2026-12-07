@@ -1406,7 +1406,7 @@ public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFi
             Assert.Contains(unreviewed.Items, item => item.Kind == "RoomCheck" &&
                 item.RoomCheckCode == "cleanliness" && item.Chargeable);
         }
-        async Task VerifyOwnerApprovedProposalFlow()
+        async Task<MoveOutProposalSettlement?> VerifyOwnerApprovedProposalFlow()
         {
             if (await UsesCompact24())
             {
@@ -1496,13 +1496,16 @@ public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFi
                 Assert.Equal(3000000m, retained.Charge.Amount);
                 Assert.Equal(0m, retained.Outstanding);
                 Assert.Equal(0m, posted.AvailableDeposit);
-                Assert.Equal(accepted.Settlement!.PayableAmount, posted.Receivables.Sum(row => row.Outstanding));
+                Assert.True(accepted.Settlement!.PayableAmount > 0);
+                Assert.Equal(accepted.Settlement.PayableAmount, posted.Receivables.Sum(row => row.Outstanding));
+                return accepted.Settlement;
             }
             else
             {
                 // Receivable proposals are Compact24-only. The legacy persistence
                 // scenario still verifies the entire physical move-out lifecycle.
                 Assert.Equal(HttpStatusCode.ServiceUnavailable, (await w.Owner.Client.GetAsync(proposalPath)).StatusCode);
+                return null;
             }
         }
         if (moveOutTask is not null)
@@ -1559,7 +1562,7 @@ public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFi
         var finalInspection = (await Success<FinalInspectionView[]>(await w.Owner.Client.GetAsync(Path(id, "move-out/inspections")))).First();
         await Success<MoveOutView>(await Post(w.Owner, Path(id, "move-out/inspection-review"),
             new InspectionReviewInput(finalInspection.Version, true, "Synthetic reviewed physical handover", TenantException: true, TenantExceptionReason: "Synthetic Tenant unavailable; record exception explicitly")));
-        await VerifyOwnerApprovedProposalFlow();
+        var acceptedSettlement = await VerifyOwnerApprovedProposalFlow();
         if (moveOutTask is not null)
         {
             var verified = (await w.Owner.Client.GetFromJsonAsync<TaskView>($"/api/v1/operational-tasks/{moveOutTask.Id}"))!;
@@ -1573,17 +1576,29 @@ public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFi
         Assert.Equal("PendingReview", pending.FinancialReviewStatus);
         Assert.Equal(HttpStatusCode.Forbidden, (await w.Staff.Client.GetAsync(Path(id, "move-out/settlement-history"))).StatusCode);
         var key = Guid.NewGuid(); var replies = await Task.WhenAll(Post(w.Owner, Path(id, "move-out/complete"), new CompletionInput(Today, "Available"), key), Post(w.Owner, Path(id, "move-out/complete"), new CompletionInput(Today, "Available"), key));
-        Assert.All(replies, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
-        fixture.Ledger.Resolved[id] = true; // TEST ONLY: check finance can continue after physical closure.
-        var settledLater = await Success<MoveOutView>(await Post(w.Owner, Path(id, "move-out/settlement"), new SettlementInput("Synthetic verified settlement after handover")));
-        Assert.Equal("Completed", settledLater.Status);
-        Assert.Equal("OwnerReviewed", settledLater.FinancialReviewStatus);
-        Assert.Equal(2, (await w.Owner.Client.GetFromJsonAsync<SettlementReviewView[]>(Path(id, "move-out/settlement-history")))!.Length);
+        if (acceptedSettlement is not null)
+        {
+            foreach (var reply in replies)
+            {
+                Assert.Equal(HttpStatusCode.Conflict, reply.StatusCode);
+                Assert.Contains("move_out_settlement_not_resolved", await reply.Content.ReadAsStringAsync());
+            }
+            Assert.Single((await w.Owner.Client.GetFromJsonAsync<SettlementReviewView[]>(Path(id, "move-out/settlement-history")))!);
+        }
+        else
+        {
+            Assert.All(replies, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+            fixture.Ledger.Resolved[id] = true; // TEST ONLY: check finance can continue after physical closure.
+            var settledLater = await Success<MoveOutView>(await Post(w.Owner, Path(id, "move-out/settlement"), new SettlementInput("Synthetic verified settlement after handover")));
+            Assert.Equal("Completed", settledLater.Status);
+            Assert.Equal("OwnerReviewed", settledLater.FinancialReviewStatus);
+            Assert.Equal(2, (await w.Owner.Client.GetFromJsonAsync<SettlementReviewView[]>(Path(id, "move-out/settlement-history")))!.Length);
+        }
         await using var scope = fixture.Factory.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetFixturePersistence();
-        Assert.Equal(ContractStatus.Terminated, (await db.Set<Contract>().SingleAsync(c => c.Id == id)).Status);
-        Assert.Equal(RoomStatus.Available, (await db.Set<Room>().SingleAsync(r => r.Id == w.Room)).Status);
+        Assert.Equal(acceptedSettlement is null ? ContractStatus.Terminated : ContractStatus.Active, (await db.Set<Contract>().SingleAsync(c => c.Id == id)).Status);
+        Assert.Equal(acceptedSettlement is null ? RoomStatus.Available : RoomStatus.Occupied, (await db.Set<Room>().SingleAsync(r => r.Id == w.Room)).Status);
         Assert.Equal(2, await db.Set<MeterReading>().CountAsync(r => r.Id == electricity || r.Id == water));
-        Assert.Equal(1, await db.SecurityAudit.CountAsync(a => a.TargetId == id && a.Event == "ContractTerminationCompleted"));
+        Assert.Equal(acceptedSettlement is null ? 1 : 0, await db.SecurityAudit.CountAsync(a => a.TargetId == id && a.Event == "ContractTerminationCompleted"));
     }
     [Fact]
     public async Task T15_UnconfiguredRealProviderKeepsDurablePendingAndCannotActivate()
@@ -1973,7 +1988,12 @@ public sealed class ContractFixture : IAsyncLifetime
     public DemoBusinessClock Clock { get; } = new(TimeProvider.System);
     private readonly CaptureFixture infrastructure = new();
     public ContractFixture() { }
-    internal ContractFixture(CaptureFixture supplied) => infrastructure = supplied;
+    internal ContractFixture(CaptureFixture supplied, bool realSettlement = false)
+    {
+        infrastructure = supplied;
+        RealSettlement = realSettlement;
+    }
+    internal bool RealSettlement { get; }
     public WebApplicationFactory<Program> Factory { get; private set; } = null!;
     public TestSettlementLedger Ledger { get; } = new();
     public Type ProductionSigningProviderType { get; private set; } = null!;
@@ -1989,7 +2009,10 @@ public sealed class ContractFixture : IAsyncLifetime
             s.AddSingleton<TimeProvider>(Clock);
             ProductionSigningProviderType = typeof(ContractSigningRouter);
             s.RemoveAll<IContractSigningProvider>(); s.AddSingleton<IContractSigningProvider, TestOnlySigningProvider>();
-            s.RemoveAll<IContractSettlementLedger>(); s.AddSingleton<IContractSettlementLedger>(Ledger);
+            if (!RealSettlement)
+            {
+                s.RemoveAll<IContractSettlementLedger>(); s.AddSingleton<IContractSettlementLedger>(Ledger);
+            }
         });
         });
     }

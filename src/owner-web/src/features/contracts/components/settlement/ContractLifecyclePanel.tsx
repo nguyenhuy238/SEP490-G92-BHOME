@@ -43,6 +43,10 @@ import { handoverAssetSummary } from '../../../../../../../packages/client-core/
 import { PrivateEvidenceViewer } from '../../../../components/common/PrivateEvidenceViewer';
 import { ConfirmActionButton } from '../../../../components/common/ConfirmActionButton';
 import { financialState, historyNote, moveOutProgress } from './termination';
+import {
+  moveOutCompletionReady,
+  type CompletionProposal,
+} from '../../../../../../../packages/client-core/src/moveOutCompletion';
 
 const roomCheckNames: Record<string, string> = {
   walls_ceiling_floor: 'Tường, trần và sàn',
@@ -131,7 +135,7 @@ function RoomSettlementPanel({
   const [keys] = useState(() => mutationKeys(() => crypto.randomUUID()));
   const lock = useRef(false);
   async function save(operation: string, body: Record<string, unknown>) {
-    if (lock.current) return;
+    if (lock.current || (operation === 'move-out/complete' && !canComplete)) return;
     lock.current = true;
     setBusy(true);
     setError('');
@@ -143,6 +147,11 @@ function RoomSettlementPanel({
         body,
         keys.get(operation, body),
       );
+      if (
+        operation === 'move-out/complete' &&
+        (result?.status !== 'Terminated' || result.id !== contract.id)
+      )
+        throw new Error('Máy chủ chưa xác nhận kết thúc hợp đồng.');
       keys.confirmed(operation, body);
       setReviewedReference(null);
       setNoChargesInspection(null);
@@ -169,6 +178,35 @@ function RoomSettlementPanel({
   }
   const inspection = q.inspections[0],
     summary = moveOut.isForced ? null : q.summary;
+  const proposal = useQuery({
+    queryKey: ['settlement-completion-proposal', contract.id, inspection?.id, inspection?.version],
+    enabled:
+      !!inspection &&
+      !moveOut.isForced &&
+      contract.status === 'Active' &&
+      ['Inspected', 'PendingSettlement', 'Settled'].includes(moveOut.status),
+    retry: false,
+    queryFn: ({ signal }) =>
+      api.transport<CompletionProposal>(
+        `/api/v1/contracts/${encodeURIComponent(contract.id)}/move-out/receivables/proposal`,
+        { signal },
+      ),
+  });
+  const canComplete =
+    contract.status === 'Active' &&
+    !q.loading &&
+    !q.sectionErrors.inspections &&
+    !q.sectionErrors.summary &&
+    !proposal.isFetching &&
+    !proposal.error &&
+    moveOutCompletionReady(
+      contract.id,
+      moveOut,
+      inspection,
+      proposal.data,
+      summary,
+      contract.initialPaymentRequired,
+    );
   const inspectionKey = inspection ? `${contract.id}:${inspection.id}:${inspection.version}` : null;
   const noCharges = !!inspectionKey && noChargesInspection === inspectionKey;
   const checked = !!summary && reviewedReference === summary.reference;
@@ -858,34 +896,44 @@ function RoomSettlementPanel({
                 </ConfirmActionButton>
               </>
             )}
-            {inspection?.ownerDecision === 'Confirmed' && (
+            {canComplete && inspection && summary && (
               <>
                 <Alert severity="info">
-                  Hoàn tất trả phòng độc lập với quyết toán. Phòng có Tenant khác sẽ tiếp tục Đang
-                  thuê.
+                  Hoàn tất theo kết quả kiểm tra và quyết toán hiện tại. Phòng có Tenant khác sẽ
+                  tiếp tục Đang thuê.
                 </Alert>
-                <TextField
-                  select
-                  label="Trạng thái phòng nếu không còn Tenant"
-                  value={disposition}
-                  onChange={(e) => setDisposition(e.target.value)}
-                  disabled={busy}
-                >
-                  <MenuItem value="Available">Có thể cho thuê lại</MenuItem>
-                  <MenuItem value="Unavailable">Chưa cho thuê · cần bảo trì / kiểm tra</MenuItem>
-                </TextField>
-                <Button
-                  variant="contained"
-                  disabled={busy || !disposition}
-                  onClick={() =>
-                    void save('move-out/complete', {
+                {!summary.otherActiveContracts && (
+                  <TextField
+                    select
+                    label="Trạng thái phòng nếu không còn Tenant"
+                    value={disposition}
+                    onChange={(e) => setDisposition(e.target.value)}
+                    disabled={busy}
+                  >
+                    <MenuItem value="Available">Có thể cho thuê lại</MenuItem>
+                    <MenuItem value="Unavailable">Chưa cho thuê · cần bảo trì / kiểm tra</MenuItem>
+                  </TextField>
+                )}
+                <ConfirmActionButton
+                  title="Hoàn tất trả phòng?"
+                  description="Kết thúc hợp đồng theo ngày kiểm tra và trạng thái phòng đã chọn."
+                  confirmationKey={JSON.stringify([
+                    proposal.data?.reference,
+                    summary.reference,
+                    inspection.id,
+                    inspection.version,
+                    disposition,
+                  ])}
+                  disabled={busy || (!summary.otherActiveContracts && !disposition)}
+                  onConfirm={() =>
+                    save('move-out/complete', {
                       actualEndDate: inspection.observed.date,
-                      roomDisposition: disposition,
+                      roomDisposition: summary.otherActiveContracts ? null : disposition,
                     })
                   }
                 >
                   Hoàn tất trả phòng
-                </Button>
+                </ConfirmActionButton>
               </>
             )}
             {summary &&

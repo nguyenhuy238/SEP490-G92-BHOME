@@ -421,3 +421,74 @@ async function confirmPendingAction() {
   fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận thực hiện' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 }
+
+it('does not let a previously confirmed inspection bypass an unresolved current proposal in the contract drawer', async () => {
+  const { api } = setup();
+  const snapshot = {
+    date: '2026-11-30',
+    roomCondition: 'Đạt',
+    keysAndAccess: 'Đủ',
+    assets: [],
+    evidenceIds: [],
+    electricity: { id: 'electric', value: '100', date: '2026-11-30' },
+    water: { id: 'water', value: '20', date: '2026-11-30' },
+  };
+  vi.spyOn(api, 'inspections').mockResolvedValue([
+    {
+      id: 'inspection',
+      version: 2,
+      baseline: null,
+      observed: snapshot,
+      ownerDecision: 'Confirmed',
+      inspectedAt: '2026-11-30T00:00:00Z',
+    },
+  ] as unknown as FinalInspection[]);
+  vi.spyOn(api, 'transport').mockResolvedValue({
+    contractId: id,
+    reference: 'current-proposal',
+    inspectionId: 'inspection',
+    inspectionVersion: 2,
+    status: 'Accepted',
+    latestProposal: { id: 'proposal', tenantFeedback: { confirmed: true } },
+  });
+  vi.spyOn(api, 'settlementReceivables').mockResolvedValue({
+    contractId: id,
+    roomId: id,
+    roomNumber: 'TEST',
+    reference: 'receivables-ledger',
+    availableDeposit: '0',
+    receivables: [],
+    offsets: [],
+  });
+  const financials = vi.spyOn(api, 'settlementSummary').mockResolvedValue({
+    ...summary,
+    verifiedSecurityDeposit: '0',
+    depositDeductions: null,
+    resolved: false,
+  });
+  const mutate = vi.spyOn(api, 'mutate').mockResolvedValue({ id, status: 'Terminated' });
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <ContractLifecyclePanel api={api} contract={contract} moveOut={moveOut} onChanged={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  await screen.findByText('Hiện trạng phòng và 7 hạng mục kiểm tra');
+  expect(screen.queryByRole('button', { name: 'Hoàn tất trả phòng' })).toBeNull();
+  financials.mockResolvedValue({
+    ...summary,
+    verifiedSecurityDeposit: '0',
+    resolved: true,
+    reference: 'resolved-ledger',
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Tải lại dữ liệu quyết toán' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Hoàn tất trả phòng' }));
+  await confirmPendingAction();
+  expect(mutate).toHaveBeenCalledWith(
+    id,
+    'move-out/complete',
+    { actualEndDate: '2026-11-30', roomDisposition: null },
+    expect.any(String),
+  );
+});

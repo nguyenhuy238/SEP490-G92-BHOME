@@ -128,14 +128,14 @@ public sealed class PropertyContractDockerTests(PropertyContractDockerFixture fi
     [InlineData(2800000, "RefundEligible", 200000)]
     [InlineData(3000000, "Settled", 0)]
     public Task MoveOutProposalNetDepositSePay(int proposedFee, string expectedStatus, int expectedAmount) =>
-        new ContractLifecycleApiTests(fixture.Contracts).TenantAcceptedVerifiedMoveOutQuotePostsOnlyNetMoneyAndSePaySettlesOnce(
+        new ContractLifecycleApiTests(fixture.Contracts).ExerciseVerifiedMoveOutQuoteAsync(
             proposedFee, expectedStatus, expectedAmount);
     [Fact]
     public Task MoveOutAlreadyAcceptedReconcilesWithoutSecondConsent() =>
-        new ContractLifecycleApiTests(fixture.Contracts).TenantAcceptedVerifiedMoveOutQuotePostsOnlyNetMoneyAndSePaySettlesOnce(
+        new ContractLifecycleApiTests(fixture.Contracts).ExerciseVerifiedMoveOutQuoteAsync(
             3500000, "Payable", 500000, recoverPreviousConsent: true);
     [Fact]
     public Task EarlyTenantMoveOutRetainsDepositBeforeOtherCharges() =>
-        new ContractLifecycleApiTests(fixture.Contracts).TenantAcceptedVerifiedMoveOutQuotePostsOnlyNetMoneyAndSePaySettlesOnce(
+        new ContractLifecycleApiTests(fixture.Contracts).ExerciseVerifiedMoveOutQuoteAsync(
             655000, "Payable", 655000, earlyTermination: true);
 }

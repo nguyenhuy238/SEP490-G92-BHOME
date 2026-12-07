@@ -7,27 +7,31 @@ import { Box, Pill, ui } from '../components/WorkspaceKit';
 import { SignaturePad } from '../features/contracts/signing/SignaturePad';
 import { previewPngUri } from '../features/contracts/signing/pdfPreview';
 import { useWorkspaceQuery } from '../features/workspace/useWorkspaceQuery';
-import { errorMessage, MobileApiError, type MobileApi } from '../lib/api';
+import { errorMessage, type MobileApi } from '../lib/api';
 import { queryPolicies } from '../lib/queryPolicies';
 import { randomUUID } from '../lib/randomUUID';
 import { useSession } from '../lib/SessionProvider';
 import { showSuccess } from '../lib/toast';
 import {
   locationAssetHandoverClient,
+  loadLocationAssetHandoverReport,
+  matchesHandoverPreview,
+  sameHandoverRevision,
   type LocationAssetHandoverDocumentPreview,
   type LocationAssetHandoverReport,
 } from '../services/locationAssetHandover';
 
-const loadReport = async (api: MobileApi, path: string, signal: AbortSignal) => {
-  try {
-    return await api.request<LocationAssetHandoverReport>(path, { signal });
-  } catch (error) {
-    if (error instanceof MobileApiError && error.status === 404) return null;
-    throw error;
-  }
-};
-
-function HandoverInlinePdfPreview({ api, taskId }: { api: MobileApi; taskId: string }) {
+function HandoverInlinePdfPreview({
+  api,
+  taskId,
+  report,
+  onReady,
+}: {
+  api: MobileApi;
+  taskId: string;
+  report: LocationAssetHandoverReport;
+  onReady: (ready: boolean) => void;
+}) {
   const { width } = useWindowDimensions();
   const [infoResult, setInfoResult] = useState<{
     request: number;
@@ -49,6 +53,10 @@ function HandoverInlinePdfPreview({ api, taskId }: { api: MobileApi; taskId: str
   const loadingPage = !!info && !currentPage;
   const uri = currentPage?.uri ?? '';
   const pageError = currentPage?.error ?? '';
+  useEffect(() => {
+    onReady(!!uri && !pageError && !error && !!info && matchesHandoverPreview(report, info));
+    return () => onReady(false);
+  }, [uri, pageError, error, info, report, onReady]);
   const retry = () => {
     setPage(1);
     setReload((value) => value + 1);
@@ -59,12 +67,8 @@ function HandoverInlinePdfPreview({ api, taskId }: { api: MobileApi; taskId: str
     void locationAssetHandoverClient(api)
       .documentPreview(taskId, controller.signal)
       .then((result) => {
-        if (
-          !Number.isSafeInteger(result.pageCount) ||
-          result.pageCount < 1 ||
-          !/^[a-f0-9]{64}$/i.test(result.documentSha256)
-        )
-          throw new Error('Thông tin bản xem trước PDF không hợp lệ.');
+        if (!matchesHandoverPreview(report, result))
+          throw new Error('Bản xem trước PDF không khớp biên bản. Hãy tải lại biên bản.');
         if (!controller.signal.aborted) setInfoResult({ request: reload, info: result, error: '' });
       })
       .catch((failure) => {
@@ -72,7 +76,7 @@ function HandoverInlinePdfPreview({ api, taskId }: { api: MobileApi; taskId: str
           setInfoResult({ request: reload, info: null, error: errorMessage(failure) });
       });
     return () => controller.abort();
-  }, [api, taskId, reload]);
+  }, [api, taskId, reload, report]);
 
   useEffect(() => {
     if (!info) return;
@@ -180,18 +184,21 @@ function HandoverInlinePdfPreview({ api, taskId }: { api: MobileApi; taskId: str
 export function LocationAssetHandoverSigning({
   taskId,
   taskStatus,
+  taskVersion,
   onTaskRefresh,
 }: {
   taskId: string;
   taskStatus: string;
+  taskVersion?: number;
   onTaskRefresh: () => void;
 }) {
   const { api, session } = useSession();
   const query = useWorkspaceQuery<LocationAssetHandoverReport | null>(
     `/api/v1/operational-tasks/${taskId}/location-asset-handover`,
-    { load: loadReport, cache: queryPolicies.tasks, notifyError: false },
+    { load: loadLocationAssetHandoverReport, cache: queryPolicies.tasks, notifyError: false },
   );
-  const data = query.error ? null : query.data;
+  const data = query.error || query.data?.taskId !== taskId ? null : query.data;
+  const [previewKey, setPreviewKey] = useState('');
   const [confirmedKey, setConfirmedKey] = useState<string | null>(null);
   const [inkState, setInkState] = useState<{ key: string; value: DrawnSignature | null } | null>(
     null,
@@ -209,10 +216,28 @@ export function LocationAssetHandoverSigning({
     }
   }, [reload, taskStatus]);
   const signingKey = data
-    ? `${taskId}:${data.revision}:${data.snapshotSha256}:${data.pdfSha256}:${data.status}:${data.staffId}`
+    ? `${taskId}:${data.taskVersion}:${data.revision}:${data.snapshotSha256}:${data.pdfSha256}:${data.status}:${data.staffId}:${data.approvedBy}`
     : '';
   const confirmed = !!signingKey && confirmedKey === signingKey;
   const ink = inkState?.key === signingKey ? inkState.value : null;
+  const owner = !!session?.roles.includes('Owner');
+  const previewReady = !!signingKey && previewKey === signingKey;
+  const onPreviewReady = useCallback(
+    (ready: boolean) => {
+      setPreviewKey(ready ? signingKey : '');
+      if (!ready) setConfirmedKey(null);
+    },
+    [signingKey],
+  );
+  const canSign =
+    !!data &&
+    taskStatus === 'PendingVerification' &&
+    (taskVersion === undefined || taskVersion === data.taskVersion) &&
+    (owner
+      ? data.status === 'PendingOwnerSignature' && data.approvedBy === session?.userId
+      : data.status === 'PendingStaffSignature' &&
+        !!session?.roles.includes('Staff') &&
+        data.staffId === session?.userId);
 
   const sign = useCallback(async () => {
     if (
@@ -220,27 +245,48 @@ export function LocationAssetHandoverSigning({
       !data ||
       !confirmed ||
       !ink ||
+      !previewReady ||
       lock.current ||
       query.fetching ||
-      taskStatus !== 'PendingVerification' ||
-      data.status !== 'PendingStaffSignature' ||
-      !session?.roles.includes('Staff') ||
-      data.staffId !== session?.userId
+      !canSign
     )
       return;
     lock.current = true;
     setBusy(true);
     setError('');
     try {
-      await locationAssetHandoverClient(api).sign(taskId, data, ink);
+      const client = locationAssetHandoverClient(api);
+      const current = await client.get(taskId);
+      const preview = await client.documentPreview(taskId);
+      if (!sameHandoverRevision(data, current) || !matchesHandoverPreview(current, preview)) {
+        setConfirmedKey(null);
+        setInkState(null);
+        throw new Error('Biên bản đã thay đổi. Hãy tải lại và đối chiếu trước khi ký.');
+      }
+      const result = await client.sign(taskId, data, ink);
+      if (
+        result?.taskId !== taskId ||
+        result.revision !== data.revision ||
+        result.snapshotSha256 !== data.snapshotSha256 ||
+        (owner ? result.ownerSignature?.actorId : result.staffSignature?.actorId) !==
+          session?.userId
+      )
+        throw new Error('Máy chủ chưa xác nhận chữ ký. Hãy tải lại để kiểm tra.');
       setConfirmedKey(null);
       setInkState(null);
       reload();
       onTaskRefresh();
       showSuccess('Đã ký xác nhận bàn giao tài sản cơ sở.');
     } catch (failure) {
-      setError(errorMessage(failure));
+      setConfirmedKey(null);
+      setInkState(null);
+      setError(
+        failure instanceof Error && failure.message.startsWith('Biên bản đã thay đổi')
+          ? failure.message
+          : errorMessage(failure),
+      );
       reload();
+      onTaskRefresh();
     } finally {
       lock.current = false;
       setBusy(false);
@@ -250,13 +296,14 @@ export function LocationAssetHandoverSigning({
     data,
     confirmed,
     ink,
+    previewReady,
     taskId,
-    taskStatus,
+    canSign,
     query.fetching,
-    session?.userId,
-    session?.roles,
     reload,
     onTaskRefresh,
+    owner,
+    session,
   ]);
 
   const download = useCallback(async () => {
@@ -303,13 +350,6 @@ export function LocationAssetHandoverSigning({
       setDownloadBusy(false);
     }
   }, [api, data, taskId, downloadBusy]);
-
-  const canSign =
-    !!data &&
-    taskStatus === 'PendingVerification' &&
-    data.status === 'PendingStaffSignature' &&
-    !!session?.roles.includes('Staff') &&
-    data.staffId === session.userId;
 
   // The signing panel is a later workflow step. Do not show an empty card
   // while Staff is still working through the room checklist.
@@ -374,12 +414,20 @@ export function LocationAssetHandoverSigning({
             {data.status === 'PendingOwnerSignature'
               ? 'Chờ Owner ký'
               : data.status === 'PendingStaffSignature'
-                ? 'Chờ bạn ký nhận'
+                ? owner
+                  ? 'Chờ Staff ký nhận'
+                  : 'Chờ bạn ký nhận'
                 : data.status === 'Completed'
                   ? 'Đã hoàn tất'
                   : 'Đã được thay thế'}
           </Pill>
           <Text style={ui.muted}>Đối soát: {formatInstant(data.approvedAt)}</Text>
+          {taskStatus === 'PendingVerification' &&
+            (query.stale || (taskVersion !== undefined && data.taskVersion !== taskVersion)) && (
+              <Text style={ui.red}>
+                Biên bản hoặc công việc chưa được cập nhật. Tải lại trước khi ký.
+              </Text>
+            )}
           {!!data.exceptionDecision && (
             <Text style={ui.muted}>Quyết định của Owner: {data.exceptionDecision}</Text>
           )}
@@ -389,16 +437,25 @@ export function LocationAssetHandoverSigning({
               tiếp tục checklist hiện tại.
             </Text>
           )}
-          {data.status === 'PendingOwnerSignature' && (
+          {data.status === 'PendingOwnerSignature' && !owner && (
             <Text style={ui.muted}>Owner đã đối soát. Đang chờ Owner ký xác nhận.</Text>
           )}
           {api && data.status !== 'Superseded' && (
-            <HandoverInlinePdfPreview key={signingKey} api={api} taskId={taskId} />
+            <HandoverInlinePdfPreview
+              key={signingKey}
+              api={api}
+              taskId={taskId}
+              report={data}
+              onReady={onPreviewReady}
+            />
           )}
-          {data.status === 'PendingStaffSignature' && (
+          {((data.status === 'PendingStaffSignature' && !owner) ||
+            (data.status === 'PendingOwnerSignature' && owner)) && (
             <>
               <Text style={ui.green}>
-                Owner đã ký. Kiểm tra bản xem trước PDF và ký nhận bên dưới.
+                {owner
+                  ? 'Kiểm tra bản PDF trước khi ký xác nhận.'
+                  : 'Owner đã ký. Kiểm tra bản xem trước PDF và ký nhận bên dưới.'}
               </Text>
               <Button
                 mode="outlined"
@@ -410,22 +467,24 @@ export function LocationAssetHandoverSigning({
               </Button>
               {canSign ? (
                 <>
-                  <Text variant="titleSmall">Chữ ký của Staff</Text>
+                  <Text variant="titleSmall">
+                    {owner ? 'Chữ ký của Owner' : 'Chữ ký của Staff'}
+                  </Text>
                   <SignaturePad
                     key={signingKey}
                     onChange={(drawing) => setInkState({ key: signingKey, value: drawing })}
-                    disabled={busy}
+                    disabled={busy || !previewReady || query.fetching}
                   />
                   <Checkbox.Item
                     mode="android"
                     label="Tôi đã đọc PDF và đồng ý ký nhận bàn giao."
                     status={confirmed ? 'checked' : 'unchecked'}
                     onPress={() => setConfirmedKey(confirmed ? null : signingKey)}
-                    disabled={busy}
+                    disabled={busy || !previewReady || query.fetching}
                   />
                   <Button
                     mode="contained"
-                    disabled={!confirmed || !ink || busy || query.fetching}
+                    disabled={!confirmed || !ink || !previewReady || busy || query.fetching}
                     loading={busy}
                     onPress={() => void sign()}
                   >
@@ -433,7 +492,11 @@ export function LocationAssetHandoverSigning({
                   </Button>
                 </>
               ) : (
-                <Text style={ui.muted}>Chỉ Staff được ghi trên biên bản mới có thể ký nhận.</Text>
+                <Text style={ui.muted}>
+                  {owner
+                    ? 'Chỉ Owner đã duyệt biên bản này mới có thể ký.'
+                    : 'Chỉ Staff được ghi trên biên bản mới có thể ký nhận.'}
+                </Text>
               )}
             </>
           )}

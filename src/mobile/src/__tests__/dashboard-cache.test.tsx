@@ -122,15 +122,15 @@ it('shares the Owner attention reads across dashboard/tab remounts and refreshes
   const api = client(transport);
   const view = render(<OwnerAttentionProbe />);
   await waitFor(() => expect(screen.getByRole('status').textContent).toContain('"complete":true'));
-  expect(screen.getByRole('status').textContent).toContain('"total":96');
-  expect(transport).toHaveBeenCalledTimes(8);
+  expect(screen.getByRole('status').textContent).toContain('"total":144');
+  expect(transport).toHaveBeenCalledTimes(12);
   view.unmount();
   render(<OwnerAttentionProbe />);
-  expect(transport).toHaveBeenCalledTimes(8);
+  expect(transport).toHaveBeenCalledTimes(12);
   await act(async () => {
     await api.request('/api/v1/operational-tasks/task/verify', { method: 'POST' });
   });
-  await waitFor(() => expect(transport).toHaveBeenCalledTimes(17));
+  await waitFor(() => expect(transport).toHaveBeenCalledTimes(25));
 });
 
 it.each(['Staff', 'Tenant'])('does not fetch Owner attention for %s', (role) => {

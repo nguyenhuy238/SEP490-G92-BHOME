@@ -332,7 +332,36 @@ public sealed partial class ContractService
             x.ActualEndDate < m.ProposedDate || x.ActualEndDate != DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(m.InspectedAt.Value, "Asia/Ho_Chi_Minh").DateTime) || x.ActualEndDate > Today)
             throw ContractException.Conflict("move_out_handover_required");
         var inspection = (await repository.FinalInspectionsAsync(id, t)).FirstOrDefault();
-        if (inspection?.OwnerDecision != "Confirmed") throw ContractException.Conflict("owner_confirmed_inspection_required");
+        var proposal = settlementRecords is null ? null : await settlementRecords.LatestProposalAsync(id, t);
+        // A contract released by the initial-payment workflow (including its
+        // renewals) cannot opt back into the archived physical-only close
+        // operation just by omitting the financial proposal.
+        var paymentRoot = c;
+        var visited = new HashSet<Guid> { c.Id };
+        while (paymentRoot.PreviousContractId is { } parent)
+        {
+            if (!visited.Add(parent) || visited.Count > 100)
+                throw ContractException.Conflict("contract_version_integrity_failed");
+            paymentRoot = await repository.FindAsync(parent, t) ?? throw ContractException.Missing();
+            if (paymentRoot.RoomId != c.RoomId || paymentRoot.TenantUserId != c.TenantUserId)
+                throw ContractException.Conflict("contract_version_integrity_failed");
+        }
+        if (proposal is null && (c.InitialPaymentRequired || paymentRoot.InitialPaymentRequired))
+            throw ContractException.Conflict("move_out_proposal_confirmation_required");
+        // The current proposal workflow must never use the historical physical
+        // completion route to bypass consent or outstanding money/refunds.
+        if (inspection is null || (proposal is null && inspection.OwnerDecision != "Confirmed"))
+            throw ContractException.Conflict("owner_confirmed_inspection_required");
+        // BR-23 keeps legacy physical handover separate from financial settlement.
+        // Contracts requiring initial payment (including renewals) already require a proposal above.
+        var verifiedSummary = proposal is not null && ledger is IContractSettlementDetails details
+            ? await details.SummaryAsync(id, t) : null;
+        if (proposal is not null &&
+            (verifiedSummary?.AcceptedMoveOutProposalId != proposal.Id || !verifiedSummary.Resolved ||
+             m.ElectricityReadingId is null || m.WaterReadingId is null ||
+             await ledger.ReadAsync(id, m.ElectricityReadingId.Value, m.WaterReadingId.Value, t) is not
+             { AllObligationsResolved: true, DepositResolved: true, TransfersVerified: true }))
+            throw ContractException.Conflict("move_out_settlement_not_resolved");
         var observed = JsonSerializer.Deserialize<HandoverSnapshot>(inspection.ObservedSnapshot) ?? throw ContractException.Conflict("inspection_snapshot_invalid");
         if (observed.Date != x.ActualEndDate || observed.Electricity.Id != m.ElectricityReadingId || observed.Water.Id != m.WaterReadingId)
             throw ContractException.Conflict("inspection_snapshot_invalid");
@@ -342,12 +371,25 @@ public sealed partial class ContractService
         if (!otherActive && handoverInventory is not null && x.RoomDisposition is not ("Available" or "Unavailable"))
             throw ContractException.Invalid("owner_room_disposition_required");
         if (x.RoomDisposition is not null && x.RoomDisposition is not ("Available" or "Unavailable")) throw ContractException.Invalid("invalid_room_disposition");
+        if (proposal is not null && handoverInventory is not null && inspection.OwnerDecision is null)
+        {
+            await handoverInventory.SynchronizeAfterVerifiedSettlementAsync(c.RoomId, id, inspection.Version, observed, proposal.OwnerUserId, t);
+            await handoverInventory.MarkForReviewAfterVerifiedSettlementAsync(c.RoomId, id, inspection.Version, proposal.OwnerUserId, t);
+        }
         ChangeRoomStatus(c, otherActive ? RoomStatus.Occupied : x.RoomDisposition == "Unavailable" ? RoomStatus.Unavailable : c.Room.Status == RoomStatus.Occupied ? RoomStatus.Available : c.Room.Status,
             RoomTransitionSource.ContractTermination, otherActive);
         // Move-Out records a versioned physical inspection, not a handover
         // document. The authoritative evidence is the persisted final-inspection
         // JSON, private linked photos, confirmed meter readings and Owner review.
         // Do not generate a PDF or attach Owner/Tenant signers to this workflow.
+        if (proposal is not null && verifiedSummary is not null)
+        {
+            m.SettlementDecision = "OwnerApprovedTenantAcceptedVerifiedSettlement";
+            m.SettlementApprovedByUserId = proposal.OwnerUserId;
+            m.SettlementApprovedAt = clock.GetUtcNow();
+            m.SettlementLedgerReference = verifiedSummary.Reference;
+            m.PendingReason = "";
+        }
         m.Status = MoveOutStatus.Completed; m.Version++; MoveOutEvent(m, "Completed");
         foreach (var r in c.Residents) r.ResidenceTo = x.ActualEndDate;
         await repository.CloseResidenceAsync(c, x.ActualEndDate, Actor, clock.GetUtcNow(), t);

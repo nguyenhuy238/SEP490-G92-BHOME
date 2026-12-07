@@ -233,7 +233,12 @@ public sealed record ContractSettlementSummary(Guid ContractId, Guid DepositCont
     DepositDeductionPlan? DepositDeductions = null, string ObligationReference = "",
     IReadOnlyList<SettlementReceivableBalance>? Receivables = null, SettlementChargeReview? ChargeReview = null,
     [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal ApprovedDepositOffsets = 0,
-    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal MaintenanceDeductions = 0);
+    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal MaintenanceDeductions = 0)
+{
+    // Internal approval provenance, not a new public API field.
+    [JsonIgnore] public Guid? AcceptedMoveOutProposalId { get; init; }
+    [JsonIgnore] public decimal? AcceptedMoveOutRefundAmount { get; init; }
+}
 public interface IContractSettlementDetails
 {
     Task<ContractSettlementSummary> SummaryAsync(Guid contractId, CancellationToken t);

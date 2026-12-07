@@ -4,6 +4,76 @@ namespace BHome.Application.UnitTests.Contracts;
 
 public sealed class MoveOutProposalSettlementRulesTests
 {
+    private static (MoveOutChargeProposal Proposal, MoveOutChargeProposalFeedback Feedback, MoveOutChargeProposalSource Source) ApprovedLedger(decimal fees, bool early = false)
+    {
+        var contract = Guid.NewGuid(); var room = Guid.NewGuid(); var inspection = Guid.NewGuid();
+        var owner = Guid.NewGuid(); var tenant = Guid.NewGuid(); var proposalId = Guid.NewGuid();
+        const decimal deposit = 3000000m;
+        var now = DateTimeOffset.UtcNow;
+        SettlementReceivable Charge(string kind, decimal amount) => new(Guid.NewGuid(), contract, room,
+            kind, Guid.NewGuid().ToString(), inspection, 1, null, amount, "Synthetic verified charge", "TEST",
+            [], [tenant], owner, now, Guid.NewGuid(), "TEST");
+        var electricity = Charge("FinalUtility", 0); var water = Charge("FinalUtility", 0);
+        var damage = Charge("TenantDamage", fees);
+        var retained = Charge(MoveOutProposalSettlementRules.EarlyTerminationDepositKind, deposit);
+        var charges = early ? new[] { electricity, water, damage, retained } : new[] { electricity, water, damage };
+        var total = fees + (early ? deposit : 0);
+        var applied = Math.Min(deposit, total);
+        var offset = new DepositOffsetApproval(Guid.NewGuid(), contract, contract, early ? retained.Id : damage.Id,
+            null, applied, "Synthetic approved offset", owner, now, Guid.NewGuid(), Guid.NewGuid(), "TEST", "ref", "{}");
+        var signedBalance = deposit - total;
+        MoveOutAutomaticCharge[] automatic = [new("FinalUtility", "Electricity", "Electricity", 0, "E", []),
+            new("FinalUtility", "Water", "Water", 0, "W", [])];
+        if (early) automatic = [.. automatic, new(MoveOutProposalSettlementRules.EarlyTerminationDepositKind,
+            MoveOutProposalSettlementRules.EarlyTerminationDepositKind, "Retained deposit", deposit, "D", [])];
+        var proposal = new MoveOutChargeProposal(proposalId, contract, "source", inspection, 1, [], deposit, deposit,
+            total, signedBalance, null, owner, now, [tenant], Guid.NewGuid(), "fingerprint",
+            PhysicalReference: "physical", AutomaticCharges: automatic);
+        var outcome = new MoveOutProposalSettlement(signedBalance < 0 ? "Payable" : signedBalance > 0 ? "RefundEligible" : "Settled",
+            Math.Max(0, -signedBalance), Math.Max(0, signedBalance), signedBalance < 0 ? damage.Id : null,
+            charges.Select(c => c.Id).ToArray(), [offset.Id]);
+        var feedback = new MoveOutChargeProposalFeedback(Guid.NewGuid(), contract, proposalId, true, "", tenant,
+            now, Guid.NewGuid(), "fingerprint", Settlement: outcome);
+        var balances = charges.Select(c => new SettlementReceivableBalance(c, c.Id == offset.ReceivableId ? applied : 0,
+            c.Amount - (c.Id == offset.ReceivableId ? applied : 0), "Synthetic")).ToArray();
+        var view = new SettlementReceivablesView(contract, room, "view", Math.Max(0, signedBalance), balances, [offset]);
+        var context = new SettlementChargeContext(view, contract, inspection, 1, false, false, [], [], [tenant], false,
+            VerifiedDeposit: deposit, TenantEarlyTermination: early);
+        return (proposal, feedback, new(context, [], "source", true, PhysicalReference: "physical"));
+    }
+
+    [Theory]
+    [InlineData(2800000, false)]
+    [InlineData(3000000, false)]
+    [InlineData(3500000, false)]
+    [InlineData(655000, true)]
+    public void ApprovedQuoteProvenanceRemainsSeparateFromPaymentAndRefundStatus(int fees, bool early)
+    {
+        var (proposal, feedback, source) = ApprovedLedger(fees, early);
+        Assert.True(MoveOutProposalSettlementRules.MatchesApprovedLedger(proposal, feedback, source));
+        Assert.True(MoveOutProposalSettlementRules.MatchesApprovedLedger(proposal, feedback,
+            source with { PhysicalReference = "completed-lifecycle", AcceptedInspectionReference = "physical" }));
+        Assert.False(MoveOutProposalSettlementRules.MatchesApprovedLedger(proposal, feedback with { Confirmed = false }, source));
+        Assert.False(MoveOutProposalSettlementRules.MatchesApprovedLedger(proposal, feedback, source with { PhysicalReference = "new-inspection" }));
+        Assert.False(MoveOutProposalSettlementRules.MatchesApprovedLedger(proposal, feedback, source with { Forced = true }));
+        Assert.False(MoveOutProposalSettlementRules.MatchesApprovedLedger(proposal, feedback,
+            source with { Context = source.Context with { View = source.Context.View with { Offsets = [] } } }));
+        Assert.False(MoveOutProposalSettlementRules.MatchesApprovedLedger(proposal, feedback,
+            source with { Context = source.Context with { View = source.Context.View with { Receivables = source.Context.View.Receivables.Skip(1).ToArray() } } }));
+        Assert.False(MoveOutProposalSettlementRules.MatchesApprovedLedger(proposal, feedback with
+        { Settlement = feedback.Settlement! with { RefundAmount = feedback.Settlement!.RefundAmount + 1 } }, source));
+    }
+
+    [Fact]
+    public void EarlyTerminationCannotUseRetainedDepositToPayMoveOutDamage()
+    {
+        var (proposal, feedback, source) = ApprovedLedger(655000, early: true);
+        var damage = source.Context.View.Receivables.Single(row => row.Charge.Kind == "TenantDamage");
+        var incorrect = source.Context.View.Offsets.Single() with { ReceivableId = damage.Charge.Id };
+        Assert.False(MoveOutProposalSettlementRules.MatchesApprovedLedger(proposal, feedback,
+            source with { Context = source.Context with { View = source.Context.View with { Offsets = [incorrect] } } }));
+    }
+
     [Theory]
     [InlineData(true, true, -1, true)]
     [InlineData(true, true, 0, false)]

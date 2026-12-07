@@ -52,3 +52,5 @@ Quyết định trực tiếp trong hội thoại, sau câu hỏi về nhiều n
 | EXT-03  | Email/SMS delivery credentials                                                      | Người dùng chưa có; secure configured delivery boundary, actual delivery BLOCKED                  |
 
 Không commit secrets, raw OTP/signing tokens, passwords, real CCCD hoặc financial private data. Chỉ synthetic test fixtures.
+
+Làm rõ BR-23 (PR #216, 02/12/2026): Owner được hoàn tất bàn giao vật lý của hợp đồng cũ sau kiểm kê dù còn nợ hoặc khoản hoàn đang chờ. Các nghĩa vụ và lịch sử quyết toán tiếp tục được theo dõi. Hợp đồng dùng luồng thanh toán ban đầu (kể cả gia hạn) phải có đề xuất; khi có đề xuất, chỉ hoàn tất sau khi Tenant xác nhận và backend xác minh quyết toán.

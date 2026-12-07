@@ -4,6 +4,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Button, IconButton, Text, TextInput } from 'react-native-paper';
 import { formatContractMoney } from '../../../../../../packages/client-core/src/contracts';
 import { formatInstant } from '../../../../../../packages/client-core/src/localization';
+import { linkedClassifiedRefundLabel } from '../../../../../../packages/client-core/src/refunds';
 import { MoneyTextInput } from '../../../components/MoneyTextInput';
 import { ChoiceField } from '../../../components/WorkflowControls';
 import { Action, Box, Heading, Pill, Row, ui } from '../../../components/WorkspaceKit';
@@ -363,6 +364,8 @@ function TenantRefundHistory() {
 
 function RefundRequestCard({ request }: { request: TenantRefundRequest }) {
   const { api } = useSession();
+  const { go } = useWorkspace();
+  const classified = linkedClassifiedRefundLabel(request);
   return (
     <View style={[ui.soft, { gap: 8 }]}>
       <Row spread>
@@ -378,7 +381,9 @@ function RefundRequestCard({ request }: { request: TenantRefundRequest }) {
                 : 'amber'
           }
         >
-          {statusLabels[request.status]}
+          {request.moveOutProposalId && request.status === 'APPROVED'
+            ? 'Đơn đã được duyệt'
+            : statusLabels[request.status]}
         </Pill>
       </Row>
       <Text>{request.reason}</Text>
@@ -397,6 +402,13 @@ function RefundRequestCard({ request }: { request: TenantRefundRequest }) {
             Trạng thái yêu cầu phản ánh việc Owner xem xét. Tiền hoàn thực tế sẽ được đối chiếu qua
             quyết toán cọc.
           </Text>
+          {classified && <Text>{classified}</Text>}
+          {!classified && request.status === 'APPROVED' && (
+            <Text>Chưa có trạng thái khoản hoàn cọc liên kết được xác minh.</Text>
+          )}
+          <Action secondary onPress={() => go('billing-history', { historyTab: 'refunds' })}>
+            Xem lịch sử thực chi hoàn tiền
+          </Action>
         </View>
       )}
       {request.sourcePaymentId || request.sourceContractId ? (

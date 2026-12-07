@@ -27,12 +27,14 @@ export function ContractLifecyclePanel({
   id,
   role,
   moveOut,
+  initialPaymentRequired,
   onChanged,
 }: {
   api: ContractClient;
   id: string;
   role: string;
   moveOut: MoveOut;
+  initialPaymentRequired?: boolean;
   onChanged: () => void;
 }) {
   const q = useContractLifecycle(api, id, role, !!moveOut.isForced);
@@ -237,14 +239,15 @@ export function ContractLifecyclePanel({
       )}
       {role === 'Owner' && !moveOut.isForced && (
         <>
-          {!q.loading && !q.error && (
+          {!q.loading && !q.sectionErrors.inspections && (
             <OwnerMoveOutDecisions
               key={`${id}:${moveOut.version}:${q.inspections[0]?.version}:${summary?.reference}`}
               api={api}
               id={id}
               moveOut={moveOut}
               inspection={q.inspections[0]}
-              summary={summary}
+              summary={!q.sectionErrors.summary ? summary : null}
+              initialPaymentRequired={initialPaymentRequired}
               onChanged={() => {
                 q.reload();
                 onChanged();

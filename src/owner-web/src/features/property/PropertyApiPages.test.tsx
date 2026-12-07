@@ -507,7 +507,9 @@ it('explains an active workflow conflict without treating it as a stale-version 
   });
   fireEvent.click(screen.getByRole('button', { name: 'Khôi phục sử dụng' }));
 
-  expect(await screen.findByText(/đang được sự cố, công việc sửa chữa hoặc kiểm kê\/bàn giao kiểm soát/)).toBeVisible();
+  expect(
+    await screen.findByText(/đang được sự cố, công việc sửa chữa hoặc kiểm kê\/bàn giao kiểm soát/),
+  ).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Tải lại dữ liệu mới' })).toBeNull();
 });
 

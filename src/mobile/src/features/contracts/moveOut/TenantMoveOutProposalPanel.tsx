@@ -1,14 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Modal, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
-import { Button, Icon, Text, TouchableRipple } from 'react-native-paper';
+import { Button, Checkbox, Icon, Text, TextInput, TouchableRipple } from 'react-native-paper';
 import {
   contractError,
   formatContractMoney,
+  mutationKeys,
   type ContractClient,
   type MoveOutProposalCharge,
+  type MoveOutProposalFeedbackInput,
   type MoveOutProposalPreview,
 } from '../../../../../../packages/client-core/src/contracts';
 import { Action, Pill } from '../../../components/WorkspaceKit';
+import { randomUUID } from '../../../lib/randomUUID';
 
 import { roomHandoverChecks } from '../../../services/moveInHandover';
 import { colors } from '../../../theme/theme';
@@ -19,6 +22,156 @@ import { TenantMoveOutExcessPayment } from './TenantMoveOutExcessPayment';
 type ProposalItem = MoveOutProposalCharge;
 
 type ProposalView = MoveOutProposalPreview;
+
+function ProposalFeedbackForm({
+  api,
+  contractId,
+  view,
+  proposal,
+  keys,
+  onChanged,
+}: {
+  api: ContractClient;
+  contractId: string;
+  view: ProposalView;
+  proposal: NonNullable<ProposalView['latestProposal']>;
+  keys: ReturnType<typeof mutationKeys>;
+  onChanged: () => void;
+}) {
+  const [decision, setDecision] = useState<'accept' | 'dispute' | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const [reason, setReason] = useState('');
+  const [items, setItems] = useState<Record<number, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [sent, setSent] = useState(false);
+  const lock = useRef(false);
+  const disputedItems = Object.entries(items).map(([index, value]) => {
+    const item = proposal.items[Number(index)]!;
+    return {
+      kind: item.kind,
+      assetId: item.assetId ?? null,
+      roomCheckCode: item.roomCheckCode ?? null,
+      accessType: item.accessType ?? null,
+      reason: value.trim(),
+    };
+  });
+  const canDispute =
+    (!!reason.trim() || disputedItems.length > 0) && disputedItems.every((item) => !!item.reason);
+
+  async function submit() {
+    if (lock.current || sent || !decision || (decision === 'accept' ? !confirmed : !canDispute))
+      return;
+    const body: MoveOutProposalFeedbackInput = {
+      proposalId: proposal.id,
+      expectedReference: view.reference,
+      confirmed: decision === 'accept',
+      reason: decision === 'accept' ? '' : reason.trim(),
+      ...(decision === 'dispute' ? { disputedItems } : {}),
+    };
+    const scope = `${contractId}/move-out/proposal/tenant-feedback`;
+    lock.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      await api.respondMoveOutProposal(contractId, body, keys.get(scope, body));
+      keys.confirmed(scope, body);
+      setSent(true);
+      onChanged();
+    } catch (cause) {
+      setError(contractError(cause));
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+  if (sent) return <Text style={styles.note}>Đã gửi phản hồi. Đang cập nhật quyết toán…</Text>;
+  return (
+    <View style={styles.feedbackForm}>
+      {!!error && <Text style={styles.error}>{error}</Text>}
+      {!decision ? (
+        <>
+          <Action onPress={() => setDecision('accept')}>Đồng ý với đề xuất</Action>
+          <Action secondary onPress={() => setDecision('dispute')}>
+            Yêu cầu xem xét lại
+          </Action>
+        </>
+      ) : (
+        <>
+          {decision === 'accept' ? (
+            <Checkbox.Item
+              label="Tôi đã xem các khoản thu và đồng ý"
+              status={confirmed ? 'checked' : 'unchecked'}
+              disabled={busy}
+              onPress={() => setConfirmed((value) => !value)}
+              position="leading"
+            />
+          ) : (
+            <>
+              <Text style={styles.note}>Chọn khoản cần xem lại hoặc ghi lý do chung.</Text>
+              {proposal.items.map((item, index) => (
+                <View key={index} style={styles.section}>
+                  <Checkbox.Item
+                    label={`${proposalItemName(item, view)} · ${formatContractMoney(item.amount)}`}
+                    status={Object.hasOwn(items, index) ? 'checked' : 'unchecked'}
+                    disabled={busy}
+                    onPress={() =>
+                      setItems((previous) => {
+                        const next = { ...previous };
+                        if (Object.hasOwn(next, index)) delete next[index];
+                        else next[index] = '';
+                        return next;
+                      })
+                    }
+                    position="leading"
+                  />
+                  {Object.hasOwn(items, index) && (
+                    <TextInput
+                      mode="outlined"
+                      multiline
+                      maxLength={2000}
+                      disabled={busy}
+                      label={`Lý do chưa đồng ý ${proposalItemName(item, view)}`}
+                      value={items[index]}
+                      onChangeText={(value) =>
+                        setItems((previous) => ({ ...previous, [index]: value }))
+                      }
+                    />
+                  )}
+                </View>
+              ))}
+              <TextInput
+                mode="outlined"
+                multiline
+                maxLength={2000}
+                disabled={busy}
+                label="Lý do yêu cầu xem xét lại"
+                value={reason}
+                onChangeText={setReason}
+              />
+            </>
+          )}
+          <Action
+            disabled={busy || (decision === 'accept' ? !confirmed : !canDispute)}
+            onPress={() => void submit()}
+          >
+            {decision === 'accept' ? 'Gửi xác nhận đồng ý' : 'Gửi yêu cầu xem xét lại'}
+          </Action>
+          <Button
+            disabled={busy}
+            onPress={() => {
+              setDecision(null);
+              setConfirmed(false);
+              setError('');
+            }}
+          >
+            Quay lại
+          </Button>
+        </>
+      )}
+    </View>
+  );
+}
 
 type DisplayState = {
   api: ContractClient;
@@ -305,6 +458,7 @@ export function TenantMoveOutProposalPanel({
   onChanged: () => void;
 }) {
   const [revision, setRevision] = useState(0);
+  const [keys] = useState(() => mutationKeys(randomUUID));
   const [snapshot, setSnapshot] = useState<DisplayState | null>(null);
   const [detail, setDetail] = useState<{ proposalId: string; index: number } | null>(null);
   const [moveOutProgress, setMoveOutProgress] = useState<{
@@ -425,11 +579,11 @@ export function TenantMoveOutProposalPanel({
                 : !proposal
                   ? 'Chưa có đề xuất'
                   : current.view?.status === 'PendingTenant'
-                    ? 'Chưa phát hành phí'
+                    ? 'Chờ bạn phản hồi'
                     : issued
                       ? 'Đã gửi phí quyết toán'
                       : current.view?.status === 'Disputed'
-                        ? 'Cần cập nhật'
+                        ? 'Đã yêu cầu xem lại'
                         : 'Cần cập nhật'}
           </Pill>
         </View>
@@ -558,7 +712,39 @@ export function TenantMoveOutProposalPanel({
           </View>
 
           {!completed &&
+            current.view.status === 'PendingTenant' &&
+            !current.view.forced &&
+            !proposal.tenantFeedback && (
+              <ProposalFeedbackForm
+                key={`${contractId}:${proposal.id}:${current.view.reference}`}
+                api={api}
+                contractId={contractId}
+                view={current.view}
+                proposal={proposal}
+                keys={keys}
+                onChanged={() => {
+                  setRevision((value) => value + 1);
+                  onChanged();
+                }}
+              />
+            )}
+          {proposal.tenantFeedback && !proposal.tenantFeedback.confirmed && (
+            <View style={styles.statusCard}>
+              <Text style={styles.note}>Đã gửi yêu cầu Owner xem xét lại.</Text>
+              {!!proposal.tenantFeedback.reason && (
+                <Text style={styles.subtle}>{proposal.tenantFeedback.reason}</Text>
+              )}
+              {proposal.tenantFeedback.disputedItems?.map((item, index) => (
+                <Text key={index} style={styles.subtle}>
+                  {item.reason}
+                </Text>
+              ))}
+            </View>
+          )}
+
+          {!completed &&
             issued &&
+            !current.view.forced &&
             settlement?.status === 'RefundEligible' &&
             /^[1-9]\d*(?:\.0+)?$/.test(settlement.refundAmount) && (
               <View style={styles.statusCard}>
@@ -578,6 +764,9 @@ export function TenantMoveOutProposalPanel({
                   }
                 >
                   Gửi đơn hoàn tiền
+                </Action>
+                <Action secondary onPress={() => go('refund-history')}>
+                  Theo dõi đơn hoàn tiền đã gửi
                 </Action>
               </View>
             )}

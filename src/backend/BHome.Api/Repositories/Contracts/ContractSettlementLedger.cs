@@ -1,7 +1,10 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using BHome.Application.Contracts;
+using BHome.Application.Billing;
 using BHome.Application.PaymentsDebt;
+using BHome.Application.Storage;
+using BHome.Application.Finance;
 using BHome.Domain.Billing;
 using BHome.Domain.PaymentsDebt;
 using BHome.Domain.TenantContracts;
@@ -15,22 +18,166 @@ namespace BHome.Infrastructure.Contracts;
 
 internal sealed class ContractSettlementLedger(BHomePersistenceContext db, IContractDepositPosition? positions = null,
     IPaymentRepository? payments = null, IDepositDeductionEvidence? deductionEvidence = null,
-    ISettlementChargeEvidence? chargeEvidence = null, IMainInitialPaymentLedger? initialPayments = null) : IContractSettlementLedger, IContractSettlementDetails
+    ISettlementChargeEvidence? chargeEvidence = null, IMainInitialPaymentLedger? initialPayments = null,
+    ISettlementReceivablesRepository? settlementRecords = null, IObjectStorage? storage = null) : IContractSettlementLedger, IContractSettlementDetails
 {
-    private async Task<(Contract DepositRoot, bool Deferred)> ResolveDepositAsync(Contract c, Contract root, CancellationToken t)
+    private async Task<bool> VerifyReturnedDepositAsync(Guid contractId, Guid proposalId, Guid[] depositIds, string reference, decimal amount, CancellationToken token)
+    {
+        if (storage is null) return false;
+        var rows = await db.Database.SqlQuery<CompletedDepositProof>($"""
+            SELECT r.requested_amount AS "Amount", r.execution_evidence_key AS "ObjectKey",
+                r.external_refund_reference AS "ExternalReference", latest.state::text AS "State"
+            FROM refund_requests r
+            JOIN LATERAL (SELECT h->'state' AS state FROM jsonb_array_elements(r.history) WITH ORDINALITY e(h,n)
+              WHERE h->>'recordType'='SecurityDepositRefundV1' ORDER BY n DESC LIMIT 1) latest ON true
+            JOIN refund_requests petition ON petition.id::text=latest.state->'moveOutPetition'->>'id'
+            JOIN LATERAL (SELECT h->'state' AS state FROM jsonb_array_elements(petition.history) WITH ORDINALITY e(h,n)
+              WHERE h->>'recordType'='TenantRefundPetitionV1' ORDER BY n DESC LIMIT 1) approved ON true
+            WHERE r.source_deposit_contract_id=ANY({depositIds}) AND r.status='COMPLETED'
+              AND latest.state->>'settlementContractId'={contractId.ToString()}
+              AND petition.status='APPROVED' AND petition.source_payment_id IS NULL AND petition.source_deposit_contract_id IS NULL
+              AND petition.beneficiary_resident_id=r.beneficiary_resident_id
+              AND petition.requested_amount=r.requested_amount
+              AND latest.state->'moveOutPetition'->>'beneficiaryResidentId'=r.beneficiary_resident_id::text
+              AND latest.state->'moveOutPetition'->>'version'=petition.version::text
+              AND latest.state->'moveOutPetition'->>'proposalId'={proposalId.ToString()}
+              AND approved.state->>'sourceContractId'={contractId.ToString()}
+              AND approved.state->>'moveOutProposalId'={proposalId.ToString()}
+              AND latest.state->'moveOutPetition'->>'recipientBankName'=approved.state->>'recipientBankName'
+              AND latest.state->'moveOutPetition'->>'recipientAccountNumber'=approved.state->>'recipientAccountNumber'
+              AND latest.state->'moveOutPetition'->>'recipientAccountHolder'=approved.state->>'recipientAccountHolder'
+            """).ToArrayAsync(token);
+        if (rows.Sum(r => r.Amount) != amount) return false;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(30));
+        foreach (var row in rows)
+        {
+            try
+            {
+                var state = JsonSerializer.Deserialize<RefundState>(row.State, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                if (state?.SourceReference != reference || state.MoveOutPetition?.Amount != row.Amount || state.Upload is not { } proof ||
+                    proof.ObjectKey != row.ObjectKey || proof.ExternalReference != row.ExternalReference ||
+                    proof.Length is <= 0 or > 5 * 1024 * 1024 ||
+                    !state.Events.Any(e => e.Action == "Completed" && e.Key == proof.Key && e.Fingerprint == proof.Fingerprint))
+                    return false;
+                await PrivateImageEvidence.CopyVerifiedAsync(storage, proof.ObjectKey, proof.Length, proof.Sha256,
+                    Stream.Null, deadline.Token, StringComparison.Ordinal);
+            }
+            catch (Exception e) when (e is JsonException or PrivateImageIntegrityException or FileNotFoundException)
+            { return false; }
+        }
+        return true;
+    }
+    private async Task<MoveOutChargeProposal?> AcceptedApprovalAsync(Contract contract, ContractMoveOut? move,
+        ContractFinalInspection? inspection, MoveOutChargeProposal? proposal, CancellationToken token)
+    {
+        if (settlementRecords is null || db is not Compact24DbContext || move?.ApprovedAt is null || move.InspectedAt is null ||
+            move.Status is not (MoveOutStatus.Inspected or MoveOutStatus.PendingSettlement or MoveOutStatus.Settled or MoveOutStatus.Completed) ||
+            inspection is null || inspection.OwnerDecision is not (null or "Confirmed") ||
+            inspection.StaffId != move.InspectedByUserId) return null;
+        if (proposal is null || proposal.ContractId != contract.Id || proposal.OwnerUserId != contract.OwnerSignerId) return null;
+        var feedback = await settlementRecords.ProposalFeedbackAsync(contract.Id, proposal.Id, token);
+        var source = await settlementRecords.ProposalSourceAsync(contract.Id, token);
+        return MoveOutProposalSettlementRules.MatchesApprovedLedger(proposal, feedback, source) ? proposal : null;
+    }
+
+    // Periodic invoice N prices rent N+1. Never use the invoice header month
+    // as proof of rent for a different period. Historical lines without a
+    // coverage snapshot retain their original invoice-period semantics.
+    private static bool CoversRent(Invoice invoice, InvoiceItem line, DateOnly period, decimal rent)
+    {
+        if (invoice.Status != InvoiceStatus.Final || line.Category != BHome.Domain.PropertyManagement.ChargeCategory.Rent ||
+            line.ChargeCode != "RENT" || (line.CalculatedAmount ?? line.Amount) < rent) return false;
+        if (string.IsNullOrWhiteSpace(line.UtilityCalculationSnapshot)) return invoice.BillingPeriod == period;
+        try
+        {
+            using var json = JsonDocument.Parse(line.UtilityCalculationSnapshot);
+            if (!json.RootElement.TryGetProperty("kind", out var kind) || kind.GetString() != "FixedChargeCoverage/v1" ||
+                !json.RootElement.TryGetProperty("source", out var value)) return false;
+            var source = value.Deserialize<FixedChargeSource>();
+            return source is not null && source.BillingPeriod == period && source.ChargeCode == "RENT" && source.Category == "Rent" &&
+                source.CumulativePricedAmount - source.AlreadyPricedAmount >= rent;
+        }
+        catch (JsonException) { return false; }
+    }
+
+    private async Task<bool> InitialRentCoveredAsync(Contract root, DateOnly period, decimal rent, CancellationToken token)
+    {
+        if (initialPayments is null || root.StartDate.Year != period.Year || root.StartDate.Month != period.Month) return false;
+        var source = root;
+        var visited = new HashSet<Guid>();
+        while (visited.Add(source.Id) && visited.Count <= 100)
+        {
+            var order = await initialPayments.ReadAsync(source.Id, token);
+            // A legacy active flag, a shared pointer alone, or an order for a
+            // different signed contract is not proof of rent payment.
+            if (order is null || order.ContractId != source.Id || order.SnapshotHash != source.SnapshotHashOrEmpty ||
+                order.MonthlyRent != rent || !await initialPayments.SatisfiedAsync(source.Id, token))
+                return false;
+            if (order.SharedInvoiceId is { } invoiceId)
+                return await PaidSharedRentInvoiceAsync(root, period, rent, invoiceId, null, token);
+            if (order.SharedRentContractId is { } rentId)
+            {
+                var next = await NativeSettlementReads.ContractAsync(db, rentId, token);
+                if (next is null || next.RoomId != root.RoomId || ContractPaymentModes.Of(next) != ContractPaymentModes.Of(root))
+                    return false;
+                if (next.StartDate < period)
+                    return await PaidSharedRentInvoiceAsync(root, period, rent, null, next.TenantUserId, token);
+                if (next.StartDate >= period.AddMonths(1)) return false;
+                source = next;
+                continue;
+            }
+            return source.StartDate >= period && source.StartDate < period.AddMonths(1) &&
+                (await initialPayments.OutstandingAsync(order, token)).RentAndFees == 0;
+        }
+        return false;
+    }
+    private async Task<bool> PaidSharedRentInvoiceAsync(Contract root, DateOnly period, decimal rent,
+        Guid? invoiceId, Guid? tenantId, CancellationToken token)
+    {
+        if (db is not Compact24DbContext native || invoiceId is null && tenantId is null) return false;
+        var candidates = await NativeInvoicePersistence.ReadAsync(native,
+            native.Set<BHome.Domain.Billing.Invoice>().AsNoTracking().Where(i =>
+                i.RoomId == root.RoomId && i.Status == InvoiceStatus.Final && i.InvoiceType == "PERIODIC" &&
+                (invoiceId == null || i.Id == invoiceId) &&
+                (tenantId == null || i.RecipientUserIds.Contains(tenantId.Value)) &&
+                (i.BillingPeriod == period || i.BillingPeriod == period.AddMonths(-1))).Take(3), token);
+        foreach (var invoice in candidates.Where(i => i.Lines.Any(line => CoversRent(i, line, period, rent))))
+        {
+            var reference = await NativeSettlementReads.ContractAsync(db, invoice.RepresentativeContractId, token);
+            if (reference is null || ContractPaymentModes.Of(reference) != ContractPaymentModes.Of(root)) continue;
+            var balance = await db.FinancialsAsync(invoice.Id, token);
+            if (balance.OutstandingAmount == 0 && balance.PotentialExcessAmount == 0 &&
+                (payments is null || !await payments.PendingReviewAsync(invoice.Id, token)) &&
+                !await native.Set<InvoiceAdjustment>().AnyAsync(a => a.InvoiceId == invoice.Id && a.DecisionSnapshot == null, token))
+                return true;
+        }
+        return false;
+    }
+    internal static async Task<(Contract DepositRoot, bool Deferred)> ResolveDepositAsync(
+        BHomePersistenceContext db, IMainInitialPaymentLedger? initialPayments, Contract c, Contract root, CancellationToken t)
     {
         if (db is not BHome.Infrastructure.Persistence.Compact24.Compact24DbContext || initialPayments is null)
             return (root, false);
-        var order = await initialPayments.ReadAsync(root.Id, t);
-        var anchor = order?.SharedDepositContractId ?? root.Id;
+        var depositRoot = root;
+        var visited = new HashSet<Guid> { root.Id };
+        while ((await initialPayments.ReadAsync(depositRoot.Id, t))?.SharedDepositContractId is { } source)
+        {
+            if (!visited.Add(source) || visited.Count > 100)
+                throw ContractException.Conflict("deposit_ledger_reconciliation_required");
+            depositRoot = await NativeSettlementReads.ContractAsync(db, source, t)
+                ?? throw ContractException.Conflict("deposit_ledger_reconciliation_required");
+            if (depositRoot.RoomId != root.RoomId)
+                throw ContractException.Conflict("deposit_ledger_reconciliation_required");
+        }
+        var anchor = depositRoot.Id;
         var members = await db.Database.SqlQuery<Guid>($"""
             WITH RECURSIVE members(id) AS (
               SELECT {anchor}
               UNION
               SELECT (task_data->'state'->>'contractId')::uuid
-              FROM operational_tasks
+              FROM operational_tasks JOIN members m ON task_data->'state'->>'sharedDepositContractId'=m.id::text
               WHERE task_data->>'recordType'='MainInitialPaymentV1'
-                AND task_data->'state'->>'sharedDepositContractId'={anchor.ToString()}
             ), versions(id) AS (
               SELECT id FROM members
               UNION
@@ -45,7 +192,6 @@ internal sealed class ContractSettlementLedger(BHomePersistenceContext db, ICont
             ? (await NativeContractMoveOutPersistence.MoveHistoryAsync((Compact24DbContext)db, members, t)).Where(h => h.Action == "Completed")
                 .OrderByDescending(h => h.OccurredAt).ThenByDescending(h => h.Id).Select(h => (Guid?)h.ContractId).FirstOrDefault()
             : null;
-        var depositRoot = anchor == root.Id ? root : (await NativeSettlementReads.ContractAsync(db, anchor, t) ?? throw new InvalidOperationException("Missing shared deposit contract."));
         return (depositRoot, otherOpen || c.Status == ContractStatus.Terminated && lastCompleted != c.Id);
     }
     public async Task<SettlementLedgerState?> ReadAsync(Guid id, Guid electricity, Guid water, CancellationToken t)
@@ -75,7 +221,7 @@ internal sealed class ContractSettlementLedger(BHomePersistenceContext db, ICont
             root = await NativeSettlementReads.ContractAsync(db, parent, t) ?? throw new InvalidOperationException("Missing previous contract."); chain.Add(root);
             if (root.RoomId != c.RoomId || root.TenantUserId != c.TenantUserId) throw ContractException.Conflict("contract_version_integrity_failed");
         }
-        var (depositRoot, depositDeferred) = await ResolveDepositAsync(c, root, t);
+        var (depositRoot, depositDeferred) = await ResolveDepositAsync(db, initialPayments, c, root, t);
         var depositIds = depositDeferred ? [] : chain.Select(v => v.Id).Append(depositRoot.Id).Distinct().ToArray();
         var blockers = new List<string>(); var m = await NativeSettlementReads.MoveAsync(db, id, t);
         var compensations = db is BHome.Infrastructure.Persistence.Compact24.Compact24DbContext
@@ -100,11 +246,15 @@ internal sealed class ContractSettlementLedger(BHomePersistenceContext db, ICont
         var review = (await SettlementChargeRecords.ReadAsync<SettlementChargeReview>(db, id, SettlementChargeRecords.ReviewKind, t)).OrderByDescending(r => r.ApprovedAt).FirstOrDefault();
         var reviewReference = SettlementChargeReviewRules.Reference(id, inspection, charges);
         var reviewedCharges = charges.Length > 0 && review?.SourceReference == reviewReference;
-        if (charges.Length > 0 && !reviewedCharges) blockers.Add("final_charge_review_required");
+        var latestProposal = settlementRecords is not null && db is Compact24DbContext ? await settlementRecords.LatestProposalAsync(id, t) : null;
+        var accepted = await AcceptedApprovalAsync(c, m, inspection, latestProposal, t);
+        if (latestProposal is not null && accepted is null) blockers.Add("move_out_proposal_confirmation_required");
+        var approvedCharges = reviewedCharges || accepted is not null;
+        if (charges.Length > 0 && !approvedCharges) blockers.Add("final_charge_review_required");
         HandoverSnapshot? observed = inspection is null ? null : JsonSerializer.Deserialize<HandoverSnapshot>(inspection.ObservedSnapshot);
         if (m?.ApprovedAt is null) blockers.Add("owner_termination_approval_required");
-        if (inspection?.OwnerDecision != "Confirmed") blockers.Add("owner_confirmed_inspection_required");
-        if (inspection?.NoAdditionalCharges != true && !reviewedCharges) blockers.Add("final_charges_and_damage_policy_pending");
+        if (inspection?.OwnerDecision != "Confirmed" && accepted is null) blockers.Add("owner_confirmed_inspection_required");
+        if (inspection?.NoAdditionalCharges != true && !approvedCharges) blockers.Add("final_charges_and_damage_policy_pending");
         if (inspection is null) blockers.Add("confirmed_handover_baseline_required");
         var end = observed?.Date ?? m?.ProposedDate ?? c.EndDate;
         var start = new DateOnly(root.StartDate.Year, root.StartDate.Month, 1); var through = new DateOnly(end.Year, end.Month, 1);
@@ -145,9 +295,25 @@ internal sealed class ContractSettlementLedger(BHomePersistenceContext db, ICont
         var allRecipients = db is Compact24DbContext ? invoiceEntities.SelectMany(i => i.Recipients).ToArray()
             : await db.Set<InvoiceRecipient>().AsNoTracking().Where(r => ids.Contains(r.InvoiceId)).ToArrayAsync(t);
         var invoices = new List<SettlementInvoice>();
+        var visibleInvoices = invoiceEntities.Where(i => allRecipients.Any(r => r.InvoiceId == i.Id && r.TenantUserId == c.TenantUserId)).ToArray();
         foreach (var month in Enumerable.Range(0, (through.Year - start.Year) * 12 + through.Month - start.Month + 1).Select(n => start.AddMonths(n)))
-            if (!(month == through && reviewedCharges && charges.Any(ch => ch.FixedCharge is { Category: "Rent" } fixedCharge && fixedCharge.BillingPeriod == month)) &&
-                !invoiceEntities.Any(i => i.Type == "PERIODIC" && i.BillingPeriod == month && i.Status == InvoiceStatus.Final && allRecipients.Any(r => r.InvoiceId == i.Id && r.TenantUserId == c.TenantUserId))) blockers.Add("final_invoice_coverage_required:" + month.ToString("yyyy-MM"));
+        {
+            var hasPeriodic = visibleInvoices.Any(i => i.Type == "PERIODIC" && i.BillingPeriod == month && i.Status == InvoiceStatus.Final);
+            var finalRentCharge = month == through && approvedCharges && charges.Any(ch => ch.FixedCharge is { Category: "Rent" } fixedCharge && fixedCharge.BillingPeriod == month);
+            if (accepted is null)
+            {
+                if (!hasPeriodic && !finalRentCharge) blockers.Add("final_invoice_coverage_required:" + month.ToString("yyyy-MM"));
+                continue;
+            }
+            // The accepted final utility/service lines cover the last usage
+            // period, but never stand in for unpaid or unissued rent.
+            var rentContract = chain.FirstOrDefault(v => v.StartDate <= month.AddMonths(1).AddDays(-1) && (v.ActualEndDate ?? v.EndDate) >= month);
+            var rent = rentContract?.RentAmount ?? 0;
+            var rentCovered = rentContract is not null && rent > 0 && (finalRentCharge ||
+                visibleInvoices.Any(i => i.Type == "PERIODIC" && i.Lines.Any(line => CoversRent(i, line, month, rent))) ||
+                await InitialRentCoveredAsync(root, month, rent, t));
+            if (!rentCovered || (month != through && !hasPeriodic)) blockers.Add("final_invoice_coverage_required:" + month.ToString("yyyy-MM"));
+        }
         foreach (var invoice in invoiceEntities.Where(i => allRecipients.Any(r => r.InvoiceId == i.Id && r.TenantUserId == c.TenantUserId)))
         {
             if (invoice.Status != InvoiceStatus.Final) { if (!(reviewedCharges && invoice.BillingPeriod == through)) blockers.Add("draft_invoice_pending"); continue; }
@@ -188,8 +354,12 @@ internal sealed class ContractSettlementLedger(BHomePersistenceContext db, ICont
         }
         else blockers.Add("final_meter_readings_required");
         var other = db is Compact24DbContext
-            ? await db.Set<BHome.Domain.TenantContracts.Contract>().AnyAsync(o => o.RoomId == c.RoomId && o.Id != id && o.Status == ContractStatus.Active, t)
-            : await db.Set<Contract>().AnyAsync(o => o.RoomId == c.RoomId && o.Id != id && o.Status == ContractStatus.Active, t);
+            ? await db.Set<BHome.Domain.TenantContracts.Contract>().AnyAsync(o => o.RoomId == c.RoomId && o.Id != id &&
+                (o.ContractType == BHome.Domain.TenantContracts.ContractKind.Main || o.ContractType == BHome.Domain.TenantContracts.ContractKind.Renewal) &&
+                (o.Status == ContractStatus.Active || o.Status == ContractStatus.Expired), t)
+            : await db.Set<Contract>().AnyAsync(o => o.RoomId == c.RoomId && o.Id != id &&
+                (o.Kind == ContractKind.Main || o.Kind == ContractKind.Renewal) &&
+                (o.Status == ContractStatus.Active || o.Status == ContractStatus.Expired), t);
         // Obligation reference excludes this workflow's refund reservations/completions: reserving the
         // approved return must not invalidate its own approval. All charge/payment/inspection inputs remain bound.
         var obligationReference = "DEPOSIT-" + Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
@@ -206,6 +376,10 @@ internal sealed class ContractSettlementLedger(BHomePersistenceContext db, ICont
             ChargeReview = reviewedCharges ? review!.Id : (Guid?)null,
             Readings = m is null ? null : new { m.ElectricityReadingId, m.WaterReadingId }
         })));
+        // Preserve historical manually reviewed sources and bind new sources
+        // to the exact accepted proposal rather than a synthetic review row.
+        if (!reviewedCharges && accepted is not null)
+            obligationReference = "DEPOSIT-" + Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { obligationReference, accepted.Id })));
         var plan = await DepositDeductionRecords.LatestAsync(db, id, t);
         if (compensations.Length > 0)
             obligationReference = "DEPOSIT-" + Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
@@ -237,7 +411,13 @@ internal sealed class ContractSettlementLedger(BHomePersistenceContext db, ICont
         if (canonicalOffsets != approvedOffsets.Where(o => o.SourceDepositContractId == depositRoot.Id).Sum(o => o.Amount)) blockers.Add("deposit_offset_reconciliation_required");
         if (position is not null && position.Allocated != canonicalOffsets) blockers.Add("deposit_offset_reconciliation_required");
         var returned = deposit > 0 && position is { Reserved: 0, UnclassifiedRefunds: 0 } && position.Allocated == canonicalOffsets &&
-            position.Refunded + deductions + canonicalOffsets == deposit && calculation.DepositPositionConsistent && (reviewedCharges || inspection?.NoAdditionalCharges == true || planValid);
+            position.Refunded + deductions + canonicalOffsets == deposit && calculation.DepositPositionConsistent && (approvedCharges || inspection?.NoAdditionalCharges == true || planValid);
+        if (returned && accepted is not null && position!.Refunded > 0 &&
+            !await VerifyReturnedDepositAsync(id, accepted.Id, depositIds, financialReference, position.Refunded, t))
+        {
+            returned = false;
+            blockers.Add("refund_evidence_integrity_failed");
+        }
         if (returned) blockers.Remove("deposit_deduction_refund_policy_required");
         var resolved = blockers.Count == 0;
         var value = new ContractSettlementSummary(id, depositRoot.Id, c.RoomId, c.Room.RoomNumber, c.TenantUserId ?? throw ContractException.Conflict("active_tenant_account_required"), deposit, holdingCredit,
@@ -246,7 +426,8 @@ internal sealed class ContractSettlementLedger(BHomePersistenceContext db, ICont
             returned ? position!.Refunded : deposit == 0 && holdingCredit == 0 ? 0 : null,
             invoices, blockers.Distinct().Order().ToArray(), other, resolved, "",
             returned ? position!.Refunded > 0 ? "VerifiedManual" : "NotRequired" : deposit == 0 && holdingCredit == 0 ? "NotRequired" : "PendingReview",
-            calculation, financialReference, plan, obligationReference, chargeBalances, reviewedCharges ? review : null, canonicalOffsets, maintenanceDeductions);
+            calculation, financialReference, plan, obligationReference, chargeBalances, reviewedCharges ? review : null, canonicalOffsets, maintenanceDeductions)
+        { AcceptedMoveOutProposalId = accepted?.Id, AcceptedMoveOutRefundAmount = accepted is null ? null : Math.Max(0, accepted.SignedBalance) };
         if (charges.Length > 0) value = value with { ApprovedFinalCharges = charges.Sum(charge => charge.Amount) };
         // Snapshot identity includes sources and their revisions, no user supplied financial totals.
         var fingerprint = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { value, Root = root.Id, root.RequiredDeposit, deposits, Inspection = inspection is null ? null : new { inspection.Id, inspection.Version, inspection.OwnerDecision, inspection.NoAdditionalCharges }, Readings = m is null ? null : new { m.ElectricityReadingId, m.WaterReadingId } })));
@@ -255,3 +436,4 @@ internal sealed class ContractSettlementLedger(BHomePersistenceContext db, ICont
 }
 
 internal sealed record SettlementDepositReceipt(Guid Id, decimal Amount, DateTimeOffset VerifiedAt);
+internal sealed record CompletedDepositProof(decimal Amount, string? ObjectKey, string? ExternalReference, string State);

@@ -6,6 +6,7 @@ import { Checkbox, HelperText, Text } from 'react-native-paper';
 import {
   actionPayload,
   businessToday,
+  dateOnly,
   contractError,
   earlyTerminationDate,
   type ContractAction,
@@ -24,6 +25,8 @@ export function ContractActionForm({
   keys,
   onCancel,
   onSuccess,
+  onConflict,
+  expectedVersion,
 }: {
   api: ContractClient;
   action: ContractAction;
@@ -31,6 +34,8 @@ export function ContractActionForm({
   keys: ReturnType<typeof mutationKeys>;
   onCancel?: () => void;
   onSuccess: (id?: string) => void;
+  onConflict?: () => void;
+  expectedVersion?: number;
 }) {
   const [values, setValues] = useState<Record<string, string>>({});
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -44,12 +49,22 @@ export function ContractActionForm({
     [busy, setBusy] = useState(false),
     [checked, setChecked] = useState(false);
   const earlyTermination = action.operation === 'termination-requests';
+  const ownerReturn = action.operation === 'owner-move-out';
+  const decision = ['move-out/approve', 'move-out/reject'].includes(action.operation);
+  const [conflicted, setConflicted] = useState(false);
   const [dateTouched, setDateTouched] = useState(false);
   const proposedDate = values.proposedDate ?? '';
   let dateError = '';
-  if (earlyTermination) {
+  if (earlyTermination || ownerReturn) {
     try {
-      earlyTerminationDate(proposedDate, contract);
+      if (earlyTermination) earlyTerminationDate(proposedDate, contract);
+      else {
+        const date = dateOnly(proposedDate.replace(/^(\d{2})-(\d{2})-(\d{4})$/, '$1/$2/$3'));
+        if (date < businessToday() || date < contract.startDate || date < contract.endDate)
+          throw new Error(
+            'Ngày bàn giao trả phòng phải từ ngày hết hạn hợp đồng và không được trong quá khứ.',
+          );
+      }
     } catch (e) {
       dateError = (e as Error).message.replace('dd/MM/yyyy', 'dd-MM-yyyy');
     }
@@ -57,16 +72,30 @@ export function ContractActionForm({
   const showDateError = !!dateError && (dateTouched || proposedDate.length === 10);
   const lock = useRef(false);
   async function submit() {
-    if (lock.current || !checked || dateError) return;
+    if (
+      lock.current ||
+      conflicted ||
+      (!ownerReturn && !checked) ||
+      dateError ||
+      (decision && (!Number.isSafeInteger(expectedVersion) || expectedVersion! < 0))
+    )
+      return;
     let body;
     try {
       body = actionPayload(
         action,
         action.operation === 'holding-cancellation'
           ? { ...values, humanConfirmed: String(checked) }
-          : values,
+          : ownerReturn
+            ? {
+                ...values,
+                proposedDate: proposedDate.replace(/^(\d{2})-(\d{2})-(\d{4})$/, '$1/$2/$3'),
+              }
+            : values,
         contract,
       );
+      if (action.operation === 'move-out/reject') body = { ...body, expectedVersion };
+      if (action.operation === 'move-out/approve') body = {};
     } catch (e) {
       const message = (e as Error).message;
       setError(earlyTermination ? message.replace('dd/MM/yyyy', 'dd-MM-yyyy') : message);
@@ -76,14 +105,20 @@ export function ContractActionForm({
     setFieldErrors({});
     setBusy(true);
     setError('');
-    const scope = contract.id + '/' + action.operation;
+    const operation =
+      action.operation === 'move-out/approve'
+        ? action.operation + '?expectedVersion=' + expectedVersion
+        : action.operation;
+    const scope = contract.id + '/' + operation;
     try {
-      const result = await api.mutate<{ id?: string }>(
+      const result = await api.mutate<{ id?: string; status?: string }>(
         contract.id,
-        action.operation,
+        operation,
         body,
         keys.get(scope, body),
       );
+      if ((ownerReturn || decision) && !result?.id)
+        throw new Error('Máy chủ chưa trả mã hồ sơ trả phòng. Hãy tải lại để kiểm tra.');
       keys.confirmed(scope, body);
       onSuccess(
         ['renewals', 'holding-conversion'].includes(action.operation) ? result.id : undefined,
@@ -91,6 +126,10 @@ export function ContractActionForm({
     } catch (e) {
       setFieldErrors(getFieldErrors(e));
       setError(contractError(e));
+      if ((ownerReturn || decision) && (e as { status?: number })?.status === 409) {
+        setConflicted(true);
+        onConflict?.();
+      }
     } finally {
       lock.current = false;
       setBusy(false);
@@ -116,7 +155,7 @@ export function ContractActionForm({
         />
       )}
       {action.fields.map((f) =>
-        earlyTermination && f.name === 'proposedDate' ? (
+        (earlyTermination || ownerReturn) && f.name === 'proposedDate' ? (
           <React.Fragment key={f.name}>
             <IdentityDateField
               label={f.label}
@@ -161,20 +200,33 @@ export function ContractActionForm({
           />
         ),
       )}
-      <Checkbox.Item
-        mode="android"
-        label="Tôi đã kiểm tra nội dung và xác nhận thao tác"
-        disabled={busy}
-        status={checked ? 'checked' : 'unchecked'}
-        onPress={() => setChecked((v) => !v)}
-      />
+      {!ownerReturn && (
+        <Checkbox.Item
+          mode="android"
+          label="Tôi đã kiểm tra nội dung và xác nhận thao tác"
+          disabled={busy}
+          status={checked ? 'checked' : 'unchecked'}
+          onPress={() => setChecked((v) => !v)}
+        />
+      )}
       {!!error && <ContractNotice message={error} />}
-      <Action disabled={busy || !checked || !!dateError} onPress={() => void submit()}>
+      <Action
+        disabled={
+          busy ||
+          conflicted ||
+          (!ownerReturn && !checked) ||
+          !!dateError ||
+          (decision && (!Number.isSafeInteger(expectedVersion) || expectedVersion! < 0))
+        }
+        onPress={() => void submit()}
+      >
         {busy
           ? 'Đang xử lý…'
-          : action.operation === 'termination-requests'
-            ? 'Gửi yêu cầu'
-            : 'Xác nhận'}
+          : ownerReturn
+            ? 'Tạo nhiệm vụ trả phòng'
+            : action.operation === 'termination-requests'
+              ? 'Gửi yêu cầu'
+              : 'Xác nhận'}
       </Action>
       {onCancel && (
         <Action secondary disabled={busy} onPress={onCancel}>

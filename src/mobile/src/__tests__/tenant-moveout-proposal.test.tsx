@@ -273,6 +273,101 @@ it('shows issued charges and QR without Tenant approval or feedback mutation', a
   expect(request.mock.calls.every(([, init]) => init?.method !== 'POST')).toBe(true);
 });
 
+it('submits consent once for a pending proposal and shows the server refund outcome', async () => {
+  let view = proposal();
+  const changed = vi.fn();
+  const request = vi.fn<ContractRequest>(
+    async <T,>(path: string, init?: RequestInit): Promise<T> => {
+      if (path === proposalPath) return view as T;
+      if (path.endsWith('/move-out')) return { status: 'PendingSettlement' } as T;
+      if (path === `${proposalPath}/tenant-feedback` && init?.method === 'POST') {
+        const result = proposal('Accepted');
+        result.latestProposal.tenantFeedback!.settlement = {
+          status: 'RefundEligible',
+          payableAmount: '0',
+          refundAmount: '150000',
+          payableReceivableId: null,
+          createdReceivableIds: [],
+          depositOffsetIds: [],
+        };
+        view = result;
+        return result.latestProposal.tenantFeedback as T;
+      }
+      throw new Error(`Unexpected request ${path}`);
+    },
+  );
+  const api = contractClient(
+    <T,>(path: string, init?: RequestInit) => request(path, init) as Promise<T>,
+  );
+  render(<TenantMoveOutProposalPanel api={api} contractId={contractId} onChanged={changed} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Đồng ý với đề xuất' }));
+  const submit = screen.getByRole('button', { name: 'Gửi xác nhận đồng ý' });
+  expect((submit as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Tôi đã xem các khoản thu và đồng ý' }));
+  fireEvent.click(submit);
+  fireEvent.click(submit);
+  await screen.findByRole('button', { name: 'Gửi đơn hoàn tiền' });
+  const posts = request.mock.calls.filter(([, init]) => init?.method === 'POST');
+  expect(posts).toHaveLength(1);
+  expect(JSON.parse(posts[0]![1]!.body as string)).toEqual({
+    proposalId,
+    expectedReference: 'inspect-source-v3',
+    confirmed: true,
+    reason: '',
+  });
+  expect(posts[0]![1]!.headers).toEqual({
+    'Idempotency-Key': 'c353627c-64f3-4961-b606-c16455c85369',
+  });
+  expect(changed).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('button', { name: 'Đồng ý với đề xuất' })).toBeNull();
+});
+
+it('sends an item-specific dispute with reason and no payment action', async () => {
+  let view = proposal();
+  const request = vi.fn<ContractRequest>(
+    async <T,>(path: string, init?: RequestInit): Promise<T> => {
+      if (path === proposalPath) return view as T;
+      if (path === `${proposalPath}/tenant-feedback` && init?.method === 'POST') {
+        view = proposal('Disputed');
+        return view.latestProposal.tenantFeedback as T;
+      }
+      throw new Error(`Unexpected request ${path}`);
+    },
+  );
+  const api = contractClient(
+    <T,>(path: string, init?: RequestInit) => request(path, init) as Promise<T>,
+  );
+  render(<TenantMoveOutProposalPanel api={api} contractId={contractId} onChanged={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Yêu cầu xem xét lại' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /Tường phòng/ }));
+  const submit = screen.getByRole('button', { name: 'Gửi yêu cầu xem xét lại' });
+  expect((submit as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(screen.getByRole('textbox', { name: 'Lý do chưa đồng ý Tường phòng' }), {
+    target: { value: 'Đã có vết trầy khi nhận phòng' },
+  });
+  fireEvent.click(submit);
+  await screen.findByText('Đã gửi yêu cầu Owner xem xét lại.');
+  const posts = request.mock.calls.filter(([, init]) => init?.method === 'POST');
+  expect(posts).toHaveLength(1);
+  expect(JSON.parse(posts[0]![1]!.body as string)).toEqual({
+    proposalId,
+    expectedReference: 'inspect-source-v3',
+    confirmed: false,
+    reason: '',
+    disputedItems: [
+      {
+        kind: 'RoomCheck',
+        assetId: null,
+        roomCheckCode: 'Wall',
+        accessType: null,
+        reason: 'Đã có vết trầy khi nhận phòng',
+      },
+    ],
+  });
+  expect(screen.queryByTestId('excess-payment')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Gửi đơn hoàn tiền' })).toBeNull();
+});
+
 it('keeps outdated evidence isolated and never offers acceptance or dispute', async () => {
   const api = contractClient(<T,>() => Promise.resolve(proposal('Outdated') as T));
   render(<TenantMoveOutProposalPanel api={api} contractId={contractId} onChanged={vi.fn()} />);

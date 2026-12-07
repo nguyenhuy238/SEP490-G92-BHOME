@@ -123,9 +123,8 @@ internal sealed class SePayRepository(BHomePersistenceContext db, IPaymentReposi
             allowed = feedback?.Confirmed == true && settlement is not null &&
                 MoveOutProposalSettlementRules.IsQuotedPayable(settlement, receivableId) &&
                 settlementRecords is not null &&
-                (string.IsNullOrWhiteSpace(proposal.PhysicalReference)
-                    ? feedback.VerifiedPhysicalReference : proposal.PhysicalReference) is { Length: > 0 } physicalReference &&
-                physicalReference == (await settlementRecords.ProposalSourceAsync(source.ContractId, token)).PhysicalReference;
+                MoveOutProposalSettlementRules.MatchesApprovedLedger(proposal, feedback,
+                    await settlementRecords.ProposalSourceAsync(source.ContractId, token));
             blocker = "move_out_proposal_reconfirmation_required";
         }
         else

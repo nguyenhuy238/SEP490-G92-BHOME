@@ -21,7 +21,10 @@ import { Link } from 'react-router';
 import { useAuth } from '../../../../../../packages/client-core/src/auth';
 import { formatContractMoney } from '../../../../../../packages/client-core/src/contracts';
 import { formatInstant } from '../../../../../../packages/client-core/src/localization';
-import type { TenantRefundPetition } from '../../../../../../packages/client-core/src/refunds';
+import {
+  linkedClassifiedRefundLabel,
+  type TenantRefundPetition,
+} from '../../../../../../packages/client-core/src/refunds';
 import { LoadingState, PageHeader } from '../../../components/common/PortalUI';
 import { OwnerPagination, OwnerTable } from '../../../components/common/OwnerWorkspace';
 import { PrivateEvidenceViewer } from '../../../components/common/PrivateEvidenceViewer';
@@ -43,8 +46,8 @@ function statusOf(status: string) {
   return status.toUpperCase();
 }
 
-function RefundStatus({ status }: { status: string }) {
-  const current = statusOf(status);
+function RefundStatus({ row }: { row: TenantRefundPetition }) {
+  const current = statusOf(row.status);
   const color =
     current === 'COMPLETED'
       ? 'success'
@@ -54,13 +57,22 @@ function RefundStatus({ status }: { status: string }) {
           ? 'info'
           : 'warning';
   return (
-    <Chip
-      variant="outlined"
-      size="small"
-      color={color}
-      label={labelByStatus[current] ?? status}
-      sx={{ fontWeight: 650, maxWidth: '100%' }}
-    />
+    <Stack spacing={0.5} sx={{ alignItems: 'flex-start' }}>
+      <Chip
+        variant="outlined"
+        size="small"
+        color={color}
+        label={
+          row.moveOutProposalId && current === 'APPROVED'
+            ? 'Đơn đã được duyệt'
+            : (labelByStatus[current] ?? row.status)
+        }
+        sx={{ fontWeight: 650, maxWidth: '100%' }}
+      />
+      {linkedClassifiedRefundLabel(row) && (
+        <Typography variant="caption">{linkedClassifiedRefundLabel(row)}</Typography>
+      )}
+    </Stack>
   );
 }
 
@@ -207,7 +219,7 @@ function OwnerTenantRefundRequestList() {
                   </Typography>
                 ),
               },
-              { label: 'Trạng thái', render: (row) => <RefundStatus status={row.status} /> },
+              { label: 'Trạng thái', render: (row) => <RefundStatus row={row} /> },
               {
                 label: 'Liên kết',
                 render: (row) => (
@@ -303,6 +315,11 @@ function TenantRefundRequestDetails({
   const requestKey = useRef(intent?.key ?? crypto.randomUUID());
   const state = statusOf(row.status);
   const decision = state === 'REQUESTED';
+  const missingMoveOutRecipient =
+    !!row.moveOutProposalId &&
+    (!row.recipientBankName?.trim() ||
+      !row.recipientAccountHolder?.trim() ||
+      !/^[0-9]{1,34}$/.test(row.recipientAccountNumber ?? ''));
   // Move-out petitions are contextual approvals. Their payout must be recorded
   // ONLY by the separately verified deposit refund ledger, not as a second
   // independent bank transfer from this generic petition screen.
@@ -316,6 +333,7 @@ function TenantRefundRequestDetails({
 
   async function submit(approve?: boolean) {
     if (lock.current || !checked || (!intent && !reason.trim()) || !(decision || execution)) return;
+    if (approve && missingMoveOutRecipient) return;
     setError('');
     if (reason.trim().length > 2000) {
       setError('Lý do hoặc ghi chú không được quá 2.000 ký tự.');
@@ -412,7 +430,15 @@ function TenantRefundRequestDetails({
           requestKey.current,
         );
       }
-      await cache.invalidateQueries({ queryKey: ['tenant-refund-requests'] });
+      await Promise.all([
+        cache.invalidateQueries({ queryKey: ['tenant-refund-requests'] }),
+        ...(row.moveOutProposalId
+          ? [
+              cache.invalidateQueries({ queryKey: ['refund-source'] }),
+              cache.invalidateQueries({ queryKey: ['owner-move-out-completion-summary'] }),
+            ]
+          : []),
+      ]);
       onSaved(
         decision
           ? approve
@@ -468,7 +494,7 @@ function TenantRefundRequestDetails({
             <Typography variant="h6" sx={{ fontWeight: 750, fontVariantNumeric: 'tabular-nums' }}>
               {formatContractMoney(row.amount)}
             </Typography>
-            <RefundStatus status={row.status} />
+            <RefundStatus row={row} />
           </Stack>
           <DetailLine label="Ngày gửi">{formatInstant(row.createdAt)}</DetailLine>
           <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
@@ -491,14 +517,32 @@ function TenantRefundRequestDetails({
             {row.recipientAccountHolder || 'Chưa cung cấp'}
           </DetailLine>
         </Stack>
+        {missingMoveOutRecipient && (decision || state === 'APPROVED') && (
+          <Alert severity="warning">
+            {decision
+              ? 'Đơn hoàn cọc thiếu thông tin tài khoản hợp lệ. Hãy từ chối và yêu cầu Tenant gửi lại đơn đầy đủ thông tin.'
+              : 'Đơn hoàn cọc đã duyệt nhưng thiếu thông tin tài khoản hợp lệ. Chưa thể thực hiện hoàn cọc; cần xử lý hồ sơ trước khi chuyển khoản.'}
+          </Alert>
+        )}
         <Divider />
         {row.moveOutProposalId && (
           <Alert severity="info">
             Đây là yêu cầu hoàn tiền cọc từ đề xuất quyết toán trả phòng đã được Tenant chấp thuận.
             Owner có thể duyệt hoặc từ chối tại đây, nhưng việc chuyển khoản hoàn cọc và lưu chứng
             từ phải được xử lý trong luồng hoàn cọc của hợp đồng để tránh trả trùng.
-            {state === 'APPROVED' && ' Đơn đã duyệt; vui lòng mở hợp đồng để xử lý hoàn cọc.'}
+            {state === 'APPROVED' && ' Đơn đã duyệt không đồng nghĩa đã chuyển tiền.'}
           </Alert>
+        )}
+        {row.moveOutProposalId && row.sourceContractId && (
+          <Button
+            component={Link}
+            to={`/handovers?tab=move-out&contractId=${encodeURIComponent(row.sourceContractId)}`}
+            variant="outlined"
+            endIcon={<ArrowRight size={16} />}
+            sx={{ alignSelf: 'flex-start' }}
+          >
+            Mở sổ hoàn cọc trả phòng
+          </Button>
         )}
         <Stack spacing={1}>
           <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
@@ -689,7 +733,7 @@ function TenantRefundRequestDetails({
                   <>
                     <Button
                       variant="contained"
-                      disabled={busy || !checked || !reason.trim()}
+                      disabled={busy || !checked || !reason.trim() || missingMoveOutRecipient}
                       onClick={() => void submit(true)}
                       sx={{ minHeight: 44 }}
                     >

@@ -36,27 +36,49 @@ import { AdjustmentEvidenceImage } from '../features/tenant/billing/TenantAdjust
 
 const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function OwnerApprovalCenterScreen() {
+export function OwnerApprovalCenterScreen({
+  initialLocationId = '',
+}: { initialLocationId?: string } = {}) {
   return (
     <>
-      <OwnerApprovalQueue />
+      <OwnerApprovalQueue initialLocationId={initialLocationId} />
     </>
   );
 }
 
 export function OwnerAdjustmentListScreen() {
   const { go } = useWorkspace();
+  const { session } = useSession();
+  const owner = !!session?.roles.includes('Owner');
+  const params = useLocalSearchParams<{ locationId?: string }>();
+  const [locationId, setLocationId] = useState(
+    params.locationId && idPattern.test(params.locationId) ? params.locationId : '',
+  );
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState('Pending');
+  const locations = useWorkspaceQuery<Named[]>(owner ? '/api/v1/capture/locations' : null);
   const query = useWorkspaceQuery<Page<Adjustment>>(
-    `/api/v1/invoice-adjustments?page=${page}&pageSize=20${status ? `&status=${status}` : ''}`,
+    owner
+      ? `/api/v1/invoice-adjustments?page=${page}&pageSize=20${status ? `&status=${status}` : ''}${locationId ? '&locationId=' + encodeURIComponent(locationId) : ''}`
+      : null,
     { cache: ownerQueuePolicy },
   );
+  if (!owner) return null;
   return (
     <>
       <Heading
         title="Điều chỉnh hóa đơn"
         detail="Owner xem bằng chứng và quyết định từng yêu cầu"
+      />
+      <QueryState {...locations} />
+      <ChoiceField
+        label="Cơ sở"
+        value={locationId}
+        options={[{ id: '', label: 'Tất cả cơ sở' }, ...(locations.data ?? [])]}
+        onChange={(value) => {
+          setLocationId(value);
+          setPage(1);
+        }}
       />
       <ChoiceField
         label="Trạng thái"
@@ -73,38 +95,39 @@ export function OwnerAdjustmentListScreen() {
         }}
       />
       <QueryState {...query} />
-      {query.data?.items.map((item) => (
-        <Box key={item.id}>
-          <Row spread>
-            <Pill>{adjustmentStatus(item.status)}</Pill>
-            <Text style={ui.muted}>{formatInstant(item.submittedAt)}</Text>
-          </Row>
-          <Heading
-            title={`${item.locationName} · Phòng ${item.roomNumber}`}
-            detail={`Kỳ ${item.billingPeriod}`}
-          />
-          <Text>{item.reason}</Text>
-          <Text style={ui.money}>
-            {formatContractMoney(item.currentAmount)} →{' '}
-            {item.proposedAmount === null
-              ? 'Chưa đề xuất'
-              : formatContractMoney(item.proposedAmount)}
-          </Text>
-          <Action onPress={() => go('owner-adjustment-detail', { adjustmentId: item.id })}>
-            Xem và quyết định
-          </Action>
-        </Box>
-      ))}
-      {query.data?.items.length === 0 && (
+      {!query.error &&
+        query.data?.items.map((item) => (
+          <Box key={item.id}>
+            <Row spread>
+              <Pill>{adjustmentStatus(item.status)}</Pill>
+              <Text style={ui.muted}>{formatInstant(item.submittedAt)}</Text>
+            </Row>
+            <Heading
+              title={`${item.locationName} · Phòng ${item.roomNumber}`}
+              detail={`Kỳ ${item.billingPeriod}`}
+            />
+            <Text>{item.reason}</Text>
+            <Text style={ui.money}>
+              {formatContractMoney(item.currentAmount)} →{' '}
+              {item.proposedAmount === null
+                ? 'Chưa đề xuất'
+                : formatContractMoney(item.proposedAmount)}
+            </Text>
+            <Action onPress={() => go('owner-adjustment-detail', { adjustmentId: item.id })}>
+              Xem và quyết định
+            </Action>
+          </Box>
+        ))}
+      {!query.error && query.data?.items.length === 0 && (
         <Box>
           <Text>Không có yêu cầu phù hợp.</Text>
         </Box>
       )}
-      {query.data && (
+      {!query.error && query.data && (
         <Pagination
           page={page}
           total={query.data.totalCount}
-          loading={query.loading}
+          loading={query.fetching}
           onChange={setPage}
         />
       )}
@@ -114,14 +137,19 @@ export function OwnerAdjustmentListScreen() {
 
 export function OwnerAdjustmentReviewScreen() {
   const { adjustmentId } = useLocalSearchParams<{ adjustmentId?: string }>();
-  const { api } = useSession();
+  const { api, session } = useSession();
+  const owner = !!session?.roles.includes('Owner');
   const { go } = useWorkspace();
   const id = adjustmentId && idPattern.test(adjustmentId) ? adjustmentId : '';
-  const query = useWorkspaceQuery<Adjustment>(id ? `/api/v1/invoice-adjustments/${id}` : null, {
-    cache: ownerQueuePolicy,
-  });
+  const query = useWorkspaceQuery<Adjustment>(
+    owner && id ? `/api/v1/invoice-adjustments/${id}` : null,
+    {
+      cache: ownerQueuePolicy,
+    },
+  );
   const client = useMemo(() => (api ? adjustmentClient(api.request.bind(api)) : null), [api]);
-  const item = query.data;
+  const item = query.data?.id === id ? query.data : null;
+  if (!owner) return null;
   if (!id)
     return (
       <Box>
@@ -134,6 +162,17 @@ export function OwnerAdjustmentReviewScreen() {
         Về danh sách điều chỉnh
       </Action>
       <QueryState {...query} />
+      <Action secondary disabled={query.fetching} onPress={query.reload}>
+        Tải lại yêu cầu
+      </Action>
+      {!query.error && query.data && !item && (
+        <Text accessibilityRole="alert">Dữ liệu không khớp yêu cầu đang xem.</Text>
+      )}
+      {item && (query.error || query.stale) && (
+        <Text accessibilityRole="alert" style={ui.muted}>
+          Dữ liệu lần tải trước, chưa được xác minh lại. Hãy tải lại trước khi quyết định.
+        </Text>
+      )}
       {item && (
         <>
           <Box>
@@ -146,9 +185,12 @@ export function OwnerAdjustmentReviewScreen() {
               detail={`Hóa đơn kỳ ${item.billingPeriod}`}
             />
             <Text>Lý do Tenant: {item.reason}</Text>
+            <Text>Số tiền khi gửi yêu cầu: {formatContractMoney(item.currentAmount)}</Text>
             <Text>
-              Số tiền hiện tại:{' '}
-              {formatContractMoney(item.currentChargeAmount ?? item.currentAmount)}
+              Khoản phí hiện tại:{' '}
+              {item.currentChargeAmount == null
+                ? 'Chưa xác định'
+                : formatContractMoney(item.currentChargeAmount)}
             </Text>
             <Text>
               Tenant đề xuất:{' '}
@@ -157,8 +199,30 @@ export function OwnerAdjustmentReviewScreen() {
                 : formatContractMoney(item.proposedAmount)}
             </Text>
             <Text>
-              Trạng thái hóa đơn: {item.invoiceStatus === 'Draft' ? 'Bản nháp' : 'Đã phát hành'}
+              Trạng thái khi gửi yêu cầu:{' '}
+              {item.invoiceStatus === 'Draft'
+                ? 'Bản nháp'
+                : item.invoiceStatus === 'Final'
+                  ? 'Đã phát hành'
+                  : item.invoiceStatus}
             </Text>
+            {item.currentInvoice?.id === item.invoiceId && (
+              <>
+                <Text>
+                  Hóa đơn hiện tại:{' '}
+                  {item.currentInvoice.status === 'Draft'
+                    ? 'Bản nháp'
+                    : item.currentInvoice.status === 'Final'
+                      ? 'Đã phát hành'
+                      : item.currentInvoice.status}
+                </Text>
+                {item.currentInvoice.lines.map((line) => (
+                  <Text key={line.id}>
+                    {line.name}: {formatContractMoney(line.amount)}
+                  </Text>
+                ))}
+              </>
+            )}
             {item.financials && (
               <>
                 <Text>
@@ -167,6 +231,10 @@ export function OwnerAdjustmentReviewScreen() {
                 <Text>
                   Đã phân bổ: {formatContractMoney(item.financials.allocatedPayments)} · Còn nợ:{' '}
                   {formatContractMoney(item.financials.outstandingAmount)}
+                </Text>
+                <Text>
+                  Tiền thừa cần đối soát:{' '}
+                  {formatContractMoney(item.financials.potentialExcessAmount)}
                 </Text>
               </>
             )}
@@ -183,11 +251,13 @@ export function OwnerAdjustmentReviewScreen() {
                 />
               ))}
           </Box>
-          {!query.loading && !query.error && (
+          {item.currentInvoice && (
             <OwnerAdjustmentDecision
-              key={`${item.id}:${item.version}:${item.currentInvoice?.version}:${item.currentFinancialVersion}:${query.updatedAt}`}
+              key={`${session?.userId}:${item.id}:${item.version}:${item.currentInvoice.version}:${item.currentFinancialVersion}`}
               item={item}
               onChanged={query.reload}
+              fresh={!query.loading && !query.fetching && !query.error && !query.stale}
+              reviewToken={String(query.updatedAt)}
             />
           )}
           {item.decision && (
@@ -366,24 +436,34 @@ export function OwnerAnnouncementScreen() {
   );
 }
 
-export function OwnerFinanceScreen() {
+export function OwnerFinanceScreen({
+  initialLocationId = '',
+}: { initialLocationId?: string } = {}) {
+  const { session } = useSession();
+  const owner = !!session?.roles.includes('Owner');
   const today = businessToday();
-  const [locationId, setLocationId] = useState('');
+  const [locationId, setLocationId] = useState(
+    idPattern.test(initialLocationId) ? initialLocationId : '',
+  );
   const from = `${today.slice(0, 8)}01`;
-  const locations = useWorkspaceQuery<Named[]>('/api/v1/capture/locations');
+  const locations = useWorkspaceQuery<Named[]>(owner ? '/api/v1/capture/locations' : null);
   const query = useWorkspaceQuery<FinancialReport>(
-    `/api/v1/financial-reports?from=${from}&to=${today}${locationId ? `&locationId=${locationId}` : ''}`,
+    owner
+      ? `/api/v1/financial-reports?from=${from}&to=${today}${locationId ? `&locationId=${locationId}` : ''}`
+      : null,
   );
-  const t = query.data?.total;
+  const t = !query.error && !query.stale ? query.data?.total : null;
   const debt = useWorkspaceQuery<DebtSummary>(
-    `/api/v1/debts/summary?${locationId ? `locationId=${locationId}` : ''}`,
+    owner ? `/api/v1/debts/summary${locationId ? `?locationId=${locationId}` : ''}` : null,
   );
+  if (!owner) return null;
   return (
     <>
       <Heading
         title="Tài chính tháng này"
         detail="Số liệu quản trị từ giao dịch đã xác minh; không phải báo cáo thuế"
       />
+      <QueryState {...locations} />
       <ChoiceField
         label="Cơ sở"
         value={locationId}
@@ -394,8 +474,22 @@ export function OwnerFinanceScreen() {
         onChange={setLocationId}
       />
       <QueryState {...query} />
-      {!!debt.error && <Text style={ui.red}>{debt.error}</Text>}
-      {debt.data && (
+      <QueryState {...debt} />
+      {(query.stale || debt.stale) && (
+        <Box>
+          <Text accessibilityRole="alert">Số liệu tài chính chưa được xác minh lại.</Text>
+          <Action
+            secondary
+            onPress={() => {
+              query.reload();
+              debt.reload();
+            }}
+          >
+            Tải lại số liệu
+          </Action>
+        </Box>
+      )}
+      {!debt.error && !debt.stale && debt.data && (
         <Box>
           <Text>
             Hóa đơn quá hạn: {debt.data.overdueInvoiceCount} · Nợ quá hạn:{' '}
@@ -438,7 +532,7 @@ export function OwnerFinanceScreen() {
               Phòng đang ở: {t.occupiedRooms}/{t.totalRooms}
             </Text>
             <Text>Vốn đầu tư: {formatContractMoney(t.initialInvestment)}</Text>
-            {query.data?.capital.recoveryPercent && (
+            {query.data?.capital.recoveryPercent != null && (
               <Text>Thu hồi vốn: {query.data.capital.recoveryPercent}%</Text>
             )}
             {query.data?.capital.unavailableReason && (

@@ -294,8 +294,7 @@ it('keeps edits on a stale response until the Owner explicitly reloads', async (
 it('keeps room edits and explains a workflow business conflict without offering a stale reload', async () => {
   state.request.mockImplementation(async (url: string, init?: RequestInit) => {
     if (url.endsWith('/room-defaults')) return defaults;
-    if (init?.method === 'PUT')
-      throw new ApiError(409, { code: 'asset_workflow_controlled' });
+    if (init?.method === 'PUT') throw new ApiError(409, { code: 'asset_workflow_controlled' });
     return view;
   });
   mount();
@@ -307,7 +306,9 @@ it('keeps room edits and explains a workflow business conflict without offering 
   fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình' }));
 
   expect(
-    await screen.findByText(/Tài sản đang được sự cố, lệnh sửa chữa, kiểm kê hoặc bàn giao kiểm soát/),
+    await screen.findByText(
+      /Tài sản đang được sự cố, lệnh sửa chữa, kiểm kê hoặc bàn giao kiểm soát/,
+    ),
   ).toBeVisible();
   expect(roomNumber).toHaveValue('A102');
   expect(screen.queryByRole('button', { name: 'Bỏ bản nhập & tải bản mới' })).toBeNull();

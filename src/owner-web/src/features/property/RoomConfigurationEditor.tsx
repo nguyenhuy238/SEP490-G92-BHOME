@@ -430,8 +430,8 @@ function RoomConfigurationForm({
               Tài sản được cấu hình cho phòng
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              Thay đổi chỉ áp dụng cho phòng này. Tài sản thuộc nhóm bị loại khỏi cấu hình sẽ ngừng sử dụng;
-              bản ghi và lịch sử kiểm kê, bàn giao, sự cố vẫn được giữ nguyên.
+              Thay đổi chỉ áp dụng cho phòng này. Tài sản thuộc nhóm bị loại khỏi cấu hình sẽ ngừng
+              sử dụng; bản ghi và lịch sử kiểm kê, bàn giao, sự cố vẫn được giữ nguyên.
             </Typography>
           </Stack>
           <AssetRequirementFields items={items} onChange={setItems} disabled={disabled} />

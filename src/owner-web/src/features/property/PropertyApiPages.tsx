@@ -1545,8 +1545,9 @@ export function PropertyApiPage({
           <DialogContent>
             <Stack spacing={2} sx={{ pt: 0.5 }}>
               <Typography variant="body2">
-                Chỉ khôi phục khi nhóm tài sản đã được cấu hình lại và không còn sự cố, công việc hoặc
-                kiểm kê/bàn giao đang xử lý. Lịch sử ngừng sử dụng và các hồ sơ trước đây vẫn được giữ nguyên.
+                Chỉ khôi phục khi nhóm tài sản đã được cấu hình lại và không còn sự cố, công việc
+                hoặc kiểm kê/bàn giao đang xử lý. Lịch sử ngừng sử dụng và các hồ sơ trước đây vẫn
+                được giữ nguyên.
               </Typography>
               <TextField
                 required
@@ -1556,7 +1557,8 @@ export function PropertyApiPage({
                 onChange={(event) => setRestoreReason(event.target.value)}
               />
               {restore.error && <Alert severity="error">{assetRestoreError(restore.error)}</Alert>}
-              {restore.error instanceof ApiError && restore.error.status === 409 &&
+              {restore.error instanceof ApiError &&
+                restore.error.status === 409 &&
                 restore.error.problem?.code === 'stale_version' && (
                   <Button
                     onClick={() => {
