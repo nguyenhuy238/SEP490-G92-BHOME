@@ -360,6 +360,8 @@ public sealed partial class ContractService
                 holding.Room.Status != RoomStatus.OnHold || holding.PriceLockedAt is null ||
                 !HoldingConversionRules.ConfiguredTermsIntact(holding))
                 throw ContractException.Conflict("holding_not_convertible");
+            if (!HoldingConversionRules.StartsBeforeExpiry(start, expiry))
+                throw ContractException.Conflict("holding_conversion_terms_mismatch");
             await RequireRoomInventoryAsync(holding.RoomId, token);
             if (await repository.ConflictsAsync(holding.RoomId, Guid.Empty, start, end,
                 holding.Residents.Select(r => r.ResidentId).ToArray(), token))

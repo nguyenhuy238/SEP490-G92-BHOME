@@ -14,6 +14,9 @@ internal static class HoldingConversionRules
             throw ContractException.Invalid("invalid_contract_period_or_residents");
     }
 
+    internal static bool StartsBeforeExpiry(DateOnly start, DateTimeOffset expiry) =>
+        start != default && new DateTimeOffset(start.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(7)) < expiry;
+
     private static bool ValidPeriod(Contract main, Contract holding)
     {
         try
@@ -22,6 +25,7 @@ internal static class HoldingConversionRules
             if (snapshot.Trigger != RentalPeriodTrigger)
                 return holding.StartDate == main.StartDate && holding.EndDate == main.EndDate;
             return main.StartDate != default && main.EndDate > main.StartDate &&
+                holding.HoldingExpiryAt is { } expiry && StartsBeforeExpiry(main.StartDate, expiry) &&
                 snapshot.TenancyFrom == main.StartDate && snapshot.TenancyTo == main.EndDate &&
                 ContractChargeSnapshot.IsIntact(main);
         }

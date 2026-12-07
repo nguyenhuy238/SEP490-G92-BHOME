@@ -87,6 +87,20 @@ public sealed partial class ContractServiceTests
         await r.Holdings.DidNotReceiveWithAnyArgs().ApplyAsync(default, default, default, default, default, default);
     }
 
+    [Theory]
+    [InlineData(7)]
+    [InlineData(8)]
+    public async Task ConversionRejectsRentalStartAtOrAfterHoldingExpiryBeforeAllocating(int startDays)
+    {
+        var (r, source) = await ConversionFixture(500000, 500000);
+        source.HoldingExpiryAt = new DateTimeOffset(Today.AddDays(7).ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(7));
+        var error = await Assert.ThrowsAsync<ContractException>(() => r.Service.ConvertHoldingAsync(source.Id,
+            new(StartDate: Today.AddDays(startDays), EndDate: Today.AddMonths(6)), Guid.NewGuid(), default));
+        Assert.Equal("holding_conversion_terms_mismatch", error.Code);
+        Assert.Single(r.Contracts);
+        await r.Holdings.DidNotReceiveWithAnyArgs().ApplyAsync(default, default, default, default, default, default);
+    }
+
     [Fact]
     public async Task ConversionRejectsPrepaymentBeyondRentalPeriodBeforeAllocatingMoney()
     {

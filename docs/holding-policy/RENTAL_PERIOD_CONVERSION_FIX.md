@@ -21,6 +21,8 @@ Tương thích: DTO hiện có cho phép nullable dates. Các consumer cũ trong
 
 Giữ nguyên công thức cọc/giá/đơn vị kỳ đang triển khai, quyền ký/kích hoạt, expiry, cơ chế đối soát và hoàn tiền. Kỳ thanh toán vẫn là tháng lịch theo `AdvanceRentPlan`, gồm kỳ đầu/cuối có thể ngắn hơn một tháng; không đổi thành kỳ đủ tháng kể từ ngày vào ở. Chọn nhiều kỳ trả trước không thay đổi ngày kết thúc hợp đồng.
 
+Giữ quy tắc Phase 2.1: thời điểm bắt đầu thuê lúc 00:00 Asia/Ho_Chi_Minh phải **trước** HoldingExpiryAt. `StartsBeforeExpiry` được dùng cho preparation, conversion và kiểm tra nguồn Main mới; hạn giữ chỗ không tự kéo dài theo thời hạn thuê. CI lượt đầu phát hiện thiếu kiểm tra này trong ca expiry cũ; đã bổ sung test quote/command và hai ca biên bằng/sau hạn. Không nới kiểm tra để làm xanh test.
+
 ## Nghiệm thu
 
 1. Holding ngắn ngày, Main chọn sáu tháng hoặc một năm: ngày và danh sách kỳ theo lựa chọn Main, nguồn không thay đổi.
@@ -47,8 +49,8 @@ Nguyên nhân: `Room.Floor` có sẵn nhưng `NamedResource` của capture khôn
 
 - Mobile toàn bộ: **2.170 PASS / 175 files**. Tập `holding-main-start.test.tsx` có 19 test về kỳ thuê, quote đang chờ, lỗi hồ sơ và payload; các test Main trực tiếp cũng chạy trong toàn bộ tập.
 - Owner Web `src/features/contracts`: **181 PASS / 31 files**. Có thông báo jsdom chưa triển khai canvas của các test ký hiện có; không gây test thất bại.
-- Backend unit filter `Contracts|AdvanceRent`: **364 PASS / 0 SKIP**, gồm quy ước loại/ngày Việt Nam và binding code vào hash.
-- PostgreSQL 16 dùng cluster mới ở thư mục temp, cổng loopback riêng, chỉ dữ liệu synthetic; tập native/renderer cuối: **44 PASS / 0 SKIP**. Gồm quote ngày độc lập, credit/retry/rollback, Floor API, STT song song và đặt lại theo ngày/loại, đọc lại mã đã lưu, Main/Holding DOCX, dynamic data adapter, PDF text và raster hóa PDF. Conversion có mã được kiểm tra source/payment hash, retry và allocation đúng một lần. Cluster đã dừng sau test. Docker không chạy; dùng binary PostgreSQL sẵn có tại `.tools/compact24-refactor/postgresql-16.15/pgsql/bin`.
+- Backend unit filter `Contracts|AdvanceRent`: **366 PASS / 0 SKIP**, gồm quy ước loại/ngày Việt Nam, binding code vào hash và hai ca bắt đầu bằng/sau hạn giữ chỗ.
+- PostgreSQL 16 dùng cluster mới ở thư mục temp, cổng loopback riêng, chỉ dữ liệu synthetic; tập native/renderer/expiry cuối: **51 PASS / 0 SKIP**. Gồm quote ngày độc lập, credit/retry/rollback, Floor API, STT song song và đặt lại theo ngày/loại, đọc lại mã đã lưu, Main/Holding DOCX, dynamic data adapter, PDF text và raster hóa PDF. Conversion có mã được kiểm tra source/payment hash, retry và allocation đúng một lần; toàn bộ ca Phase 2.1 expiry trong tập chọn đã chạy. Cluster đã dừng sau test. Docker không chạy; dùng binary PostgreSQL sẵn có tại `.tools/compact24-refactor/postgresql-16.15/pgsql/bin`.
 - Mobile typecheck/lint: PASS. Owner Web typecheck/lint: exit 0, một warning baseline ở `ContractsNavigation.test.tsx:138`.
 - Chromium headless tại `localhost:8081`, chặn toàn bộ HTTP API bằng transport synthetic: PASS cho selector 6 tháng/1 năm, nhóm Tầng 2 theo dữ liệu thực, chọn 13 kỳ rồi rút về sáu tháng/reset 1 kỳ, không tràn ngang ở 393px/1280px; không có page/console errors. Ảnh `rental-term-393.png`, `rental-term-1280.png` trong `.tools/holding-rental-period-tests`. PDF synthetic `contract-code.pdf` được render thành `contract-code.png` bằng renderer PDFium của dự án và đã kiểm tra trực quan. Thiết bị Android/iOS thật, ngân hàng/provider thật: NOT RUN.
 

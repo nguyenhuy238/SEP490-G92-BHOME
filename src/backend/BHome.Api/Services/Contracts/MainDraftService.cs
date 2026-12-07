@@ -97,6 +97,8 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
                 source.RepresentativeResidentId != representative ||
                 !source.Residents.Select(r => r.ResidentId).Order().SequenceEqual(ids.Order()))
                 throw ContractException.Invalid("holding_not_convertible");
+            if (!HoldingConversionRules.StartsBeforeExpiry(on, expiry))
+                throw ContractException.Conflict("holding_conversion_terms_mismatch");
             var holdingPrices = ContractChargeSnapshot.Read(source);
             ContractChargeSnapshot.RequireComplete(source);
             var required = holdingPrices.HoldingPolicy?.ExpectedSecurityDeposit ?? Math.Max(source.RentAmount, source.RequiredDeposit);
