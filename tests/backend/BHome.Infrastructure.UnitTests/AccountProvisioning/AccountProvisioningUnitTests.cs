@@ -126,7 +126,7 @@ public sealed class AccountProvisioningUnitTests(PostgresContainerFixture postgr
 
         Assert.True(result.IsActive);
         Assert.Equal(1, await world.UserCountAsync("annguyen@bhome.test"));
-        Assert.True(await world.ScalarAsync<bool>(  
+        Assert.True(await world.ScalarAsync<bool>(
             "select email_confirmed from users where id=@id", ("id", result.UserId)));
         Assert.False(await world.ScalarAsync<bool>(
             "select exists(select 1 from users where id=@id and reset_token_hash is not null)", ("id", result.UserId)));
