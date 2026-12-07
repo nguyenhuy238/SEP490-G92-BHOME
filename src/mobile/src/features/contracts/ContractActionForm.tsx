@@ -8,6 +8,8 @@ import {
   businessToday,
   contractError,
   displayContractDate,
+  holdingConversionPeriod,
+  rentalTermEnd,
   earlyTerminationDate,
   type ContractAction,
   type ContractClient,
@@ -20,6 +22,7 @@ import { ChoiceField, Input } from '../../components/WorkflowControls';
 import { mainDraftClient } from '../../../../../packages/client-core/src/mainDrafts';
 import { useAdvanceRentQuote } from '../../../../../packages/client-core/src/useAdvanceRentQuote';
 import { AdvanceRentText } from './main/AdvanceRentText';
+import { RentalTermField } from './main/RentalTermField';
 
 export function ContractActionForm({
   api,
@@ -40,7 +43,17 @@ export function ContractActionForm({
   onConflict?: () => void;
   expectedVersion?: number;
 }) {
-  const [values, setValues] = useState<Record<string, string>>({});
+  const [values, setValues] = useState<Record<string, string>>((): Record<string, string> => {
+    if (action.operation !== 'holding-conversion') return {};
+    const startDate = businessToday();
+    return { startDate, endDate: rentalTermEnd(startDate, 6) };
+  });
+  let period = { startDate: '', endDate: '' };
+  try {
+    period = holdingConversionPeriod(values);
+  } catch {
+    /* Non-conversion actions have no rental period. */
+  }
   const drafts = useMemo(() => mainDraftClient(api.transport), [api]);
   const quote = useAdvanceRentQuote(
     drafts,
@@ -49,8 +62,7 @@ export function ContractActionForm({
       roomId: contract.roomId,
       representativeResidentId: contract.representativeResidentId,
       residentIds: contract.residentIds,
-      startDate: contract.startDate,
-      endDate: contract.endDate,
+      ...period,
       rentPaymentPeriods: Number(values.rentPaymentPeriods ?? 1),
     },
     action.operation === 'holding-conversion',
@@ -59,6 +71,8 @@ export function ContractActionForm({
   const firstInvalidField = action.fields.find((field) => fieldErrors[field.name])?.name;
   const update = (name: string, value: string) => {
     setValues((before) => ({ ...before, [name]: value }));
+    if (name === 'startDate' || name === 'endDate')
+      setValues((before) => ({ ...before, rentPaymentPeriods: '1' }));
     setFieldErrors((before) => ({ ...before, [name]: '' }));
     setChecked(false);
   };
@@ -90,8 +104,11 @@ export function ContractActionForm({
       dateError ||
       (decision && (!Number.isSafeInteger(expectedVersion) || expectedVersion! < 0)) ||
       (action.operation === 'holding-conversion' &&
-        Number(values.rentPaymentPeriods ?? 1) > 1 &&
-        (quote.loading || !!quote.error || !quote.summary))
+        (!period.startDate ||
+          quote.loading ||
+          !!quote.error ||
+          !quote.preparation ||
+          quote.preparation.blockers.length > 0))
     )
       return;
     let body;
@@ -151,6 +168,12 @@ export function ContractActionForm({
       {forcedReturn && <Text>Ngày đề nghị: {displayContractDate(businessToday())}</Text>}
       {action.operation === 'holding-conversion' && (
         <>
+          <RentalTermField
+            startDate={period.startDate}
+            endDate={period.endDate}
+            disabled={busy}
+            onChange={(value) => update('endDate', value)}
+          />
           <ChoiceField
             label="Số kỳ tiền thuê thanh toán"
             value={values.rentPaymentPeriods ?? '1'}
@@ -245,8 +268,11 @@ export function ContractActionForm({
           !!dateError ||
           (decision && (!Number.isSafeInteger(expectedVersion) || expectedVersion! < 0)) ||
           (action.operation === 'holding-conversion' &&
-            Number(values.rentPaymentPeriods ?? 1) > 1 &&
-            (quote.loading || !!quote.error || !quote.summary))
+            (!period.startDate ||
+              quote.loading ||
+              !!quote.error ||
+              !quote.preparation ||
+              quote.preparation.blockers.length > 0))
         }
         onPress={() => void submit()}
       >

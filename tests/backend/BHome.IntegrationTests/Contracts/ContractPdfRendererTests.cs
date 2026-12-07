@@ -49,6 +49,24 @@ public sealed class ContractPdfRendererTests
     internal static string Text(PdfDocument pdf) => string.Join("\n", Enumerable.Range(1, pdf.GetNumberOfPages())
         .Select(page => PdfTextExtractor.GetTextFromPage(pdf.GetPage(page))));
 
+    [Fact]
+    public async Task ApprovedDisplayCodeAppearsInPdfWhileTechnicalIdRemainsInMetadata()
+    {
+        var input = Seal(Snapshot() with { ContractCode = "ST - P.201 - 07/12/2026 - THUE - 001" });
+        using var backend = Backend();
+        var bytes = await backend.GetRequiredService<IContractDocumentRenderer>().RenderAsync(input, default);
+        using var pdf = new PdfDocument(new PdfReader(new MemoryStream(bytes)));
+        Assert.Contains(input.ContractCode!, Text(pdf));
+        Assert.Equal(input.ContractId.ToString(), pdf.GetDocumentInfo().GetMoreInfo("BHomeContractId"));
+        var preview = Environment.GetEnvironmentVariable("BHOME_CONTRACT_CODE_PDF_PREVIEW");
+        if (!string.IsNullOrWhiteSpace(preview))
+        {
+            await File.WriteAllBytesAsync(preview, bytes);
+            await File.WriteAllBytesAsync(Path.ChangeExtension(preview, ".png"),
+                backend.GetRequiredService<IContractSigningPages>().RenderPage(bytes, 1, 1000));
+        }
+    }
+
     [Theory]
     [InlineData("Development")]
     [InlineData("Testing")]

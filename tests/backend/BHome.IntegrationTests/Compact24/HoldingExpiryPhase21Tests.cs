@@ -103,12 +103,19 @@ public sealed partial class Compact24OwnerSetupTests
     }
 
     [CompactPostgresFact]
-    public async Task Phase21ExpiryWithoutMainRequiresReviewAndRejectsChangedTerms()
+    public async Task Phase21ExpiryWithoutMainRequiresReviewAndRejectsStartAfterHoldingExpiry()
     {
         var (w, holding) = await Phase2Holding(600000, 600000);
         var keys = fixture.Factory!.Services.GetRequiredService<IOptions<IdentityProtectionOptions>>();
         using var host = Host().WithWebHostBuilder(b => b.ConfigureServices(s => s.AddSingleton(keys)));
         using var owner = await Client(w.Owner, host);
+        await using (var read = host.Services.CreateAsyncScope())
+        {
+            var sourceForQuote = (await read.ServiceProvider.GetRequiredService<IContractRepository>().FindAsync(holding, default))!;
+            var quote = await owner.GetAsync($"/api/v1/contracts/main-drafts/preparation?roomId={w.Room}&representativeResidentId={sourceForQuote.RepresentativeResidentId}&residentIds={sourceForQuote.RepresentativeResidentId}&effectiveOn={BusinessDate.AddDays(8):yyyy-MM-dd}&endDate={BusinessDate.AddMonths(6):yyyy-MM-dd}&contractId={holding}");
+            Assert.Equal(HttpStatusCode.Conflict, quote.StatusCode);
+            Assert.Contains("holding_conversion_terms_mismatch", await quote.Content.ReadAsStringAsync());
+        }
         var denied = await Keyed(owner, $"/api/v1/contracts/{holding}/holding-conversion",
             new HoldingConversionInput(StartDate: BusinessDate.AddDays(8), EndDate: BusinessDate.AddMonths(6)), Guid.NewGuid());
         Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);

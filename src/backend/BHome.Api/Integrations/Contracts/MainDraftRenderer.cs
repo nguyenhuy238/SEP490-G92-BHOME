@@ -97,13 +97,13 @@ internal sealed class MainDraftRenderer(IConfiguration configuration, TimeProvid
                     !data.SigningReview)
                 {
                     var notice = new XElement(p);
-                    Text(notice, data.SigningReview ? "TÀI LIỆU KIỂM THỬ – MẪU CHƯA ĐƯỢC DUYỆT CHO PRODUCTION" : $"BẢN NHÁP – {data.Contract.Id}");
+                    Text(notice, data.SigningReview ? "TÀI LIỆU KIỂM THỬ – MẪU CHƯA ĐƯỢC DUYỆT CHO PRODUCTION" : $"BẢN NHÁP – {ContractDisplayCode.For(data.Contract)}");
                     p.AddAfterSelf(notice);
                 }
                 if (original == "HỢP ĐỒNG THUÊ PHÒNG TRỌ")
                 {
                     var number = new XElement(p);
-                    Text(number, $"Mã hợp đồng: {data.Contract.Id:D}");
+                    Text(number, $"Mã hợp đồng: {ContractDisplayCode.For(data.Contract)}");
                     p.AddAfterSelf(number);
                 }
             }

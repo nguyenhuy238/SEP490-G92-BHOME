@@ -36,6 +36,8 @@ public sealed record MeterConfirmation(bool HumanConfirmed, [property: JsonRequi
 public sealed record IdResult(Guid Id);
 public sealed record NamedResource(Guid Id, string Label, Guid? ParentId = null, string? Status = null, int? Capacity = null, int? RemainingCapacity = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Floor { get; init; }
     public IReadOnlyList<string>? CurrentTenantLabels { get; init; }
     public bool? WaitingForOwnerSignature { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
