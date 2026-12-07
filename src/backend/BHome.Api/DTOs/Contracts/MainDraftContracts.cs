@@ -37,7 +37,7 @@ public sealed record MainDraftState(MainDraftInput Input, IReadOnlyList<PolicyDt
     int SettingsVersion, string SettingsHash, string TemplateHash,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     ContractPaymentSchedule? PaymentSchedule = null);
-public sealed record MainDraftView(Guid Id, string Status, int Version, MainDraftInput Input, MainDraftPreparation Preparation);
+public sealed record MainDraftView(Guid Id, string Status, int Version, MainDraftInput Input, MainDraftPreparation Preparation, string? ContractCode = null);
 public sealed record MainDraftFiles(ContractDocumentView Docx, ContractDocumentView? Pdf, string? PreviewError);
 public sealed record MainDraftReleaseInput(Guid? TenantUserId, int ExpectedVersion, Guid ReviewedFileId,
     [property: System.Text.Json.Serialization.JsonRequired] bool HumanReviewed, bool EmailSigning = false);

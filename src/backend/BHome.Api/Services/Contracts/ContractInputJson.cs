@@ -13,6 +13,8 @@ internal static class ContractInputJson
         var resolver = new DefaultJsonTypeInfoResolver();
         resolver.Modifiers.Add(type =>
         {
+            foreach (var property in type.Properties.Where(property => property.Name == "ContractCode"))
+                property.ShouldSerialize = (_, value) => value is not null;
             foreach (var property in type.Properties.Where(property => property.Name == "RentPaymentPeriods"))
                 property.ShouldSerialize = (_, value) => value is not 1;
             if (type.Type == typeof(HoldingConversionInput))

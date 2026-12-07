@@ -8,6 +8,8 @@ import { ContractTerms } from './components/detail/ContractTerms';
 import { ContractActionDialog } from './components/detail/ContractActionDialog';
 import {
   mutationKeys,
+  businessToday,
+  rentalTermEnd,
   type ContractClient,
   type ContractView,
 } from '../../../../../packages/client-core/src/contracts';
@@ -251,10 +253,13 @@ it('registers extra rent periods during Holding conversion using a quote with ve
     />,
   );
   const choice = screen.getByRole('combobox', { name: 'Số kỳ tiền thuê thanh toán' });
+  const startDate = businessToday();
+  const endDate = rentalTermEnd(startDate, 6);
+  expect(screen.getByRole('combobox', { name: 'Kỳ thuê' })).toBeTruthy();
   await waitFor(() => expect(choice).not.toHaveAttribute('aria-disabled', 'true'));
   expect(transport.mock.calls[0][0]).toContain('contractId=holding');
-  expect(transport.mock.calls[0][0]).toContain('effectiveOn=2026-11-01');
-  expect(transport.mock.calls[0][0]).toContain('endDate=2027-01-31');
+  expect(transport.mock.calls[0][0]).toContain('effectiveOn=' + startDate);
+  expect(transport.mock.calls[0][0]).toContain('endDate=' + endDate);
   expect(screen.getByText('Tiền cọc còn thiếu').parentElement).toHaveTextContent('2.500.000');
   expect(screen.getByText('Khoản thanh toán bắt buộc').parentElement).toHaveTextContent(
     '5.500.000',
@@ -267,7 +272,12 @@ it('registers extra rent periods during Holding conversion using a quote with ve
     expect(mutate).toHaveBeenCalledWith(
       'holding',
       'holding-conversion',
-      { requireInitialPayment: true, rentPaymentPeriods: 3 },
+      {
+        requireInitialPayment: true,
+        rentPaymentPeriods: 3,
+        startDate,
+        endDate,
+      },
       'key',
     ),
   );

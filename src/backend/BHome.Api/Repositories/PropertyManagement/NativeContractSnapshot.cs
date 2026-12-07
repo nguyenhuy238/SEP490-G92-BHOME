@@ -24,7 +24,8 @@ internal static class NativeContractSnapshot
         ContractKind Kind, ContractStatus Status, DateOnly StartDate, DateOnly EndDate, decimal MonthlyRent,
         decimal RequiredDeposit, string Terms, string SnapshotHash, bool IsDevelopmentDemo,
         string SigningMode, string InternalAcceptance, bool InitialPaymentRequired, string? PaymentMode,
-        string OperatingPolicySnapshot, string HoldingLifecycleSnapshot, Guid? ActivatedByUserId, DateTimeOffset? ActivatedAt, DateOnly? ActualEndDate);
+        string OperatingPolicySnapshot, string HoldingLifecycleSnapshot, Guid? ActivatedByUserId, DateTimeOffset? ActivatedAt, DateOnly? ActualEndDate,
+        string? ContractCode = null);
 
     internal sealed record ResidentState(Guid ContractId, Guid ResidentId, ResidentType Role, DateOnly ResidenceFrom, DateOnly? ResidenceTo);
     internal sealed record SignatureState(Guid Id, Guid ContractId, Guid SignerUserId, Guid CertificateId,
@@ -71,6 +72,7 @@ internal static class NativeContractSnapshot
         contract.PaymentMode = state?.PaymentMode;
         contract.OperatingPolicySnapshot = state?.OperatingPolicySnapshot ?? "";
         contract.HoldingLifecycleSnapshot = state?.HoldingLifecycleSnapshot ?? "";
+        contract.ContractCode = state?.ContractCode;
         return contract;
     }
 
@@ -128,7 +130,7 @@ internal static class NativeContractSnapshot
         c.PriceLockTrigger, c.PriceLockedAt, c.ConvertedMainContractId, c.LifecycleActorId, c.LifecycleAt,
         c.LifecycleReason, c.Kind, c.Status, c.StartDate, c.EndDate, c.RentAmount, c.RequiredDeposit,
         c.Terms, c.SnapshotHashOrEmpty, c.IsDevelopmentDemo, c.SigningMode, c.InternalAcceptance,
-        c.InitialPaymentRequired, c.PaymentMode, c.OperatingPolicySnapshot, c.HoldingLifecycleSnapshot, c.ActivatedByUserId, c.ActivatedAt, c.ActualEndDate);
+        c.InitialPaymentRequired, c.PaymentMode, c.OperatingPolicySnapshot, c.HoldingLifecycleSnapshot, c.ActivatedByUserId, c.ActivatedAt, c.ActualEndDate, c.ContractCode);
 
     internal static ResidentState Snapshot(ContractResident r) => new(r.ContractId, r.ResidentId, r.Role, r.ResidenceFrom, r.ResidenceTo);
     internal static SignatureState Snapshot(ContractSigning s) => new(s.Id, s.ContractId, s.SignerUserId, s.CertificateId,
@@ -152,7 +154,9 @@ internal static class NativeContractSnapshot
     internal static async Task SaveRootAsync(Compact24DbContext db, Contract c, int? originalVersion, DateTimeOffset at, CancellationToken token)
     {
         if (db.Database.CurrentTransaction is null) throw new InvalidOperationException("Contract write requires its locked transaction.");
+        var numberedCreation = c.CreatedAt;
         c.Stamp(at, originalVersion is null);
+        if (originalVersion is null && c.ContractCode is not null && numberedCreation != default) c.CreatedAt = numberedCreation;
         var history = HistoryJson("Contract", c.Id.ToString(), Snapshot(c));
         var kind = c.Kind.ToString().ToUpperInvariant();
         var affected = originalVersion is null

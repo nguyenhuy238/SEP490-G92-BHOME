@@ -37,7 +37,8 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
         Rent = c.RentAmount.ToString("0", System.Globalization.CultureInfo.InvariantCulture),
         Deposit = c.RequiredDeposit.ToString("0", System.Globalization.CultureInfo.InvariantCulture),
         c.Terms,
-        state
+        state,
+        c.ContractCode
     });
     private async Task<Room> Room(Guid id, CancellationToken t)
     {
@@ -90,11 +91,14 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
         var mode = await ContractPaymentModes.ConfiguredAsync(paymentOptions, paymentAccounts, room.LocationId, owner, t, paymentConnections);
         if (source?.Kind == ContractKind.Holding)
         {
-            if (source.StartDate != on || source.EndDate != endDate || source.Status != ContractStatus.Active ||
+            HoldingConversionRules.ValidatePeriod(on, endDate.Value);
+            if (source.Status != ContractStatus.Active ||
                 source.HoldingExpiryAt is not { } expiry || expiry <= clock.BusinessUtcNow() || source.PriceLockedAt is null ||
                 source.RepresentativeResidentId != representative ||
                 !source.Residents.Select(r => r.ResidentId).Order().SequenceEqual(ids.Order()))
                 throw ContractException.Invalid("holding_not_convertible");
+            if (!HoldingConversionRules.StartsBeforeExpiry(on, expiry))
+                throw ContractException.Conflict("holding_conversion_terms_mismatch");
             var holdingPrices = ContractChargeSnapshot.Read(source);
             ContractChargeSnapshot.RequireComplete(source);
             var required = holdingPrices.HoldingPolicy?.ExpectedSecurityDeposit ?? Math.Max(source.RentAmount, source.RequiredDeposit);
@@ -112,7 +116,7 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
                 Blockers = preparation.Blockers.Where(b => b != "room_not_available" && b != "unsupported_contract_charge_unit" &&
                     !b.StartsWith("missing_policy_", StringComparison.Ordinal)).ToArray(),
                 HoldingConversion = new(required, credit, required - credit),
-                AdvanceRent = advanceRent is null ? null : await advanceRent.QuoteAsync(roomId, source.StartDate, source.EndDate,
+                AdvanceRent = advanceRent is null ? null : await advanceRent.QuoteAsync(roomId, on, endDate.Value,
                 source.RentAmount, rentPaymentPeriods, ContractPaymentModes.Of(source), source.Id, t,
                     required, credit)
             };
@@ -237,6 +241,7 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
             if (operatingPolicies is not null) await operatingPolicies.BindDraftAsync(c, t);
             var state = new MainDraftState(x, preparation.Charges, settings.Version, Hash(settings), renderer.TemplateHash,
                 await data.PaymentScheduleAsync(room.LocationId, x.StartDate, t));
+            if (id is null) await repository.AssignDisplayCodeAsync(c, clock.GetUtcNow(), t);
             c.DraftMetadata = data.Protect(c, state); c.SnapshotHashOrEmpty = Snapshot(c, state);
             if (dynamicTemplates is not null && (id is null ? dynamicTemplates.Enabled : await dynamicTemplates.ReadTemplateHashAsync(c.Id, t) is not null))
             {
@@ -254,7 +259,7 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
             {
                 AdvanceRent = advanceRent is null ? null :
                 await advanceRent.QuoteAsync(c.RoomId, c.StartDate, c.EndDate, c.RentAmount, x.RentPaymentPeriods, ContractPaymentModes.Of(c), c.Id, t)
-            });
+            }, c.ContractCode);
         }, t);
     }
     public async Task<MainDraftView> GetAsync(Guid id, CancellationToken t)
@@ -264,7 +269,7 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
         var advance = advanceRent is null ? null : c.Status == ContractStatus.Draft
             ? await advanceRent.QuoteAsync(c.RoomId, c.StartDate, c.EndDate, c.RentAmount, state.Input.RentPaymentPeriods, ContractPaymentModes.Of(c), c.Id, t)
             : await advanceRent.ReadAsync(c.Id, user.IsInRole(Roles.Owner), t);
-        return new(c.Id, c.Status.ToString(), c.DraftVersion, state.Input, preparation with { Charges = state.Charges, SecurityDeposit = c.RequiredDeposit, AdvanceRent = advance });
+        return new(c.Id, c.Status.ToString(), c.DraftVersion, state.Input, preparation with { Charges = state.Charges, SecurityDeposit = c.RequiredDeposit, AdvanceRent = advance }, c.ContractCode);
     }
     private static ContractDocumentView FileView(ContractDocumentFile f) => ContractDocumentView.From(f);
     public async Task<MainDraftFiles> GenerateAsync(Guid id, CancellationToken t)

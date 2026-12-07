@@ -83,6 +83,7 @@ internal sealed class CaptureRepository(BHomePersistenceContext db, CaptureScope
             Math.Max(0, r.Capacity - occupants.Count(p => p.RoomId == r.Id)))
         {
             CurrentTenantLabels = tenantNames[r.Id].OrderBy(label => label, StringComparer.CurrentCulture).ToArray(),
+            Floor = r.Floor,
             WaitingForOwnerSignature = waitingForOwner.Contains(r.Id)
         }).ToArray();
     }
@@ -104,7 +105,7 @@ internal sealed class CaptureRepository(BHomePersistenceContext db, CaptureScope
         var labels = current.ToLookup(r => r.RoomId, r => CurrentTenantName(r.Id, r.OwnerUserId, r.IdentityData));
         return rooms.Select(r => new NamedResource(r.Id, r.RoomNumber, r.LocationId, ((RoomStatus)r.Status).ToString(), r.Capacity,
             Math.Max(0, r.Capacity - occupants.Count(p => p.RoomId == r.Id)))
-        { CurrentTenantLabels = labels[r.Id].OrderBy(label => label, StringComparer.CurrentCulture).ToArray(), WaitingForOwnerSignature = waitingForOwner.Contains(r.Id) }).ToArray();
+        { Floor = r.Floor, CurrentTenantLabels = labels[r.Id].OrderBy(label => label, StringComparer.CurrentCulture).ToArray(), WaitingForOwnerSignature = waitingForOwner.Contains(r.Id) }).ToArray();
     }
     private string CurrentTenantName(Guid residentId, Guid ownerId, string encryptedIdentity)
     {

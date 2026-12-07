@@ -7,7 +7,8 @@ using BHome.Domain.TenantContracts;
 
 namespace BHome.Application.PropertyManagement;
 
-public sealed class OperatingPolicyService(ISetupWorkspaceStore store, ICurrentUser user, ResourceAccess access, TimeProvider clock)
+public sealed class OperatingPolicyService(ISetupWorkspaceStore store, ICurrentUser user, ResourceAccess access, TimeProvider clock,
+    IContractRepository? contracts = null)
     : SetupWorkspaceService(store, user, access), IOperatingPolicyWorkflow
 {
     public Task<SetupDocument> SaveAsync(Guid? id, OperatingPolicyWrite input, CancellationToken t)
@@ -190,9 +191,11 @@ public sealed class OperatingPolicyService(ISetupWorkspaceStore store, ICurrentU
                 Terms = $"PHỤ LỤC THAY ĐỔI NỘI QUY CỦA HỢP ĐỒNG {c.Id}\nNgày hiệu lực: {input.EffectiveFrom:dd/MM/yyyy}\nLý do: {input.Reason.Trim()}\nNỘI QUY CƠ SỞ ĐƯỢC THỎA THUẬN\n{binding.Title}\n{binding.Content}\nPhụ lục này chỉ thay đổi nội quy nêu trên; các điều khoản khác của hợp đồng gốc được giữ nguyên.",
                 Residents = c.Residents.Select(r => new ContractResident { ResidentId = r.ResidentId, Role = r.Role, ResidenceFrom = input.EffectiveFrom }).ToList()
             };
+            if (contracts is not null) await contracts.AssignDisplayCodeAsync(amendment, clock.GetUtcNow(), t);
             amendment.SnapshotHashOrEmpty = ContractDocumentSnapshot.Hash(new(amendment.Id, amendment.RoomId, amendment.OwnerSignerId, amendment.TenantUserId!.Value,
                 amendment.RepresentativeResidentId, amendment.Residents.Select(r => r.ResidentId).Order().ToArray(), amendment.StartDate, amendment.EndDate,
-                amendment.RentAmount, 0, null, 0, amendment.Terms, ""));
+                amendment.RentAmount, 0, null, 0, amendment.Terms, "")
+            { ContractCode = amendment.ContractCode });
             if (amendment.Terms.Length > 12000) throw new PropertyException(400, "contract_and_policy_terms_too_long");
             await Store.SaveContractAsync(amendment, Actor, "OperatingPolicyAmendmentPrepared", t);
             await Store.SaveAsync(operationId, c.Room.LocationId, "PolicyAmendmentCommand", "Completed", new { contractId, policyId = input.PolicyId, effectiveFrom = input.EffectiveFrom, amendmentId = amendment.Id, fingerprint = Hash(new { contractId, input }) }, 0, Actor, t);

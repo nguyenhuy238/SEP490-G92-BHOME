@@ -49,6 +49,7 @@ export interface MainDraftPreparation {
   } | null;
 }
 export interface MainDraftView {
+  contractCode?: string | null;
   id: string;
   status: string;
   version: number;

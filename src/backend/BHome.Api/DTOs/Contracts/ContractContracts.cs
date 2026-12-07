@@ -63,7 +63,7 @@ public sealed record ContractSummary(Guid Id, Guid RoomId, Guid LocationId, stri
     [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal RequiredDeposit = 0,
     DateTimeOffset? HoldingExpiresAt = null, HoldingCustomerView? HoldingCustomer = null, string? RepresentativeName = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RepresentativeCitizenNumber = null,
-    int? HoldingDays = null);
+    int? HoldingDays = null, string? ContractCode = null);
 public sealed record ContractPage(IReadOnlyList<ContractSummary> Items, int Page, int PageSize, int TotalCount);
 public sealed record ContractListScope(Guid ActorId, bool Owner, bool Staff, bool Tenant, DateOnly Today, ContractKind? Kind = null, string? Search = null);
 // Placement null puts the signature in the signer's own box of the contract's signature block. UsePicture null/true
@@ -142,7 +142,7 @@ public sealed record ContractView(Guid Id, Guid RoomId, string Kind, string Stat
     string SigningMode = "", string SnapshotHash = "", IReadOnlyList<HoldingPriceCharge>? AgreedCharges = null, bool InitialPaymentRequired = false,
     bool OwnerOnlySandboxConfirmed = false, bool SandboxTenantSimulated = false, string? PaymentMode = null, HoldingCustomerView? HoldingCustomer = null,
     IReadOnlyList<RoomOccupantView>? RoomOccupants = null, int? HoldingDays = null,
-    HoldingExpiryDisposition? HoldingExpiry = null, string? CancellationReason = null);
+    HoldingExpiryDisposition? HoldingExpiry = null, string? CancellationReason = null, string? ContractCode = null);
 public sealed record ActivationReadiness(bool Ready, [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal VerifiedDeposit, [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal RemainingDeposit,
     IReadOnlyList<string> Blockers);
 public interface IAdministrativeContractReadiness
@@ -178,6 +178,8 @@ public sealed record ContractDocument(Guid ContractId, Guid RoomId, Guid OwnerSi
     Guid RepresentativeResidentId, Guid[] ResidentIds, DateOnly StartDate, DateOnly EndDate, [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal MonthlyRent,
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal RequiredDeposit, Guid? HoldingContractId, decimal AppliedHoldingDeposit, string Terms, string SnapshotHash)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ContractCode { get; init; }
     // Server-derived rendering context; excluded from the persisted historical document/hash format.
     [JsonIgnore] public bool IsOperatingPolicyAmendment { get; init; }
     [JsonIgnore] public bool IsInternalResidentAcceptance { get; init; }
@@ -272,6 +274,8 @@ public interface IContractHoldingLedger
 
 public interface IContractRepository
 {
+    // Called only for a new contract inside the existing Location/Room transaction.
+    Task AssignDisplayCodeAsync(Contract contract, DateTimeOffset at, CancellationToken t) => Task.CompletedTask;
     Task<ContractPage> ListAsync(ContractListScope scope, int page, int pageSize, Guid? locationId, ContractStatus? status, CancellationToken t);
     Task<T> InTransactionAsync<T>(Guid roomId, Func<Task<T>> work, CancellationToken t);
     async Task<T> WithLockedContractAsync<T>(Guid id, Func<Contract, Task<T>> work, CancellationToken t)

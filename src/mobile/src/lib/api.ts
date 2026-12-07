@@ -30,6 +30,7 @@ export interface Named {
   id: string;
   label: string;
   parentId?: string;
+  floor?: string | null;
   status?: string | null;
   capacity?: number | null;
   remainingCapacity?: number | null;

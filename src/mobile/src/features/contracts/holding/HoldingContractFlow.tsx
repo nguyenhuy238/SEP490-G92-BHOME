@@ -138,6 +138,7 @@ export function HoldingContractFlow({
       <HoldingProgress current={step - 1} />
       <HoldingSectionCard title="Thông tin giữ chỗ">
         <Heading title={`Phòng ${c.roomNumber || '—'}`} detail={c.locationName} />
+        {!!c.contractCode && <Text selectable>Mã hợp đồng: {c.contractCode}</Text>}
         <HoldingStatusBadge
           label={
             step === 5

@@ -164,7 +164,7 @@ internal sealed class ContractPdfRenderer(IOptions<ContractPdfOptions> options)
 
     private static Dictionary<string, string> Values(ContractDocument snapshot) => new()
     {
-        [nameof(snapshot.ContractId)] = snapshot.ContractId.ToString(),
+        [nameof(snapshot.ContractId)] = snapshot.ContractCode ?? snapshot.ContractId.ToString(),
         [nameof(snapshot.SnapshotHash)] = snapshot.SnapshotHash,
         [nameof(snapshot.RoomId)] = snapshot.RoomId.ToString(),
         [nameof(snapshot.OwnerSignerId)] = snapshot.OwnerSignerId.ToString(),
