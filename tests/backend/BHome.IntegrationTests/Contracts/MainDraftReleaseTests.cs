@@ -59,7 +59,7 @@ public sealed partial class MainDraftApiTests
         Assert.True(review.DevelopmentOnly); Assert.Equal("SigningReview", review.Kind);
         var reviewedBytes = await owner.GetByteArrayAsync($"{Root}/{draft.Id}/documents/{review.Id}");
         using (var pdf = new iText.Kernel.Pdf.PdfDocument(new iText.Kernel.Pdf.PdfReader(new MemoryStream(reviewedBytes))))
-        { var text = ContractPdfRendererTests.Text(pdf); Assert.DoesNotContain("TÀI LIỆU KIỂM THỬ", text); Assert.DoesNotContain("BẢN NHÁP", text); }
+        { var text = ContractPdfRendererTests.Text(pdf); Assert.DoesNotContain("TÀI LIỆU KIỂM THỬ", text); Assert.DoesNotContain("BẢN NHÁP", text); Assert.Contains(MainContractFinancialClauseBuilder.Heading,text); }
         var input = new MainDraftReleaseInput(tenant.Id, draft.Version, review.Id, true); var key = Guid.NewGuid();
         Assert.Equal(HttpStatusCode.Forbidden, (await Release(stranger, draft.Id, input, key)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await Release(owner, draft.Id, input with { HumanReviewed = false }, key)).StatusCode);

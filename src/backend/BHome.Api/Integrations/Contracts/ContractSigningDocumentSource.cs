@@ -15,7 +15,8 @@ namespace BHome.Infrastructure.Contracts;
 // Retrieves an immutable, reviewed PDF. The pure template renderer remains independent of persistence.
 internal sealed class ContractSigningDocumentSource(BHomePersistenceContext db, IObjectStorage storage,
     IMainDraftData? mainData = null, IMainDraftRenderer? mainRenderer = null, ICurrentUser? user = null, TimeProvider? clock = null,
-    IContractFileStore? fileStore = null, HoldingDepositRenderer? holdingRenderer = null) : IContractSigningDocumentSource
+    IContractFileStore? fileStore = null, HoldingDepositRenderer? holdingRenderer = null,
+    IMainContractFinancialClauses? financialClauses = null) : IContractSigningDocumentSource
 {
     public async Task<byte[]?> ReadAsync(ContractDocument document, CancellationToken t)
     {
@@ -25,6 +26,8 @@ internal sealed class ContractSigningDocumentSource(BHomePersistenceContext db, 
         if (contract is null) return null;
         if (contract.Kind == ContractKind.Holding)
             return await ReadHoldingAsync(contract, document, t);
+        if(financialClauses is not null && contract.Kind==ContractKind.Main && contract.Status==ContractStatus.PendingSigning)
+            await financialClauses.ValidateAsync(contract,false,t);
         if (contract.DraftMetadata == "{}")
         {
             if (contract.Kind != ContractKind.Main) return null;

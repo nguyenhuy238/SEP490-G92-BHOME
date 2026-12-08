@@ -35,7 +35,7 @@ public sealed partial class ContractService(IContractRepository repository, ICur
     BHome.Application.PaymentsDebt.IPaymentRepository? paymentAccounts = null,
     BHome.Application.PaymentsDebt.SePay.ISePayOwnerConnections? paymentConnections = null,
     BHome.Application.PaymentsDebt.IAdvanceRentPayments? advanceRent = null,
-    IDynamicContractTemplateBinding? dynamicTemplates = null) : IAdministrativeContractReadiness
+    IDynamicContractTemplateBinding? dynamicTemplates = null, IMainContractFinancialClauses? financialClauses = null) : IAdministrativeContractReadiness
 {
     private Guid Actor => user.UserId is { } id && id != Guid.Empty ? id : throw new ContractException(401, "authentication_required");
     private DateOnly Today => clock.BusinessToday();
@@ -124,6 +124,7 @@ public sealed partial class ContractService(IContractRepository repository, ICur
         c.RentAmount, c.RequiredDeposit, c.HoldingContractId, c.AppliedHoldingDeposit, c.Terms, c.SnapshotHashOrEmpty)
     {
         IsOperatingPolicyAmendment = c.Kind == ContractKind.Addendum,
+        FinancialClause = ContractChargeSnapshot.DocumentFinancial(c),
         IsInternalResidentAcceptance = c.SigningMode == ContractSigningModes.Internal,
         ContractCode = c.ContractCode,
         AgreedCharges = ContractChargeSnapshot.DocumentCharges(c),
@@ -144,7 +145,7 @@ public sealed partial class ContractService(IContractRepository repository, ICur
         c.OwnerSignerId, c.TenantUserId, c.RepresentativeResidentId, c.HoldingContractId, c.AppliedHoldingDeposit, c.Room.LocationId, c.IsDevelopmentDemo, c.Room.RoomNumber, c.Room.Location?.Name ?? "", ActualEndDate: c.ActualEndDate, OnboardingDraft: c.Kind == ContractKind.Main && c.DraftMetadata != "{}" && c.Status == ContractStatus.Draft,
         HoldingExpiresAt: c.HoldingExpiryAt, ReservedCapacity: c.ReservedCapacity, ApprovedAt: c.ApprovedAt, HoldingDays: HoldingPaymentDeadline.ViewHoldingDays(c),
         PriceLockedAt: c.PriceLockedAt, PriceLockTrigger: c.PriceLockTrigger, ConvertedMainContractId: c.ConvertedMainContractId, ContractCode: c.ContractCode,
-        SigningMode: c.SigningMode, SnapshotHash: c.SnapshotHashOrEmpty, AgreedCharges: ContractChargeSnapshot.ViewCharges(c), InitialPaymentRequired: c.InitialPaymentRequired, OwnerOnlySandboxConfirmed: MainSandboxAcceptance.Read(c)?.ConfirmedAt is not null, SandboxTenantSimulated: MainSandboxAcceptance.Read(c)?.TenantSimulatedAt is not null, PaymentMode: ContractPaymentModes.Of(c));
+        SigningMode: c.SigningMode, SnapshotHash: c.SnapshotHashOrEmpty, AgreedCharges: ContractChargeSnapshot.ViewCharges(c), InitialPaymentRequired: c.InitialPaymentRequired, OwnerOnlySandboxConfirmed: MainSandboxAcceptance.Read(c)?.ConfirmedAt is not null, SandboxTenantSimulated: MainSandboxAcceptance.Read(c)?.TenantSimulatedAt is not null, PaymentMode: ContractPaymentModes.Of(c), InitialFinancialSummary: MainFinancialSummary.From(ContractChargeSnapshot.DocumentFinancial(c)));
     // What a signing screen shows: the method (from the provider credential), the deadline and the signing certificate.
     private static SignatureView SignatureOf(ContractSigning s)
     {
@@ -302,6 +303,7 @@ public sealed partial class ContractService(IContractRepository repository, ICur
             else if (x.RentPaymentPeriods != 1) throw ContractException.Conflict("advance_rent_runtime_unavailable");
             if (x.RentPaymentPeriods > 1) c.InitialPaymentRequired = true;
             await repository.AssignDisplayCodeAsync(c, clock.GetUtcNow(), t);
+            if(financialClauses is not null)ContractChargeSnapshot.StoreFinancial(c,await financialClauses.CaptureAsync(c,t));
             Seal(c);
             if (advanceRent is not null) await advanceRent.BindSnapshotAsync(c, t);
             repository.Add(c); Audit("ContractDraftCreated", c.Id); Remember(key, "draft", x, c.Id); return new ContractId(c.Id);
@@ -340,6 +342,7 @@ public sealed partial class ContractService(IContractRepository repository, ICur
                 (await repository.ResolvePricesAsync(next.RoomId, next.StartDate, t)).Charges), "ContractRenewalDraft", clock.GetUtcNow());
             if (operatingPolicies is not null) await operatingPolicies.BindDraftAsync(next, t);
             await repository.AssignDisplayCodeAsync(next, clock.GetUtcNow(), t);
+            if(financialClauses is not null)ContractChargeSnapshot.StoreFinancial(next,await financialClauses.CaptureAsync(next,t));
             Seal(next); repository.Add(next); Audit("ContractRenewalPrepared", next.Id); Remember(key, "renewal", new { id, x }, next.Id); return new ContractId(next.Id);
         }, t);
     }
@@ -397,6 +400,12 @@ public sealed partial class ContractService(IContractRepository repository, ICur
     private async Task<ActivationReadiness> Readiness(Contract c, CancellationToken t)
     {
         List<string> blockers = [];
+        if(financialClauses is not null && c.Kind is ContractKind.Main or ContractKind.Renewal)
+        {
+            try { await financialClauses.ValidateAsync(c,false,t); }
+            catch(ContractException e){blockers.Add(e.Code);}
+            catch(BHome.Application.PaymentsDebt.PaymentException e){blockers.Add(e.Code);}
+        }
         if (c.InitialPaymentRequired && (initialPayments is null || !await initialPayments.SatisfiedAsync(c.Id, t))) blockers.Add("initial_payment_required");
         if (c.Kind == ContractKind.Addendum)
         {

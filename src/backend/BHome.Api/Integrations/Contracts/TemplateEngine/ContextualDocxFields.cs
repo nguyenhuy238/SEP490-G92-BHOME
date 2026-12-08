@@ -90,6 +90,26 @@ internal static class ContextualDocxFields
             var field = ContractPlaceholderCatalog.Find(label.Key)!;
             var rawStart = ends[label.End - 1]; var rawEnd = limit < starts.Length ? starts[limit] : paragraph.Text.Length;
             while (rawStart < rawEnd && paragraph.Text[rawStart] is ':' or '：') rawStart++;
+            // A tab blank followed by a known monetary unit is bounded as safely
+            // as dotted blanks. Preserve the tab, unit and adjacent field text.
+            var unit = label.Key switch
+            {
+                "Contract.MonthlyRent" => @"(?:dong|d|vnd)\s*/\s*thang",
+                "Contract.SecurityDeposit" or "Holding.DepositAmount" => @"(?:dong|d|vnd)",
+                "Utilities.ElectricityRate" => @"(?:dong|d|vnd)\s*/\s*kwh",
+                "Utilities.WaterRate" => @"(?:dong|d|vnd)\s*/\s*m[³3]",
+                _ => null
+            };
+            if (unit is not null && rawEnd > rawStart)
+            {
+                var tail = paragraph.Text[rawStart..rawEnd];
+                var bounded = Rx(@"^(?<blank>\s+)(?:" + unit + @")\s*[,;]?\s*$").Match(LogicalDocxParagraph.Fold(tail));
+                if (bounded.Success && tail[..bounded.Groups["blank"].Length].Contains('\t') && !tail.Contains('\n'))
+                {
+                    spans.Add(new(label.Key, role, rawStart, rawStart + bounded.Groups["blank"].Length, "TabWithUnit", field.Formatter, label.Rule, "Exact"));
+                    continue;
+                }
+            }
             if (rawEnd > rawStart && paragraph.IsUnderlinedBlank(rawStart, rawEnd))
             {
                 spans.Add(new(label.Key, role, rawStart, rawEnd, "UnderlinedSpace", field.Formatter, label.Rule, "Exact"));

@@ -51,6 +51,7 @@ import { HoldingDepositPanel } from '../settlement/HoldingDepositPanel';
 import { DepositReceiptPanel } from '../settlement/DepositReceiptPanel';
 import { ContractLifecyclePanel } from '../settlement/ContractLifecyclePanel';
 import { MainDraftDetailPanel } from '../drafts/MainDraftDetailPanel';
+import { MainInitialFinancialOverview } from '../drafts/MainInitialFinancialOverview';
 import { ContractPolicyPanel } from './ContractPolicyPanel';
 import { OwnerSigningPanel } from '../signing/OwnerSigningPanel';
 import { useSigningMethods } from '../../hooks/useContractsApi';
@@ -668,6 +669,7 @@ export function ContractDetailPanel({
               </AccordionSummary>
               <AccordionDetails>
                 <ContractWorkflowPanel api={api} contract={c} />
+                {c.initialFinancialSummary && <MainInitialFinancialOverview value={c.initialFinancialSummary} />}
               </AccordionDetails>
             </Accordion>
             {c.kind !== 'Holding' && typeof api.transport === 'function' && (

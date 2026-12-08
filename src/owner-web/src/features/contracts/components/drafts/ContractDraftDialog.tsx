@@ -30,6 +30,7 @@ import { useContractPreparation } from '../../../../../../../packages/client-cor
 import { mainDraftClient } from '../../../../../../../packages/client-core/src/mainDrafts';
 import type { HoldingPreparation } from '../../../../../../../packages/client-core/src/holdingSettings';
 import { AdvanceRentOverview } from './AdvanceRentOverview';
+import { MainInitialFinancialOverview } from './MainInitialFinancialOverview';
 import { useAdvanceRentQuote } from '../../hooks/useAdvanceRentQuote';
 
 export function ContractDraftDialog({
@@ -589,6 +590,7 @@ export function ContractDraftDialog({
                     <Typography role="status">Đang cập nhật các kỳ thanh toán…</Typography>
                   )}
                   {quote.error && <Alert severity="error">{quote.error}</Alert>}
+                  {!quote.loading && quote.preparation?.initialFinancialSummary && <MainInitialFinancialOverview value={quote.preparation.initialFinancialSummary} />}
                   {!quote.loading && quote.summary && (
                     <AdvanceRentOverview summary={quote.summary} agreement />
                   )}

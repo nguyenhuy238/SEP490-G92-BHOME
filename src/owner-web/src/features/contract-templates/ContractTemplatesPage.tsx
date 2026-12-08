@@ -41,6 +41,8 @@ import {
   hasBlockingIssues,
   type Assignment,
   type RecognitionItem,
+  type Checklist,
+  type Standard,
   type Kind,
   type Library,
   type Preview,
@@ -48,6 +50,7 @@ import {
 } from './templateApi';
 
 import { RecognitionSummary } from './RecognitionSummary';
+import { TemplateChecklistView } from './TemplateChecklistView';
 
 const status = (v: Version) =>
   v.status === 'Archived'
@@ -78,6 +81,9 @@ export default function ContractTemplatesPage() {
   const [area, setArea] = useState(0);
   const [libraries, setLibraries] = useState<Library[]>([]);
   const [recognition, setRecognition] = useState<RecognitionItem[]>([]);
+  const [checklist, setChecklist] = useState<Checklist>();
+  const [standard, setStandard] = useState<Standard>();
+  const [guideOpen, setGuideOpen] = useState(false);
   const [locations, setLocations] = useState<{ id: string; name: string }[]>([]);
   const [assignments, setAssignments] = useState<Record<string, Assignment>>({});
   const [choices, setChoices] = useState<Record<string, string>>({});
@@ -166,6 +172,7 @@ export default function ContractTemplatesPage() {
     }
   }
   function resetPreview() {
+    setChecklist(undefined);
     setPdf(undefined);
     setPdfBlob(undefined);
     setHashes(undefined);
@@ -194,6 +201,7 @@ export default function ContractTemplatesPage() {
     setStep(1);
     setOpen(true);
     setRecognition(await api.recognition(v.id));
+    setChecklist(await api.checklist(v.id));
     if (hasBlockingIssues(v)) return;
     let result: Preview;
     if (v.status === 'Confirmed' || v.status === 'Archived')
@@ -275,7 +283,7 @@ export default function ContractTemplatesPage() {
             <Button
               onClick={() =>
                 void run(async () =>
-                  download(await api.file(`/defaults/${kind}/file`), `BHOME-${kind}.docx`),
+                  download(await api.file(`/standards/${kind}/file`), `BHOME-${kind}.docx`),
                 )
               }
             >
@@ -309,7 +317,7 @@ export default function ContractTemplatesPage() {
                     <Button
                       onClick={() =>
                         void run(async () =>
-                          download(await api.file(`/defaults/${kind}/file`), `BHOME-${kind}.docx`),
+                          download(await api.file(`/standards/${kind}/file`), `BHOME-${kind}.docx`),
                         )
                       }
                     >
@@ -464,6 +472,47 @@ export default function ContractTemplatesPage() {
               ))}
             </Stepper>
             {busy && <LinearProgress />}
+            <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+              <Button
+                disabled={busy}
+                onClick={() =>
+                  void run(async () =>
+                    download(
+                      await api.file(`/standards/${kind}/file`),
+                      `BHOME-${kind}-mau-Word.docx`,
+                    ),
+                  )
+                }
+              >
+                Tải mẫu Word BHOME
+              </Button>
+              <Button
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    setStandard(await api.standard(kind));
+                    setGuideOpen(true);
+                  })
+                }
+              >
+                Hướng dẫn định dạng
+              </Button>
+              {selected && (
+                <Button
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () =>
+                      download(
+                        await api.file(`/versions/${selected.id}/original`),
+                        selected.originalFileName ?? 'hop-dong-goc.docx',
+                      ),
+                    )
+                  }
+                >
+                  Tải lại file gốc
+                </Button>
+              )}
+            </Stack>
             {step === 0 && (
               <>
                 <TextField
@@ -499,7 +548,13 @@ export default function ContractTemplatesPage() {
                 )}
               </>
             )}
-            {selected && step > 0 && <RecognitionSummary items={recognition} />}
+            {selected &&
+              step > 0 &&
+              (checklist ? (
+                <TemplateChecklistView value={checklist} />
+              ) : (
+                <RecognitionSummary items={recognition} />
+              ))}
             {step > 0 && (!selected || !hasBlockingIssues(selected)) && (
               <>
                 <Alert severity="info">
@@ -630,6 +685,49 @@ export default function ContractTemplatesPage() {
               Xác nhận mẫu
             </Button>
           )}
+        </DialogActions>
+      </Dialog>
+      <Dialog open={guideOpen} onClose={() => setGuideOpen(false)} maxWidth="md" fullWidth>
+        <DialogTitle>
+          Hướng dẫn mẫu {standard?.contractType === 'Holding' ? 'giữ chỗ' : 'thuê chính thức'}
+        </DialogTitle>
+        <DialogContent>
+          <Stack spacing={2}>
+            <Typography>{standard?.introduction}</Typography>
+            <Alert severity="info">
+              Nội dung tĩnh về giá, tiền cọc và thanh toán phải khớp dữ liệu hợp đồng. Mẫu đạt kiểm
+              tra chưa có nghĩa mọi hợp đồng cụ thể đều đủ dữ liệu để ký. Mẫu tiền nước theo m³ chỉ
+              dùng khi cơ sở tính theo đồng hồ.
+            </Alert>
+            {standard?.fields.map((field, index) => (
+              <Box key={index} component="details">
+                <Box component="summary" sx={{ cursor: 'pointer' }}>
+                  {field.group} · {field.name} ·{' '}
+                  {field.requiredInDocument
+                    ? 'Bắt buộc theo tiêu chuẩn'
+                    : 'Không bắt buộc xuất hiện'}
+                </Box>
+                <Typography variant="body2">{field.instruction}</Typography>
+                <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', my: 1 }}>
+                  {field.example}
+                </Typography>
+                <Typography variant="body2">Không hỗ trợ: {field.unsupportedExample}.</Typography>
+                {field.requiredWhenReferenced && (
+                  <Typography variant="body2">
+                    Khi mẫu yêu cầu mục này, hợp đồng phải có dữ liệu backend tương ứng.
+                  </Typography>
+                )}
+                {field.displayWhenNonempty && (
+                  <Typography variant="body2">
+                    Nếu hợp đồng có danh sách này, mẫu phải có vùng hiển thị để không mất thông tin.
+                  </Typography>
+                )}
+              </Box>
+            ))}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setGuideOpen(false)}>Đóng hướng dẫn</Button>
         </DialogActions>
       </Dialog>
       <Dialog open={catalog} onClose={() => setCatalog(false)} fullWidth maxWidth="md">

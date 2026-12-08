@@ -87,6 +87,8 @@ public sealed partial class MainDraftApiTests
         var review = await owner.PostAsync($"{Root}/{draft.Id}/signing-review", null); await Success(review);
         var reviewed = (await review.Content.ReadFromJsonAsync<ContractDocumentView>())!;
         var reviewedBytes = await owner.GetByteArrayAsync($"{Root}/{draft.Id}/documents/{reviewed.Id}");
+        using(var financialPdf=new iText.Kernel.Pdf.PdfDocument(new iText.Kernel.Pdf.PdfReader(new MemoryStream(reviewedBytes))))
+            Assert.Contains(MainContractFinancialClauseBuilder.Heading,ContractPdfRendererTests.Text(financialPdf));
         var secondLocation = await Setup();
         using var secondStaff = host.CreateClient(); secondStaff.DefaultRequestHeaders.Authorization = secondLocation.Staff.DefaultRequestHeaders.Authorization;
         await Success(await owner.PutAsJsonAsync($"{api}/locations/{secondLocation.Location}/Main", new TemplateAssignmentInput(v2.Id, 0)));

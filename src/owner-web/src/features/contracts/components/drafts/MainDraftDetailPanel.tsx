@@ -19,6 +19,7 @@ import { useObjectUrl } from '../../hooks/useObjectUrl';
 import { contractPdfName } from '../../../../../../../packages/client-core/src/contractPdfName';
 import { downloadBlob } from '../../../../utils/downloadBlob';
 import { AdvanceRentOverview } from './AdvanceRentOverview';
+import { MainInitialFinancialOverview } from './MainInitialFinancialOverview';
 import { useAdvanceRentQuote } from '../../hooks/useAdvanceRentQuote';
 
 export function MainDraftDetailPanel({
@@ -143,6 +144,7 @@ export function MainDraftDetailPanel({
             </Typography>
           )}
           <Typography>Trạng thái: {draft.status}</Typography>
+          {draft.preparation.initialFinancialSummary && <MainInitialFinancialOverview value={draft.preparation.initialFinancialSummary} stale={dirty} />}
           <Typography>
             {draft.preparation.locationName} · Phòng {draft.preparation.roomNumber}
           </Typography>

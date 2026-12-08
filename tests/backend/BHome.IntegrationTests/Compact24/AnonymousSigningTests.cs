@@ -578,7 +578,7 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
             configuredPolicy: true, rentPaymentPeriods: 2, expireLinkedMainSigned: scenario != "in-progress", expiryScenario: scenario);
     }
 
-    internal async Task AnonymousHoldingWorkflow(HoldingCancellationCause? cancellationCause = null, bool externalOwner = false, bool ownerSession = false, bool deferredContacts = false, bool qrPreview = false, bool ownerFirst = false, bool dynamicMain = false, bool dynamicHolding = false, bool finalChecks = false, bool configuredPolicy = false, int rentPaymentPeriods = 1, bool? expireLinkedMainSigned = null, string? expiryScenario = null)
+    internal async Task AnonymousHoldingWorkflow(HoldingCancellationCause? cancellationCause = null, bool externalOwner = false, bool ownerSession = false, bool deferredContacts = false, bool qrPreview = false, bool ownerFirst = false, bool dynamicMain = false, bool dynamicHolding = false, bool finalChecks = false, bool configuredPolicy = false, int rentPaymentPeriods = 1, bool? expireLinkedMainSigned = null, string? expiryScenario = null, bool finalFinancialAcceptance = false)
     {
         if (dynamicMain || dynamicHolding)
         {
@@ -1221,6 +1221,14 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
         Assert.Contains(previews!, p => p.Id == preview.Id);
         var previewPdf = await assignedStaff.GetByteArrayAsync(mainRoot + $"/previews/{preview.Id}");
         Assert.StartsWith("%PDF-", System.Text.Encoding.ASCII.GetString(previewPdf));
+        if(finalFinancialAcceptance)
+        {
+            var financial=(await owner.GetFromJsonAsync<ContractView>(mainRoot))!.InitialFinancialSummary!;
+            Assert.Equal("HoldingCredit",financial.Kind); Assert.Equal(holdingDeposit,financial.HoldingCredit);
+            Assert.DoesNotContain("Bên thuê đã thanh toán",financial.Clause);
+            using var document=new PdfDocument(new PdfReader(new MemoryStream(previewPdf)));
+            Assert.Contains(MainContractFinancialClauseBuilder.Heading,string.Concat(Enumerable.Range(1,document.GetNumberOfPages()).Select(p=>PdfTextExtractor.GetTextFromPage(document.GetPage(p)))));
+        }
         if (dynamicMain)
         {
             await using var boundScope = host.Services.CreateAsyncScope();
@@ -1307,6 +1315,20 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
                     management.InitialRentAndFeeCollections - financeBeforeConversion.InitialRentAndFeeCollections);
                 Assert.Equal(quote.FirstMonthRent * rentPaymentPeriods,
                     management.ActualBusinessCollections - financeBeforeConversion.ActualBusinessCollections);
+            }
+            if(finalFinancialAcceptance)
+            {
+                var holdingCreditAllocations = await db.Set<BHome.Domain.PaymentsDebt.PaymentAllocation>()
+                    .Where(a => a.SourceDepositContractId == holding.Id && a.TargetDepositContractId == main.Id).ToArrayAsync();
+                var mainDepositAllocations = await db.Set<BHome.Domain.PaymentsDebt.PaymentAllocation>()
+                    .Where(a => a.TargetDepositContractId == main.Id).Select(a => a.Amount).ToArrayAsync();
+                var initialRentAllocated = await db.Set<BHome.Domain.PaymentsDebt.PaymentAllocation>()
+                    .Where(a => a.TargetInitialContractId == main.Id).SumAsync(a => (decimal?)a.Amount) ?? 0m;
+                var rootDirectory=new DirectoryInfo(AppContext.BaseDirectory);while(rootDirectory is not null&&!File.Exists(Path.Combine(rootDirectory.FullName,"AGENTS.md")))rootDirectory=rootDirectory.Parent;
+                var output=Path.Combine(rootDirectory!.FullName,"docs/contract-template-hardening/conditional-financial-clause/final-acceptance/holding");Directory.CreateDirectory(output);
+                await File.WriteAllBytesAsync(Path.Combine(output,"reviewed.pdf"),previewPdf);
+                await File.WriteAllBytesAsync(Path.Combine(output,"signed.pdf"),await owner.GetByteArrayAsync(mainRoot+"/document"));
+                await File.WriteAllTextAsync(Path.Combine(output,"evidence.json"),JsonSerializer.Serialize(new{caseName="Holding conversion",mainId=main.Id,holdingId=holding.Id,financial=activated.InitialFinancialSummary,holdingCreditAllocations=holdingCreditAllocations.Length,holdingCredit=holdingCreditAllocations.Sum(a=>a.Amount),deposit=mainDepositAllocations.Sum(),initialRentAllocated,activated.Status,signing="Existing internal sandbox signing workflow; external production provider not used"},new JsonSerializerOptions{WriteIndented=true}));
             }
             var tenant = (await db.Set<Contract>().SingleAsync(c => c.Id == main.Id)).TenantUserId!.Value;
             var mailContent = scope.ServiceProvider.GetRequiredService<BHome.Infrastructure.Modules.Notifications.NotificationEmailContent>();

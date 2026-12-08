@@ -10,6 +10,42 @@ namespace BHome.IntegrationTests.Compact24;
 public sealed partial class Compact24OwnerSetupTests
 {
     [CompactPostgresFact]
+    public async Task ThirteenCorrectedMainTemplatesCanBePreviewedAndConfirmed()
+    {
+        await using var connection = new Npgsql.NpgsqlConnection(fixture.Connection);
+        await connection.OpenAsync();
+        using var stream = typeof(BHome.Infrastructure.Persistence.Compact24.Compact24DbContext).Assembly.GetManifestResourceStream("BHome.Compact24.ContractTemplateManagement.sql")!;
+        using var reader = new StreamReader(stream);
+        await using (var command = new Npgsql.NpgsqlCommand(await reader.ReadToEndAsync(), connection)) await command.ExecuteNonQueryAsync();
+        var workspace = await Seed();
+        using var host = Host().WithWebHostBuilder(builder => builder
+            .ConfigureServices(services => services.AddSingleton<IObjectStorage>(new TableRepairFiles()))
+            .ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
+            { ["MainDraft:LibreOfficeContainerImage"] = "bhome/contract-converter:local" })));
+        using var owner = await Client(workspace.Owner, host);
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !File.Exists(Path.Combine(root.FullName, "AGENTS.md"))) root = root.Parent;
+        var files = Directory.GetFiles(Path.Combine(root!.FullName, "docs/contract-template-hardening/repair-phase-1/corrected"), "*.docx").Order().ToArray();
+        Assert.Equal(13, files.Length);
+        const string api = "/api/v1/contract-templates";
+        foreach (var file in files)
+        {
+            var source = await File.ReadAllBytesAsync(file);
+            using var form = new MultipartFormDataContent();
+            form.Add(new StringContent(Path.GetFileNameWithoutExtension(file)), "name");
+            form.Add(new ByteArrayContent(source), "file", Path.GetFileName(file));
+            var version = Assert.Single((await Read<ManagedContractTemplateView>(await owner.PostAsync(api + "/Main", form))).Versions);
+            Assert.Equal("Validated", version.Status);
+            var preview = await Read<TemplatePreviewView>(await owner.PostAsync($"{api}/versions/{version.Id}/preview", null));
+            Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync($"{api}/versions/{version.Id}/preview")).StatusCode);
+            var confirmed = await Read<ContractTemplateVersionView>(await owner.PostAsJsonAsync($"{api}/versions/{version.Id}/confirm", new TemplateConfirmation(preview.TemplateHash, preview.PreviewHash, true, true)));
+            Assert.Equal("Confirmed", confirmed.Status);
+            Assert.Equal(source, await owner.GetByteArrayAsync($"{api}/versions/{version.Id}/original"));
+            Assert.Equal(source, await File.ReadAllBytesAsync(file));
+        }
+    }
+
+    [CompactPostgresFact]
     public async Task TableTemplateWarningCanBePreviewedAndConfirmedButErrorsCannot()
     {
         await using var scope = fixture.Factory!.Services.CreateAsyncScope();
@@ -45,6 +81,18 @@ public sealed partial class Compact24OwnerSetupTests
         Assert.Equal("Confirmed", confirmed.Status);
         Assert.Equal(source, await owner.GetByteArrayAsync($"{api}/versions/{version.Id}/original"));
         using var staff = await Client(workspace.Staff, host);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync($"{api}/standards/Main")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync($"{api}/versions/{version.Id}/checklist")).StatusCode);
+        var checklist = await owner.GetFromJsonAsync<TemplateChecklist>($"{api}/versions/{version.Id}/checklist");
+        Assert.Equal(0, checklist!.ErrorCount); Assert.Equal(1, checklist.WarningCount);
+        Assert.Equal(checklist.RequiredTotal, checklist.RequiredPassed);
+        foreach (var type in new[] { "Main", "Holding" })
+        {
+            var standard = await owner.GetFromJsonAsync<TemplateStandard>($"{api}/standards/{type}");
+            Assert.NotEmpty(standard!.Fields); Assert.All(standard.Fields, f => Assert.DoesNotContain("{{", f.Example));
+            var word = await owner.GetByteArrayAsync($"{api}/standards/{type}/file");
+            Assert.Equal(await File.ReadAllBytesAsync(Path.Combine(root.FullName, "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/OwnerSamples", type.ToLowerInvariant() + "-owner.docx")), word);
+        }
         Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync($"{api}/versions/{version.Id}/recognition")).StatusCode);
         // A different unsupported event date remains an error; warning acceptance is not a bypass.
         using var bad = new MultipartFormDataContent(); bad.Add(new StringContent("Mẫu thiếu nguồn ngày thực tế"), "name");
