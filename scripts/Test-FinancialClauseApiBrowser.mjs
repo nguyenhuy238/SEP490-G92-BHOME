@@ -7,32 +7,58 @@ import { createRequire } from 'node:module';
 import { pathToFileURL, URL } from 'node:url';
 import { chromium } from 'playwright-core';
 const config = JSON.parse(await fs.readFile(process.argv[2], 'utf8'));
+assert.equal(new URL(config.api).hostname, '127.0.0.1');
 const require = createRequire(path.join(config.root, 'src/owner-web/package.json'));
-process.env.VITE_API_BASE_URL = config.api;
+// Build once and proxy the isolated preview to the real fixture API. Dependency
+// optimization/HMR must not reload the authenticated page during assertions.
+process.env.VITE_API_BASE_URL = 'https://api.example.com';
 process.env.VITE_API_MODE = 'api';
-const { createServer } = await import(pathToFileURL(require.resolve('vite')).href);
-const server = await createServer({
+const { build, preview } = await import(pathToFileURL(require.resolve('vite')).href);
+await fs.mkdir(config.output, { recursive: true });
+const buildDir = await fs.mkdtemp(
+  path.join(config.root, 'src/owner-web/node_modules/.vite-financial-clause-'),
+);
+const webConfig = {
   root: path.join(config.root, 'src/owner-web'),
   configFile: path.join(config.root, 'src/owner-web/vite.config.ts'),
-  server: { host: '127.0.0.1', port: Number(new URL(config.web).port), strictPort: true },
-});
-let browser;
+  define: { 'import.meta.env.DEV': 'true' },
+  build: { outDir: buildDir, emptyOutDir: false },
+  preview: {
+    host: '127.0.0.1',
+    port: Number(new URL(config.web).port),
+    strictPort: true,
+    proxy: { '/api': { target: config.api, changeOrigin: true } },
+  },
+};
+let browser, page, server;
+let stage = 'build';
 const evidence = [];
 const errors = [];
+const assetFailures = [];
+const navigations = [];
 try {
-  await server.listen();
+  await build(webConfig);
+  server = await preview(webConfig);
+  stage = 'login';
   browser = await chromium.launch({
     executablePath: process.env.BHOME_TEST_BROWSER,
     headless: true,
   });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
+  page = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
   page.setDefaultTimeout(60000);
   page.on('pageerror', (e) => errors.push(e.message));
+  page.on('framenavigated', (frame) => {
+    if (frame === page.mainFrame())
+      navigations.push({ stage, pathname: new URL(frame.url()).pathname });
+  });
   page.on('response', (r) => {
-    if (new URL(r.url()).pathname.startsWith('/api/v1/'))
+    const pathname = new URL(r.url()).pathname;
+    if (r.status() >= 400 && /\.(?:[cm]?js|tsx?)$/.test(pathname))
+      assetFailures.push({ status: r.status(), pathname });
+    if (pathname.startsWith('/api/v1/'))
       evidence.push({
         method: r.request().method(),
-        path: new URL(r.url()).pathname,
+        path: pathname,
         status: r.status(),
       });
   });
@@ -41,6 +67,7 @@ try {
   await page.locator('#login-password').fill(config.password);
   await page.locator('button[type=submit]').click();
   await page.waitForURL('**/dashboard');
+  stage = 'creation-preparation';
   await page.goto(config.web + '/contracts');
   // Exercise creation preparation against the actual API; saving the onboarding draft
   // is the API fixture step, since this wizard currently writes the direct Main flow.
@@ -67,6 +94,7 @@ try {
     fullPage: true,
   });
   await dialog.getByRole('button', { name: 'Đóng', exact: true }).click();
+  stage = 'draft-review';
   const row = page.getByRole('row').filter({ hasText: 'TENANT B TỔNG HỢP' });
   await row.getByRole('button', { name: 'Chi tiết', exact: true }).click();
   let overview = page.getByLabel('Thông tin thanh toán ban đầu', { exact: true });
@@ -86,6 +114,7 @@ try {
     fullPage: true,
   });
   await page.getByRole('button', { name: 'Xác nhận chuyển sang ký', exact: true }).click();
+  stage = 'signing';
   await page.getByRole('button', { name: 'Mô phỏng ký', exact: true }).waitFor();
   await page.screenshot({ path: path.join(config.output, '04-released.png'), fullPage: true });
   async function action(label) {
@@ -124,6 +153,7 @@ try {
     });
   }
   await tenantContext.close();
+  stage = 'payment';
   await page.goto(config.web + '/contracts?contractId=' + config.id);
   const checkout = page.waitForResponse(
     (r) => new URL(r.url()).pathname === '/api/v1/contracts/' + config.id + '/initial-payment',
@@ -138,6 +168,7 @@ try {
   // Main activation is no longer offered as a button in the current Owner UI.
   // Exercise the authenticated Owner API fixture, then verify the UI reloads it.
   const ownerContext = await browser.newContext();
+  stage = 'activation';
   const ownerLogin = await ownerContext.request.post(config.api + '/api/v1/auth/login', {
     data: { email: config.email, password: config.password },
   });
@@ -169,6 +200,7 @@ try {
   assert.doesNotMatch(await overview.innerText(), /Đã thanh toán/);
   await page.screenshot({ path: path.join(config.output, '06-active.png'), fullPage: true });
   assert.deepEqual(errors, []);
+  assert.deepEqual(assetFailures, []);
   await fs.writeFile(
     path.join(config.output, 'api-evidence.json'),
     JSON.stringify(
@@ -180,6 +212,8 @@ try {
         release: 'Owner Web click',
         activation: 'Authenticated Owner API fixture; Main UI has no manual activation button',
         errors,
+        assetFailures,
+        navigations,
         requests: evidence,
       },
       null,
@@ -193,10 +227,27 @@ try {
   }
   await fs.writeFile(
     path.join(config.output, 'api-evidence.json'),
-    JSON.stringify({ passed: false, errors, requests: evidence }, null, 2),
+    JSON.stringify(
+      {
+        passed: false,
+        stage,
+        pathname: page ? new URL(page.url()).pathname : null,
+        errors,
+        assetFailures,
+        navigations,
+        requests: evidence,
+      },
+      null,
+      2,
+    ),
   );
   throw e;
 } finally {
   await browser?.close();
-  await server.close();
+  if (server)
+    await new Promise((resolve, reject) => {
+      server.httpServer.close((error) => (error ? reject(error) : resolve()));
+      server.httpServer.closeAllConnections();
+    });
+  await fs.rm(buildDir, { recursive: true, force: true });
 }
