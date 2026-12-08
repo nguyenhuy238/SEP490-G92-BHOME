@@ -122,6 +122,7 @@ export interface ContractView {
   appliedHoldingDeposit: string;
   isDevelopmentDemo?: boolean;
   initialPaymentRequired?: boolean;
+  initialFinancialSummary?: import('./mainDrafts').MainFinancialSummary | null;
   paymentMode?: 'Test' | 'Live' | null;
   ownerOnlySandboxConfirmed?: boolean;
   sandboxTenantSimulated?: boolean;

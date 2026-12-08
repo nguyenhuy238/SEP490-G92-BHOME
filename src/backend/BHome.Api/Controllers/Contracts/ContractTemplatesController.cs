@@ -49,6 +49,19 @@ public sealed class ContractTemplatesController(ContractTemplateManagementServic
     [HttpGet("catalog/{type}")]
     public Task<IReadOnlyList<TemplatePlaceholderView>> Catalog(string type, CancellationToken token) => service.CatalogAsync(type, token);
 
+    [HttpGet("standards/{type}")]
+    public Task<TemplateStandard> Standard(string type, CancellationToken token) => service.StandardAsync(type, token);
+
+    [HttpGet("standards/{type}/file")]
+    public async Task<IActionResult> OwnerSample(string type, CancellationToken token)
+    {
+        var file = await service.OwnerSampleAsync(type, token);
+        return File(file.Content, file.ContentType, file.FileName);
+    }
+
+    [HttpGet("versions/{versionId:guid}/checklist")]
+    public Task<TemplateChecklist> Checklist(Guid versionId, CancellationToken token) => service.ChecklistAsync(versionId, token);
+
     [HttpGet("defaults/{type}/file")]
     public async Task<IActionResult> DefaultFile(string type, CancellationToken token)
     {

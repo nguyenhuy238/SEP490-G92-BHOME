@@ -27,7 +27,7 @@ public sealed record MainDraftPreparation(Guid RoomId, Guid LocationId, string L
     string Address, DateOnly EffectiveOn, IReadOnlyList<DraftTenantSummary> Residents,
     IReadOnlyList<PolicyDto> Charges, [property: System.Text.Json.Serialization.JsonNumberHandling(System.Text.Json.Serialization.JsonNumberHandling.WriteAsString | System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString)] decimal? SecurityDeposit, string? PaymentTerms,
     string? OwnerName, IReadOnlyList<string> Blockers, BHome.Application.PaymentsDebt.AdvanceRentSummary? AdvanceRent = null,
-    HoldingConversionQuote? HoldingConversion = null);
+    HoldingConversionQuote? HoldingConversion = null, MainFinancialSummary? InitialFinancialSummary = null);
 public sealed record HoldingConversionQuote(
     [property: System.Text.Json.Serialization.JsonNumberHandling(System.Text.Json.Serialization.JsonNumberHandling.WriteAsString | System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString)] decimal RequiredDeposit,
     [property: System.Text.Json.Serialization.JsonNumberHandling(System.Text.Json.Serialization.JsonNumberHandling.WriteAsString | System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString)] decimal EligibleCredit,
@@ -36,7 +36,9 @@ public sealed record ContractPaymentSchedule(Guid LocationId, DateOnly Effective
 public sealed record MainDraftState(MainDraftInput Input, IReadOnlyList<PolicyDto> Charges,
     int SettingsVersion, string SettingsHash, string TemplateHash,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    ContractPaymentSchedule? PaymentSchedule = null);
+    ContractPaymentSchedule? PaymentSchedule = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    MainContractFinancialClauseSnapshot? FinancialClause = null);
 public sealed record MainDraftView(Guid Id, string Status, int Version, MainDraftInput Input, MainDraftPreparation Preparation, string? ContractCode = null);
 public sealed record MainDraftFiles(ContractDocumentView Docx, ContractDocumentView? Pdf, string? PreviewError);
 public sealed record MainDraftReleaseInput(Guid? TenantUserId, int ExpectedVersion, Guid ReviewedFileId,

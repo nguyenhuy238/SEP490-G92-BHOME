@@ -8,6 +8,7 @@ export interface Issue {
   blocking?: boolean;
 }
 export interface Version {
+  originalFileName?: string;
   id: string;
   templateId: string;
   versionNumber: number;
@@ -16,6 +17,53 @@ export interface Version {
   previewHash: string | null;
   createdAt: string;
   validation: Issue[];
+}
+export interface Correction {
+  type: string;
+  reason: string;
+  instruction: string;
+  example: string | null;
+  stage: string;
+}
+export interface ChecklistField {
+  fieldId: string;
+  name: string;
+  group: string;
+  state: string;
+  required: boolean;
+  detected: boolean;
+  templateValidated: boolean;
+  dataRequiredWhenReferenced: boolean;
+  displayWhenNonempty: boolean;
+  issues: RecognitionItem[];
+  guidance: Correction;
+}
+export interface Checklist {
+  fileName: string;
+  contractType: Kind;
+  status: string;
+  canPreview: boolean;
+  canConfirm: boolean;
+  requiredPassed: number;
+  requiredTotal: number;
+  errorCount: number;
+  warningCount: number;
+  fields: ChecklistField[];
+  documentIssues: RecognitionItem[];
+}
+export interface Standard {
+  contractType: Kind;
+  introduction: string;
+  fields: {
+    name: string;
+    group: string;
+    requiredInDocument: boolean;
+    requiredWhenReferenced: boolean;
+    displayWhenNonempty: boolean;
+    example: string;
+    unsupportedExample: string;
+    instruction: string;
+  }[];
 }
 export interface Library {
   id: string;
@@ -60,6 +108,8 @@ export function templateApi(request: ReturnType<typeof createApiClient>) {
     list: (type: Kind) => request<Library[]>(root + '?type=' + type),
     catalog: (type: Kind) => request<Field[]>(root + '/catalog/' + type),
     recognition: (id: string) => request<RecognitionItem[]>(`${root}/versions/${id}/recognition`),
+    checklist: (id: string) => request<Checklist>(`${root}/versions/${id}/checklist`),
+    standard: (kind: Kind) => request<Standard>(`${root}/standards/${kind}`),
     flags: () =>
       request<{ mainEnabled: boolean; holdingEnabled: boolean }>(root + '/runtime-status'),
     upload: (type: Kind, name: string, file: File, id?: string) => {

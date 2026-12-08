@@ -49,6 +49,9 @@ internal static class LegacyPersistenceRegistration
         services.RemoveAll<BHome.Infrastructure.Contracts.ContractTemplateManagementService>();
         services.RemoveAll<BHome.Infrastructure.Contracts.DynamicMainTemplateBinding>();
         services.RemoveAll<BHome.Application.Contracts.IDynamicContractTemplateBinding>();
+        // Financial clause source resolution reads native Compact24 ledgers. The
+        // archived-schema host has neither those tables nor that payment adapter.
+        services.RemoveAll<BHome.Application.Contracts.IMainContractFinancialClauses>();
         services.RemoveAll<IHouseholdProfiles>();
         services.RemoveAll<CompactJobPersistence>(); services.RemoveAll<CompactLocationAssignments>();
         services.RemoveAll<AssignmentReconciliationJob>();

@@ -246,6 +246,30 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
         return row.ValidationJson == "[]" ? [] : [new("RequiredMissing", "Phiên bản được kiểm tra bằng cơ chế cũ", "Cần kiểm tra", "Phiên bản đã lưu", "Tải file gốc thành phiên bản mới để phân tích lại; phiên bản cũ được giữ nguyên.", true)];
     }
 
+    public Task<TemplateStandard> StandardAsync(string type, CancellationToken token)
+    {
+        _ = Actor;
+        return Task.FromResult(ContractTemplateGuidance.Standard(Kind(type)));
+    }
+
+    public async Task<TemplateChecklist> ChecklistAsync(Guid versionId, CancellationToken token)
+    {
+        var row = await ReadVersionAsync(versionId, Actor, token);
+        var original = await OriginalAsync(versionId, token);
+        var kind = Kind(row.ContractType);
+        return TemplateChecklistBuilder.Build(original.Content, new DocxTemplateRecognitionEngine().Analyze(original.Content, kind), kind,
+            row.OriginalFileName, row.Status, row.PreviewHash is not null && row.PreviewViewedBy == Actor);
+    }
+
+    public async Task<TemplateFileDownload> OwnerSampleAsync(string type, CancellationToken token)
+    {
+        _ = Actor; _ = Kind(type);
+        using var stream = typeof(ContractTemplateManagementService).Assembly.GetManifestResourceStream($"BHome.Contracts.Owner.{type.ToLowerInvariant()}-owner.docx")
+            ?? throw new ContractException(503, "contract_template_sample_unavailable");
+        using var output = new MemoryStream(); await stream.CopyToAsync(output, token);
+        return new(output.ToArray(), $"BHOME-{type}-mau-Word.docx", DocxType);
+    }
+
     public async Task<TemplateFileDownload> OriginalAsync(Guid versionId, CancellationToken token)
     {
         var row = await ReadVersionAsync(versionId, Actor, token);

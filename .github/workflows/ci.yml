@@ -247,6 +247,9 @@ jobs:
             .tools/template-repair/browser/browser.log
             .tools/template-repair/browser/browser-failure.json
             .tools/template-repair/browser/failure.png
+            docs/contract-template-hardening/conditional-financial-clause/final-acceptance/owner-web/browser.log
+            docs/contract-template-hardening/conditional-financial-clause/final-acceptance/owner-web/api-evidence.json
+            docs/contract-template-hardening/conditional-financial-clause/final-acceptance/owner-web/failure.png
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7

@@ -35,7 +35,20 @@ internal static class TemplateRecognitionReport
             issue.Blocking ? "BHOME cần nguồn dữ liệu đúng cho thông tin này trước khi dùng mẫu; không thay bằng thông tin khác." :
                 "Có thể xác nhận mẫu. Kiểm tra phần ghi 'Chưa cung cấp' trong bản xem trước; BHOME không tự suy đoán diện tích.")));
         var warnings = items.Where(item => item.Severity == "Warning").Select(item => item.Name).ToHashSet();
-        return items.Where(item => item.State != "Detected" || !warnings.Contains(item.Name)).Distinct().ToArray();
+        return items.Where(item => item.State != "Detected" || !warnings.Contains(item.Name)).Distinct().Select(item =>
+        {
+            if (!item.Blocking && item.Severity != "Warning") return item;
+            var key = ContractPlaceholderCatalog.All.FirstOrDefault(f => ContractPlaceholderAliases.Presentation(f.Key)?.Label == item.Name)?.Key;
+            var sourceIssue = result.RecognitionIssues.FirstOrDefault(i => i.OriginalText == item.OriginalText && i.Order is not null);
+            var code = sourceIssue?.Code ?? (item.Name.Contains("Chữ ký", StringComparison.OrdinalIgnoreCase) ? "signature_role_ambiguous" : item.State == "UnsupportedStructure" ? "docx_structure_unsupported" : "placeholder_required");
+            var correction = ContractTemplateGuidance.For(code, key, item.OriginalText is not null);
+            return item with
+            {
+                Location = item.Location.Contains("word/", StringComparison.Ordinal) ? "Nội dung hợp đồng" : item.Location,
+                Resolution = correction.Instruction,
+                Correction = correction
+            };
+        }).ToArray();
     }
 
     private static string Location(RecognitionIssue issue)

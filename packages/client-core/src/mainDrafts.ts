@@ -18,6 +18,16 @@ export interface MainDraftInput {
   expectedVersion: number;
   rentPaymentPeriods?: number;
 }
+export interface MainFinancialSummary {
+  kind: string;
+  status: string;
+  monthlyRent: string;
+  contractDeposit: string;
+  sharedCoverage: string | null;
+  holdingCredit: string;
+  outstanding: string | null;
+  clause: string;
+}
 export interface MainDraftPreparation {
   roomId: string;
   locationId: string;
@@ -47,6 +57,7 @@ export interface MainDraftPreparation {
     eligibleCredit: string;
     remainingDeposit: string;
   } | null;
+  initialFinancialSummary?: MainFinancialSummary | null;
 }
 export interface MainDraftView {
   contractCode?: string | null;

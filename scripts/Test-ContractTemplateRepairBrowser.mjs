@@ -68,6 +68,7 @@ try {
   await row.getByRole('button', { name: 'Xem / xác nhận' }).click();
   stage = 'template-warning';
   const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Checklist mẫu hợp đồng').waitFor();
   await dialog.getByText('Diện tích phòng · Cảnh báo', { exact: true }).waitFor();
   assert.equal(await dialog.getByText('“Diện tích (m²)”', { exact: true }).count(), 1);
   assert.match(await dialog.innerText(), /Điều 1.*Bảng/s);

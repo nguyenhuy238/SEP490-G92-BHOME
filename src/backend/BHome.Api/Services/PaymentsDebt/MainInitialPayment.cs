@@ -30,6 +30,8 @@ public interface IMainInitialPayments
 // No actor-dependent service calls: used inside existing payment/contract transactions.
 public interface IMainInitialPaymentLedger
 {
+    Task<(decimal Deposit, decimal Rent)> VerifiedAmountsAsync(Guid contractId, CancellationToken token) =>
+        throw new BHome.Application.Contracts.ContractException(503, "financial_clause_ledger_unavailable");
     Task<MainInitialOrder?> ReadAsync(Guid contractId, CancellationToken token);
     Task<(decimal Deposit, decimal RentAndFees)> OutstandingAsync(MainInitialOrder order, CancellationToken token);
     Task<Guid?> PendingSharedContractAsync(MainInitialOrder order, CancellationToken token);

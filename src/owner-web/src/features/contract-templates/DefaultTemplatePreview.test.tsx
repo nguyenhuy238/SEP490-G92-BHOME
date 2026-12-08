@@ -81,7 +81,7 @@ it('opens the Holding library directly and downloads its standard DOCX', async (
   );
   expect(mocks.list).toHaveBeenCalledWith('Holding');
   fireEvent.click(screen.getByRole('button', { name: 'Tải mẫu chuẩn BHOME' }));
-  await waitFor(() => expect(mocks.file).toHaveBeenCalledWith('/defaults/Holding/file'));
+  await waitFor(() => expect(mocks.file).toHaveBeenCalledWith('/standards/Holding/file'));
   await waitFor(() => expect(click).toHaveBeenCalledOnce());
   expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe('BHOME-Holding.docx');
   click.mockRestore();
