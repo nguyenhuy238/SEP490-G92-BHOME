@@ -129,6 +129,7 @@ public sealed partial class MainDraftApiTests
             await using var bridge = new BHome.IntegrationTests.Compact24.LoopbackBrowserApiBridge(host.CreateClient(), apiPort);
             await using var scope = host.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetFixturePersistence();
             var config = Path.Combine(rootDirectory.FullName, ".tools/final-acceptance-browser-private.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(config)!);
             await File.WriteAllTextAsync(config, JsonSerializer.Serialize(new { root = rootDirectory.FullName, output, api = $"http://127.0.0.1:{apiPort}", web = $"http://127.0.0.1:{webPort}", email = await db.Users.Where(u => u.Id == w.OwnerId).Select(u => u.Email).SingleAsync(), tenantEmail = await db.Users.Where(u => u.Id == tenantB.Id).Select(u => u.Email).SingleAsync(), password = BHome.IntegrationTests.Compact24.WorkflowTestUsers.Password, id = b.Id, location = w.Location, room = w.Room, resident = w.Resident, start = Today.ToString("yyyy-MM-dd"), end = Today.AddYears(1).ToString("yyyy-MM-dd") }));
             var start = new System.Diagnostics.ProcessStartInfo("node") { WorkingDirectory = rootDirectory.FullName, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
             start.ArgumentList.Add(Path.Combine(rootDirectory.FullName, "scripts/Test-FinancialClauseApiBrowser.mjs")); start.ArgumentList.Add(config);

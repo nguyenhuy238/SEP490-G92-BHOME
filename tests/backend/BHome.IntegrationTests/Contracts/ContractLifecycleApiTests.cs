@@ -165,7 +165,7 @@ public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFi
             : await Draft(w);
         if (historicalDocument)
         {
-            // Meter isolation also applies to pre-clause contracts. Recreate their unsigned
+            // Meter and occupancy isolation also apply to pre-clause contracts. Recreate their unsigned
             // historical document shape before obtaining any signing evidence.
             await using var scope = fixture.Factory.Services.CreateAsyncScope();
             var db = scope.ServiceProvider.GetFixturePersistence();
@@ -176,7 +176,10 @@ public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFi
                 await advance.BindSnapshotAsync(c, default);
             await db.SaveChangesAsync();
         }
-        await Signed(w, id); await Deposit(w, id); await Success<ContractView>(await Post(w.Owner, Path(id, "activate"))); return id;
+        await Signed(w, id); await Deposit(w, id);
+        var readiness = await Success<ActivationReadiness>(await w.Owner.Client.GetAsync(Path(id, "activation-readiness")));
+        Assert.True(readiness.Ready, string.Join(", ", readiness.Blockers));
+        await Success<ContractView>(await Post(w.Owner, Path(id, "activate"))); return id;
     }
 
     private static async Task RefreshUnsignedFinancialFixture(IServiceProvider services, Contract contract)

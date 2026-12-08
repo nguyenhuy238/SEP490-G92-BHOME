@@ -47,19 +47,28 @@ public sealed partial class MainDraftApiTests
     {
         var w = await Setup(); var tenant = await User("Tenant"); var outside = await User("Tenant");
         await using var host = ReleaseHost(w.Location); using var staff = InHost(host, w.Staff); using var owner = InHost(host, w.Owner); using var signer = InHost(host, tenant.Client); using var stranger = InHost(host, outside.Client);
+        bool nativeFinancialClauses;
         await using (var seed = host.Services.CreateAsyncScope())
         {
+            nativeFinancialClauses = seed.ServiceProvider.GetFixturePersistence() is BHome.Infrastructure.Persistence.Compact24.Compact24DbContext;
             var resident = await seed.ServiceProvider.GetFixturePersistence().Set<Resident>().SingleAsync(r => r.Id == w.Resident);
             resident.TenantUserId = tenant.Id;
             await seed.ServiceProvider.GetFixturePersistence().SaveChangesAsync();
         }
         var draft = await Save(w with { Staff = staff });
+        Assert.Equal(nativeFinancialClauses, draft.Preparation.InitialFinancialSummary is not null);
         var reviewResponse = await staff.PostAsync($"{Root}/{draft.Id}/signing-review", null); await Success(reviewResponse);
         var review = (await reviewResponse.Content.ReadFromJsonAsync<ContractDocumentView>())!;
         Assert.True(review.DevelopmentOnly); Assert.Equal("SigningReview", review.Kind);
         var reviewedBytes = await owner.GetByteArrayAsync($"{Root}/{draft.Id}/documents/{review.Id}");
         using (var pdf = new iText.Kernel.Pdf.PdfDocument(new iText.Kernel.Pdf.PdfReader(new MemoryStream(reviewedBytes))))
-        { var text = ContractPdfRendererTests.Text(pdf); Assert.DoesNotContain("TÀI LIỆU KIỂM THỬ", text); Assert.DoesNotContain("BẢN NHÁP", text); Assert.Contains(MainContractFinancialClauseBuilder.Heading, text); }
+        {
+            var text = ContractPdfRendererTests.Text(pdf); Assert.DoesNotContain("TÀI LIỆU KIỂM THỬ", text); Assert.DoesNotContain("BẢN NHÁP", text);
+            // Archived-schema fixtures predate the native financial-clause projection.
+            // Native wrappers must still prove that the clause reaches the reviewed PDF.
+            if (nativeFinancialClauses) Assert.Contains(MainContractFinancialClauseBuilder.Heading, text);
+            else Assert.DoesNotContain(MainContractFinancialClauseBuilder.Heading, text);
+        }
         var input = new MainDraftReleaseInput(tenant.Id, draft.Version, review.Id, true); var key = Guid.NewGuid();
         Assert.Equal(HttpStatusCode.Forbidden, (await Release(stranger, draft.Id, input, key)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await Release(owner, draft.Id, input with { HumanReviewed = false }, key)).StatusCode);

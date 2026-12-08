@@ -100,7 +100,9 @@ public sealed partial class ContractLifecycleApiTests
     internal async Task RemainingContractKeepsRoomOccupiedWithoutVersionBump()
     {
         BeginNoticePeriod();
-        var w = await Setup(); await ConfigureProperty(w); var first = await Active(w);
+        // This occupancy regression starts from historical individual contracts/deposits.
+        // Current shared-payment activation is covered by FinancialClauseFinalAcceptanceTests.
+        var w = await Setup(); await ConfigureProperty(w); var first = await Active(w, historicalDocument: true);
         var tenant = await User(BHome.Domain.IdentityAccess.Roles.Tenant);
         var resident = new Resident
         {
@@ -114,7 +116,7 @@ public sealed partial class ContractLifecycleApiTests
             var db = seed.ServiceProvider.GetFixturePersistence();
             db.Add(resident); await db.SaveChangesAsync();
         }
-        var second = await Active(w with { Tenant = tenant, Resident = resident.Id });
+        var second = await Active(w with { Tenant = tenant, Resident = resident.Id }, historicalDocument: true);
         var before = (await w.Owner.Client.GetFromJsonAsync<RoomDto>($"/api/v1/rooms/{w.Room}"))!;
         Assert.Equal(2, before.Version);
         var due = Today.AddDays(30);

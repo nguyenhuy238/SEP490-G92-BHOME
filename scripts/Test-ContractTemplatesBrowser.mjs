@@ -341,13 +341,13 @@ try {
   const bad = path.join(config.output, 'missing.docx');
   execFileSync('python', [
     '-c',
-    "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); o=zipfile.ZipFile(sys.argv[2],'w',zipfile.ZIP_DEFLATED); [(o.writestr(i.filename,z.read(i.filename).replace(b'Contract.Id',b'Removed.Required') if i.filename.endswith('.xml') else z.read(i.filename))) for i in z.infolist()]; o.close()",
+    "import zipfile,sys,xml.etree.ElementTree as E; z=zipfile.ZipFile(sys.argv[1]); doc=E.fromstring(z.read('word/document.xml')); w='{http://schemas.openxmlformats.org/wordprocessingml/2006/main}'; rows=[p for p in doc.iter(w+'p') if ''.join(p.itertext()).startswith('Số CCCD:')]; assert len(rows)==2; p=rows[1]; [p.remove(n) for n in list(p)]; o=zipfile.ZipFile(sys.argv[2],'w',zipfile.ZIP_DEFLATED); [(o.writestr(i.filename,E.tostring(doc,encoding='utf-8',xml_declaration=True) if i.filename=='word/document.xml' else z.read(i.filename))) for i in z.infolist()]; o.close()",
     path.join(config.output, 'Holding.docx'),
     bad,
   ]);
   await dialog.locator('input[type=file]').setInputFiles(bad);
   await dialog.getByRole('button', { name: 'Tải lên và kiểm tra' }).click();
-  await dialog.getByText(/lỗi cần sửa ·/).waitFor();
+  await dialog.getByText(/[1-9]\d* lỗi cần sửa ·/).waitFor();
   await shot('10-validation-error.png');
   assert.equal(await dialog.getByRole('button', { name: 'Tiếp tục xác nhận' }).count(), 0);
   await dialog.getByRole('button', { name: 'Đóng', exact: true }).click();
