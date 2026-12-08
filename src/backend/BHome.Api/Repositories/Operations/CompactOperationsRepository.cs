@@ -210,7 +210,7 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
             return new EmploymentPeriodView(e.Id, e.ContractNumber,
                 string.IsNullOrEmpty(employmentType) ? null : employmentType, e.StartDate,
                 e.EndDate, e.SalaryType, e.BaseRate, e.Status,
-                e.History.Deserialize<List<EmploymentHistoryEntry>>(Json) ?? []);
+                EmploymentDocumentHistory.EmploymentChanges(e.History), EmploymentDocumentHistory.Views(e.History));
         }).ToArray();
     }
 

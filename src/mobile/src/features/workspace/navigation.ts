@@ -59,6 +59,7 @@ export const screenRoles = {
   checklist: ['Tenant'],
   profile: ['Owner', 'Staff', 'Tenant'],
   'profile-edit': ['Owner', 'Staff', 'Tenant'],
+  'staff-employments': ['Staff'],
   notifications: ['Owner', 'Staff', 'Tenant'],
   'send-notification': ['Staff'],
   'staff-assets': ['Staff'],
@@ -153,7 +154,8 @@ export function activeWorkspaceTab(role: MobileRole, screen: WorkspaceScreen): W
     return 'tenant-home';
   }
   if (role === 'Staff') {
-    if (['profile', 'security', 'preferences'].includes(screen)) return 'profile';
+    if (['profile', 'security', 'preferences', 'staff-employments'].includes(screen))
+      return 'profile';
     if (
       [
         'work-orders',

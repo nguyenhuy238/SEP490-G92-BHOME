@@ -34,6 +34,16 @@ export interface EmploymentHistoryEntry {
 export interface EmploymentPeriod extends Employment {
   id: string;
   history: EmploymentHistoryEntry[];
+  documents?: EmploymentDocument[];
+}
+export interface EmploymentDocument {
+  id: string;
+  fileName: string;
+  contentType: 'application/pdf' | 'image/jpeg' | 'image/png';
+  fileSize: number;
+  sortOrder: number;
+  uploadedAt: string;
+  status: 'Active' | 'Archived';
 }
 export interface StaffResponsibilities {
   canDeactivate: boolean;

@@ -9,6 +9,7 @@ import React from 'react';
 import { OwnerLocationRecordsScreen } from '../../screens/OwnerLocationRecordsScreen';
 import { OwnerTaxRecordsScreen } from '../../screens/OwnerTaxRecordsScreen';
 import { PersonalDataRequestsScreen } from '../../screens/PersonalDataRequestsScreen';
+import { StaffEmploymentsScreen } from '../../screens/StaffEmploymentsScreen';
 import { Redirect } from 'expo-router';
 import { TenantInvoicesScreen } from '../tenant/billing/TenantInvoicesScreen';
 import { NotificationsScreen } from '../../screens/NotificationsScreen';
@@ -121,6 +122,7 @@ const screens = {
   'owner-location-records': OwnerLocationRecordsScreen,
   'owner-tax-records': OwnerTaxRecordsScreen,
   'personal-data-requests': PersonalDataRequestsScreen,
+  'staff-employments': StaffEmploymentsScreen,
   'incident-detail': IncidentDetailScreen,
   'incident-inbox': IncidentInbox,
   'maintenance-detail': MaintenanceDetailScreen,
@@ -345,6 +347,7 @@ export function WorkspaceScreenView({
         case 'owner-location-records':
         case 'owner-tax-records':
         case 'personal-data-requests':
+        case 'staff-employments':
         case 'incident-detail':
         case 'incident-inbox':
         case 'maintenance-detail':
@@ -370,7 +373,7 @@ export function WorkspaceScreenView({
     return (
       <WorkspaceShell screen={screen}>
         <React.Fragment
-          key={`${session?.userId}:${role}:${screen}:${role === 'Staff' && screen !== 'staff-handovers' ? staffLocationId : ''}`}
+          key={`${session?.userId}:${role}:${screen}:${role === 'Staff' && !['staff-handovers', 'staff-employments'].includes(screen) ? staffLocationId : ''}`}
         >
           {content}
         </React.Fragment>

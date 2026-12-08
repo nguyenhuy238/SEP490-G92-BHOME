@@ -56,7 +56,8 @@ it('creates Staff without asking for or transmitting an initial password', async
   mount();
   fireEvent.click(screen.getByRole('button', { name: 'Thêm nhân viên' }));
   expect(screen.queryByLabelText(/Mật khẩu khởi tạo/)).toBeNull();
-  expect(screen.getByText(/Tài khoản nhân viên được kích hoạt ngay khi tạo/)).toBeInTheDocument();
+  expect(screen.queryByText(/Tài khoản nhân viên được kích hoạt ngay khi tạo/)).toBeNull();
+  expect(screen.getByLabelText('Chọn tài liệu hợp đồng')).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText(/Họ tên/), { target: { value: 'Synthetic new Staff' } });
   fireEvent.change(screen.getByLabelText(/^Email/), {
     target: { value: 'new-staff@example.invalid' },
@@ -113,6 +114,7 @@ it('opens newly created active Staff so Owner can send credentials immediately',
   fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: created.email } });
   fireEvent.submit(document.getElementById('staff-editor')!);
   fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận' }));
+  fireEvent.click(await screen.findByRole('tab', { name: 'Tổng quan' }));
   expect(
     await screen.findByRole('button', { name: 'Gửi tài khoản và mật khẩu mới' }),
   ).toBeInTheDocument();
@@ -135,6 +137,7 @@ it('loads server staff and forwards search and account status filters', async ()
 it('preserves account version and employment contract, and reports server responsibility conflicts', async () => {
   mount();
   fireEvent.click(await screen.findByRole('button', { name: 'Chi tiết' }));
+  fireEvent.click(await screen.findByRole('tab', { name: 'Tổng quan' }));
   fireEvent.click(
     await screen.findByRole('button', { name: 'Chỉnh sửa hồ sơ' }, { timeout: 5000 }),
   );
@@ -161,25 +164,27 @@ it('preserves account version and employment contract, and reports server respon
   expect(staff.employment.id).toBe('work');
 });
 
-it('opens a drawer, separates account and employment statuses, and preserves search on close', async () => {
+it('opens a centered dialog, separates account and employment statuses, and preserves search on close', async () => {
   const ended = {
     ...staff,
     fullName: '',
     employment: { ...staff.employment, status: 'Ended', endDate: '2026-12-31' },
   };
-  mocks.request.mockImplementation(async (path: string) =>
-    path === '/api/v1/staff/staff' ? ended : { items: [ended], totalCount: 1 },
-  );
+  mocks.request.mockImplementation(async (path: string) => {
+    if (path === '/api/v1/staff/staff') return ended;
+    if (path.endsWith('/employments')) return [{ ...ended.employment, history: [] }];
+    return { items: [ended], totalCount: 1 };
+  });
   mount();
   expect(await screen.findByText('Chưa cập nhật tên')).toBeInTheDocument();
   expect(screen.getByText('Chưa cập nhật')).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Tìm nhân viên'), { target: { value: 'test' } });
   fireEvent.click(screen.getByRole('button', { name: 'Chi tiết' }));
-  const drawer = await screen.findByRole('dialog', { name: 'Chi tiết nhân viên' });
-  expect(await within(drawer).findByText('Đã kết thúc')).toBeInTheDocument();
-  expect(within(drawer).getByText('Đang hoạt động')).toBeInTheDocument();
-  expect(within(drawer).getByText('31/12/2026')).toBeInTheDocument();
-  fireEvent.click(within(drawer).getByRole('button', { name: 'Đóng chi tiết' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Chi tiết nhân viên' });
+  expect(await within(dialog).findByText('Đã kết thúc')).toBeInTheDocument();
+  expect(within(dialog).getByText('Đang hoạt động')).toBeInTheDocument();
+  expect(within(dialog).getByText('31/12/2026')).toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Đóng chi tiết' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(screen.getByLabelText('Tìm nhân viên')).toHaveValue('test');
   expect(screen.queryByText('Trang trước')).not.toBeInTheDocument();
@@ -187,15 +192,95 @@ it('opens a drawer, separates account and employment statuses, and preserves sea
 
 it('shows missing employment and no invented salary', async () => {
   const missing = { ...staff, employment: null };
-  mocks.request.mockImplementation(async (path: string) =>
-    path === '/api/v1/staff/staff' ? missing : { items: [missing], totalCount: 1 },
-  );
+  mocks.request.mockImplementation(async (path: string) => {
+    if (path === '/api/v1/staff/staff') return missing;
+    if (path.endsWith('/employments')) return [];
+    return { items: [missing], totalCount: 1 };
+  });
   mount();
   expect(await screen.findByText('Chưa có hợp đồng')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Chi tiết' }));
-  const drawer = await screen.findByRole('dialog', { name: 'Chi tiết nhân viên' });
-  expect(await within(drawer).findByText('Chưa có hợp đồng')).toBeInTheDocument();
-  expect(within(drawer).getAllByText('Chưa thiết lập')).toHaveLength(2);
+  const dialog = await screen.findByRole('dialog', { name: 'Chi tiết nhân viên' });
+  expect(await within(dialog).findByText('Chưa có hợp đồng')).toBeInTheDocument();
+  expect(await within(dialog).findByText('Chưa có kỳ hợp đồng hiện tại.')).toBeInTheDocument();
+  expect(within(dialog).queryByText(/0 đ/)).not.toBeInTheDocument();
+});
+
+it('separates the current period from prior contracts and archives documents from the overflow menu', async () => {
+  const document = {
+    id: 'document-1',
+    fileName: 'Hop dong da ky.pdf',
+    contentType: 'application/pdf' as const,
+    fileSize: 174 * 1024,
+    sortOrder: 0,
+    uploadedAt: '2026-12-08T08:00:00Z',
+    status: 'Active' as const,
+  };
+  const currentPeriod = {
+    ...staff.employment!,
+    contractNumber: 'HD-01',
+    salaryType: 'Monthly',
+    baseRate: 10_000_000,
+    history: [
+      {
+        action: 'Updated',
+        actorId: 'owner',
+        occurredAt: '2026-12-08T08:00:00Z',
+        reason: 'Điều chỉnh mức lương',
+        before: null,
+        after: null,
+      },
+    ],
+    documents: [document],
+  };
+  const previousPeriod = {
+    ...staff.employment!,
+    id: 'previous-period',
+    contractNumber: 'HD-00',
+    startDate: '2025-01-01',
+    endDate: '2025-12-31',
+    salaryType: 'Monthly',
+    baseRate: 9_000_000,
+    status: 'Ended',
+    history: [],
+    documents: [],
+  };
+  const detail = { ...staff, employment: currentPeriod };
+  mocks.request.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path === '/api/v1/staff/staff') return detail;
+    if (path.endsWith('/employments')) return [currentPeriod, previousPeriod];
+    if (path.endsWith('/responsibilities')) return noResponsibilities;
+    if (path.endsWith('/documents/document-1') && init?.method === 'DELETE') return {};
+    return { items: path.startsWith('/api/v1/staff?') ? [detail] : [], totalCount: 1 };
+  });
+
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: 'Chi tiết' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Chi tiết nhân viên' });
+  expect(await within(dialog).findByText('10.000.000 đ')).toBeInTheDocument();
+  expect(await within(dialog).findByText('Hop dong da ky.pdf')).toBeInTheDocument();
+  expect(within(dialog).getByText('HD-01')).toBeInTheDocument();
+  expect(within(dialog).getByRole('button', { name: 'Chỉnh sửa thông tin' })).toBeInTheDocument();
+
+  const previousContracts = within(dialog).getByText('Các kỳ hợp đồng khác').parentElement!;
+  expect(within(previousContracts).getByText('HD-00')).toBeInTheDocument();
+  expect(within(previousContracts).queryByText('HD-01')).not.toBeInTheDocument();
+
+  fireEvent.click(within(dialog).getByText('Lịch sử thay đổi (1)'));
+  expect(await within(dialog).findByText('Điều chỉnh mức lương')).toBeInTheDocument();
+
+  fireEvent.click(
+    within(dialog).getByRole('button', { name: 'Thao tác tài liệu Hop dong da ky.pdf' }),
+  );
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Ngừng sử dụng' }));
+  const confirm = await screen.findByRole('dialog', { name: 'Ngừng sử dụng tài liệu?' });
+  fireEvent.click(within(confirm).getByRole('button', { name: 'Xác nhận' }));
+  await waitFor(() =>
+    expect(mocks.request).toHaveBeenCalledWith(
+      '/api/v1/staff/staff/employments/work/documents/document-1',
+      expect.objectContaining({ method: 'DELETE' }),
+    ),
+  );
 });
 
 it('uses server totals and server pagination, resetting the page for search', async () => {
@@ -222,6 +307,7 @@ it('uses server totals and server pagination, resetting the page for search', as
 it('requests a 12-character password email without a reset link, preserving errors for retry', async () => {
   mount();
   fireEvent.click(await screen.findByRole('button', { name: 'Chi tiết' }));
+  fireEvent.click(await screen.findByRole('tab', { name: 'Tổng quan' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Gửi tài khoản và mật khẩu mới' }));
   const dialog = await screen.findByRole('dialog', {
     name: 'Gửi tài khoản và mật khẩu mới',
@@ -265,6 +351,7 @@ it('requests a 12-character password email without a reset link, preserving erro
 it('retains edited values after a stale-version error', async () => {
   mount();
   fireEvent.click(await screen.findByRole('button', { name: 'Chi tiết' }));
+  fireEvent.click(await screen.findByRole('tab', { name: 'Tổng quan' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Chỉnh sửa hồ sơ' }));
   fireEvent.change(screen.getByLabelText(/Họ tên/), { target: { value: 'Updated synthetic' } });
   fireEvent.change(screen.getByLabelText(/Lý do cập nhật/), { target: { value: 'Update' } });
@@ -381,8 +468,8 @@ it('creates a separate employment period with the latest account version and no 
   });
   mount();
   fireEvent.click(await screen.findByRole('button', { name: 'Chi tiết' }));
-  const drawer = await screen.findByRole('dialog', { name: 'Chi tiết nhân viên' });
-  const renew = await within(drawer).findByRole('button', { name: 'Tạo kỳ hợp đồng mới' });
+  const dialog = await screen.findByRole('dialog', { name: 'Chi tiết nhân viên' });
+  const renew = await within(dialog).findByRole('button', { name: 'Tạo kỳ hợp đồng mới' });
   await waitFor(() => expect(renew).toBeEnabled());
   fireEvent.click(renew);
   fireEvent.change(screen.getByLabelText(/Số hợp đồng lao động/), { target: { value: 'NEW-02' } });
@@ -431,6 +518,15 @@ it('shows exact unresolved responsibilities and blocks known unsafe deactivation
   );
   mount();
   fireEvent.click(await screen.findByRole('button', { name: 'Chi tiết' }));
+  fireEvent.click(await screen.findByRole('tab', { name: 'Vận hành' }));
+  expect(screen.getByRole('link', { name: 'Xem phân công cơ sở' })).toHaveAttribute(
+    'href',
+    '/staff-assignments?staffUserId=staff',
+  );
+  expect(screen.getByRole('link', { name: 'Xem công việc vận hành' })).toHaveAttribute(
+    'href',
+    '/operational-tasks?staffUserId=staff',
+  );
   fireEvent.click(
     await screen.findByRole('button', { name: /Cơ sở đang\/sắp phụ trách/ }, { timeout: 5000 }),
   );
@@ -438,8 +534,104 @@ it('shows exact unresolved responsibilities and blocks known unsafe deactivation
     'href',
     '/staff-assignments?staffUserId=staff&locationId=loc',
   );
+  fireEvent.click(screen.getByRole('tab', { name: 'Tổng quan' }));
   fireEvent.click(screen.getByRole('button', { name: 'Chỉnh sửa hồ sơ' }));
   fireEvent.click(screen.getByLabelText('Tài khoản hoạt động'));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Lưu thay đổi' })).toBeDisabled());
   expect(mocks.request.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
+});
+
+it('retries a failed attachment with the same document id without creating a second Staff', async () => {
+  const created = {
+    ...staff,
+    userId: 'new-staff',
+    employment: { ...staff.employment, id: 'new-period' },
+  };
+  const base = mocks.request.getMockImplementation()!;
+  const documentPath = '/api/v1/staff/new-staff/employments/new-period/documents';
+  let uploads = 0;
+  mocks.request.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path === '/api/v1/staff' && init?.method === 'POST') return created;
+    if (path === documentPath && init?.method === 'POST') {
+      uploads++;
+      if (uploads === 1) throw new ApiError(503);
+      return { id: (init.body as FormData).get('documentId'), status: 'Active' };
+    }
+    if (path === '/api/v1/staff/new-staff') return created;
+    return base(path, init);
+  });
+  mount();
+  fireEvent.click(screen.getByRole('button', { name: 'Thêm nhân viên' }));
+  fireEvent.change(screen.getByLabelText(/Họ tên/), { target: { value: 'New synthetic Staff' } });
+  fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: 'new@example.invalid' } });
+  const pdf = new File(['%PDF-test'], 'hop-dong.pdf', { type: 'application/pdf' });
+  fireEvent.change(screen.getByLabelText('Chọn tài liệu hợp đồng'), { target: { files: [pdf] } });
+  fireEvent.submit(document.getElementById('staff-editor')!);
+  fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận' }));
+  const retry = await screen.findByRole('button', { name: 'Thử tải lại tài liệu' });
+  await waitFor(() => expect(retry).toBeEnabled());
+  fireEvent.click(retry);
+  await waitFor(() => expect(uploads).toBe(2));
+  const calls = mocks.request.mock.calls.filter(
+    ([path, init]) => path === documentPath && init?.method === 'POST',
+  );
+  expect((calls[0]![1].body as FormData).get('documentId')).toEqual(
+    (calls[1]![1].body as FormData).get('documentId'),
+  );
+  expect(
+    mocks.request.mock.calls.filter(
+      ([path, init]) => path === '/api/v1/staff' && init?.method === 'POST',
+    ),
+  ).toHaveLength(1);
+});
+
+it('uploads renewal documents to the new period even when the returned Staff projection still points to the old one', async () => {
+  const prior = {
+    ...staff,
+    employment: { ...staff.employment, endDate: '2027-12-31', contractNumber: 'OLD-01' },
+  };
+  const next = {
+    ...prior.employment,
+    id: 'new-period',
+    startDate: '2028-01-01',
+    endDate: null,
+    contractNumber: 'NEW-02',
+    history: [],
+  };
+  const base = mocks.request.getMockImplementation()!;
+  let created = false;
+  mocks.request.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path === '/api/v1/staff/staff') return prior;
+    if (path.endsWith('/employments') && init?.method === 'POST') {
+      created = true;
+      return prior;
+    }
+    if (path.endsWith('/employments'))
+      return [{ ...prior.employment, history: [] }, ...(created ? [next] : [])];
+    if (path.endsWith('/documents') && init?.method === 'POST') return { status: 'Active' };
+    return base(path, init);
+  });
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: 'Chi tiết' }));
+  const renew = await screen.findByRole('button', { name: 'Tạo kỳ hợp đồng mới' });
+  await waitFor(() => expect(renew).toBeEnabled());
+  fireEvent.click(renew);
+  fireEvent.change(screen.getByLabelText(/Số hợp đồng lao động/), { target: { value: 'NEW-02' } });
+  fireEvent.change(screen.getByLabelText(/Lý do cập nhật/), { target: { value: 'Gia hạn' } });
+  fireEvent.change(screen.getByLabelText('Chọn tài liệu hợp đồng'), {
+    target: { files: [new File(['%PDF-test'], 'ky-moi.pdf', { type: 'application/pdf' })] },
+  });
+  fireEvent.submit(document.getElementById('staff-editor')!);
+  fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận' }));
+  await waitFor(() =>
+    expect(mocks.request).toHaveBeenCalledWith(
+      '/api/v1/staff/staff/employments/new-period/documents',
+      expect.objectContaining({ method: 'POST' }),
+    ),
+  );
+  expect(
+    mocks.request.mock.calls.some(
+      ([path]) => path === '/api/v1/staff/staff/employments/work/documents',
+    ),
+  ).toBe(false);
 });
