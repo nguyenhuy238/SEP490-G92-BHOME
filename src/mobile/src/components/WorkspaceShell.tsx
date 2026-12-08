@@ -229,6 +229,7 @@ export function WorkspaceShell({
       screen === 'staff-home' ||
       (role === 'Owner' && screen === 'owner-home'));
   const profile = !preview && screen === 'profile';
+  const staffEmployment = staff && !preview && screen === 'staff-employments';
   const profileEdit = screen === 'profile-edit';
   const notificationInbox = screen === 'notifications' && !preview;
   const tenantInvoice =
@@ -249,7 +250,7 @@ export function WorkspaceShell({
             : 'owner-incidents'
         : screen === 'checklist'
           ? 'contract'
-          : ['security', 'preferences', 'profile-edit'].includes(screen)
+          : ['security', 'preferences', 'profile-edit', 'staff-employments'].includes(screen)
             ? 'profile'
             : owner && ['incident-detail', 'maintenance-detail', 'task-detail'].includes(screen)
               ? 'operations'
@@ -512,6 +513,7 @@ export function WorkspaceShell({
                 tenantRoom ||
                 tenantInvoice ||
                 profile ||
+                staffEmployment ||
                 compactTasks ||
                 compactContracts ||
                 tenantResidence) &&
@@ -606,7 +608,8 @@ export function WorkspaceShell({
                                         ? 'Ghi chỉ số điện nước'
                                         : (headerAction?.title ?? tenantPageTitle ?? 'Quay lại')}
                   </Text>
-                  {(compactContracts ||
+                  {(staffEmployment ||
+                    compactContracts ||
                     compactTasks ||
                     compactMeter ||
                     staffIncidentList ||
@@ -675,6 +678,7 @@ export function WorkspaceShell({
                 tenantResidence ||
                 tenantInvoice ||
                 profile ||
+                staffEmployment ||
                 profileEdit
                   ? registerHeaderAction
                   : null

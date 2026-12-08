@@ -37,7 +37,16 @@ public sealed record EmploymentHistoryEntry(string Action, Guid ActorId, DateTim
 public sealed record EmploymentPeriodView(Guid Id, string? ContractNumber,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? EmploymentType,
     DateOnly StartDate, DateOnly? EndDate, string? SalaryType, decimal? BaseRate, string Status,
-    IReadOnlyList<EmploymentHistoryEntry> History);
+    IReadOnlyList<EmploymentHistoryEntry> History, IReadOnlyList<EmploymentDocumentView>? Documents = null);
+
+public sealed record EmploymentDocumentView(Guid Id, string FileName, string ContentType, long FileSize,
+    int SortOrder, DateTimeOffset UploadedAt, string Status);
+
+public sealed record OwnEmploymentPeriodView(Guid Id, string? ContractNumber, DateOnly StartDate,
+    DateOnly? EndDate, string? SalaryType,
+    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal? BaseRate,
+    string Status,
+    IReadOnlyList<EmploymentDocumentView> Documents);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record EmploymentPeriodCreate(
