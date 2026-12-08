@@ -669,7 +669,9 @@ export function ContractDetailPanel({
               </AccordionSummary>
               <AccordionDetails>
                 <ContractWorkflowPanel api={api} contract={c} />
-                {c.initialFinancialSummary && <MainInitialFinancialOverview value={c.initialFinancialSummary} />}
+                {c.initialFinancialSummary && (
+                  <MainInitialFinancialOverview value={c.initialFinancialSummary} />
+                )}
               </AccordionDetails>
             </Accordion>
             {c.kind !== 'Holding' && typeof api.transport === 'function' && (

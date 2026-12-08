@@ -285,8 +285,8 @@ public sealed class AnonymousContractSigningService(IContractRepository contract
         {
             var invite = await invitations.FindAsync(prior.Id, t) ?? throw ContractException.Missing(); Valid(invite);
             var c = await contracts.FindAsync(invite.ContractId, t) ?? throw ContractException.Missing();
-            if(financialClauses is not null && c.Kind==ContractKind.Main && c.Status==ContractStatus.PendingSigning)
-                await financialClauses.ValidateAsync(c,false,t);
+            if (financialClauses is not null && c.Kind == ContractKind.Main && c.Status == ContractStatus.PendingSigning)
+                await financialClauses.ValidateAsync(c, false, t);
             Intact(c);
             if (invite.SnapshotHash != c.SnapshotHashOrEmpty) throw ContractException.Conflict("signed_terms_changed");
             var result = await work(invite, c);

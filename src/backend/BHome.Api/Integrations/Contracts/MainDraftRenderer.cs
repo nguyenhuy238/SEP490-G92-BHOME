@@ -112,7 +112,7 @@ internal sealed class MainDraftRenderer(IConfiguration configuration, TimeProvid
             ContractDocxLayout.Apply(xml);
             using var stream = entry.Open(); stream.SetLength(0); xml.Save(stream, SaveOptions.DisableFormatting);
         }
-        return TemplateEngine.MainFinancialClauseDocx.Insert(output.ToArray(),data.State.FinancialClause ?? ContractChargeSnapshot.DocumentFinancial(data.Contract));
+        return TemplateEngine.MainFinancialClauseDocx.Insert(output.ToArray(), data.State.FinancialClause ?? ContractChargeSnapshot.DocumentFinancial(data.Contract));
     }
     public async Task<byte[]> PdfAsync(byte[] docx, CancellationToken t)
     {

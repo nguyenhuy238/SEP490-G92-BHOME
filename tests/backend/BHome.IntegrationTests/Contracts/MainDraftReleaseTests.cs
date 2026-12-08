@@ -59,7 +59,7 @@ public sealed partial class MainDraftApiTests
         Assert.True(review.DevelopmentOnly); Assert.Equal("SigningReview", review.Kind);
         var reviewedBytes = await owner.GetByteArrayAsync($"{Root}/{draft.Id}/documents/{review.Id}");
         using (var pdf = new iText.Kernel.Pdf.PdfDocument(new iText.Kernel.Pdf.PdfReader(new MemoryStream(reviewedBytes))))
-        { var text = ContractPdfRendererTests.Text(pdf); Assert.DoesNotContain("TÀI LIỆU KIỂM THỬ", text); Assert.DoesNotContain("BẢN NHÁP", text); Assert.Contains(MainContractFinancialClauseBuilder.Heading,text); }
+        { var text = ContractPdfRendererTests.Text(pdf); Assert.DoesNotContain("TÀI LIỆU KIỂM THỬ", text); Assert.DoesNotContain("BẢN NHÁP", text); Assert.Contains(MainContractFinancialClauseBuilder.Heading, text); }
         var input = new MainDraftReleaseInput(tenant.Id, draft.Version, review.Id, true); var key = Guid.NewGuid();
         Assert.Equal(HttpStatusCode.Forbidden, (await Release(stranger, draft.Id, input, key)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await Release(owner, draft.Id, input with { HumanReviewed = false }, key)).StatusCode);
@@ -300,7 +300,12 @@ public sealed partial class MainDraftApiTests
             contract.RepresentativeResidentId, contract.Residents.Select(r => r.ResidentId).Order().ToArray(),
             contract.StartDate, contract.EndDate, contract.RentAmount, contract.RequiredDeposit,
             contract.HoldingContractId, contract.AppliedHoldingDeposit, contract.Terms, contract.SnapshotHashOrEmpty)
-        { IsInternalResidentAcceptance = true, AgreedCharges = ContractChargeSnapshot.Read(contract).Charges };
+        {
+            IsInternalResidentAcceptance = true,
+            AgreedCharges = ContractChargeSnapshot.Read(contract).Charges,
+            ContractCode = contract.ContractCode,
+            FinancialClause = ContractChargeSnapshot.Read(contract).FinancialClause
+        };
         Assert.Equal(bytes, await scope.ServiceProvider.GetRequiredService<IContractSigningDocumentSource>().ReadAsync(document, default));
         Assert.Single(await db.Set<ContractDocumentFile>().Where(f => f.ContractId == draft.Id && f.Kind == ContractFileKind.Preview).ToArrayAsync());
     }

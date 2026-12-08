@@ -4,5 +4,5 @@ public sealed class FinancialClauseHoldingAcceptanceTests(Compact24Fixture fixtu
 {
     [CompactPostgresFact]
     public Task HoldingConversionFinancialClauseSurvivesSigningAndActivation() => new AnonymousSigningTests(fixture)
-        .AnonymousHoldingWorkflow(ownerSession:true, deferredContacts:true, qrPreview:true, dynamicMain:true, finalFinancialAcceptance:true);
+        .AnonymousHoldingWorkflow(ownerSession: true, deferredContacts: true, qrPreview: true, dynamicMain: true, finalFinancialAcceptance: true);
 }

@@ -144,7 +144,12 @@ export function MainDraftDetailPanel({
             </Typography>
           )}
           <Typography>Trạng thái: {draft.status}</Typography>
-          {draft.preparation.initialFinancialSummary && <MainInitialFinancialOverview value={draft.preparation.initialFinancialSummary} stale={dirty} />}
+          {draft.preparation.initialFinancialSummary && (
+            <MainInitialFinancialOverview
+              value={draft.preparation.initialFinancialSummary}
+              stale={dirty}
+            />
+          )}
           <Typography>
             {draft.preparation.locationName} · Phòng {draft.preparation.roomNumber}
           </Typography>

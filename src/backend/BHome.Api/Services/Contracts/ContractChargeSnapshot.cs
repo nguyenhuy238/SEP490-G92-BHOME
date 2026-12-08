@@ -10,12 +10,12 @@ namespace BHome.Application.Contracts;
 public static class ContractChargeSnapshot
 {
     internal static MainContractFinancialClauseSnapshot? DocumentFinancial(Contract c) =>
-        string.IsNullOrWhiteSpace(c.AgreedPriceSnapshot) || c.AgreedPriceSnapshot=="{}" ? null : Read(c).FinancialClause;
+        string.IsNullOrWhiteSpace(c.AgreedPriceSnapshot) || c.AgreedPriceSnapshot == "{}" ? null : Read(c).FinancialClause;
     internal static void StoreFinancial(Contract c, MainContractFinancialClauseSnapshot snapshot)
     {
-        if(c.Kind==ContractKind.Holding || c.Status!=ContractStatus.Draft || c.Signatures.Count!=0)
+        if (c.Kind == ContractKind.Holding || c.Status != ContractStatus.Draft || c.Signatures.Count != 0)
             throw ContractException.Conflict("financial_clause_immutable");
-        c.AgreedPriceSnapshot=JsonSerializer.Serialize(Read(c) with {FinancialClause=snapshot});
+        c.AgreedPriceSnapshot = JsonSerializer.Serialize(Read(c) with { FinancialClause = snapshot });
     }
     public static HoldingPriceSnapshot Read(Contract contract)
     {
@@ -128,7 +128,7 @@ public static class ContractChargeSnapshot
         contract.AgreedPriceSnapshot = JsonSerializer.Serialize(new HoldingPriceSnapshot(contract.RentAmount,
             contract.RequiredDeposit, contract.StartDate, contract.EndDate, contract.HoldingExpiryAt ?? default,
             trigger, at.ToUniversalTime(), charges)
-        { SnapshotVersion = 1, HoldingSettingsVersion = holdingSettingsVersion, HoldingPolicy = holdingPolicy, FinancialClause=financial });
+        { SnapshotVersion = 1, HoldingSettingsVersion = holdingSettingsVersion, HoldingPolicy = holdingPolicy, FinancialClause = financial });
         _ = Read(contract);
     }
 

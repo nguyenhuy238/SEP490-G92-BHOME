@@ -347,7 +347,7 @@ try {
   ]);
   await dialog.locator('input[type=file]').setInputFiles(bad);
   await dialog.getByRole('button', { name: 'Tải lên và kiểm tra' }).click();
-  await dialog.getByText(/Thông tin cần kiểm tra/).waitFor();
+  await dialog.getByText(/lỗi cần sửa ·/).waitFor();
   await shot('10-validation-error.png');
   assert.equal(await dialog.getByRole('button', { name: 'Tiếp tục xác nhận' }).count(), 0);
   await dialog.getByRole('button', { name: 'Đóng', exact: true }).click();

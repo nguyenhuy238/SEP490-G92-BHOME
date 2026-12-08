@@ -43,19 +43,19 @@ public sealed class OwnerTemplateGuidanceTests
             var values = Values(kind);
             _ = new DocxPlaceholderProcessor().Process(result.NormalizedDocx, kind, values);
         }
-        var reportPhase=Environment.GetEnvironmentVariable("BHOME_TEMPLATE_QA_PHASE") switch {"conditional-financial-clause"=>"conditional-financial-clause","repair-phase-2"=>"repair-phase-2",_=>"repair-phase-1"};
+        var reportPhase = Environment.GetEnvironmentVariable("BHOME_TEMPLATE_QA_PHASE") switch { "conditional-financial-clause" => "conditional-financial-clause", "repair-phase-2" => "repair-phase-2", _ => "repair-phase-1" };
         var output = Path.Combine(Root, "docs/contract-template-hardening", reportPhase); Directory.CreateDirectory(output);
         File.WriteAllText(Path.Combine(output, kind + "-tested-standard.json"), JsonSerializer.Serialize(ContractTemplateGuidance.Standard(kind), new JsonSerializerOptions { WriteIndented = true }));
     }
 
     internal static Dictionary<string, object?> Values(ContractKind kind) => ContractPlaceholderCatalog.All.Where(f => f.Kinds.Contains(kind) && f.Type != PlaceholderType.Signature)
-        .ToDictionary(f => f.Key, f => (object?) (f.Type switch { PlaceholderType.Date => f.Key == "Holding.ExpiresAt" ? (object)new DateTimeOffset(2026, 12, 10, 0, 0, 0, TimeSpan.Zero) : new DateOnly(2026, 12, 1), PlaceholderType.Currency => 2300000m, PlaceholderType.List => Array.Empty<string>(), _ => f.Key == "Utilities.WaterUnit" ? "metered" : "Dữ liệu tổng hợp kiểm thử" }));
+        .ToDictionary(f => f.Key, f => (object?)(f.Type switch { PlaceholderType.Date => f.Key == "Holding.ExpiresAt" ? (object)new DateTimeOffset(2026, 12, 10, 0, 0, 0, TimeSpan.Zero) : new DateOnly(2026, 12, 1), PlaceholderType.Currency => 2300000m, PlaceholderType.List => Array.Empty<string>(), _ => f.Key == "Utilities.WaterUnit" ? "metered" : "Dữ liệu tổng hợp kiểm thử" }));
     private static string Errors(DocxRecognitionResult r) => string.Join(" | ", r.Validation.Errors.Select(e => e.Code + "/" + e.Placeholder).Concat(r.RecognitionIssues.Select(e => e.Message)));
 
     [Fact]
     public void MissingFieldHasNoFakeQuoteAndCountsUniqueRequiredFields()
     {
-        var path = Directory.GetFiles(Path.Combine(Root,"tests/fixtures/contract-template-phase1/originals"), "01_*.docx").Single();
+        var path = Directory.GetFiles(Path.Combine(Root, "tests/fixtures/contract-template-phase1/originals"), "01_*.docx").Single();
         var source = File.ReadAllBytes(path); var result = new DocxTemplateRecognitionEngine().Analyze(source, ContractKind.Main);
         var checklist = TemplateChecklistBuilder.Build(source, result, ContractKind.Main, Path.GetFileName(path), "Draft");
         var missing = Assert.Single(checklist.Fields, f => f.FieldId == "Contract.PaymentTerms");
@@ -71,7 +71,7 @@ public sealed class OwnerTemplateGuidanceTests
     [Fact]
     public void PresentButUnsupportedFormatIsNotReportedAsAbsent()
     {
-        var path = Directory.GetFiles(Path.Combine(Root,"tests/fixtures/contract-template-phase1/originals"), "12_*.docx").Single();
+        var path = Directory.GetFiles(Path.Combine(Root, "tests/fixtures/contract-template-phase1/originals"), "12_*.docx").Single();
         var source = File.ReadAllBytes(path); var result = new DocxTemplateRecognitionEngine().Analyze(source, ContractKind.Main);
         var checklist = TemplateChecklistBuilder.Build(source, result, ContractKind.Main, Path.GetFileName(path), "Draft");
         var rent = Assert.Single(checklist.Fields, f => f.FieldId == "Contract.MonthlyRent");
@@ -82,7 +82,7 @@ public sealed class OwnerTemplateGuidanceTests
     [Fact]
     public void ExplicitOutOfScopeTitleSummarizesExistingRejectionWithoutChangingValidator()
     {
-        var path = Directory.GetFiles(Path.Combine(Root,"tests/fixtures/contract-template-phase1/originals"), "05_*.docx").Single();
+        var path = Directory.GetFiles(Path.Combine(Root, "tests/fixtures/contract-template-phase1/originals"), "05_*.docx").Single();
         var source = File.ReadAllBytes(path); var result = new DocxTemplateRecognitionEngine().Analyze(source, ContractKind.Main);
         Assert.False(result.IsValid);
         var checklist = TemplateChecklistBuilder.Build(source, result, ContractKind.Main, Path.GetFileName(path), "Draft");

@@ -26,8 +26,8 @@ internal sealed class ContractSigningDocumentSource(BHomePersistenceContext db, 
         if (contract is null) return null;
         if (contract.Kind == ContractKind.Holding)
             return await ReadHoldingAsync(contract, document, t);
-        if(financialClauses is not null && contract.Kind==ContractKind.Main && contract.Status==ContractStatus.PendingSigning)
-            await financialClauses.ValidateAsync(contract,false,t);
+        if (financialClauses is not null && contract.Kind == ContractKind.Main && contract.Status == ContractStatus.PendingSigning)
+            await financialClauses.ValidateAsync(contract, false, t);
         if (contract.DraftMetadata == "{}")
         {
             if (contract.Kind != ContractKind.Main) return null;

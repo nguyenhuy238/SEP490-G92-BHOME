@@ -405,9 +405,9 @@ public sealed partial class ContractService
             repository.Add(main);
             await repository.FlushAsync(token);
             await holdings.PersistAsync(application, main.Id, token);
-            if(financialClauses is not null)
+            if (financialClauses is not null)
             {
-                ContractChargeSnapshot.StoreFinancial(main,await financialClauses.CaptureAsync(main,token));Seal(main);
+                ContractChargeSnapshot.StoreFinancial(main, await financialClauses.CaptureAsync(main, token)); Seal(main);
                 await repository.FlushAsync(token);
             }
             if (advanceRent is not null) await advanceRent.BindSnapshotAsync(main, token);

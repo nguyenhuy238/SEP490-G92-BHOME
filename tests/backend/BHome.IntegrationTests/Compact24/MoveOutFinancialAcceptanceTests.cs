@@ -159,7 +159,8 @@ namespace BHome.IntegrationTests.Contracts
             using var webhook = sepayHost.CreateClient();
             var occupants = new List<(Workspace Workspace, Guid ContractId, DateOnly End)>();
             var finalDate = start.AddDays(18);
-            var ends = new[] { start.AddDays(6), start.AddDays(10), renew ? start.AddDays(12) : finalDate };
+            // Renew while the verified source is still active; an ended source must not authorize new documents.
+            var ends = new[] { start.AddDays(renew ? 16 : 6), start.AddDays(renew ? 17 : 10), renew ? start.AddDays(12) : finalDate };
             for (var index = 0; index < 3; index++)
             {
                 AdvanceTo(start.AddDays(index));
@@ -188,6 +189,7 @@ namespace BHome.IntegrationTests.Contracts
                     var draft = await db.Set<Contract>().SingleAsync(c => c.Id == id);
                     draft.PaymentMode = "Test";
                     draft.InitialPaymentRequired = true;
+                    await RefreshUnsignedFinancialFixture(scope.ServiceProvider, draft);
                     await db.SaveChangesAsync();
                 }
                 await Signed(member, id);
@@ -237,18 +239,6 @@ namespace BHome.IntegrationTests.Contracts
             var anchor = occupants[0].ContractId;
             var last = occupants[2].Workspace;
             var lastId = occupants[2].ContractId;
-            foreach (var departing in occupants.Take(2))
-            {
-                AdvanceTo(departing.End);
-                var moved = await Success<MoveOutView>(await Post(departing.Workspace.Owner, Path(departing.ContractId, "expiry-move-out"),
-                    new TerminationInput(Today, "Synthetic individual expiry")));
-                Assert.Equal("Completed", moved.Status);
-                var deferred = await Success<ContractSettlementSummary>(await w.Owner.Client.GetAsync(Path(departing.ContractId, "move-out/settlement-summary")));
-                Assert.Equal(0m, deferred.Calculation!.AvailableSecurityDeposit);
-                Assert.Equal(0m, deferred.Calculation.DepositRefunded);
-                Assert.Equal(RoomStatus.Occupied, (await Success<RoomDto>(await w.Owner.Client.GetAsync($"/api/v1/rooms/{w.Room}"))).Status);
-                Assert.Equal("Active", (await Success<ContractView>(await last.Tenant.Client.GetAsync(Path(lastId)))).Status);
-            }
             if (renew)
             {
                 var firstRenewalEnd = start.AddDays(15);
@@ -265,6 +255,18 @@ namespace BHome.IntegrationTests.Contracts
                     Assert.Equal("Superseded", (await Success<ContractView>(await last.Tenant.Client.GetAsync(Path(previousId)))).Status);
                 }
                 Assert.Equal(3, (await Success<ContractVersionView[]>(await last.Tenant.Client.GetAsync(Path(lastId, "versions")))).Length);
+            }
+            foreach (var departing in occupants.Take(2))
+            {
+                AdvanceTo(departing.End);
+                var moved = await Success<MoveOutView>(await Post(departing.Workspace.Owner, Path(departing.ContractId, "expiry-move-out"),
+                    new TerminationInput(Today, "Synthetic individual expiry")));
+                Assert.Equal("Completed", moved.Status);
+                var deferred = await Success<ContractSettlementSummary>(await w.Owner.Client.GetAsync(Path(departing.ContractId, "move-out/settlement-summary")));
+                Assert.Equal(0m, deferred.Calculation!.AvailableSecurityDeposit);
+                Assert.Equal(0m, deferred.Calculation.DepositRefunded);
+                Assert.Equal(RoomStatus.Occupied, (await Success<RoomDto>(await w.Owner.Client.GetAsync($"/api/v1/rooms/{w.Room}"))).Status);
+                Assert.Equal("Active", (await Success<ContractView>(await last.Tenant.Client.GetAsync(Path(lastId)))).Status);
             }
             AdvanceTo(finalDate);
             var ready = await Success<ContractSettlementSummary>(await last.Owner.Client.GetAsync(Path(lastId, "move-out/settlement-summary")));

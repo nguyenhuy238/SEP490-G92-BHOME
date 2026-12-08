@@ -590,7 +590,11 @@ export function ContractDraftDialog({
                     <Typography role="status">Đang cập nhật các kỳ thanh toán…</Typography>
                   )}
                   {quote.error && <Alert severity="error">{quote.error}</Alert>}
-                  {!quote.loading && quote.preparation?.initialFinancialSummary && <MainInitialFinancialOverview value={quote.preparation.initialFinancialSummary} />}
+                  {!quote.loading && quote.preparation?.initialFinancialSummary && (
+                    <MainInitialFinancialOverview
+                      value={quote.preparation.initialFinancialSummary}
+                    />
+                  )}
                   {!quote.loading && quote.summary && (
                     <AdvanceRentOverview summary={quote.summary} agreement />
                   )}

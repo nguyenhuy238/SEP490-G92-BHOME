@@ -42,8 +42,12 @@ internal static class TemplateRecognitionReport
             var sourceIssue = result.RecognitionIssues.FirstOrDefault(i => i.OriginalText == item.OriginalText && i.Order is not null);
             var code = sourceIssue?.Code ?? (item.Name.Contains("Chữ ký", StringComparison.OrdinalIgnoreCase) ? "signature_role_ambiguous" : item.State == "UnsupportedStructure" ? "docx_structure_unsupported" : "placeholder_required");
             var correction = ContractTemplateGuidance.For(code, key, item.OriginalText is not null);
-            return item with { Location = item.Location.Contains("word/", StringComparison.Ordinal) ? "Nội dung hợp đồng" : item.Location,
-                Resolution = correction.Instruction, Correction = correction };
+            return item with
+            {
+                Location = item.Location.Contains("word/", StringComparison.Ordinal) ? "Nội dung hợp đồng" : item.Location,
+                Resolution = correction.Instruction,
+                Correction = correction
+            };
         }).ToArray();
     }
 

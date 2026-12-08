@@ -9,14 +9,21 @@ namespace BHome.IntegrationTests.Compact24;
 
 public sealed partial class Compact24OwnerSetupTests
 {
+    private static async Task EnsureRepairTemplateSchema(Npgsql.NpgsqlConnection connection)
+    {
+        await using var check = new Npgsql.NpgsqlCommand("SELECT to_regnamespace('bhome_templates') IS NOT NULL", connection);
+        if ((bool)(await check.ExecuteScalarAsync())!) return;
+        using var stream = typeof(BHome.Infrastructure.Persistence.Compact24.Compact24DbContext).Assembly.GetManifestResourceStream("BHome.Compact24.ContractTemplateManagement.sql")!;
+        using var reader = new StreamReader(stream);
+        await using var command = new Npgsql.NpgsqlCommand(await reader.ReadToEndAsync(), connection);
+        await command.ExecuteNonQueryAsync();
+    }
     [CompactPostgresFact]
     public async Task ThirteenCorrectedMainTemplatesCanBePreviewedAndConfirmed()
     {
         await using var connection = new Npgsql.NpgsqlConnection(fixture.Connection);
         await connection.OpenAsync();
-        using var stream = typeof(BHome.Infrastructure.Persistence.Compact24.Compact24DbContext).Assembly.GetManifestResourceStream("BHome.Compact24.ContractTemplateManagement.sql")!;
-        using var reader = new StreamReader(stream);
-        await using (var command = new Npgsql.NpgsqlCommand(await reader.ReadToEndAsync(), connection)) await command.ExecuteNonQueryAsync();
+        await EnsureRepairTemplateSchema(connection);
         var workspace = await Seed();
         using var host = Host().WithWebHostBuilder(builder => builder
             .ConfigureServices(services => services.AddSingleton<IObjectStorage>(new TableRepairFiles()))
@@ -49,10 +56,8 @@ public sealed partial class Compact24OwnerSetupTests
     public async Task TableTemplateWarningCanBePreviewedAndConfirmedButErrorsCannot()
     {
         await using var scope = fixture.Factory!.Services.CreateAsyncScope();
-        using var stream = typeof(BHome.Infrastructure.Persistence.Compact24.Compact24DbContext).Assembly.GetManifestResourceStream("BHome.Compact24.ContractTemplateManagement.sql")!;
-        using var reader = new StreamReader(stream);
         await using var connection = new Npgsql.NpgsqlConnection(fixture.Connection); await connection.OpenAsync();
-        await using (var command = new Npgsql.NpgsqlCommand(await reader.ReadToEndAsync(), connection)) await command.ExecuteNonQueryAsync();
+        await EnsureRepairTemplateSchema(connection);
         var workspace = await Seed();
         var files = new TableRepairFiles();
         var apiPort = LoopbackBrowserApiBridge.AvailablePort(); var webPort = LoopbackBrowserApiBridge.AvailablePort();

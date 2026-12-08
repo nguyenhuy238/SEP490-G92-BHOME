@@ -303,7 +303,7 @@ public sealed partial class ContractService(IContractRepository repository, ICur
             else if (x.RentPaymentPeriods != 1) throw ContractException.Conflict("advance_rent_runtime_unavailable");
             if (x.RentPaymentPeriods > 1) c.InitialPaymentRequired = true;
             await repository.AssignDisplayCodeAsync(c, clock.GetUtcNow(), t);
-            if(financialClauses is not null)ContractChargeSnapshot.StoreFinancial(c,await financialClauses.CaptureAsync(c,t));
+            if (financialClauses is not null) ContractChargeSnapshot.StoreFinancial(c, await financialClauses.CaptureAsync(c, t));
             Seal(c);
             if (advanceRent is not null) await advanceRent.BindSnapshotAsync(c, t);
             repository.Add(c); Audit("ContractDraftCreated", c.Id); Remember(key, "draft", x, c.Id); return new ContractId(c.Id);
@@ -342,7 +342,7 @@ public sealed partial class ContractService(IContractRepository repository, ICur
                 (await repository.ResolvePricesAsync(next.RoomId, next.StartDate, t)).Charges), "ContractRenewalDraft", clock.GetUtcNow());
             if (operatingPolicies is not null) await operatingPolicies.BindDraftAsync(next, t);
             await repository.AssignDisplayCodeAsync(next, clock.GetUtcNow(), t);
-            if(financialClauses is not null)ContractChargeSnapshot.StoreFinancial(next,await financialClauses.CaptureAsync(next,t));
+            if (financialClauses is not null) ContractChargeSnapshot.StoreFinancial(next, await financialClauses.CaptureAsync(next, t));
             Seal(next); repository.Add(next); Audit("ContractRenewalPrepared", next.Id); Remember(key, "renewal", new { id, x }, next.Id); return new ContractId(next.Id);
         }, t);
     }
@@ -400,11 +400,11 @@ public sealed partial class ContractService(IContractRepository repository, ICur
     private async Task<ActivationReadiness> Readiness(Contract c, CancellationToken t)
     {
         List<string> blockers = [];
-        if(financialClauses is not null && c.Kind is ContractKind.Main or ContractKind.Renewal)
+        if (financialClauses is not null && c.Kind is ContractKind.Main or ContractKind.Renewal)
         {
-            try { await financialClauses.ValidateAsync(c,false,t); }
-            catch(ContractException e){blockers.Add(e.Code);}
-            catch(BHome.Application.PaymentsDebt.PaymentException e){blockers.Add(e.Code);}
+            try { await financialClauses.ValidateAsync(c, false, t); }
+            catch (ContractException e) { blockers.Add(e.Code); }
+            catch (BHome.Application.PaymentsDebt.PaymentException e) { blockers.Add(e.Code); }
         }
         if (c.InitialPaymentRequired && (initialPayments is null || !await initialPayments.SatisfiedAsync(c.Id, t))) blockers.Add("initial_payment_required");
         if (c.Kind == ContractKind.Addendum)

@@ -15,3 +15,6 @@
 AGENTS.md
 # Generated Visual Studio upgrade report.
 **/UpgradeLog.htm
+# Word binary packages are input artifacts, not source text.
+**/*.docm
+**/*.docx.tmp

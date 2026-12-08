@@ -31,9 +31,13 @@ public sealed class OwnerGuideExamplesPdfTests
         }
         var recognized = new DocxTemplateRecognitionEngine().Analyze(stream.ToArray(), kind);
         Assert.True(recognized.IsValid);
-        var values = ContractPlaceholderCatalog.All.Where(f => f.Kinds.Contains(kind) && f.Type != PlaceholderType.Signature).ToDictionary(f => f.Key, f => (object?) (f.Type switch {
+        var values = ContractPlaceholderCatalog.All.Where(f => f.Kinds.Contains(kind) && f.Type != PlaceholderType.Signature).ToDictionary(f => f.Key, f => (object?)(f.Type switch
+        {
             PlaceholderType.Date => f.Key == "Holding.ExpiresAt" ? (object)new DateTimeOffset(2026, 12, 10, 0, 0, 0, TimeSpan.Zero) : new DateOnly(2026, 12, 1),
-            PlaceholderType.Currency => 2300000m, PlaceholderType.List => Array.Empty<string>(), _ => f.Key == "Utilities.WaterUnit" ? "metered" : "MINH HỌA" }));
+            PlaceholderType.Currency => 2300000m,
+            PlaceholderType.List => Array.Empty<string>(),
+            _ => f.Key == "Utilities.WaterUnit" ? "metered" : "MINH HỌA"
+        }));
         var processed = new DocxPlaceholderProcessor().Process(recognized.NormalizedDocx, kind, values);
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["MainDraft:LibreOfficeContainerImage"] = Environment.GetEnvironmentVariable("BHOME_TEMPLATE_CONVERTER_IMAGE") }).Build();
         var pdf = await ContractTemplatePdfProof.RenderAsync(configuration, processed, default);
