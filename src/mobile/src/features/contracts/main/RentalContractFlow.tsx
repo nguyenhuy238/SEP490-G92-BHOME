@@ -1,9 +1,11 @@
+import { ContractTerms } from './ContractTerms';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Button, Icon, Text } from 'react-native-paper';
 import {
   contractActions,
   contractError,
+  holdingExpiryMessages,
   displayContractDate,
   formatContractMoney,
   mutationKeys,
@@ -149,6 +151,14 @@ export function RentalContractFlow({
         : step === 3
           ? ['activate']
           : [];
+  if (contract.cancellationReason === 'HoldingDeadlineMissed')
+    return (
+      <Box>
+        {holdingExpiryMessages(contract).map((message) => (
+          <Text key={message}>{message}</Text>
+        ))}
+      </Box>
+    );
   return (
     <View style={[styles.flow, role === 'Staff' && styles.staffFlow]}>
       <RentalContractStepper current={state.active ? 3 : step} completed={state.completed} />
@@ -160,6 +170,7 @@ export function RentalContractFlow({
           <Pill tone={state.active ? 'green' : 'amber'}>{text(contract.status)}</Pill>
         </View>
         <Text style={ui.muted}>{contract.locationName}</Text>
+        {!!contract.contractCode && <Value label="Mã hợp đồng" value={contract.contractCode} />}
         <Value label="Đại diện" value={representative ?? 'Theo hồ sơ hợp đồng'} />
         <Value
           label="Thời hạn"
@@ -175,6 +186,12 @@ export function RentalContractFlow({
       </Box>
       {state.active ? (
         <>
+          <MainInitialPaymentCard
+            api={api}
+            contractId={contract.id}
+            onPaid={markInitialPaid}
+            roomCheckoutOnly
+          />
           <Box>
             <Heading title="Trạng thái hoàn tất" />
             <Check
@@ -189,7 +206,7 @@ export function RentalContractFlow({
             <Box>
               <Heading title="Chi tiết hợp đồng" />
               <Value label="Cọc yêu cầu" value={formatContractMoney(contract.requiredDeposit)} />
-              <Text>{contract.terms}</Text>
+              <ContractTerms terms={contract.terms} />
             </Box>
           )}
           <Action secondary onPress={() => setDetails((value) => !value)}>

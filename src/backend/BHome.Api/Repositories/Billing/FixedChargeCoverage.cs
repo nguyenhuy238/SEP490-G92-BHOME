@@ -66,10 +66,11 @@ internal sealed class FixedChargeCoverageRepository(BHomePersistenceContext db) 
                 row.line.CalculatedAmount ?? row.line.Amount, 0), reduction, decisions.Select(d => d.Id).Order().ToArray()));
         }
         var records = await db.Database.SqlQuery<string>($"""
-            SELECT (h->'state')::text AS "Value" FROM contracts c CROSS JOIN LATERAL jsonb_array_elements(c.history) h
+            SELECT line.value::text AS "Value" FROM contracts c CROSS JOIN LATERAL jsonb_array_elements(c.history) h
+            CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(h->'state'->'lines')='array' THEN h->'state'->'lines' ELSE jsonb_build_array(h->'state') END) line
             WHERE c.room_id={roomId} AND h->>'recordType'={SettlementChargeRecords.ChargeKind}
-              AND h->'state'->'fixedCharge'->>'billingPeriod'={period.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)}
-              AND h->'state'->'fixedCharge'->>'chargeCode'={code}
+              AND line.value->'fixedCharge'->>'billingPeriod'={period.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)}
+              AND line.value->'fixedCharge'->>'chargeCode'={code}
             """).Take(501).ToArrayAsync(token);
         if (records.Length > 500) throw ContractException.Conflict("fixed_charge_history_review_required");
         foreach (var record in records)

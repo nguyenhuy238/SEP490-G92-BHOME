@@ -10,9 +10,19 @@ namespace BHome.Infrastructure.Contracts;
 
 internal sealed partial class SettlementReceivablesRepository
 {
-    public async Task<FinalFixedChargeContext> FinalFixedAsync(Guid id, CancellationToken token)
+    public Task<decimal> PrepaidRentAsync(Guid contractId, DateOnly period, CancellationToken token) =>
+        db.Database.SqlQuery<decimal>($"""
+            SELECT COALESCE(sum(p.amount-(SELECT COALESCE(sum(u.amount),0) FROM advance_rent_usages u WHERE u.period_id=p.id)),0) AS "Value"
+            FROM advance_rent_periods p JOIN advance_rent_batches b ON b.id=p.batch_id
+            JOIN advance_rent_tenancy_contracts m ON m.tenancy_id=b.tenancy_id AND m.contract_id={contractId}
+            WHERE p.period_start={period} AND p.state='AVAILABLE' AND b.status='FUNDED'
+              AND b.payment_mode=bhome24_contract_payment_mode({contractId})
+            """).SingleAsync(token);
+
+    public async Task<FinalFixedChargeContext> FinalFixedAsync(Guid id, CancellationToken token,
+        SettlementChargeContext? context = null)
     {
-        var context = await ContextAsync(id, token); var missing = new List<string>();
+        context ??= await ContextAsync(id, token); var missing = new List<string>();
         var contract = await NativeSettlementReads.ContractAsync(db, id, token) ?? throw ContractException.Missing();
         var inspection = await NativeSettlementReads.InspectionAsync(db, id, token);
         var snapshot = inspection is null ? null : JsonSerializer.Deserialize<HandoverSnapshot>(inspection.ObservedSnapshot);

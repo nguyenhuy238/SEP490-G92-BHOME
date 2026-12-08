@@ -7,7 +7,7 @@ using Microsoft.Extensions.Configuration;
 namespace BHome.Infrastructure.Contracts;
 
 // Edit paragraph slots in the supplied OOXML package. All untouched clauses, styles and relationships survive.
-internal sealed class MainDraftRenderer(IConfiguration configuration, TimeProvider clock) : IMainDraftRenderer
+internal sealed class MainDraftRenderer(IConfiguration configuration, TimeProvider clock, DynamicMainTemplateBinding? dynamicTemplates = null) : IMainDraftRenderer
 {
     public bool SigningReviewAvailable => true;
     public bool CanUseSigningReview(BHome.Domain.TenantContracts.Contract contract) => true;
@@ -32,9 +32,10 @@ internal sealed class MainDraftRenderer(IConfiguration configuration, TimeProvid
         for (var i = 0; i < lines.Length; i++) { if (i > 0) run.Add(new XElement(W + "br")); run.Add(new XElement(W + "t", new XAttribute(XNamespace.Xml + "space", "preserve"), lines[i])); }
         p.Add(run);
     }
-    public Task<byte[]> DocxAsync(MainDraftRenderData data, CancellationToken t)
+    public async Task<byte[]> DocxAsync(MainDraftRenderData data, CancellationToken t)
     {
         t.ThrowIfCancellationRequested();
+        if (dynamicTemplates is not null && await dynamicTemplates.ProcessAsync(data, t) is { } processed) return processed.Bytes;
         var owner = data.Settings.Owner; var tenant = data.Tenant;
         if (tenant.DateOfIssue is null || string.IsNullOrWhiteSpace(tenant.ResidentialAddress)) throw ContractException.Conflict("tenant_issue_date_and_address_required");
         using var source = typeof(MainDraftRenderer).Assembly.GetManifestResourceStream("BHome.Contracts.main-tenancy-original.docx") ?? throw new ContractException(503, "contract_template_not_found");
@@ -96,13 +97,13 @@ internal sealed class MainDraftRenderer(IConfiguration configuration, TimeProvid
                     !data.SigningReview)
                 {
                     var notice = new XElement(p);
-                    Text(notice, data.SigningReview ? "TÀI LIỆU KIỂM THỬ – MẪU CHƯA ĐƯỢC DUYỆT CHO PRODUCTION" : $"BẢN NHÁP – {data.Contract.Id}");
+                    Text(notice, data.SigningReview ? "TÀI LIỆU KIỂM THỬ – MẪU CHƯA ĐƯỢC DUYỆT CHO PRODUCTION" : $"BẢN NHÁP – {ContractDisplayCode.For(data.Contract)}");
                     p.AddAfterSelf(notice);
                 }
                 if (original == "HỢP ĐỒNG THUÊ PHÒNG TRỌ")
                 {
                     var number = new XElement(p);
-                    Text(number, $"Mã hợp đồng: {data.Contract.Id:D}");
+                    Text(number, $"Mã hợp đồng: {ContractDisplayCode.For(data.Contract)}");
                     p.AddAfterSelf(number);
                 }
             }
@@ -110,10 +111,27 @@ internal sealed class MainDraftRenderer(IConfiguration configuration, TimeProvid
             ContractDocxLayout.Apply(xml);
             using var stream = entry.Open(); stream.SetLength(0); xml.Save(stream, SaveOptions.DisableFormatting);
         }
-        return Task.FromResult(output.ToArray());
+        return output.ToArray();
     }
     public async Task<byte[]> PdfAsync(byte[] docx, CancellationToken t)
-        => MainTemplateSignatureSlots.Add(await ConvertPdfAsync(configuration, docx, t));
+    {
+        using var zip = new ZipArchive(new MemoryStream(docx));
+        using var reader = new StreamReader(zip.GetEntry("word/document.xml")!.Open());
+        if ((await reader.ReadToEndAsync(t)).Contains(TemplateEngine.DocxPlaceholderProcessor.OwnerMarker, StringComparison.Ordinal))
+            try
+            {
+                var source = await TemplateEngine.ContractTemplatePdfProof.RenderAsync(configuration, new(docx, []), t);
+                using var output = new MemoryStream();
+                using (var pdf = new iText.Kernel.Pdf.PdfDocument(new iText.Kernel.Pdf.PdfReader(new MemoryStream(source)), new iText.Kernel.Pdf.PdfWriter(output)))
+                {
+                    pdf.GetDocumentInfo().SetMoreInfo(MainTemplateSignatureSlots.SourceTemplate, MainTemplateSignatureSlots.TemplateId);
+                    pdf.GetDocumentInfo().SetMoreInfo("BHomeRenderer", "dynamic-main-v1");
+                }
+                return output.ToArray();
+            }
+            catch (TemplateEngine.TemplateEngineException error) { throw ContractException.Conflict("contract_template_" + error.Errors[0].Code); }
+        return MainTemplateSignatureSlots.Add(await ConvertPdfAsync(configuration, docx, t));
+    }
 
     internal static async Task<byte[]> ConvertPdfAsync(IConfiguration configuration, byte[] docx, CancellationToken t)
     {

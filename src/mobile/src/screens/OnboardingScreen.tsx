@@ -455,6 +455,7 @@ function NewResidentOnboarding() {
             !scope.error &&
             contracts ? (
               <HoldingMainStart
+                key={scope.room}
                 api={contracts}
                 locationId={scope.location}
                 roomId={scope.room}

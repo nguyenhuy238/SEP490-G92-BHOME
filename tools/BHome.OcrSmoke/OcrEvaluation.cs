@@ -12,7 +12,7 @@ internal static class OcrEvaluation
         Converters = { new JsonStringEnumConverter() }
     };
 
-    public static async Task<int> RunAsync(IOcrService service, string manifestPath, string? reportPath)
+    public static async Task<int> RunAsync(IOcrService service, string manifestPath, string? reportPath, bool applyMeterSafety = false)
     {
         // Keep paths, OCR text, expected/observed values out of console and report output.
         var root = Path.GetDirectoryName(Path.GetFullPath(manifestPath))!;
@@ -33,6 +33,7 @@ internal static class OcrEvaluation
             var sample = manifest.Cases[index];
             if (sample is null || !Enum.IsDefined(sample.Kind) || sample.ExpectedFields is null ||
                 sample.DecimalPlaces is < 0 or > 4 ||
+                (sample.Region is not null && sample.Kind is OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack) ||
                 (sample.DecimalPlaces is not null && sample.Kind is OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack) ||
                 sample.ExpectedFields.Any(field => !AllowedFields.Contains(field.Key) || field.Value is null || field.Value.Length > 1000) ||
                 (!sample.ExpectFallback && sample.ExpectedFields.Count == 0) ||
@@ -46,10 +47,14 @@ internal static class OcrEvaluation
                 throw new InvalidDataException();
             using var input = File.OpenRead(path);
             var clock = Stopwatch.StartNew();
-            var proposal = await service.ExtractAsync(input, sample.Kind, CancellationToken.None);
+            var proposal = sample.Region is null ? await service.ExtractAsync(input, sample.Kind, CancellationToken.None) :
+                await service.ExtractFramedMeterAsync(input, sample.Kind, sample.Region, CancellationToken.None);
             engineVersions.Add(proposal.EngineVersion);
             if (sample.Kind is not (OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack))
+            {
                 proposal = MeterReadingPrecision.Apply(proposal, sample.DecimalPlaces);
+                if (applyMeterSafety) proposal = MeterProposalSafety.Apply(proposal, sample.DecimalPlaces);
+            }
             times.Add(clock.ElapsedMilliseconds);
             if (proposal.IsFallback) fallbacks++;
             if (sample.Kind is not (OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack))
@@ -104,6 +109,8 @@ internal static class OcrEvaluation
         var report = new
         {
             manifest.Dataset,
+            applyMeterSafety,
+            framedCases = manifest.Cases.Count(sample => sample.Region is not null),
             engineVersions,
             sourceCount = manifest.Cases.Select(sample => sample.Source ?? sample.File).Distinct().Count(),
             total = manifest.Cases.Count,
@@ -157,6 +164,7 @@ internal static class OcrEvaluation
 
 internal sealed record EvaluationManifest(string Dataset, IReadOnlyList<EvaluationCase> Cases);
 internal sealed record EvaluationCase(string File, OcrDocumentKind Kind,
-    IReadOnlyDictionary<string, string> ExpectedFields, bool ExpectFallback = false, int? DecimalPlaces = null, string? Source = null);
+    IReadOnlyDictionary<string, string> ExpectedFields, bool ExpectFallback = false, int? DecimalPlaces = null, string? Source = null,
+    MeterOcrRegion? Region = null);
 internal sealed record EvaluationResult(int Index, string Profile, bool Passed, IReadOnlyDictionary<string, bool> Fields,
     long ElapsedMilliseconds, bool IsFallback, IReadOnlyList<string> Warnings, bool ExpectedRejection);

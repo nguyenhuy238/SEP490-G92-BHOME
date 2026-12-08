@@ -71,7 +71,11 @@ internal static class MeterReadingParser
             warnings.Add("ambiguous_reading");
             return null;
         }
-        if (selected.Length == 1) return (selected[0].Value, selected[0].Confidence);
+        if (selected.Length == 1)
+        {
+            if (!selected[0].Context) warnings.Add("reading_context_unverified");
+            return (selected[0].Value, selected[0].Confidence);
+        }
         warnings.Add(selected.Length > 1 ? "ambiguous_reading" : "reading_not_recognized");
         return null;
     }

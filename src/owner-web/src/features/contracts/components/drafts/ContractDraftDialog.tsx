@@ -1,6 +1,6 @@
 import { TextField } from '../../../../components/common/ValidatedForm';
 import { MoneyField } from '../../../../components/common/MoneyField';
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Button,
@@ -20,12 +20,17 @@ import {
 import {
   contractError,
   draftPayload,
+  formatContractMoney,
   holdingDraftPayload,
   mutationKeys,
   text,
   type ContractClient,
 } from '../../../../../../../packages/client-core/src/contracts';
 import { useContractPreparation } from '../../../../../../../packages/client-core/src/useContractPreparation';
+import { mainDraftClient } from '../../../../../../../packages/client-core/src/mainDrafts';
+import type { HoldingPreparation } from '../../../../../../../packages/client-core/src/holdingSettings';
+import { AdvanceRentOverview } from './AdvanceRentOverview';
+import { useAdvanceRentQuote } from '../../hooks/useAdvanceRentQuote';
 
 export function ContractDraftDialog({
   api,
@@ -51,6 +56,51 @@ export function ContractDraftDialog({
   const lock = useRef(false),
     [keys] = useState(() => mutationKeys(() => crypto.randomUUID()));
   const query = useContractPreparation(api, location, true);
+  const [holdingDays, setHoldingDays] = useState<number | undefined>();
+  const [holdingRevision, setHoldingRevision] = useState(0);
+  const [holdingQuote, setHoldingQuote] = useState<{
+    key: string;
+    data?: HoldingPreparation;
+    error?: string;
+  }>({ key: '' });
+  const holdingKey = `${values.roomId ?? ''}/${holdingDays ?? ''}/${holdingRevision}`;
+  const holding = holdingQuote.key === holdingKey ? holdingQuote.data : undefined;
+  const maxDays =
+    holdingQuote.data?.roomId === values.roomId ? holdingQuote.data?.maxHoldingDays : undefined;
+  useEffect(() => {
+    if (kind !== 'Holding' || step !== 2 || !values.roomId) return;
+    const controller = new AbortController();
+    void api
+      .holdingPreparation(values.roomId, controller.signal, holdingDays)
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        if (
+          data.roomId !== values.roomId ||
+          data.locationId !== location ||
+          (holdingDays != null && data.holdingDays !== holdingDays)
+        )
+          throw new Error('Cấu hình trả về không khớp phòng hoặc ngày giữ chỗ.');
+        setHoldingQuote({ key: holdingKey, data });
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted)
+          setHoldingQuote({ key: holdingKey, error: contractError(e) });
+      });
+    return () => controller.abort();
+  }, [api, kind, step, values.roomId, location, holdingDays, holdingKey]);
+  const drafts = useMemo(() => mainDraftClient(api.transport), [api]);
+  const quote = useAdvanceRentQuote(
+    drafts,
+    {
+      roomId: values.roomId ?? '',
+      representativeResidentId: values.representativeResidentId ?? '',
+      residentIds: residents,
+      startDate: values.startDate ?? '',
+      endDate: values.endDate ?? '',
+      rentPaymentPeriods: Number(values.rentPaymentPeriods ?? 1),
+    },
+    kind === 'Main' && step === 2,
+  );
   const p = query.data?.preparation,
     template = query.data?.configuration.template;
   const requiresInventory = kind === 'Main';
@@ -65,7 +115,14 @@ export function ContractDraftDialog({
     requiresInventory && (p?.rooms ?? []).some((room) => room.ownerInventoryConfirmed == null);
   const eligible = (p?.residents ?? []).filter((r) => r.roomId === values.roomId && r.verified);
   const representative = eligible.find((r) => r.id === values.representativeResidentId);
-  const set = (key: string, value: string) => setValues((v) => ({ ...v, [key]: value }));
+  const set = (key: string, value: string) => {
+    if (key === 'roomId') setHoldingDays(undefined);
+    setValues((v) => ({
+      ...v,
+      ...(['startDate', 'endDate', 'roomId'].includes(key) ? { rentPaymentPeriods: '1' } : {}),
+      [key]: value,
+    }));
+  };
   async function run(work: () => Promise<void>) {
     if (lock.current) return;
     lock.current = true;
@@ -92,13 +149,20 @@ export function ContractDraftDialog({
     }
     if (
       step === 1 &&
-      (!representative?.tenantUserId ||
+      (!representative ||
+        (kind === 'Main' && !representative.tenantUserId) ||
+        (kind === 'Holding' && residents.length !== 1) ||
         !residents.includes(representative.id) ||
         !values.ownerSignerId)
     ) {
-      setError('Chọn phòng, người ở và đại diện đã liên kết tài khoản Tenant.');
+      setError(
+        kind === 'Holding'
+          ? 'Chọn đúng một người giữ chỗ đã xác minh danh tính.'
+          : 'Chọn phòng, người ở và đại diện đã liên kết tài khoản Tenant.',
+      );
       return;
     }
+    if (kind === 'Holding' && step === 1) setHoldingRevision((v) => v + 1);
     setStep((v) => v + 1);
   }
   const chooseRepresentative = (id: string) => {
@@ -260,9 +324,17 @@ export function ContractDraftDialog({
                         disabled={busy}
                         onChange={(_, checked) => {
                           setResidents((ids) =>
-                            checked ? [...ids, r.id] : ids.filter((id) => id !== r.id),
+                            checked
+                              ? kind === 'Holding'
+                                ? [r.id]
+                                : [...ids, r.id]
+                              : ids.filter((id) => id !== r.id),
                           );
-                          if (!checked && representative?.id === r.id) chooseRepresentative('');
+                          if (
+                            (!checked && representative?.id === r.id) ||
+                            (checked && kind === 'Holding' && representative?.id !== r.id)
+                          )
+                            chooseRepresentative('');
                         }}
                       />
                     }
@@ -288,7 +360,13 @@ export function ContractDraftDialog({
                     </MenuItem>
                   ))}
               </TextField>
-              {representative && !representative.tenantUserId && (
+              {kind === 'Holding' && representative && !representative.tenantUserId && (
+                <Alert severity="info">
+                  Người giữ chỗ chưa cần tài khoản Tenant. Hai bên sẽ ký theo luồng hợp đồng giữ
+                  chỗ.
+                </Alert>
+              )}
+              {kind === 'Main' && representative && !representative.tenantUserId && (
                 <>
                   <Alert severity="warning">
                     Hồ sơ chưa liên kết tài khoản Tenant. Owner xác nhận liên kết trước khi tạo hợp
@@ -348,47 +426,127 @@ export function ContractDraftDialog({
                 {residents.length} người ở. Giá thuê và cọc do hai bên thống nhất; máy chủ kiểm tra
                 lại toàn bộ điều kiện.
               </Alert>
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                {['startDate', 'endDate'].map((key, i) => (
-                  <TextField
-                    fullWidth
-                    key={key}
-                    label={i ? 'Ngày hết hạn' : 'Ngày bắt đầu'}
-                    type="date"
-                    slotProps={{ inputLabel: { shrink: true } }}
-                    value={values[key] ?? ''}
-                    disabled={busy}
-                    onChange={(e) => set(key, e.target.value)}
-                  />
-                ))}
-              </Stack>
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                {(kind === 'Holding'
-                  ? ['requiredDeposit']
-                  : ['monthlyRent', 'requiredDeposit']
-                ).map((key) => (
-                  <MoneyField
-                    maxRawLength={18}
-                    fullWidth
-                    key={key}
-                    label={
-                      key === 'requiredDeposit' ? 'Cọc yêu cầu (VND)' : 'Tiền thuê tháng (VND)'
-                    }
-                    value={values[key] ?? ''}
-                    disabled={busy}
-                    onValueChange={(raw) => set(key, raw)}
-                  />
-                ))}
-              </Stack>
+              {kind === 'Main' && (
+                <>
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                    {['startDate', 'endDate'].map((key, i) => (
+                      <TextField
+                        fullWidth
+                        key={key}
+                        label={i ? 'Ngày hết hạn' : 'Ngày bắt đầu'}
+                        type="date"
+                        slotProps={{ inputLabel: { shrink: true } }}
+                        value={values[key] ?? ''}
+                        disabled={busy}
+                        onChange={(e) => set(key, e.target.value)}
+                      />
+                    ))}
+                  </Stack>
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                    {['monthlyRent', 'requiredDeposit'].map((key) => (
+                      <MoneyField
+                        maxRawLength={18}
+                        fullWidth
+                        key={key}
+                        label={
+                          key === 'requiredDeposit' ? 'Cọc yêu cầu (VND)' : 'Tiền thuê tháng (VND)'
+                        }
+                        value={values[key] ?? ''}
+                        disabled={busy}
+                        onValueChange={(raw) => set(key, raw)}
+                      />
+                    ))}
+                  </Stack>
+                </>
+              )}
               {kind === 'Holding' && (
                 <>
-                  <TextField
-                    label="Hết hạn giữ chỗ (giờ Việt Nam)"
-                    type="datetime-local"
-                    value={values.expiresAt ?? ''}
-                    onChange={(e) => set('expiresAt', e.target.value)}
-                    slotProps={{ inputLabel: { shrink: true } }}
-                  />
+                  {maxDays != null && (
+                    <TextField
+                      select
+                      label="Số ngày giữ chỗ"
+                      value={holdingDays ?? holding?.holdingDays ?? maxDays}
+                      disabled={busy}
+                      onChange={(e) => setHoldingDays(Number(e.target.value))}
+                    >
+                      {Array.from({ length: maxDays }, (_, i) => (
+                        <MenuItem key={i + 1} value={i + 1}>
+                          {i + 1} ngày
+                        </MenuItem>
+                      ))}
+                    </TextField>
+                  )}
+                  {holding ? (
+                    <>
+                      <Typography>
+                        Giá thuê tháng: {formatContractMoney(holding.monthlyRent)}
+                      </Typography>
+                      <Typography>
+                        Tiền giữ chỗ: {formatContractMoney(holding.holdingDeposit)}
+                      </Typography>
+                      {!holding.isLegacyPolicy && holding.holdingDays != null && (
+                        <>
+                          <Typography>
+                            Cọc tối thiểu: {formatContractMoney(holding.minDepositAmount ?? '')} (
+                            {holding.minDepositPercent}%)
+                          </Typography>
+                          <Typography>
+                            Cọc theo số ngày:{' '}
+                            {formatContractMoney(holding.dailyDepositAmount ?? '')} (
+                            {holding.dailyDepositPercent}% giá thuê ngày)
+                          </Typography>
+                          <Typography>
+                            Cọc đảm bảo dự kiến:{' '}
+                            {formatContractMoney(holding.expectedSecurityDeposit ?? '')}
+                          </Typography>
+                          <Typography>
+                            Cọc đảm bảo còn thiếu dự kiến:{' '}
+                            {formatContractMoney(holding.remainingSecurityDeposit ?? '')}
+                          </Typography>
+                        </>
+                      )}
+                      {holding.paymentDeadlineHours != null && (
+                        <Typography>
+                          Hạn thanh toán: {holding.paymentDeadlineHours} giờ sau khi hai bên hoàn
+                          tất ký.
+                        </Typography>
+                      )}
+                      <Typography>
+                        {holding.isLegacyPolicy || holding.holdingDays == null
+                          ? 'Hết hạn giữ chỗ'
+                          : 'Hạn hoàn tất ký'}
+                        :{' '}
+                        {new Date(holding.expiresAt).toLocaleString('vi-VN', {
+                          timeZone: 'Asia/Ho_Chi_Minh',
+                        })}
+                      </Typography>
+                      {!holding.isLegacyPolicy && holding.holdingDays != null && (
+                        <Typography>
+                          Giữ phòng {holding.holdingDays} ngày kể từ khi hợp đồng được kích hoạt sau
+                          khi xác minh đủ tiền giữ chỗ.
+                        </Typography>
+                      )}
+                      <Typography>Điều khoản: {holding.terms}</Typography>
+                    </>
+                  ) : (
+                    <Alert
+                      severity={
+                        holdingQuote.key === holdingKey && holdingQuote.error ? 'error' : 'info'
+                      }
+                    >
+                      {(holdingQuote.key === holdingKey && holdingQuote.error) ||
+                        'Đang tải chính sách giữ chỗ...'}
+                    </Alert>
+                  )}
+                  <Button
+                    disabled={busy}
+                    onClick={() => {
+                      setHoldingDays(undefined);
+                      setHoldingRevision((v) => v + 1);
+                    }}
+                  >
+                    Tải lại chính sách giữ chỗ
+                  </Button>
                   <TextField
                     label="Số chỗ giữ"
                     type="number"
@@ -402,15 +560,51 @@ export function ContractDraftDialog({
                   </Alert>
                 </>
               )}
-              <TextField
-                multiline
-                minRows={4}
-                label="Điều khoản đã thống nhất"
-                value={values.terms ?? ''}
-                disabled={busy}
-                slotProps={{ htmlInput: { maxLength: 12000 } }}
-                onChange={(e) => set('terms', e.target.value)}
-              />
+              {kind === 'Main' && (
+                <>
+                  <TextField
+                    select
+                    label="Số kỳ tiền thuê thanh toán"
+                    value={values.rentPaymentPeriods ?? '1'}
+                    disabled={busy || quote.loading || !quote.summary?.registrationAllowed}
+                    onChange={(e) => set('rentPaymentPeriods', e.target.value)}
+                    helperText={
+                      !values.endDate
+                        ? 'Chọn thời hạn hợp đồng để xem các kỳ hợp lệ.'
+                        : !quote.summary?.registrationAllowed && quote.summary
+                          ? 'Phòng chưa thể đăng ký thêm đợt trả trước.'
+                          : undefined
+                    }
+                  >
+                    {Array.from(
+                      { length: Math.max(1, quote.summary?.maxPeriods ?? 1) },
+                      (_, index) => (
+                        <MenuItem key={index + 1} value={String(index + 1)}>
+                          {index + 1} kỳ
+                        </MenuItem>
+                      ),
+                    )}
+                  </TextField>
+                  {quote.loading && (
+                    <Typography role="status">Đang cập nhật các kỳ thanh toán…</Typography>
+                  )}
+                  {quote.error && <Alert severity="error">{quote.error}</Alert>}
+                  {!quote.loading && quote.summary && (
+                    <AdvanceRentOverview summary={quote.summary} agreement />
+                  )}
+                </>
+              )}
+              {kind === 'Main' && (
+                <TextField
+                  multiline
+                  minRows={4}
+                  label="Điều khoản đã thống nhất"
+                  value={values.terms ?? ''}
+                  disabled={busy}
+                  slotProps={{ htmlInput: { maxLength: 12000 } }}
+                  onChange={(e) => set('terms', e.target.value)}
+                />
+              )}
             </>
           )}
           {!!error && <Alert severity="error">{error}</Alert>}
@@ -442,14 +636,40 @@ export function ContractDraftDialog({
         ) : (
           <Button
             variant="contained"
-            disabled={busy || query.loading || !!query.error || !roomConfirmed}
+            disabled={
+              busy ||
+              query.loading ||
+              !!query.error ||
+              !roomConfirmed ||
+              (kind === 'Holding' && !holding)
+            }
             onClick={() =>
               void run(async () => {
                 if (!roomConfirmed) return;
                 const input = { ...values, tenantUserId: representative?.tenantUserId ?? '' };
                 const body =
                   kind === 'Holding'
-                    ? holdingDraftPayload(input, residents)
+                    ? {
+                        ...holdingDraftPayload(
+                          {
+                            ...input,
+                            startDate: holding!.startDate,
+                            endDate: holding!.endDate,
+                            requiredDeposit: holding!.holdingDeposit,
+                            terms: holding!.terms,
+                            expiresAt: `${holding!.endDate}T00:00`,
+                          },
+                          residents,
+                        ),
+                        expiresAt: holding!.expiresAt,
+                        settingsVersion: holding!.settingsVersion,
+                        ...(holding!.holdingDays != null && !holding!.isLegacyPolicy
+                          ? {
+                              holdingDays: holding!.holdingDays,
+                              previewMonthlyRent: holding!.monthlyRent,
+                            }
+                          : {}),
+                      }
                     : draftPayload(input, residents);
                 const scope = kind === 'Holding' ? 'holding' : 'draft';
                 const result =

@@ -46,7 +46,8 @@ public sealed partial class ContractService
         return new((await Handovers.AssetsAsync(c.RoomId, t)).Select(a => new HandoverAsset(a.Id, a.Name, a.Condition, "")).ToArray(),
             await Handovers.ReadingsAsync(c.Id, c.RoomId, c.StartDate, t), (await Workflow.FilesAsync(id, ContractFileKind.HandoverEvidence, t)).Select(DocumentView).ToArray());
     }
-    private async Task ValidateHandoverEvidence(Contract c, HandoverSnapshot snapshot, CancellationToken t, bool existingSnapshot = false)
+    private async Task ValidateHandoverEvidence(Contract c, HandoverSnapshot snapshot, CancellationToken t, bool existingSnapshot = false,
+        IEnumerable<Guid>? additionalSigningEvidence = null)
     {
         var readings = await Handovers.ReadingsAsync(c.Id, c.RoomId, c.StartDate, t);
         // Resolve repository metadata before starting parallel work: repositories
@@ -73,13 +74,13 @@ public sealed partial class ContractService
             {
                 using var image = new MemoryStream();
                 await storage.CopyToAsync(key, image, t);
-                if (FileHash(image) != hash)
+                if ((additionalSigningEvidence is not null && image.Length > 5 * 1024 * 1024) || FileHash(image) != hash)
                     throw ContractException.Conflict("handover_evidence_integrity_failed");
             });
         }
         var evidenceIds = snapshot.EvidenceIds.Concat(snapshot.Assets.SelectMany(a => a.EvidenceIds ?? []))
             .Concat((snapshot.RoomChecks ?? []).SelectMany(check => check.EvidenceIds))
-            .Concat(snapshot.KeyEvidenceIds ?? []).Distinct().ToArray();
+            .Concat(snapshot.KeyEvidenceIds ?? []).Concat(additionalSigningEvidence ?? []).Distinct().ToArray();
         // A single contract-scoped query normally resolves all evidence files.
         // FilesAsync is limited to the latest 50; retain exact-ID fallback for
         // older signed histories instead of loosening scope or skipping proof.
@@ -91,6 +92,8 @@ public sealed partial class ContractService
                 ? found : await Workflow.FileAsync(c.Id, evidenceId, t)
                     ?? throw ContractException.Invalid("invalid_handover_evidence");
             if (f.Kind != ContractFileKind.HandoverEvidence) throw ContractException.Invalid("invalid_handover_evidence");
+            if (additionalSigningEvidence is not null && f.Length > 5 * 1024 * 1024)
+                throw ContractException.Invalid("inspection_image_too_large");
             objects.Add(() => CopyVerifiedFile(f, Stream.Null, t));
         }
         // MinIO opens an independent client per object. Bound parallel reads to

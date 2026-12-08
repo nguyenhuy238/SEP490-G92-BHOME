@@ -16,7 +16,7 @@ public sealed partial class ContractService
     private async Task ValidateHoldingOwnerSigningAsync(Contract c, CancellationToken t)
     {
         if (c.Kind != ContractKind.Holding) return;
-        if (c.HoldingExpiryAt <= clock.BusinessUtcNow()) throw ContractException.Conflict("holding_expired");
+        if (c.HoldingExpiryAt <= HoldingPaymentDeadline.LifecycleNow(c, clock)) throw ContractException.Conflict("holding_expired");
         if (AnonymousContractSigningService.HoldingOwnerHasSigned(c) || c.ApprovedAt is not null) return;
         if (c.Room.Status != RoomStatus.Available) throw ContractException.Conflict("room_not_available_for_holding");
         var prices = await repository.ResolvePricesAsync(c.RoomId, c.StartDate, t);
@@ -34,15 +34,21 @@ public sealed partial class ContractService
         if (c.Kind != ContractKind.Holding || c.PriceLockedAt.HasValue) return;
         if (c.ApprovedAt is null && !AnonymousContractSigningService.HoldingOwnerHasSigned(c))
             throw ContractException.Conflict("holding_owner_signature_required");
-        if (!HoldingSigned(c) || await repository.DepositTotalAsync(c.Id, token) + incomingAmount != c.RequiredDeposit) return;
+        // Legacy sandbox workflows historically did not lock a price snapshot
+        // on simulated signatures. Only configured policy needs a timely lock.
+        var simulated = c.IsDevelopmentDemo && HoldingPaymentDeadline.Policy(c) is not null &&
+            SandboxSignatures.Read(c) is { TenantAt: not null } sandbox && sandbox.OwnerConfirmed(c);
+        if ((!HoldingSigned(c) && !simulated) || await repository.DepositTotalAsync(c.Id, token) + incomingAmount != c.RequiredDeposit) return;
+        if (HoldingPaymentDeadline.Policy(c) is not null && !HoldingPaymentDeadline.CanPay(c, at))
+            throw ContractException.Conflict("holding_deposit_requires_manual_review");
         if (await repository.HoldingConflictAsync(c.RoomId, c.Id, c.StartDate, c.EndDate, token))
             throw ContractException.Conflict("room_contract_conflict");
         var approved = ContractChargeSnapshot.Read(c);
         var charges = approved.Charges;
         if (charges.SingleOrDefault(x => x.ChargeCode == "RENT")?.Rate != c.RentAmount)
             throw ContractException.Conflict("holding_approved_price_changed");
-        var signedAt = c.SigningMode == ContractSigningModes.Internal ? AnonymousContractSigningService.AcceptedEvidence(c)!.OwnerAcceptedAt!.Value :
-            c.Signatures.Where(s => CompleteSignature(s, c)).Max(s => s.SignedAt)!.Value;
+        var signedAt = HoldingPaymentDeadline.SigningCompletedAt(c) ?? (c.SigningMode == ContractSigningModes.Internal ? AnonymousContractSigningService.AcceptedEvidence(c)!.OwnerAcceptedAt!.Value :
+            c.Signatures.Where(s => CompleteSignature(s, c)).Max(s => s.SignedAt)!.Value);
         var instant = (at > signedAt ? at : signedAt).ToUniversalTime();
         trigger = "SigningAndDepositCompleted";
         // Only the lock metadata changes. The signed charge list remains identical.
@@ -59,7 +65,7 @@ public sealed partial class ContractService
         Role(Roles.Owner, Roles.Staff); Validate(input); Money(input.HoldingDeposit);
         var now = clock.BusinessUtcNow();
         if (input.OwnerSignerId == input.TenantUserId || input.StartDate == default || input.EndDate <= input.StartDate ||
-            input.ExpiresAt.Offset != TimeSpan.Zero || input.ExpiresAt <= now || input.ResidentIds is null || input.ResidentIds.Length != 1 ||
+            input.ExpiresAt.Offset != TimeSpan.Zero || input.ExpiresAt <= (input.HoldingDays.HasValue ? clock.GetUtcNow() : now) || input.ResidentIds is null || input.ResidentIds.Length != 1 ||
             input.ResidentIds.Distinct().Count() != input.ResidentIds.Length || !input.ResidentIds.Contains(input.RepresentativeResidentId) ||
             input.ReservedCapacity is <= 0 || input.ReservedCapacity is { } capacity && capacity < input.ResidentIds.Length)
             throw ContractException.Invalid("invalid_holding_terms");
@@ -87,8 +93,9 @@ public sealed partial class ContractService
             var rent = prices.Charges.SingleOrDefault(x => x.ChargeCode == "RENT")
                 ?? throw ContractException.Conflict("rent_policy_required");
             Money(rent.Rate, false);
-            var configured = await HoldingPreparationAsync(input.RoomId, token);
+            var configured = await HoldingPreparationAsync(input.RoomId, token, input.HoldingDays);
             if (input.SettingsVersion != configured.SettingsVersion ||
+                !configured.IsLegacyPolicy && (input.HoldingDays != configured.HoldingDays || input.PreviewMonthlyRent != configured.MonthlyRent) ||
                 configured.MonthlyRent != decimal.Truncate(rent.Rate) || configured.HoldingDeposit != input.HoldingDeposit ||
                 configured.StartDate != input.StartDate || configured.EndDate != input.EndDate ||
                 configured.ExpiresAt != input.ExpiresAt || configured.Terms != input.Terms.Trim())
@@ -121,9 +128,23 @@ public sealed partial class ContractService
                 ResidenceFrom = c.StartDate
             }).ToList();
             await ContractChargeSnapshot.RejectUtilityProfileAsync(repository, c, token);
-            ContractChargeSnapshot.Store(c, ContractChargeSnapshot.FromPolicies(c, prices.Charges), "HoldingDraft", now, holdingSettingsVersion: configured.SettingsVersion);
+            var policySnapshot = configured.IsLegacyPolicy ? null : new HoldingPolicySnapshot(
+                new(configured.MaxHoldingDays!.Value, configured.MinDepositPercent!.Value, configured.DailyDepositPercent!.Value, configured.PaymentDeadlineHours!.Value),
+                configured.HoldingDays!.Value, configured.ExpiresAt, configured.MinDepositAmount!.Value,
+                configured.DailyDepositAmount!.Value, configured.ExpectedSecurityDeposit!.Value);
+            ContractChargeSnapshot.Store(c, ContractChargeSnapshot.FromPolicies(c, prices.Charges), "HoldingDraft", now,
+                holdingSettingsVersion: configured.SettingsVersion, holdingPolicy: policySnapshot);
             if (operatingPolicies is not null) await operatingPolicies.BindDraftAsync(c, token);
+            await repository.AssignDisplayCodeAsync(c, now, token);
             Seal(c); repository.Add(c); Audit("HoldingDraftCreated", c.Id);
+            if (dynamicTemplates?.HoldingEnabled == true)
+            {
+                await repository.FlushAsync(token);
+                var parties = handoverPartyData ?? throw new ContractException(503, "holding_contract_document_source_unavailable");
+                var settings = await parties.SettingsAsync(c.OwnerSignerId, c.StartDate, token) ?? throw ContractException.Conflict("owner_contract_settings_required");
+                c.Room = room;
+                await dynamicTemplates.BindHoldingAsync(c, room.LocationId, settings.Owner, await parties.IdentityAsync(c.RoomId, c.RepresentativeResidentId, token), await parties.PhoneAsync(c.RoomId, c.RepresentativeResidentId, token), token);
+            }
             Remember(key, "holding-draft", input, c.Id); return new ContractId(c.Id);
         }, token);
     }
@@ -134,7 +155,7 @@ public sealed partial class ContractService
         return Mutate(id, [Roles.Owner], async c =>
         {
             if (await Replay(key, "holding-approve", new { id, input }, token) is not null) return View(c);
-            if (c.Kind != ContractKind.Holding || c.Status != ContractStatus.Draft || c.HoldingExpiryAt <= clock.BusinessUtcNow())
+            if (c.Kind != ContractKind.Holding || c.Status != ContractStatus.Draft || c.HoldingExpiryAt <= HoldingPaymentDeadline.LifecycleNow(c, clock))
                 throw ContractException.Conflict("holding_not_pending_approval");
             if (c.ApprovedAt.HasValue) throw ContractException.Conflict("holding_already_approved");
             if (await repository.HoldingConflictAsync(c.RoomId, c.Id, c.StartDate, c.EndDate, token))
@@ -177,8 +198,9 @@ public sealed partial class ContractService
             }
         }
         return new(id, verified >= c.RequiredDeposit ? "Verified" : verified > 0 ? "Partial" : "Pending",
-            c.RequiredDeposit, verified, Math.Max(0, c.RequiredDeposit - verified), verified > c.RequiredDeposit || !user.IsInRole(Roles.Staff) && c.Status == ContractStatus.Cancelled && (disposition is null || disposition.Status == "PendingManualReview"),
-            c.PriceLockedAt, c.PriceLockTrigger, disposition);
+            c.RequiredDeposit, verified, Math.Max(0, c.RequiredDeposit - verified), verified > c.RequiredDeposit || !user.IsInRole(Roles.Staff) &&
+            (c.Status == ContractStatus.Expired && verified > 0 || c.Status == ContractStatus.Cancelled && (disposition is null || disposition.Status == "PendingManualReview")),
+            c.PriceLockedAt, c.PriceLockTrigger, disposition, HoldingPaymentDeadline.DueAt(c));
     }
 
     public async Task ConfirmHoldingDepositAllocationAsync(Guid id, decimal amount, DateTimeOffset verifiedAt, CancellationToken token)
@@ -188,7 +210,7 @@ public sealed partial class ContractService
         {
             var c = await Load(id, [Roles.Owner], token);
             if (c.Kind != ContractKind.Holding || c.ApprovedAt is null && !AnonymousContractSigningService.HoldingOwnerHasSigned(c) || c.Status is ContractStatus.Expired or ContractStatus.Cancelled or ContractStatus.Converted ||
-                c.HoldingExpiryAt <= verifiedAt) throw ContractException.Conflict("holding_deposit_requires_manual_review");
+                !HoldingPaymentDeadline.CanPay(c, verifiedAt)) throw ContractException.Conflict("holding_deposit_requires_manual_review");
             if (await repository.HoldingConflictAsync(c.RoomId, c.Id, c.StartDate, c.EndDate, token)) throw ContractException.Conflict("room_contract_conflict");
             await LockHoldingPriceAsync(c, "VerifiedDeposit", verifiedAt, token, amount);
             return true;
@@ -206,7 +228,7 @@ public sealed partial class ContractService
         Money(amount, false);
         return await repository.WithLockedContractAsync(id, async contract =>
         {
-            if (contract.Kind != ContractKind.Holding || contract.ApprovedAt is null && !AnonymousContractSigningService.HoldingOwnerHasSigned(contract) || contract.HoldingExpiryAt <= verifiedAt ||
+            if (contract.Kind != ContractKind.Holding || contract.ApprovedAt is null && !AnonymousContractSigningService.HoldingOwnerHasSigned(contract) || !HoldingPaymentDeadline.CanPay(contract, verifiedAt) ||
                 await repository.HoldingConflictAsync(contract.RoomId, id, contract.StartDate, contract.EndDate, token)) return false;
             await LockHoldingPriceAsync(contract, "VerifiedDeposit", verifiedAt, token, amount, providerVerified: true);
             return true;
@@ -220,13 +242,15 @@ public sealed partial class ContractService
         if (lifecycle is not null) blockers.AddRange(await lifecycle.RoomBlockersAsync(c.RoomId, token, c.Id, includeActiveContracts: false));
         if (c.Kind != ContractKind.Holding) blockers.Add("holding_contract_required");
         if (c.Status != ContractStatus.PendingActivation) blockers.Add("holding_not_pending_activation");
-        if (c.HoldingExpiryAt is null || c.HoldingExpiryAt <= clock.BusinessUtcNow()) blockers.Add("holding_expired");
         if (c.Room.Status != RoomStatus.Available || !c.Room.Location.IsActive || c.Room.RoomType is { IsActive: false }) blockers.Add("room_not_available");
         if (!Intact(c) || !HoldingSigned(c)) blockers.Add("verified_signature_evidence_required");
         var deposit = await repository.DepositTotalAsync(c.Id, token);
+        if (HoldingPaymentDeadline.LifecycleExpired(c, HoldingPaymentDeadline.LifecycleNow(c, clock), deposit)) blockers.Add("holding_expired");
         if (deposit < c.RequiredDeposit) blockers.Add("holding_deposit_insufficient");
         if (deposit > c.RequiredDeposit) blockers.Add("holding_deposit_excess_requires_review");
         if (!c.PriceLockedAt.HasValue || c.AgreedPriceSnapshot == "{}") blockers.Add("holding_price_not_locked");
+        if (HoldingPaymentDeadline.Policy(c) is not null && !HoldingPaymentDeadline.TimelyDeposit(c))
+            blockers.Add("holding_deposit_requires_manual_review");
         try { await ContractChargeSnapshot.ValidateBindingAsync(repository, c, token, checkProfile: false); }
         catch (ContractException ex) { blockers.Add(ex.Code); }
         if (await repository.HoldingConflictAsync(c.RoomId, c.Id, c.StartDate, c.EndDate, token)) blockers.Add("room_contract_conflict");
@@ -242,7 +266,9 @@ public sealed partial class ContractService
     private async Task<ContractView> ActivateHoldingReadyAsync(Contract c, Guid? key, bool automatic, CancellationToken token)
     {
         var id = c.Id;
-        await LockHoldingPriceAsync(c, "SigningAndDepositCompleted", clock.GetUtcNow(), token, providerVerified: automatic);
+        var policy = HoldingPaymentDeadline.Policy(c);
+        if (policy is null)
+            await LockHoldingPriceAsync(c, "SigningAndDepositCompleted", clock.GetUtcNow(), token, providerVerified: automatic);
         if (!(await HoldingReadiness(c, token)).Ready) throw ContractException.Conflict("holding_not_ready_for_activation");
         if (c.SigningMode == ContractSigningModes.Internal)
         {
@@ -257,6 +283,7 @@ public sealed partial class ContractService
         }
         ChangeRoomStatus(c, RoomStatus.OnHold, RoomTransitionSource.HoldingActivation, approvedOwner: automatic ? c.OwnerSignerId : null);
         c.Status = ContractStatus.Active; c.ActivatedByUserId = automatic ? c.OwnerSignerId : Actor; c.ActivatedAt = clock.BusinessUtcNow();
+        if (policy is not null) c.HoldingExpiryAt = c.ActivatedAt.Value.AddDays(policy.HoldingDays);
         if (automatic) repository.AuditAnonymous("Automatic:HoldingActivated", id, clock.GetUtcNow());
         else Audit("HoldingActivated", id);
         if (key is { } operationKey) Remember(operationKey, "holding-activate", id, id);
@@ -309,14 +336,37 @@ public sealed partial class ContractService
             input = input with { RequiredSecurityDeposit = holding.RequiredDeposit };
             Money(holding.RequiredDeposit);
             if (await Replay(key, "holding-convert", new { id, input }, token) is { } replay) return new ContractId(replay);
-            if (holding.Kind != ContractKind.Holding || holding.Status != ContractStatus.Active || holding.HoldingExpiryAt <= clock.BusinessUtcNow() ||
-                holding.Room.Status != RoomStatus.OnHold || holding.PriceLockedAt is null)
-                throw ContractException.Conflict("holding_not_convertible");
-            if (await repository.MainForHoldingAsync(id, token) is { } existing)
+            if (!string.IsNullOrEmpty(input.Notes))
+                throw ContractException.Conflict("holding_conversion_terms_mismatch");
+            if (holding.Kind == ContractKind.Holding && holding.Status is ContractStatus.Active or ContractStatus.Converted &&
+                await repository.MainForHoldingAsync(id, token) is { } existing)
             {
+                if (input.StartDate is { } requestedStart && requestedStart != existing.StartDate ||
+                    input.EndDate is { } requestedEnd && requestedEnd != existing.EndDate)
+                    throw ContractException.Conflict("holding_conversion_terms_mismatch");
                 Remember(key, "holding-convert", new { id, input }, existing.Id); return new ContractId(existing.Id);
             }
+            // Optional dates retain compatibility for older clients. Current clients must
+            // collect the rental period explicitly, independently of the Holding period.
+            if (input.StartDate.HasValue != input.EndDate.HasValue)
+                throw ContractException.Invalid("invalid_contract_period_or_residents");
+            var start = input.StartDate ?? holding.StartDate;
+            var end = input.EndDate ?? holding.EndDate;
+            HoldingConversionRules.ValidatePeriod(start, end);
+            _ = BHome.Application.PaymentsDebt.AdvanceRentPlan.Create(start, end, holding.RentAmount, input.RentPaymentPeriods);
+            if (holding.Kind != ContractKind.Holding || holding.Status != ContractStatus.Active ||
+                holding.HoldingExpiryAt is not { } expiry || expiry <= clock.BusinessUtcNow() ||
+                holding.ConvertedMainContractId is not null ||
+                holding.Room.Status != RoomStatus.OnHold || holding.PriceLockedAt is null ||
+                !HoldingConversionRules.ConfiguredTermsIntact(holding))
+                throw ContractException.Conflict("holding_not_convertible");
+            if (!HoldingConversionRules.StartsBeforeExpiry(start, expiry))
+                throw ContractException.Conflict("holding_conversion_terms_mismatch");
             await RequireRoomInventoryAsync(holding.RoomId, token);
+            if (await repository.ConflictsAsync(holding.RoomId, Guid.Empty, start, end,
+                holding.Residents.Select(r => r.ResidentId).ToArray(), token))
+                throw ContractException.Conflict("room_contract_conflict");
+            var holdingPrices = ContractChargeSnapshot.Read(holding);
             var main = new Contract
             {
                 RoomId = holding.RoomId,
@@ -325,31 +375,48 @@ public sealed partial class ContractService
                 SigningMode = holding.SigningMode,
                 RepresentativeResidentId = holding.RepresentativeResidentId,
                 HoldingContractId = holding.Id,
-                InitialPaymentRequired = input.RequireInitialPayment,
-                StartDate = holding.StartDate,
-                EndDate = holding.EndDate,
+                InitialPaymentRequired = input.RequireInitialPayment || holdingPrices.HoldingPolicy is not null || input.RentPaymentPeriods > 1,
+                StartDate = start,
+                EndDate = end,
                 RentAmount = holding.RentAmount,
-                RequiredDeposit = Math.Max(holding.RentAmount, holding.RequiredDeposit),
+                RequiredDeposit = holdingPrices.HoldingPolicy?.ExpectedSecurityDeposit ?? Math.Max(holding.RentAmount, holding.RequiredDeposit),
                 Terms = holding.Terms,
                 IsDevelopmentDemo = holding.IsDevelopmentDemo,
                 PaymentMode = holding.PaymentMode
             };
             main.OperatingPolicySnapshot = holding.OperatingPolicySnapshot;
-            var holdingPrices = ContractChargeSnapshot.Read(holding);
-            ContractChargeSnapshot.Store(main, holdingPrices.Charges, "HoldingConverted", clock.GetUtcNow(), holdingSettingsVersion: holdingPrices.HoldingSettingsVersion);
+            ContractChargeSnapshot.Store(main, holdingPrices.Charges, HoldingConversionRules.RentalPeriodTrigger, clock.GetUtcNow(), holdingSettingsVersion: holdingPrices.HoldingSettingsVersion);
             await ContractChargeSnapshot.ValidateBindingAsync(repository, main, token, checkProfile: false);
             // The holding agreement is already binding; no new property lookup on conversion.
             ContractChargeSnapshot.MarkMainBound(main, holding.PriceLockedAt.Value);
             var application = await holdings.ApplyAsync(id, main.Id, main.RoomId, main.TenantUserId, main.RequiredDeposit, token);
             if (application.HoldingContractId != id || application.RoomId != main.RoomId || application.TenantUserId != main.TenantUserId ||
-                application.AppliedAmount < 0 || application.AppliedAmount > main.RequiredDeposit || string.IsNullOrWhiteSpace(application.AllocationReference))
+                application.AppliedAmount != holding.RequiredDeposit || application.AppliedAmount < 0 ||
+                application.AppliedAmount > main.RequiredDeposit || string.IsNullOrWhiteSpace(application.AllocationReference))
                 throw ContractException.Conflict("invalid_holding_deposit_allocation");
             main.AppliedHoldingDeposit = application.AppliedAmount; main.HoldingAllocationReference = application.AllocationReference;
             main.Residents = holding.Residents.Select(r => new ContractResident
             { ContractId = main.Id, ResidentId = r.ResidentId, Role = r.Role, ResidenceFrom = main.StartDate }).ToList();
-            Seal(main); repository.Add(main);
+            _ = BHome.Application.PaymentsDebt.AdvanceRentPlan.Create(main.StartDate, main.EndDate, main.RentAmount, input.RentPaymentPeriods);
+            if (advanceRent is not null) await advanceRent.RegisterAsync(main, input.RentPaymentPeriods, token);
+            else if (input.RentPaymentPeriods != 1) throw ContractException.Conflict("advance_rent_runtime_unavailable");
+            await repository.AssignDisplayCodeAsync(main, clock.GetUtcNow(), token);
+            Seal(main);
+            if (advanceRent is not null) await advanceRent.BindSnapshotAsync(main, token);
+            repository.Add(main);
             await repository.FlushAsync(token);
             await holdings.PersistAsync(application, main.Id, token);
+            if (dynamicTemplates?.Enabled == true)
+            {
+                var partyData = handoverPartyData ?? throw new ContractException(503, "main_contract_document_source_unavailable");
+                var settings = await partyData.SettingsAsync(main.OwnerSignerId, main.StartDate, token) ?? throw ContractException.Conflict("owner_contract_settings_required");
+                var charges = ContractChargeSnapshot.Read(main).Charges.Select(p => new BHome.Application.PropertyManagement.PolicyDto(p.PolicyId, holding.Room.LocationId, main.RoomId, (BHome.Domain.PropertyManagement.ChargeCategory)p.Category, p.ChargeCode, p.Name ?? p.ChargeCode, (BHome.Domain.PropertyManagement.ChargingMethod)p.Method, p.Rate, p.EffectiveFrom, p.EffectiveTo, p.Version)).ToArray();
+                var people = new List<string>(); foreach (var resident in main.Residents.Where(r => r.ResidentId != main.RepresentativeResidentId)) people.Add((await partyData.IdentityAsync(main.RoomId, resident.ResidentId, token)).FullName);
+                var inputState = new MainDraftInput(main.RoomId, main.RepresentativeResidentId, main.Residents.Select(r => r.ResidentId).ToArray(), main.StartDate, main.EndDate, "", await partyData.PhoneAsync(main.RoomId, main.RepresentativeResidentId, token), "");
+                var state = new MainDraftState(inputState, charges, settings.Version, "", "",
+                    await partyData.PaymentScheduleAsync(holding.Room.LocationId, main.StartDate, token));
+                await dynamicTemplates.BindAsync(main, holding.Room.LocationId, new(main, state, settings, await partyData.IdentityAsync(main.RoomId, main.RepresentativeResidentId, token), holding.Room.Location.Name, holding.Room.RoomNumber, holding.Room.Location.Address, people.ToArray()), token);
+            }
             Audit("HoldingConversionPrepared", id); Audit("ContractDraftCreated", main.Id);
             Remember(key, "holding-convert", new { id, input }, main.Id); return new ContractId(main.Id);
         }, token);

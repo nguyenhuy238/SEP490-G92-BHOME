@@ -17,6 +17,9 @@ public sealed class SettlementReceivablesController(SettlementReceivablesService
     [HttpPost("proposal"), Authorize(Roles = Roles.Owner)]
     public Task<MoveOutChargeProposal> SendProposal(Guid id, MoveOutChargeProposalInput input, CancellationToken token) =>
         service.SendProposalAsync(id, input, Key(), token);
+    [HttpPost("forced-close"), Authorize(Roles = Roles.Owner)]
+    public Task<SettlementFinancialClose> CloseForced(Guid id, MoveOutChargeProposalInput input, CancellationToken token) =>
+        service.CloseForcedMoveOutAsync(id, input, Key(), token);
     [HttpPost("proposal/tenant-feedback"), Authorize(Roles = Roles.Tenant)]
     public async Task<MoveOutChargeProposalFeedback> RespondToProposal(Guid id, MoveOutChargeProposalFeedbackInput input, CancellationToken token) =>
         await CompleteZeroBalanceAsync(id, await service.RespondToProposalAsync(id, input, Key(), token), token);
@@ -56,6 +59,8 @@ public sealed class SettlementReceivablesController(SettlementReceivablesService
     public Task<SettlementBankAllocationResult> Allocate(Guid id, Guid chargeId, SettlementBankAllocationInput input, CancellationToken token) => service.AllocateBankAsync(id, chargeId, input, Key(), token);
     [HttpGet("{chargeId:guid}/transfer-instructions")]
     public Task<SettlementTransferInstructions> Instructions(Guid id, Guid chargeId, CancellationToken token) => service.TransferInstructionsAsync(id, chargeId, token);
+    [HttpGet("{chargeId:guid}/payment-status")]
+    public Task<SettlementPaymentStatus> PaymentStatus(Guid id, Guid chargeId, CancellationToken token) => service.PaymentStatusAsync(id, chargeId, token);
 }
 
 [ApiController, Route("api/v1/tenant/settlement-receivables"), Authorize(Roles = Roles.Tenant)]

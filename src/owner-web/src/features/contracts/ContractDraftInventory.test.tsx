@@ -7,8 +7,47 @@ import {
 } from '../../../../../packages/client-core/src/contracts';
 import { ContractDraftDialog } from './components/drafts/ContractDraftDialog';
 
-function mount(kind: 'Main' | 'Holding', fail = false) {
-  const request = vi.fn<ContractRequest>().mockImplementation(async (path) => {
+const holdingIds = {
+  room: '00000000-0000-4000-8000-000000000001',
+  location: '00000000-0000-4000-8000-000000000002',
+  owner: '00000000-0000-4000-8000-000000000003',
+  resident: '00000000-0000-4000-8000-000000000004',
+};
+
+function mount(kind: 'Main' | 'Holding', fail = false, configured = false) {
+  const ownerId = configured ? holdingIds.owner : 'owner';
+  const locationId = configured ? holdingIds.location : 'location';
+  const request = vi.fn<ContractRequest>().mockImplementation(async (path, init) => {
+    if (configured && path === '/api/v1/contracts/holdings' && init?.method === 'POST')
+      return { id: 'created-holding' } as never;
+    if (configured && path.includes('/holdings/preparation?')) {
+      const days = Number(
+        new URL(path, 'https://example.invalid').searchParams.get('holdingDays') ?? 15,
+      );
+      return {
+        roomId: holdingIds.room,
+        locationId,
+        roomNumber: 'pending',
+        settingsVersion: 3,
+        holdingMonths: 1,
+        startDate: '2026-12-05',
+        endDate: '2027-01-05',
+        expiresAt: '2026-12-20T17:00:00Z',
+        monthlyRent: '3000000',
+        holdingDeposit: String(Math.max(600000, 50000 * days)),
+        terms: 'Điều khoản giữ chỗ',
+        holdingDays: days,
+        maxHoldingDays: 15,
+        minDepositPercent: 20,
+        dailyDepositPercent: 50,
+        paymentDeadlineHours: 24,
+        minDepositAmount: '600000',
+        dailyDepositAmount: String(50000 * days),
+        expectedSecurityDeposit: '3000000',
+        remainingSecurityDeposit: String(3000000 - Math.max(600000, 50000 * days)),
+        isLegacyPolicy: false,
+      } as never;
+    }
     if (path.endsWith('/configuration'))
       return {
         template: { id: 'template', title: 'Mẫu thử', version: 1, available: true, fields: [] },
@@ -16,12 +55,12 @@ function mount(kind: 'Main' | 'Holding', fail = false) {
     if (path.endsWith('/preparation/accounts')) return [] as never;
     if (path.includes('/preparation'))
       return {
-        locations: [{ id: 'location', label: 'Cơ sở thử' }],
+        locations: [{ id: locationId, label: 'Cơ sở thử' }],
         rooms: ['matched', 'pending', 'empty', 'conflict', 'staff-only', 'legacy', 'missing'].map(
           (id) => ({
-            id,
+            id: configured && id === 'pending' ? holdingIds.room : id,
             label: `Phòng ${id}`,
-            locationId: 'location',
+            locationId,
             status: 'Vacant',
             ownerInventoryConfirmed:
               fail || ['legacy', 'missing'].includes(id)
@@ -29,8 +68,19 @@ function mount(kind: 'Main' | 'Holding', fail = false) {
                 : ['matched', 'empty', 'conflict'].includes(id),
           }),
         ),
-        residents: [],
-        ownerSigners: [{ id: 'owner', label: 'Owner thử' }],
+        residents: configured
+          ? [
+              {
+                id: holdingIds.resident,
+                label: 'Người giữ chỗ thử',
+                roomId: holdingIds.room,
+                verified: true,
+                residentType: 'Representative',
+                tenantUserId: null,
+              },
+            ]
+          : [],
+        ownerSigners: [{ id: ownerId, label: 'Owner thử' }],
       } as never;
     throw new Error(`Unexpected path: ${path}`);
   });
@@ -40,7 +90,7 @@ function mount(kind: 'Main' | 'Holding', fail = false) {
     >
       <ContractDraftDialog
         api={contractClient(request as ContractRequest)}
-        ownerId="owner"
+        ownerId={ownerId}
         kind={kind}
         onClose={vi.fn()}
         onCreated={vi.fn()}
@@ -122,4 +172,39 @@ it('fails closed for rentals with an older or missing inventory response', async
   expect(
     await screen.findByRole('option', { name: 'Phòng matched — Chưa xác minh được kiểm kê' }),
   ).toHaveAttribute('aria-disabled', 'true');
+});
+
+it('creates a configured Holding directly with a verified person before Tenant account creation', async () => {
+  const request = mount('Holding', true, true);
+  await chooseLocation();
+  const room = screen.getByRole('combobox', { name: 'Phòng sẵn sàng' });
+  await waitFor(() => expect(room).not.toHaveAttribute('aria-disabled', 'true'));
+  fireEvent.mouseDown(room);
+  fireEvent.click(await screen.findByRole('option', { name: 'Phòng pending' }));
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Người giữ chỗ thử' }));
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Người đại diện' }));
+  fireEvent.click(await screen.findByRole('option', { name: 'Người giữ chỗ thử' }));
+  expect(screen.getByText(/chưa cần tài khoản Tenant/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Tiếp theo' }));
+  expect(await screen.findByText(/Tiền giữ chỗ: 750\.000/)).toBeVisible();
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Số ngày giữ chỗ' }));
+  fireEvent.click(await screen.findByRole('option', { name: '13 ngày' }));
+  expect(await screen.findByText(/Tiền giữ chỗ: 650\.000/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu bản nháp' }));
+  await waitFor(() => {
+    const call = request.mock.calls.find(
+      ([path, init]) => path === '/api/v1/contracts/holdings' && init?.method === 'POST',
+    );
+    expect(call).toBeDefined();
+    expect(JSON.parse(String(call![1]?.body))).toMatchObject({
+      roomId: holdingIds.room,
+      representativeResidentId: holdingIds.resident,
+      tenantUserId: null,
+      residentIds: [holdingIds.resident],
+      holdingDays: 13,
+      holdingDeposit: '650000',
+      previewMonthlyRent: '3000000',
+      settingsVersion: 3,
+    });
+  });
 });

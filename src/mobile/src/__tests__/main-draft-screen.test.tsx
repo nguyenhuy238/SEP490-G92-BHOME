@@ -1,4 +1,31 @@
-vi.mock('../components/WorkflowControls', () => ({ ChoiceField: () => null }));
+vi.mock('../components/WorkflowControls', () => ({
+  ChoiceField: ({
+    label,
+    value,
+    options,
+    disabled,
+    onChange,
+  }: {
+    label: string;
+    value: string;
+    options: { id: string; label: string }[];
+    disabled: boolean;
+    onChange: (value: string) => void;
+  }) => (
+    <select
+      aria-label={label}
+      value={value}
+      disabled={disabled}
+      onChange={(event) => onChange(event.target.value)}
+    >
+      {options.map((option) => (
+        <option key={option.id} value={option.id}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+  ),
+}));
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -282,6 +309,101 @@ function fill() {
     fireEvent.click(screen.getByRole('button', { name: '1 năm' }));
   }
 }
+it('selects only server eligible advance periods and sends the choice in the signed draft input', async () => {
+  const original = state.request.getMockImplementation()!;
+  state.request.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path.includes('/preparation?')) {
+      const query = new URL(path, 'https://example.invalid').searchParams;
+      return {
+        ...preparation,
+        advanceRent: {
+          requestedPeriods: Number(query.get('rentPaymentPeriods') ?? 1),
+          paidPeriods: 0,
+          registrationAllowed: true,
+          maxPeriods: 3,
+          mandatoryAmount: '6200000',
+          optionalAmount: '6200000',
+          totalAmount: '12400000',
+          receivedAmount: '0',
+          unusedAmount: '0',
+          status: 'Registered',
+          periods: [],
+        },
+      };
+    }
+    return original(path, init);
+  });
+  setup();
+  const choice = await screen.findByLabelText('Số kỳ tiền thuê thanh toán');
+  expect((choice as HTMLSelectElement).value).toBe('1');
+  expect(screen.queryByRole('option', { name: '4 kỳ' })).toBeNull();
+  fireEvent.change(choice, { target: { value: '3' } });
+  await waitFor(() =>
+    expect(
+      state.request.mock.calls.some(
+        ([path]) => path.includes('rentPaymentPeriods=3') && path.includes('endDate='),
+      ),
+    ).toBe(true),
+  );
+  fireEvent.click(saveContractAction());
+  await waitFor(() =>
+    expect(
+      state.request.mock.calls.some(
+        ([path, init]) =>
+          path.endsWith('/main-drafts') &&
+          init?.method === 'POST' &&
+          JSON.parse(init.body).rentPaymentPeriods === 3,
+      ),
+    ).toBe(true),
+  );
+});
+it('shows existing shared paid dates and their count during MAIN creation without treating them as the new plan', async () => {
+  const original = state.request.getMockImplementation()!;
+  state.request.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path.includes('/preparation?'))
+      return {
+        ...preparation,
+        advanceRent: {
+          requestedPeriods: 1,
+          paidPeriods: 0,
+          registrationAllowed: false,
+          maxPeriods: 1,
+          mandatoryAmount: '0',
+          optionalAmount: '0',
+          totalAmount: '0',
+          receivedAmount: '0',
+          unusedAmount: '0',
+          status: 'UNAVAILABLE',
+          periods: [],
+          roomPaidPeriods: [
+            {
+              startDate: '2026-11-01',
+              endDate: '2026-11-30',
+              amount: '3100000',
+              status: 'INITIAL',
+            },
+            {
+              startDate: '2026-12-01',
+              endDate: '2026-12-31',
+              amount: '3100000',
+              status: 'AVAILABLE',
+            },
+          ],
+        },
+      };
+    return original(path, init);
+  });
+  setup();
+  await screen.findByText('Các kỳ đã thanh toán chung của phòng');
+  expect(screen.getByText('2 kỳ đã được thanh toán chung')).toBeTruthy();
+  expect(screen.getByText('01/12/2026 – 31/12/2026')).toBeTruthy();
+  expect(screen.getByText('Số kỳ đăng ký').parentElement?.textContent).toContain('1 kỳ');
+  expect(screen.getByText('0 kỳ')).toBeTruthy();
+  expect((screen.getByLabelText('Số kỳ tiền thuê thanh toán') as HTMLSelectElement).disabled).toBe(
+    true,
+  );
+  expect(state.request.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+});
 it('opens a saved Owner draft for review without editing or releasing before PDF confirmation', async () => {
   state.roles = ['Owner'];
   const cancel = vi.fn();

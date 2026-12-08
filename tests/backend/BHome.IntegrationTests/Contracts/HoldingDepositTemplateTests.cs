@@ -13,6 +13,19 @@ namespace BHome.IntegrationTests.Contracts;
 
 public sealed class HoldingDepositTemplateTests
 {
+    [Fact]
+    public void HoldingDisplayCodeIsPrintedInTheDocument()
+    {
+        var c = Draft();
+        c.ContractCode = "ST - P.201 - 07/12/2026 - GC - 001";
+        using var archive = new ZipArchive(new MemoryStream(HoldingDepositRenderer.Docx(c, Owner, Tenant, null)));
+        using var stream = archive.GetEntry("word/document.xml")!.Open();
+        XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        var text = string.Concat(XDocument.Load(stream).Descendants(w + "t").Select(n => n.Value));
+        Assert.Contains("Mã hợp đồng: " + c.ContractCode, text);
+        Assert.DoesNotContain(c.Id.ToString(), text);
+    }
+
     private static readonly LessorProfile Owner = new("Chủ nhà kiểm thử", new(1980, 1, 1), "000000000001",
         new(2020, 1, 1), "Cơ quan kiểm thử", "Địa chỉ chủ nhà", "0900000000");
     private static readonly IdentityConfirmation Tenant = new(true, "000000000002", "Người thuê kiểm thử",
@@ -36,7 +49,13 @@ public sealed class HoldingDepositTemplateTests
                 RoomType = new RoomType { AreaM2 = 23 }
             }
         };
-        contract.Stamp(new DateTimeOffset(2026, 11, 22, 3, 0, 0, TimeSpan.Zero), isNew: true);
+        var createdAt = new DateTimeOffset(2026, 11, 22, 3, 0, 0, TimeSpan.Zero);
+        contract.AgreedPriceSnapshot = System.Text.Json.JsonSerializer.Serialize(new HoldingPriceSnapshot(
+            contract.RentAmount, contract.RequiredDeposit, contract.StartDate, contract.EndDate,
+            contract.HoldingExpiryAt!.Value, "HoldingDraft", createdAt,
+            [new HoldingPriceCharge(Guid.NewGuid(), "RENT", (int)ChargeCategory.Rent,
+                (int)ChargingMethod.FixedPerRoomPerMonth, contract.RentAmount, contract.StartDate, null, 1)]));
+        contract.Stamp(createdAt, isNew: true);
         return contract;
     }
 
@@ -114,6 +133,28 @@ public sealed class HoldingDepositTemplateTests
         Assert.Equal(owner.Page, tenant.Page);
         Assert.True(owner.X + owner.Width < tenant.X);
         Assert.True(owner.Y < .85);
+    }
+
+    [Fact]
+    public void ConfiguredHoldingDocumentBindsRelativeDurationAndPaymentWindow()
+    {
+        var contract = Draft();
+        var policy = new HoldingPolicyFields(15, 20, 50, 24);
+        var amounts = policy.Calculate(contract.RentAmount, 3);
+        contract.RequiredDeposit = amounts.Deposit;
+        ContractChargeSnapshot.Store(contract,
+            [new(Guid.Empty, "RENT", (int)ChargeCategory.Rent, (int)ChargingMethod.FixedPerRoomPerMonth,
+                contract.RentAmount, contract.StartDate, null, 0)],
+            "HoldingDraft", contract.CreatedAt, holdingPolicy: new(policy, 3, contract.HoldingExpiryAt!.Value,
+                amounts.Minimum, amounts.Daily, contract.RentAmount));
+        var docx = HoldingDepositRenderer.Docx(contract, Owner, Tenant, "0911111111");
+        using var archive = new ZipArchive(new MemoryStream(docx));
+        using var stream = archive.GetEntry("word/document.xml")!.Open();
+        XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        var text = string.Concat(XDocument.Load(stream).Descendants(w + "t").Select(node => node.Value));
+        Assert.Contains("trong 3 ngày kể từ khi hợp đồng giữ chỗ được kích hoạt", text);
+        Assert.Contains("thanh toán trong 24 giờ kể từ khi hai bên hoàn tất ký", text);
+        Assert.Contains("hoàn tất ký trước 00:00 25/11/2026", text);
     }
 
     [Fact]

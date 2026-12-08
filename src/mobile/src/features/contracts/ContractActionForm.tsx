@@ -1,13 +1,15 @@
 import { ContractNotice } from './ContractNotice';
 import { getFieldErrors } from '../../../../../packages/client-core/src/api';
 import { useFeedbackState } from '../../lib/useFeedbackState';
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Checkbox, HelperText, Text } from 'react-native-paper';
 import {
   actionPayload,
   businessToday,
-  dateOnly,
   contractError,
+  displayContractDate,
+  holdingConversionPeriod,
+  rentalTermEnd,
   earlyTerminationDate,
   type ContractAction,
   type ContractClient,
@@ -17,6 +19,10 @@ import {
 import { Action, Box, Heading } from '../../components/WorkspaceKit';
 import { IdentityDateField } from '../../components/IdentityDateField';
 import { ChoiceField, Input } from '../../components/WorkflowControls';
+import { mainDraftClient } from '../../../../../packages/client-core/src/mainDrafts';
+import { useAdvanceRentQuote } from '../../../../../packages/client-core/src/useAdvanceRentQuote';
+import { AdvanceRentText } from './main/AdvanceRentText';
+import { RentalTermField } from './main/RentalTermField';
 
 export function ContractActionForm({
   api,
@@ -37,11 +43,36 @@ export function ContractActionForm({
   onConflict?: () => void;
   expectedVersion?: number;
 }) {
-  const [values, setValues] = useState<Record<string, string>>({});
+  const [values, setValues] = useState<Record<string, string>>((): Record<string, string> => {
+    if (action.operation !== 'holding-conversion') return {};
+    const startDate = businessToday();
+    return { startDate, endDate: rentalTermEnd(startDate, 6) };
+  });
+  let period = { startDate: '', endDate: '' };
+  try {
+    period = holdingConversionPeriod(values);
+  } catch {
+    /* Non-conversion actions have no rental period. */
+  }
+  const drafts = useMemo(() => mainDraftClient(api.transport), [api]);
+  const quote = useAdvanceRentQuote(
+    drafts,
+    {
+      contractId: contract.id,
+      roomId: contract.roomId,
+      representativeResidentId: contract.representativeResidentId,
+      residentIds: contract.residentIds,
+      ...period,
+      rentPaymentPeriods: Number(values.rentPaymentPeriods ?? 1),
+    },
+    action.operation === 'holding-conversion',
+  );
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const firstInvalidField = action.fields.find((field) => fieldErrors[field.name])?.name;
   const update = (name: string, value: string) => {
     setValues((before) => ({ ...before, [name]: value }));
+    if (name === 'startDate' || name === 'endDate')
+      setValues((before) => ({ ...before, rentPaymentPeriods: '1' }));
     setFieldErrors((before) => ({ ...before, [name]: '' }));
     setChecked(false);
   };
@@ -50,21 +81,15 @@ export function ContractActionForm({
     [checked, setChecked] = useState(false);
   const earlyTermination = action.operation === 'termination-requests';
   const ownerReturn = action.operation === 'owner-move-out';
+  const forcedReturn = ownerReturn || action.operation === 'forced-move-out';
   const decision = ['move-out/approve', 'move-out/reject'].includes(action.operation);
   const [conflicted, setConflicted] = useState(false);
   const [dateTouched, setDateTouched] = useState(false);
   const proposedDate = values.proposedDate ?? '';
   let dateError = '';
-  if (earlyTermination || ownerReturn) {
+  if (earlyTermination) {
     try {
-      if (earlyTermination) earlyTerminationDate(proposedDate, contract);
-      else {
-        const date = dateOnly(proposedDate.replace(/^(\d{2})-(\d{2})-(\d{4})$/, '$1/$2/$3'));
-        if (date < businessToday() || date < contract.startDate || date < contract.endDate)
-          throw new Error(
-            'Ngày bàn giao trả phòng phải từ ngày hết hạn hợp đồng và không được trong quá khứ.',
-          );
-      }
+      earlyTerminationDate(proposedDate, contract);
     } catch (e) {
       dateError = (e as Error).message.replace('dd/MM/yyyy', 'dd-MM-yyyy');
     }
@@ -77,7 +102,13 @@ export function ContractActionForm({
       conflicted ||
       (!ownerReturn && !checked) ||
       dateError ||
-      (decision && (!Number.isSafeInteger(expectedVersion) || expectedVersion! < 0))
+      (decision && (!Number.isSafeInteger(expectedVersion) || expectedVersion! < 0)) ||
+      (action.operation === 'holding-conversion' &&
+        (!period.startDate ||
+          quote.loading ||
+          !!quote.error ||
+          !quote.preparation ||
+          quote.preparation.blockers.length > 0))
     )
       return;
     let body;
@@ -86,12 +117,7 @@ export function ContractActionForm({
         action,
         action.operation === 'holding-cancellation'
           ? { ...values, humanConfirmed: String(checked) }
-          : ownerReturn
-            ? {
-                ...values,
-                proposedDate: proposedDate.replace(/^(\d{2})-(\d{2})-(\d{4})$/, '$1/$2/$3'),
-              }
-            : values,
+          : values,
         contract,
       );
       if (action.operation === 'move-out/reject') body = { ...body, expectedVersion };
@@ -117,7 +143,7 @@ export function ContractActionForm({
         body,
         keys.get(scope, body),
       );
-      if ((ownerReturn || decision) && !result?.id)
+      if ((forcedReturn || decision) && !result?.id)
         throw new Error('Máy chủ chưa trả mã hồ sơ trả phòng. Hãy tải lại để kiểm tra.');
       keys.confirmed(scope, body);
       onSuccess(
@@ -126,7 +152,7 @@ export function ContractActionForm({
     } catch (e) {
       setFieldErrors(getFieldErrors(e));
       setError(contractError(e));
-      if ((ownerReturn || decision) && (e as { status?: number })?.status === 409) {
+      if ((forcedReturn || decision) && (e as { status?: number })?.status === 409) {
         setConflicted(true);
         onConflict?.();
       }
@@ -139,6 +165,30 @@ export function ContractActionForm({
     <Box>
       <Heading title={action.label} />
       {!!action.warning && <Text>{action.warning}</Text>}
+      {forcedReturn && <Text>Ngày đề nghị: {displayContractDate(businessToday())}</Text>}
+      {action.operation === 'holding-conversion' && (
+        <>
+          <RentalTermField
+            startDate={period.startDate}
+            endDate={period.endDate}
+            disabled={busy}
+            onChange={(value) => update('endDate', value)}
+          />
+          <ChoiceField
+            label="Số kỳ tiền thuê thanh toán"
+            value={values.rentPaymentPeriods ?? '1'}
+            options={Array.from(
+              { length: Math.max(1, quote.summary?.maxPeriods ?? 1) },
+              (_, index) => ({ id: String(index + 1), label: `${index + 1} kỳ` }),
+            )}
+            disabled={busy || quote.loading || !quote.summary?.registrationAllowed}
+            onChange={(value) => update('rentPaymentPeriods', value)}
+          />
+          {quote.loading && <Text>Đang cập nhật các kỳ thanh toán…</Text>}
+          {quote.error && <ContractNotice message={quote.error} />}
+          {!quote.loading && quote.summary && <AdvanceRentText summary={quote.summary} />}
+        </>
+      )}
       {action.operation === 'holding-cancellation' && (
         <ChoiceField
           label="Nguyên nhân hủy giữ chỗ"
@@ -155,7 +205,7 @@ export function ContractActionForm({
         />
       )}
       {action.fields.map((f) =>
-        (earlyTermination || ownerReturn) && f.name === 'proposedDate' ? (
+        earlyTermination && f.name === 'proposedDate' ? (
           <React.Fragment key={f.name}>
             <IdentityDateField
               label={f.label}
@@ -216,14 +266,20 @@ export function ContractActionForm({
           conflicted ||
           (!ownerReturn && !checked) ||
           !!dateError ||
-          (decision && (!Number.isSafeInteger(expectedVersion) || expectedVersion! < 0))
+          (decision && (!Number.isSafeInteger(expectedVersion) || expectedVersion! < 0)) ||
+          (action.operation === 'holding-conversion' &&
+            (!period.startDate ||
+              quote.loading ||
+              !!quote.error ||
+              !quote.preparation ||
+              quote.preparation.blockers.length > 0))
         }
         onPress={() => void submit()}
       >
         {busy
           ? 'Đang xử lý…'
-          : ownerReturn
-            ? 'Tạo nhiệm vụ trả phòng'
+          : forcedReturn
+            ? 'Gửi yêu cầu trả phòng'
             : action.operation === 'termination-requests'
               ? 'Gửi yêu cầu'
               : 'Xác nhận'}

@@ -767,6 +767,8 @@ describe('Tenant Invoice, VietQR Payment & Notification Flow', () => {
         )
       )
         return json({
+          contractId,
+          receivableId: chargeId,
           availability: bankPaid ? 'Settled' : 'Available',
           outstandingAmount: bankPaid ? '0' : '120000',
           bankIdentifier: 'TEST-BANK',
@@ -775,6 +777,13 @@ describe('Tenant Invoice, VietQR Payment & Notification Flow', () => {
           transferReference: 'BH12345678',
           qrImageDataUri: bankPaid ? null : qr,
           isDevelopmentDemo: false,
+        });
+      if (path.endsWith(`/contracts/${contractId}/move-out/receivables/${chargeId}/payment-status`))
+        return json({
+          contractId,
+          receivableId: chargeId,
+          outstandingAmount: bankPaid ? '0' : '120000',
+          status: bankPaid ? 'Paid' : 'PartiallyPaid',
         });
       throw new Error(`Unexpected invoice request: ${path}`);
     });
@@ -1196,6 +1205,23 @@ describe('Compact invoice detail navigation and financial safety', () => {
     expect(screen.getByText('Đã thanh toán: 1.000.000 ₫')).toBeTruthy();
     expect(screen.queryByText('Số tiền đã thanh toán')).toBeNull();
     expect(screen.getByText('Xem mã QR thanh toán')).toBeTruthy();
+  });
+  it('shows prepaid rent separately while keeping the full rent charge and remaining utility QR', async () => {
+    mocks.invoiceId = invoiceId;
+    setApi(
+      redesignApi({
+        ...finalPayment,
+        paidAmount: '3500000',
+        prepaidRentAmount: '3500000',
+        outstandingAmount: '780000',
+      }),
+    );
+    render(<TenantInvoicesScreen />);
+    expect(await screen.findByText('Tiền thuê đã trả trước')).toBeTruthy();
+    expect(screen.getByText('Tiền thuê phòng tháng 11')).toBeTruthy();
+    expect(screen.getByText('780.000 ₫')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Xem mã QR thanh toán' })).toBeTruthy();
+    expect(screen.queryByText('Đã thanh toán', { exact: true })).toBeNull();
   });
 
   it('keeps issued invoice visible without inventing payment state after a payment API failure', async () => {

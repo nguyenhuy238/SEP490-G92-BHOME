@@ -12,7 +12,7 @@ public sealed record MainDraftInput(Guid RoomId, Guid RepresentativeResidentId,
     [StringLength(200)] string TenantPlaceOfIssue, int ExpectedVersion = 0,
     [EmailAddress, StringLength(256)]
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    string? TenantEmail = null)
+    string? TenantEmail = null, int RentPaymentPeriods = 1)
 { public override string ToString() => "Main tenancy draft input (personal supplements omitted)"; }
 public sealed record LessorProfile(string FullName, DateOnly DateOfBirth, string CitizenNumber,
     DateOnly DateOfIssue, string PlaceOfIssue, string Address, string Phone)
@@ -26,10 +26,18 @@ public sealed record DraftTenantSummary(Guid Id, string FullName, string MaskedC
 public sealed record MainDraftPreparation(Guid RoomId, Guid LocationId, string LocationName, string RoomNumber,
     string Address, DateOnly EffectiveOn, IReadOnlyList<DraftTenantSummary> Residents,
     IReadOnlyList<PolicyDto> Charges, [property: System.Text.Json.Serialization.JsonNumberHandling(System.Text.Json.Serialization.JsonNumberHandling.WriteAsString | System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString)] decimal? SecurityDeposit, string? PaymentTerms,
-    string? OwnerName, IReadOnlyList<string> Blockers);
+    string? OwnerName, IReadOnlyList<string> Blockers, BHome.Application.PaymentsDebt.AdvanceRentSummary? AdvanceRent = null,
+    HoldingConversionQuote? HoldingConversion = null);
+public sealed record HoldingConversionQuote(
+    [property: System.Text.Json.Serialization.JsonNumberHandling(System.Text.Json.Serialization.JsonNumberHandling.WriteAsString | System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString)] decimal RequiredDeposit,
+    [property: System.Text.Json.Serialization.JsonNumberHandling(System.Text.Json.Serialization.JsonNumberHandling.WriteAsString | System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString)] decimal EligibleCredit,
+    [property: System.Text.Json.Serialization.JsonNumberHandling(System.Text.Json.Serialization.JsonNumberHandling.WriteAsString | System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString)] decimal RemainingDeposit);
+public sealed record ContractPaymentSchedule(Guid LocationId, DateOnly EffectiveOn, int DueDay, int DueMonthOffset, int Version);
 public sealed record MainDraftState(MainDraftInput Input, IReadOnlyList<PolicyDto> Charges,
-    int SettingsVersion, string SettingsHash, string TemplateHash);
-public sealed record MainDraftView(Guid Id, string Status, int Version, MainDraftInput Input, MainDraftPreparation Preparation);
+    int SettingsVersion, string SettingsHash, string TemplateHash,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    ContractPaymentSchedule? PaymentSchedule = null);
+public sealed record MainDraftView(Guid Id, string Status, int Version, MainDraftInput Input, MainDraftPreparation Preparation, string? ContractCode = null);
 public sealed record MainDraftFiles(ContractDocumentView Docx, ContractDocumentView? Pdf, string? PreviewError);
 public sealed record MainDraftReleaseInput(Guid? TenantUserId, int ExpectedVersion, Guid ReviewedFileId,
     [property: System.Text.Json.Serialization.JsonRequired] bool HumanReviewed, bool EmailSigning = false);
@@ -37,6 +45,7 @@ public sealed record MainDraftRenderData(Contract Contract, MainDraftState State
     IdentityConfirmation Tenant, string LocationName, string RoomNumber, string Address, string[]? Occupants = null, bool SigningReview = false);
 public interface IMainDraftData
 {
+    Task<ContractPaymentSchedule?> PaymentScheduleAsync(Guid locationId, DateOnly on, CancellationToken t) => Task.FromResult<ContractPaymentSchedule?>(null);
     Task<MainContractSettings?> SettingsAsync(Guid ownerId, DateOnly on, CancellationToken t);
     Task<MainContractSettings?> OwnerSettingsAsync(Guid locationId, CancellationToken t);
     Task<MainContractSettings?> OwnerWideSettingsAsync(Guid ownerId, CancellationToken t);

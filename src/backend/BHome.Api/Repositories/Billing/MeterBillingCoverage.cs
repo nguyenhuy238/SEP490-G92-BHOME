@@ -63,11 +63,12 @@ internal static class MeterBillingCoverage
             return new(null, 0, null, false, ["meter_replacement_allocation_required"]);
         if (db is Compact24DbContext && await db.Database.SqlQuery<bool>($"""
             SELECT EXISTS(SELECT 1 FROM contracts c CROSS JOIN LATERAL jsonb_array_elements(c.history) h
+              CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(h->'state'->'lines')='array' THEN h->'state'->'lines' ELSE jsonb_build_array(h->'state') END) line
               WHERE c.room_id={roomId} AND h->>'recordType'={SettlementChargeRecords.ChargeKind}
-                AND h->'state'->'utility'->>'utilityType'={utilityType.ToString()}
-                AND h->'state'->'utility'->>'billingPeriod'={period.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)}
-                AND (h->'state'->'utility'->>'quantity')::numeric>0
-                AND h->'state'->'utility'->>'meterId'<>{meterId.ToString()}) AS "Value"
+                AND line.value->'utility'->>'utilityType'={utilityType.ToString()}
+                AND line.value->'utility'->>'billingPeriod'={period.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)}
+                AND (line.value->'utility'->>'quantity')::numeric>0
+                AND line.value->'utility'->>'meterId'<>{meterId.ToString()}) AS "Value"
             """).SingleAsync(token)) return new(null, 0, null, false, ["meter_replacement_allocation_required"]);
         InvoicePoint[] rows;
         if (compact is not null)
@@ -162,9 +163,10 @@ internal static class MeterBillingCoverage
         if (db is Compact24DbContext)
         {
             var json = await db.Database.SqlQuery<string>($"""
-                SELECT (h->'state')::text AS "Value" FROM contracts c CROSS JOIN LATERAL jsonb_array_elements(c.history) h
+                SELECT line.value::text AS "Value" FROM contracts c CROSS JOIN LATERAL jsonb_array_elements(c.history) h
+                CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(h->'state'->'lines')='array' THEN h->'state'->'lines' ELSE jsonb_build_array(h->'state') END) line
                 WHERE c.room_id={roomId} AND h->>'recordType'={SettlementChargeRecords.ChargeKind}
-                  AND h->'state'->'utility'->>'meterId'={meterId.ToString()}
+                  AND line.value->'utility'->>'meterId'={meterId.ToString()}
                 """).Take(501).ToArrayAsync(token);
             if (json.Length > 500) return new(null, 0, null, false, ["utility_history_review_required"]);
             foreach (var value in json)

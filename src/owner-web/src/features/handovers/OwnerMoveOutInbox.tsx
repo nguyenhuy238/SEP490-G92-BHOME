@@ -41,6 +41,7 @@ interface MoveOutInboxItem {
   locationName: string;
   status: string;
   proposedDate: string;
+  notYetDue?: boolean;
   pendingReason?: string | null;
   proposalStatus?: 'PendingTenant' | 'Accepted' | 'Disputed' | 'Outdated' | 'Issued' | null;
   proposalSettlementStatus?: 'Payable' | 'RefundEligible' | 'Settled' | 'PendingOwnerReview' | null;
@@ -85,6 +86,7 @@ function progressFor(item: MoveOutInboxItem) {
     return 'Đã chấm dứt hợp đồng cá nhân';
   // Contract move-out and Tenant's fee decision advance independently. Show
   // the latest verified financial step instead of the earlier Staff handoff.
+  if (item.notYetDue) return 'Chưa đến ngày làm nhiệm vụ';
   if (item.status === 'Completed' || item.status === 'Settled') return labelFor(item.status);
   if (
     item.status === 'Requested' ||

@@ -5,7 +5,7 @@ Nguồn phê duyệt: người dùng xác nhận **“giữ luồng mới”** t
 ## Luồng được giữ
 
 - Tenant gửi yêu cầu chấm dứt cho chính hợp đồng Main/Renewal đang hiệu lực, báo trước ít nhất 30 ngày; ngày đề nghị phải trước ngày hết hạn.
-- Owner duyệt hoặc từ chối từng yêu cầu. Owner không tự mở chấm dứt sớm thay Tenant; nhánh hết hạn/không gia hạn vẫn có kiểm tra riêng.
+- Owner duyệt hoặc từ chối từng yêu cầu Tenant. Nhánh hết hạn/không gia hạn vẫn có kiểm tra riêng.
 - Không lấy đồng thuận của cả phòng. Route đồng thuận cũ trả `410 move_out_consent_retired`, không thay đổi hợp đồng người khác.
 - Nếu còn hợp đồng tiếp tục ở cùng phòng vào ngày rời đi, yêu cầu được lên lịch kết thúc cá nhân. JOB-02 kết thúc đúng hợp đồng/người ở khi tới ngày; phòng và tài sản chung giữ nguyên, không tạo kiểm tra trả phòng vật lý cho người rời trước.
 - Người cuối cùng mới thực hiện kiểm tra bàn giao vật lý với tác vụ Staff, ảnh, chỉ số cuối kỳ và các quyết định Owner theo workflow hiện tại. Có nhiều hợp đồng cùng ngày kết thúc thì dùng thứ tự ID ổn định hiện có để xác định hợp đồng bàn giao cuối; chỉ tạo một luồng vật lý.
@@ -13,10 +13,16 @@ Nguồn phê duyệt: người dùng xác nhận **“giữ luồng mới”** t
 
 ## Ánh xạ thực thi và kiểm thử
 
-`POST /contracts/{id}/termination-requests` → `ContractService.RequestRoomTerminationAsync` trong `RoomMoveOutConsent.cs`; duyệt → `SchedulePersonalTerminationAsync`; đến hạn → `ContractExpiryProcessor`. Dữ liệu tiếp tục dùng Contract/ContractMoveOut, history và operational tasks hiện có; không đổi schema hoặc thêm endpoint.
+`POST /contracts/{id}/termination-requests` → `ContractService.RequestRoomTerminationAsync` trong `RoomMoveOutConsent.cs`; duyệt → `SchedulePersonalTerminationAsync`; đến hạn → `ContractExpiryProcessor`. Dữ liệu tiếp tục dùng Contract/ContractMoveOut, history và operational tasks hiện có; không đổi schema cho cập nhật forced.
 
 Test dùng `DemoBusinessClock` riêng trong fixture để gửi yêu cầu, kiểm tra thời gian báo trước và tiến đến ngày rời đi; `GetUtcNow` vẫn là thời gian thật cho bảo mật. Không sửa ngày trên hợp đồng đã ký hoặc tắt guard để dựng tiền điều kiện.
 
 Các tên test CI lịch sử có nhắc Owner mở trả phòng hoặc đồng thuận nhóm được giữ làm định danh bằng chứng; nội dung được cập nhật để kiểm tra Owner duyệt yêu cầu cá nhân, route đồng thuận bị từ chối, người cùng phòng không bị tác động và chỉ người cuối bàn giao. Test vẫn kiểm tra phân quyền, replay, race, lịch sử và bảo toàn trạng thái phòng/tài sản.
 
 Tài liệu/test cũ mô tả yêu cầu trong ngày hoặc đồng thuận toàn phòng không còn là mô tả áp dụng cho luồng này. Không dùng quyết định này để bổ sung công thức khấu trừ, lịch hoàn tiền hoặc quyền mới ngoài phạm vi đã xác nhận.
+
+## Cập nhật 03/12/2026 — trả phòng bắt buộc
+
+Yêu cầu thay thế hướng Owner tự duyệt trước đó: Owner và Staff lập yêu cầu bắt buộc như nhau, Owner phải phê duyệt mới giao nhiệm vụ Staff. Staff hoàn thành kiểm tra, Owner quyết toán rồi kết thúc luồng vì người thuê đã rời phòng. Không yêu cầu Tenant phản hồi; Tenant tự nguyện vẫn theo quyết định trên.
+
+Chi tiết triển khai hiện tại (chưa phải quy tắc tài chính/phạm vi mới được người dùng xác nhận): ngày đề nghị là ngày nghiệp vụ hiện tại; chỉ hỗ trợ một Main/Renewal Active và không có binding/gia hạn khác. Hồ sơ forced legacy thiếu Owner approver thật bị chặn. Endpoint mới `move-out/receivables/forced-close` lưu xác nhận chi phí, cấn cọc xác thực vào nghĩa vụ hiện có (hóa đơn trước, khoản phải thu sau), giữ dư nợ/cọc còn lại, không tự chuyển tiền hoặc tạo Tenant acceptance. Owner thực hiện `move-out/complete` riêng để chọn trạng thái phòng. Phân bổ nghĩa vụ của phòng có nhiều hợp đồng cần được xác định trước khi mở rộng phạm vi.

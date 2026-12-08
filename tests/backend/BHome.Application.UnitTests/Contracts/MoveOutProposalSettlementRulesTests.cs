@@ -75,6 +75,58 @@ public sealed class MoveOutProposalSettlementRulesTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PrepaidCurrentRentPreservesGrossChargeAndNeverConsumesSecurityDeposit(bool early)
+    {
+        var (proposal, feedback, source) = ApprovedLedger(655000, early);
+        const decimal prepaid = 3000000;
+        var rent = new SettlementReceivable(Guid.NewGuid(), proposal.ContractId, source.Context.View.RoomId,
+            "FinalFixed", "synthetic-prepaid-rent", proposal.InspectionId, proposal.InspectionVersion, null, prepaid,
+            "Tiền thuê tháng hiện tại", "Synthetic approved current rent", [], proposal.RecipientUserIds,
+            proposal.OwnerUserId, proposal.SentAt, Guid.NewGuid(), "synthetic-rent");
+        proposal = proposal with
+        {
+            TotalCharges = proposal.TotalCharges + prepaid,
+            AutomaticCharges = [.. proposal.AutomaticCharges!, new("FinalFixed", "RENT", "Tiền thuê", prepaid,
+                "synthetic-rent", [], PrepaidRentApplied: prepaid)]
+        };
+        feedback = feedback with
+        {
+            Settlement = feedback.Settlement! with { CreatedReceivableIds = [.. feedback.Settlement!.CreatedReceivableIds, rent.Id] }
+        };
+        source = source with
+        {
+            Context = source.Context with
+            {
+                View = source.Context.View with
+                {
+                    Receivables = [.. source.Context.View.Receivables, new(rent, prepaid, 0, "Paid", prepaid)]
+                }
+            }
+        };
+        Assert.True(MoveOutProposalSettlementRules.MatchesApprovedLedger(proposal, feedback, source));
+        Assert.False(MoveOutProposalSettlementRules.MatchesApprovedLedger(proposal with
+        {
+            SignedBalance = proposal.SignedBalance - prepaid
+        }, feedback, source));
+        Assert.False(MoveOutProposalSettlementRules.MatchesApprovedLedger(proposal, feedback, source with
+        {
+            Context = source.Context with
+            {
+                View = source.Context.View with
+                {
+                    Receivables = source.Context.View.Receivables.Select(row => row with { PrepaidRentApplied = 0 }).ToArray()
+                }
+            }
+        }));
+        Assert.False(MoveOutProposalSettlementRules.MatchesApprovedLedger(proposal with
+        {
+            AutomaticCharges = proposal.AutomaticCharges!.Select(line => line.Code == "RENT" ? line with { Code = "ELECTRICITY" } : line).ToArray()
+        }, feedback, source));
+    }
+
+    [Theory]
     [InlineData(true, true, -1, true)]
     [InlineData(true, true, 0, false)]
     [InlineData(true, true, 1, false)]

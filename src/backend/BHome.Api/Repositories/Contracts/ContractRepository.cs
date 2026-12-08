@@ -11,6 +11,7 @@ using BHome.Infrastructure.Persistence.Compact24;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Microsoft.Extensions.Logging;
+using System.Diagnostics;
 using System.Text.Json;
 using System.Security.Cryptography;
 using BHome.Application.Ocr;
@@ -21,14 +22,46 @@ namespace BHome.Infrastructure.Contracts;
 
 internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<ContractRepository> logger,
     ISetupWorkspaceStore? setup = null,
-    IIdentityProtection? identityProtection = null, NativeContractSidecars? sidecars = null) : IContractRepository
+    IIdentityProtection? identityProtection = null, NativeContractSidecars? sidecars = null,
+    Microsoft.Extensions.Hosting.IHostEnvironment? hostEnvironment = null) : IContractRepository
 {
     private const int ContractAdvisoryLockTimeoutSeconds = 90;
     private readonly List<ContractDocumentFile> pendingDocuments = [];
     private readonly List<ContractOperation> pendingOperations = [];
     private readonly List<SecurityAuditEvent> pendingAudit = [];
     private readonly List<DepositVerification> pendingDeposits = [];
+    private readonly Dictionary<string, int> displayCodeSequences = new(StringComparer.Ordinal);
     private NativeContractMutation? mutation;
+
+    public async Task AssignDisplayCodeAsync(Contract contract, DateTimeOffset at, CancellationToken t)
+    {
+        if (contract.ContractCode is not null || db is not Compact24DbContext) return;
+        if (db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Contract numbering requires the existing Location/Room transaction.");
+        var room = await RoomAsync(contract.RoomId, t) ?? throw ContractException.Missing();
+        var metadata = setup is null ? null : await setup.GetAsync(LocationSetupKeys.Metadata(room.LocationId), "LocationMetadata", t);
+        if (metadata?.Data is not { ValueKind: JsonValueKind.Object } data ||
+            !data.TryGetProperty("code", out var code) || code.ValueKind != JsonValueKind.String ||
+            string.IsNullOrWhiteSpace(code.GetString())) return; // Legacy Locations may not have setup metadata.
+        var created = contract.CreatedAt == default ? at : contract.CreatedAt;
+        var date = DateOnly.FromDateTime(created.ToOffset(TimeSpan.FromHours(7)).DateTime);
+        var kind = contract.Kind.ToString().ToUpperInvariant();
+        var prefix = ContractDisplayCode.Prefix(code.GetString()!, room.RoomNumber, created, contract.Kind);
+        var maximum = await db.Database.SqlQuery<int>($"""
+            SELECT COALESCE(MAX((substring(h.state->>'contractCode' from ' - ([0-9]+)$'))::int),0)::int AS "Value"
+            FROM contracts c
+            CROSS JOIN LATERAL (
+                SELECT e->'state' AS state FROM jsonb_array_elements(c.history) WITH ORDINALITY x(e,n)
+                WHERE e->>'recordType'='Contract' ORDER BY n DESC LIMIT 1
+            ) h
+            WHERE c.room_id={contract.RoomId} AND c.contract_type={kind} AND h.state->>'contractCode' IS NOT NULL
+                AND ((h.state->>'createdAt')::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh')::date={date}
+            """).SingleAsync(t);
+        var next = checked(Math.Max(maximum, displayCodeSequences.GetValueOrDefault(prefix)) + 1);
+        displayCodeSequences[prefix] = next;
+        contract.ContractCode = prefix + next.ToString("D3", System.Globalization.CultureInfo.InvariantCulture);
+        if (contract.CreatedAt == default) contract.CreatedAt = at;
+    }
 
     // Provisioning can also participate in a transaction owned by its caller.
     // Keep its native aggregate attached only for that operation, not the scope.
@@ -101,7 +134,7 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
                 Summary = new ContractSummary(c.Id, c.RoomId, c.Room.LocationId, c.Room.Location.Name, c.Room.RoomNumber,
                 c.Kind.ToString(), c.Status.ToString(), c.StartDate, c.EndDate, c.RentAmount,
                 c.Kind == ContractKind.Main && c.DraftMetadata != "{}" && c.Status == ContractStatus.Draft,
-                c.RequiredDeposit, c.HoldingExpiryAt, null, null, null),
+                c.RequiredDeposit, c.HoldingExpiryAt, null, null, null, null, null),
                 c.AgreedPriceSnapshot,
                 c.RepresentativeResidentId,
                 c.OwnerSignerId
@@ -118,9 +151,12 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
             if (summary.Kind != "Holding") return summary;
             if (customers.TryGetValue(row.RepresentativeResidentId, out var resident))
                 summary = summary with { HoldingCustomer = ReadHoldingCustomer(resident) };
-            if (summary.HoldingExpiresAt is not null) return summary;
             // Legacy contracts retain the original expiry in their immutable price snapshot.
-            try { return summary with { HoldingExpiresAt = JsonSerializer.Deserialize<HoldingPriceSnapshot>(row.AgreedPriceSnapshot)?.HoldingExpiresAt }; }
+            try
+            {
+                var snapshot = JsonSerializer.Deserialize<HoldingPriceSnapshot>(row.AgreedPriceSnapshot);
+                return summary with { HoldingExpiresAt = summary.HoldingExpiresAt ?? snapshot?.HoldingExpiresAt, HoldingDays = snapshot?.HoldingPolicy?.HoldingDays };
+            }
             catch (JsonException) { return summary; }
         }).ToArray(), page, pageSize, total);
     }
@@ -162,20 +198,23 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
         var items = rows.Select(row =>
         {
             var c = row.Contract;
+            NativeContractSnapshot.Read(c);
             var summary = new ContractSummary(c.Id, c.RoomId, row.LocationId, row.LocationName, row.RoomNumber,
                 c.Kind.ToString(), c.Status.ToString(), c.StartDate, c.EndDate, c.RentAmount,
                 c.Kind == BHome.Domain.TenantContracts.ContractKind.Main && c.DraftMetadata != "{}" && c.Status == ContractStatus.Draft,
-                c.RequiredDeposit, c.HoldingExpiryAt);
+                c.RequiredDeposit, c.HoldingExpiryAt, ContractCode: c.ContractCode);
             if (customers.TryGetValue(c.RepresentativeResidentId, out var resident))
                 summary = WithRepresentative(summary, resident, scope, c.OwnerSignerId);
             if (c.Kind != BHome.Domain.TenantContracts.ContractKind.Holding) return summary;
             if (resident is not null) summary = summary with { HoldingCustomer = ReadHoldingCustomer(resident) };
-            if (summary.HoldingExpiresAt is not null) return summary;
             try
             {
                 var snapshot = c.History.EnumerateArray().Reverse().FirstOrDefault(e => e.ValueKind == JsonValueKind.Object && e.TryGetProperty("recordType", out var type) && type.ValueKind == JsonValueKind.String && type.GetString() == "Contract");
                 if (snapshot.ValueKind == JsonValueKind.Object && snapshot.TryGetProperty("state", out var state) && state.ValueKind == JsonValueKind.Object && state.TryGetProperty("agreedPriceSnapshot", out var price) && price.ValueKind == JsonValueKind.String)
-                    return summary with { HoldingExpiresAt = JsonSerializer.Deserialize<HoldingPriceSnapshot>(price.GetString()!)?.HoldingExpiresAt };
+                {
+                    var agreed = JsonSerializer.Deserialize<HoldingPriceSnapshot>(price.GetString()!);
+                    return summary with { HoldingExpiresAt = summary.HoldingExpiresAt ?? agreed?.HoldingExpiresAt, HoldingDays = agreed?.HoldingPolicy?.HoldingDays };
+                }
             }
             catch (JsonException) { }
             return summary;
@@ -370,7 +409,7 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
     private sealed record MoveOutAssignmentRow(Guid ContractId, Guid RoomId, string RoomNumber, string LocationName,
         int Status, DateOnly ProposedDate, DateTimeOffset? ScheduledAt, int Version);
     private sealed record InboxRow(Guid ContractId, string RoomNumber, Guid LocationId, string LocationName,
-        int Status, DateOnly ProposedDate, DateTimeOffset? InspectedAt, string? OwnerDecision);
+        int Status, DateOnly ProposedDate, DateTimeOffset? InspectedAt, string? OwnerDecision, string? PendingReason);
     public async Task<IReadOnlyList<ContractChoice>> MoveOutInboxRoomsAsync(Guid locationId, CancellationToken t)
     {
         if (db is Compact24DbContext)
@@ -401,7 +440,7 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
             var query = compact.Database.SqlQuery<InboxRow>($"""
                 SELECT c.id AS "ContractId",r.room_number AS "RoomNumber",r.location_id AS "LocationId",l.name AS "LocationName",
                     (m->>'status')::int AS "Status",(m->>'proposedDate')::date AS "ProposedDate",
-                    (i->>'inspectedAt')::timestamptz AS "InspectedAt",i->>'ownerDecision' AS "OwnerDecision"
+                    (i->>'inspectedAt')::timestamptz AS "InspectedAt",i->>'ownerDecision' AS "OwnerDecision",m->>'pendingReason' AS "PendingReason"
                 FROM contracts c JOIN rooms r ON r.id=c.room_id JOIN locations l ON l.id=r.location_id
                 CROSS JOIN LATERAL (SELECT c.move_out->'current' AS m) s
                 LEFT JOIN LATERAL (SELECT value AS i FROM jsonb_array_elements(COALESCE(c.move_out->'inspections','[]'::jsonb))
@@ -471,7 +510,7 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
                             db.Set<ContractFinalInspection>().Where(i => i.ContractId == contract.Id)
                                 .OrderByDescending(i => i.Version).Select(i => (DateTimeOffset?)i.InspectedAt).FirstOrDefault(),
                             db.Set<ContractFinalInspection>().Where(i => i.ContractId == contract.Id)
-                                .OrderByDescending(i => i.Version).Select(i => i.OwnerDecision).FirstOrDefault());
+                                .OrderByDescending(i => i.Version).Select(i => i.OwnerDecision).FirstOrDefault(), move.PendingReason);
             total = await query.CountAsync(t);
             rows = await query.OrderByDescending(m => m.ProposedDate).ThenBy(m => m.ContractId)
                 .Skip((page - 1) * pageSize).Take(pageSize).ToArrayAsync(t);
@@ -534,7 +573,7 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
             row.LocationId, row.LocationName, ((MoveOutStatus)row.Status).ToString(), row.ProposedDate, row.InspectedAt,
             row.OwnerDecision == "Confirmed",
             proposalProgress.GetValueOrDefault(row.ContractId).ProposalStatus,
-            proposalProgress.GetValueOrDefault(row.ContractId).SettlementStatus)).ToArray(), page, pageSize, total);
+            proposalProgress.GetValueOrDefault(row.ContractId).SettlementStatus, PendingReason: row.PendingReason)).ToArray(), page, pageSize, total);
     }
     public async Task<T> InTransactionAsync<T>(Guid roomId, Func<Task<T>> work, CancellationToken t)
     {
@@ -545,7 +584,9 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
         pendingOperations.Clear();
         pendingAudit.Clear();
         pendingDeposits.Clear();
+        var started = Stopwatch.GetTimestamp();
         await using var transaction = await db.Database.BeginTransactionAsync(t);
+        double? lockMs = null;
         try
         {
             // A competing contract command can hold the global ledger lock while it
@@ -570,6 +611,7 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
             {
                 db.Database.SetCommandTimeout(previousCommandTimeout);
             }
+            lockMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
             if (db is Compact24DbContext compact)
             {
                 mutation = new(compact);
@@ -579,8 +621,13 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
             await FlushAsync(t);
             await transaction.CommitAsync(t); return value;
         }
-        catch (DbUpdateConcurrencyException)
-        { throw ContractException.Conflict("contract_concurrent_operation_retry"); }
+        catch (DbUpdateConcurrencyException e)
+        {
+            if (hostEnvironment?.IsEnvironment("Testing") == true)
+                logger.LogError(e, "Contract persistence diagnostic: type={ExceptionType}, inner={InnerException}, tracked={TrackedEntries}",
+                    e.GetType().FullName, e.InnerException?.ToString(), string.Join(";", db.ChangeTracker.Entries().Select(x => $"{x.Metadata.ClrType.Name}:{x.State}")));
+            throw ContractException.Conflict("contract_concurrent_operation_retry");
+        }
         catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: "23505" or "23P01" or "23514" })
         {
             var postgres = (PostgresException)e.InnerException!;
@@ -590,9 +637,19 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
             throw ContractException.Conflict("contract_concurrent_or_duplicate_operation");
         }
         catch (PostgresException e) when (e.SqlState is "40001" or "40P01" or "23514" or "23505" or "23P01")
-        { throw ContractException.Conflict("contract_concurrent_operation_retry"); }
+        {
+            if (hostEnvironment?.IsEnvironment("Testing") == true)
+                logger.LogError(e, "Contract PostgreSQL diagnostic: type={ExceptionType}, sqlState={SqlState}, constraint={ConstraintName}, table={TableName}, column={ColumnName}, message={MessageText}, detail={Detail}, stack={StackTrace}, tracked={TrackedEntries}",
+                    e.GetType().FullName, e.SqlState, e.ConstraintName, e.TableName, e.ColumnName, e.MessageText, e.Detail,
+                    e.StackTrace, string.Join(";", db.ChangeTracker.Entries().Select(x => $"{x.Metadata.ClrType.Name}:{x.State}")));
+            throw ContractException.Conflict("contract_concurrent_operation_retry");
+        }
         finally
         {
+            var totalMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            if (totalMs > 2000)
+                logger.LogInformation("Contract transaction duration {TotalMs:F0} ms, lock acquisition {LockMs:F0} ms",
+                    totalMs, lockMs);
             mutation = null;
             sidecars?.Clear();
             pendingDocuments.Clear();
@@ -699,6 +756,13 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
                 WHERE a.target_deposit_contract_id={contractId} AND p.status='VERIFIED'
                 """).SingleAsync(t);
         return await db.Set<DepositVerification>().Where(d => d.ContractId == contractId).SumAsync(d => (decimal?)d.Amount, t) ?? 0;
+    }
+
+    public async Task<IReadOnlyList<DepositVerification>> DepositEntriesAsync(Guid contractId, CancellationToken t)
+    {
+        if (db is Compact24DbContext compact)
+            return await NativeDepositVerification.ListForContractAsync(compact, contractId, t);
+        return await db.Set<DepositVerification>().AsNoTracking().Where(x => x.ContractId == contractId).OrderBy(x => x.VerifiedAt).ToArrayAsync(t);
     }
     public Task<DepositVerification?> BankReferenceAsync(string reference, CancellationToken t) =>
         db is Compact24DbContext compact ? NativeDepositVerification.FindAsync(compact, reference, t) :

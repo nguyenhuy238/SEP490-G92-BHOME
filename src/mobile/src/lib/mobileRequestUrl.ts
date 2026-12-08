@@ -1,10 +1,30 @@
-// Only explicit deployed-environment Metro launches may use a local browser relay.
-// Native and release builds always request the configured HTTPS API directly.
+import Constants from 'expo-constants';
+
+// Development relays are explicit launcher opt-ins. Release builds always use
+// the configured HTTPS API directly.
 export function mobileRequestUrl(base: string, path: string): string {
   const origin = typeof document !== 'undefined' ? globalThis.location?.origin : undefined;
   const staging = process.env.EXPO_PUBLIC_STAGING_WEB_PROXY === '1';
   const production = process.env.EXPO_PUBLIC_PRODUCTION_WEB_PROXY === '1';
   const product = process.env.EXPO_PUBLIC_PRODUCT_WEB_PROXY === '1';
+  const local = process.env.EXPO_PUBLIC_LOCAL_API_PROXY === '1';
+  if (
+    typeof __DEV__ !== 'undefined' &&
+    __DEV__ &&
+    local &&
+    (base === process.env.EXPO_PUBLIC_API_BASE_URL ||
+      base === process.env.EXPO_PUBLIC_DEV_API_BASE_URL) &&
+    (path === '/health/ready' || path.startsWith('/api/v1/'))
+  ) {
+    const nativeHost = Constants.expoConfig?.hostUri;
+    const relayOrigin =
+      origin && /^http:\/\/(localhost|127\.0\.0\.1):\d{1,5}$/.test(origin)
+        ? origin
+        : nativeHost && /^\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}$/.test(nativeHost)
+          ? `http://${nativeHost}`
+          : undefined;
+    if (relayOrigin) return relayOrigin + '/__bhome_local' + path;
+  }
   if (
     typeof __DEV__ !== 'undefined' &&
     __DEV__ &&

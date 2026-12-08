@@ -10,15 +10,19 @@ namespace BHome.Application.Contracts;
 public sealed record ContractDraftInput(Guid RoomId, Guid OwnerSignerId, Guid? TenantUserId,
     Guid RepresentativeResidentId, [Required, MinLength(1), MaxLength(50)] Guid[] ResidentIds,
     DateOnly StartDate, DateOnly EndDate, [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal MonthlyRent, [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal RequiredDeposit,
-    [Required, StringLength(12000, MinimumLength = 1)] string Terms, Guid? HoldingContractId = null);
+    [Required, StringLength(12000, MinimumLength = 1)] string Terms, Guid? HoldingContractId = null, int RentPaymentPeriods = 1);
 public sealed record HoldingDraftInput(Guid RoomId, Guid OwnerSignerId, Guid? TenantUserId,
     Guid RepresentativeResidentId, [Required, MinLength(1), MaxLength(50)] Guid[] ResidentIds,
     DateOnly StartDate, DateOnly EndDate, DateTimeOffset ExpiresAt,
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal HoldingDeposit,
-    [Required, StringLength(12000, MinimumLength = 1)] string Terms, short? ReservedCapacity = null, int? SettingsVersion = null);
+    [Required, StringLength(12000, MinimumLength = 1)] string Terms, short? ReservedCapacity = null, int? SettingsVersion = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? HoldingDays = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal? PreviewMonthlyRent = null);
 public sealed record HoldingDecisionInput([Required, StringLength(2000, MinimumLength = 1)] string Reason);
 public sealed record HoldingConversionInput(
-    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal? RequiredSecurityDeposit = null, bool RequireInitialPayment = true);
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal? RequiredSecurityDeposit = null, bool RequireInitialPayment = true,
+    int RentPaymentPeriods = 1, DateOnly? StartDate = null, DateOnly? EndDate = null,
+    [StringLength(4000)] string Notes = "");
 public sealed record HoldingPriceCharge(Guid PolicyId, string ChargeCode, int Category, int Method,
     [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal Rate,
     DateOnly EffectiveFrom, DateOnly? EffectiveTo, int Version)
@@ -38,12 +42,16 @@ public sealed record HoldingPriceSnapshot(
     // charge list into the signed document hash for new contracts.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int SnapshotVersion { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? HoldingSettingsVersion { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public HoldingPolicySnapshot? HoldingPolicy { get; init; }
 }
+public sealed record HoldingPolicySnapshot(HoldingPolicyFields Policy, int HoldingDays, DateTimeOffset ExpiresAt,
+    decimal MinimumDeposit, decimal DepositByDays, decimal ExpectedSecurityDeposit);
 public sealed record HoldingDepositStatus(Guid ContractId, string Status,
     [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal Required,
     [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal Verified,
     [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal Remaining,
-    bool RequiresManualReview, DateTimeOffset? PriceLockedAt, string? PriceLockTrigger, HoldingDispositionView? Disposition = null);
+    bool RequiresManualReview, DateTimeOffset? PriceLockedAt, string? PriceLockTrigger, HoldingDispositionView? Disposition = null,
+    DateTimeOffset? PaymentDueAt = null);
 public sealed record RenewalInput(DateOnly EndDate, [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal MonthlyRent,
     [Required, StringLength(12000, MinimumLength = 1)] string Terms);
 public sealed record ContractId(Guid Id);
@@ -54,7 +62,8 @@ public sealed record ContractSummary(Guid Id, Guid RoomId, Guid LocationId, stri
     [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal MonthlyRent, bool OnboardingDraft = false,
     [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal RequiredDeposit = 0,
     DateTimeOffset? HoldingExpiresAt = null, HoldingCustomerView? HoldingCustomer = null, string? RepresentativeName = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RepresentativeCitizenNumber = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RepresentativeCitizenNumber = null,
+    int? HoldingDays = null, string? ContractCode = null);
 public sealed record ContractPage(IReadOnlyList<ContractSummary> Items, int Page, int PageSize, int TotalCount);
 public sealed record ContractListScope(Guid ActorId, bool Owner, bool Staff, bool Tenant, DateOnly Today, ContractKind? Kind = null, string? Search = null);
 // Placement null puts the signature in the signer's own box of the contract's signature block. UsePicture null/true
@@ -87,7 +96,7 @@ public sealed record DepositInput([Required, StringLength(150, MinimumLength = 1
 public sealed record TerminationRejection([Required, StringLength(2000)] string Reason, int? ExpectedVersion = null);
 public sealed record TerminationReview(string Status, int Version, string LocationName, string RoomNumber, string? TenantName,
     DateOnly StartDate, DateOnly EndDate, DateOnly ProposedDate, string Reason,
-    DateTimeOffset? DecidedAt, string? DecidedBy, string? RejectionReason);
+    DateTimeOffset? DecidedAt, string? DecidedBy, string? RejectionReason, bool IsForced = false);
 public sealed record TerminationInput(DateOnly ProposedDate,
     [Required, StringLength(2000, MinimumLength = 1)] string Reason);
 public sealed record MoveOutConsentInput(bool Confirmed, int ExpectedVersion);
@@ -132,7 +141,8 @@ public sealed record ContractView(Guid Id, Guid RoomId, string Kind, string Stat
     DateTimeOffset? PriceLockedAt = null, string? PriceLockTrigger = null, Guid? ConvertedMainContractId = null,
     string SigningMode = "", string SnapshotHash = "", IReadOnlyList<HoldingPriceCharge>? AgreedCharges = null, bool InitialPaymentRequired = false,
     bool OwnerOnlySandboxConfirmed = false, bool SandboxTenantSimulated = false, string? PaymentMode = null, HoldingCustomerView? HoldingCustomer = null,
-    IReadOnlyList<RoomOccupantView>? RoomOccupants = null);
+    IReadOnlyList<RoomOccupantView>? RoomOccupants = null, int? HoldingDays = null,
+    HoldingExpiryDisposition? HoldingExpiry = null, string? CancellationReason = null, string? ContractCode = null);
 public sealed record ActivationReadiness(bool Ready, [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal VerifiedDeposit, [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal RemainingDeposit,
     IReadOnlyList<string> Blockers);
 public interface IAdministrativeContractReadiness
@@ -145,12 +155,12 @@ public sealed record MoveOutView(Guid Id, string Status, DateOnly ProposedDate, 
     IReadOnlyList<Guid>? EvidenceIds = null, Guid? InspectionStaffId = null, int Version = 1,
     bool OwnerConfirmedInspection = false, string FinancialReviewStatus = "PendingReview",
     bool IsForced = false, int? RequiredConsents = null, int? ReceivedConsents = null,
-    bool CanConfirm = false, bool IsGroupPrimary = true, bool CanReject = false);
+    bool CanConfirm = false, bool IsGroupPrimary = true, bool CanReject = false, bool NotYetDue = false);
 public sealed record MoveOutHistoryView(int Version, string Action, Guid ActorId, DateTimeOffset OccurredAt, string Snapshot);
 public sealed record MoveOutAssignment(Guid ContractId, Guid RoomId, string RoomNumber, string LocationName, string Status, DateOnly ProposedDate, DateTimeOffset? ScheduledAt, int Version);
 public sealed record OwnerMoveOutInboxItem(Guid ContractId, string RoomNumber, Guid LocationId, string LocationName,
     string Status, DateOnly ProposedDate, DateTimeOffset? InspectedAt, bool OwnerConfirmedInspection,
-    string? ProposalStatus = null, string? ProposalSettlementStatus = null);
+    string? ProposalStatus = null, string? ProposalSettlementStatus = null, bool NotYetDue = false, string? PendingReason = null);
 public sealed record OwnerMoveOutInboxPage(IReadOnlyList<OwnerMoveOutInboxItem> Items, int Page, int PageSize, int TotalCount);
 public sealed record SettlementReviewView(Guid Id, string Decision, bool Settled, Guid ReviewedByUserId, DateTimeOffset ReviewedAt, string FinancialSnapshot = "{}");
 
@@ -168,12 +178,15 @@ public sealed record ContractDocument(Guid ContractId, Guid RoomId, Guid OwnerSi
     Guid RepresentativeResidentId, Guid[] ResidentIds, DateOnly StartDate, DateOnly EndDate, [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal MonthlyRent,
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal RequiredDeposit, Guid? HoldingContractId, decimal AppliedHoldingDeposit, string Terms, string SnapshotHash)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ContractCode { get; init; }
     // Server-derived rendering context; excluded from the persisted historical document/hash format.
     [JsonIgnore] public bool IsOperatingPolicyAmendment { get; init; }
     [JsonIgnore] public bool IsInternalResidentAcceptance { get; init; }
     [JsonIgnore] public bool IsTestOnlyDownload { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<HoldingPriceCharge>? AgreedCharges { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public HoldingPolicySnapshot? HoldingPolicy { get; init; }
 }
 public sealed record SigningPreparation(byte[] SourcePdf, byte[] PreparedPdf, string FieldName, string DocumentDigest,
     string DataToSignDigest, string CertificateChain, string ProviderUserId, string CredentialId);
@@ -233,7 +246,8 @@ public sealed record ContractSettlementSummary(Guid ContractId, Guid DepositCont
     DepositDeductionPlan? DepositDeductions = null, string ObligationReference = "",
     IReadOnlyList<SettlementReceivableBalance>? Receivables = null, SettlementChargeReview? ChargeReview = null,
     [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal ApprovedDepositOffsets = 0,
-    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal MaintenanceDeductions = 0)
+    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal MaintenanceDeductions = 0,
+    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] decimal AdvanceRentRefundPending = 0)
 {
     // Internal approval provenance, not a new public API field.
     [JsonIgnore] public Guid? AcceptedMoveOutProposalId { get; init; }
@@ -242,6 +256,7 @@ public sealed record ContractSettlementSummary(Guid ContractId, Guid DepositCont
 public interface IContractSettlementDetails
 {
     Task<ContractSettlementSummary> SummaryAsync(Guid contractId, CancellationToken t);
+    Task<bool> VerifiedInitialRentCoveredAsync(Guid contractId, DateOnly period, decimal rent, CancellationToken t) => Task.FromResult(false);
 }
 
 public sealed record HoldingDepositApplication(Guid HoldingContractId, Guid RoomId, Guid? TenantUserId,
@@ -250,6 +265,8 @@ public sealed record HoldingDepositApplication(Guid HoldingContractId, Guid Room
 // allocate/convert in the SAME DbContext transaction as the Main Contract. No remote financial mutation here.
 public interface IContractHoldingLedger
 {
+    Task<decimal> EligibleCreditAsync(Guid holdingContractId, Guid roomId, Guid? tenantUserId, decimal requiredDeposit, CancellationToken t)
+        => throw new ContractException(503, "holding_ledger_unavailable");
     Task<HoldingDepositApplication> ApplyAsync(Guid holdingContractId, Guid mainContractId, Guid roomId,
         Guid? tenantUserId, decimal requiredDeposit, CancellationToken t);
     Task PersistAsync(HoldingDepositApplication application, Guid mainContractId, CancellationToken t) => Task.CompletedTask;
@@ -257,6 +274,8 @@ public interface IContractHoldingLedger
 
 public interface IContractRepository
 {
+    // Called only for a new contract inside the existing Location/Room transaction.
+    Task AssignDisplayCodeAsync(Contract contract, DateTimeOffset at, CancellationToken t) => Task.CompletedTask;
     Task<ContractPage> ListAsync(ContractListScope scope, int page, int pageSize, Guid? locationId, ContractStatus? status, CancellationToken t);
     Task<T> InTransactionAsync<T>(Guid roomId, Func<Task<T>> work, CancellationToken t);
     async Task<T> WithLockedContractAsync<T>(Guid id, Func<Contract, Task<T>> work, CancellationToken t)
@@ -284,6 +303,7 @@ public interface IContractRepository
         Guid? roomId = null, string? stage = null);
     Task<IReadOnlyList<ContractChoice>> MoveOutInboxRoomsAsync(Guid locationId, CancellationToken t);
     Task<decimal> DepositTotalAsync(Guid contractId, CancellationToken t);
+    Task<IReadOnlyList<DepositVerification>> DepositEntriesAsync(Guid contractId, CancellationToken t) => Task.FromResult<IReadOnlyList<DepositVerification>>([]);
     Task<DepositVerification?> BankReferenceAsync(string reference, CancellationToken t);
     Task<ResolvedPrices> ResolvePricesAsync(Guid roomId, DateOnly effectiveOn, CancellationToken t);
     Task<bool> HasUtilityProfileAsync(Guid roomId, DateOnly from, DateOnly to, CancellationToken t);

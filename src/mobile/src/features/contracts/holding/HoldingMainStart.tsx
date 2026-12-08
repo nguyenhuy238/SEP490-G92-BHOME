@@ -7,6 +7,8 @@ import { Box } from '../../../components/WorkspaceKit';
 import {
   contractError,
   formatContractMoney,
+  businessToday,
+  rentalTermEnd,
   type ContractClient,
   type ContractView,
 } from '../../../../../../packages/client-core/src/contracts';
@@ -15,6 +17,8 @@ import {
   type MainDraftPreparation,
 } from '../../../../../../packages/client-core/src/mainDrafts';
 import { randomUUID } from '../../../lib/randomUUID';
+import { AdvanceRentText } from '../main/AdvanceRentText';
+import { RentalTermField } from '../main/RentalTermField';
 
 // Reuse the existing Holding conversion: residents, verified identities, signed prices
 // and deposit allocation remain linked to the original Holding on the server.
@@ -37,6 +41,15 @@ export function HoldingMainStart({
     error: string;
   } | null>(null);
   const [selected, setSelected] = useState('');
+  const [rentPeriods, setRentPeriods] = useState('1');
+  const [start] = useState(businessToday);
+  const [end, setEnd] = useState(() => rentalTermEnd(start, 6));
+  const validPeriod = !!start && end > start;
+  const [advanceQuote, setAdvanceQuote] = useState<{
+    key: string;
+    preparation: MainDraftPreparation | null;
+    error: string;
+  } | null>(null);
   const [revision, setRevision] = useState(0);
   const currentListing =
     listing?.room === roomId && listing.location === locationId ? listing : null;
@@ -75,6 +88,8 @@ export function HoldingMainStart({
                     representativeResidentId: c.representativeResidentId,
                     residentIds: c.residentIds,
                     startDate: c.startDate,
+                    contractId: c.id,
+                    rentPaymentPeriods: 1,
                   },
                   controller.signal,
                 );
@@ -103,28 +118,80 @@ export function HoldingMainStart({
   const holding =
     holdings.find((c) => c.id === selected) ?? (holdings.length === 1 ? holdings[0] : undefined);
   const prepared = holding ? currentListing?.preparations[holding.id] : null;
-  const preparation = prepared?.data;
+  const basePreparation = prepared?.data;
+  const quoteKey = `${holding?.id ?? ''}/${start}/${end}/${rentPeriods}/${revision}`;
+  const quoteLoading = validPeriod && advanceQuote?.key !== quoteKey;
+  const quoteError = advanceQuote?.key === quoteKey ? advanceQuote.error : '';
+  const preparation =
+    validPeriod && advanceQuote?.key === quoteKey ? advanceQuote.preparation : null;
+  const advanceRent = preparation?.advanceRent;
+  useEffect(() => {
+    if (!holding || !validPeriod) return;
+    const controller = new AbortController();
+    void mainDraftClient(api.transport)
+      .prepare(
+        {
+          roomId,
+          representativeResidentId: holding.representativeResidentId,
+          residentIds: holding.residentIds,
+          startDate: start,
+          endDate: end,
+          contractId: holding.id,
+          rentPaymentPeriods: Number(rentPeriods),
+        },
+        controller.signal,
+      )
+      .then((result) => {
+        if (!controller.signal.aborted)
+          setAdvanceQuote({ key: quoteKey, preparation: result, error: '' });
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted)
+          setAdvanceQuote({ key: quoteKey, preparation: null, error: contractError(e) });
+      });
+    return () => controller.abort();
+  }, [api, holding, roomId, rentPeriods, quoteKey, start, end, validPeriod]);
   const inventoryBlocked =
     preparation?.blockers?.includes('room_inventory_confirmation_required') === true;
-  const securityDeposit = holding?.requiredDeposit ?? '';
-  const validDeposit = /^\d{1,18}$/.test(securityDeposit);
+  const conversion = preparation?.holdingConversion;
+  const holdingDeposit = conversion?.eligibleCredit ?? '';
+  const securityDeposit = conversion?.requiredDeposit ?? '';
+  const wholeVnd = /^\d{1,18}(?:\.0+)?$/;
+  const validDeposit =
+    !!conversion &&
+    wholeVnd.test(securityDeposit) &&
+    wholeVnd.test(holdingDeposit) &&
+    wholeVnd.test(conversion.remainingDeposit);
   const displayedError =
     error ||
+    quoteError ||
     currentListing?.error ||
     prepared?.error ||
     (inventoryBlocked
       ? 'Owner chưa xác nhận kiểm kê tài sản của phòng. Chưa thể chuyển sang hợp đồng thuê chính thức.'
       : '') ||
     (holding && preparation && !validDeposit
-      ? 'Chưa tải được tiền giữ chỗ. Vui lòng tải lại hợp đồng.'
+      ? 'Chưa xác minh được khoản cọc đủ điều kiện chuyển đổi. Vui lòng tải lại hợp đồng.'
       : '');
   async function convert() {
-    if (lock.current || !holding || !preparation || !validDeposit || inventoryBlocked) return;
+    if (
+      lock.current ||
+      !holding ||
+      !basePreparation ||
+      !!prepared?.error ||
+      !validPeriod ||
+      !preparation ||
+      !validDeposit ||
+      inventoryBlocked ||
+      quoteLoading ||
+      quoteError
+    )
+      return;
     lock.current = true;
     setBusy(true);
     setError('');
     try {
-      const requestKey = holding.id;
+      const requestKey = `${holding.id}/${start}/${end}/${rentPeriods}`;
       if (keyFor.current !== requestKey) {
         key.current = randomUUID();
         keyFor.current = requestKey;
@@ -134,6 +201,9 @@ export function HoldingMainStart({
         'holding-conversion',
         {
           requireInitialPayment: true,
+          startDate: start,
+          endDate: end,
+          ...(rentPeriods === '1' ? {} : { rentPaymentPeriods: Number(rentPeriods) }),
         },
         key.current,
       );
@@ -159,6 +229,8 @@ export function HoldingMainStart({
         disabled={loading || busy}
         onChange={(id) => {
           setSelected(id);
+          setRentPeriods('1');
+          setEnd(rentalTermEnd(start, 6));
           key.current = randomUUID();
           setError('');
         }}
@@ -169,15 +241,50 @@ export function HoldingMainStart({
           Không có hợp đồng giữ chỗ còn hiệu lực phù hợp. Không tạo hồ sơ mới cho phòng này.
         </Text>
       )}
-      {preparation?.residents.map((person) => (
+      {basePreparation?.residents.map((person) => (
         <Text key={person.id}>
           {person.fullName} · CCCD {person.maskedCitizenNumber} · Đã xác minh
         </Text>
       ))}
-      {holding && preparation && (
+      {holding && basePreparation && (
         <>
-          <Text>Tiền cọc đảm bảo: {formatContractMoney(securityDeposit)}</Text>
-          <Text>Áp dụng từ tiền giữ chỗ của hợp đồng đã chọn.</Text>
+          <Text variant="titleSmall">Thời hạn hợp đồng thuê</Text>
+          <RentalTermField
+            startDate={start}
+            endDate={end}
+            disabled={busy}
+            onChange={(date) => {
+              setEnd(date);
+              setRentPeriods('1');
+              setError('');
+            }}
+          />
+          {conversion && (
+            <>
+              <Text>Tiền cọc đảm bảo: {formatContractMoney(securityDeposit)}</Text>
+              <Text>Tiền giữ chỗ đủ điều kiện: {formatContractMoney(holdingDeposit)}</Text>
+              <Text>Cọc đảm bảo còn thiếu: {formatContractMoney(conversion.remainingDeposit)}</Text>
+            </>
+          )}
+          <Text>
+            Tiền giữ chỗ đủ điều kiện được chuyển sang cọc đảm bảo. Backend sẽ xác nhận khoản còn
+            thiếu ở bước thanh toán.
+          </Text>
+          <ChoiceField
+            label="Số kỳ tiền thuê thanh toán"
+            value={rentPeriods}
+            options={Array.from(
+              { length: Math.max(1, advanceRent?.maxPeriods ?? 1) },
+              (_, index) => ({ id: String(index + 1), label: `${index + 1} kỳ` }),
+            )}
+            disabled={busy || quoteLoading || !validPeriod || !advanceRent?.registrationAllowed}
+            onChange={(value) => {
+              setRentPeriods(value);
+              setError('');
+            }}
+          />
+          {quoteLoading && <Text>Đang cập nhật các kỳ thanh toán…</Text>}
+          {!quoteLoading && advanceRent && <AdvanceRentText summary={advanceRent} />}
         </>
       )}
       {!!displayedError && <ContractNotice message={displayedError} />}
@@ -196,7 +303,18 @@ export function HoldingMainStart({
       <Button
         mode="contained"
         loading={busy}
-        disabled={busy || !holding || !preparation || !validDeposit || inventoryBlocked}
+        disabled={
+          busy ||
+          !holding ||
+          !basePreparation ||
+          !!prepared?.error ||
+          !validPeriod ||
+          !preparation ||
+          !validDeposit ||
+          inventoryBlocked ||
+          quoteLoading ||
+          !!quoteError
+        }
         onPress={() => void convert()}
       >
         Tiếp tục tạo hợp đồng chính thức

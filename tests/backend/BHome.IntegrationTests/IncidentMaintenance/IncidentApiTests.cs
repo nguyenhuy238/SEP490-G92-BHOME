@@ -1143,7 +1143,12 @@ public sealed partial class IncidentApiTests(IncidentFixture fixture) : IClassFi
     {
         await using var connection = new NpgsqlConnection(fixture.ConnectionString); await connection.OpenAsync();
         await using var count = new NpgsqlCommand("SELECT count(*) FROM pg_tables WHERE schemaname='public'", connection);
-        Assert.Equal(24L, await count.ExecuteScalarAsync());
+        Assert.Equal(28L, await count.ExecuteScalarAsync());
+        await using var advance = new NpgsqlCommand("SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename LIKE 'advance_rent_%' ORDER BY tablename", connection);
+        var advanceTables = new List<string>();
+        await using (var reader = await advance.ExecuteReaderAsync())
+            while (await reader.ReadAsync()) advanceTables.Add(reader.GetString(0));
+        Assert.Equal(BHome.IntegrationTests.Compact24.AdvanceRentSchemaTables.Names.Order(StringComparer.Ordinal), advanceTables);
         await using var legacy = new NpgsqlCommand("SELECT count(*) FROM pg_tables WHERE schemaname='public' AND tablename IN ('IncidentReports','MaintenanceWorkOrders','IncidentActivities','__EFMigrationsHistory')", connection);
         Assert.Equal(0L, await legacy.ExecuteScalarAsync());
     }

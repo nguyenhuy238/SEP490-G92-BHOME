@@ -3,6 +3,9 @@
     <UserSecretsId>bhome-api-development</UserSecretsId>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Data/Compact24/Migrations/AdvanceRentPayment.sql" LogicalName="BHome.Compact24.AdvanceRentPayment.sql" />
+    <EmbeddedResource Include="Data/Compact24/Migrations/ContractTemplateManagement.sql" LogicalName="BHome.Compact24.ContractTemplateManagement.sql" />
+    <EmbeddedResource Include="Integrations/Contracts/TemplateEngine/Templates/*-standard-v1.docx" LogicalName="BHome.Contracts.Dynamic.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../../packages/client-core/src/errorMessages.json" LogicalName="BHome.Api.ErrorMessages.json" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="6.9.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="8.0.32" PrivateAssets="all" />
@@ -28,6 +31,7 @@
     <EmbeddedResource Include="Data/Compact24/Migrations/ExternalPaymentPayer.sql" LogicalName="BHome.Compact24.ExternalPaymentPayer.sql" />
     <EmbeddedResource Include="Data/Compact24/Migrations/DepositReceiptAllocation.sql" LogicalName="BHome.Compact24.DepositReceiptAllocation.sql" />
     <EmbeddedResource Include="Data/Compact24/Migrations/PersonMonthlyServiceFees.sql" LogicalName="BHome.Compact24.PersonMonthlyServiceFees.sql" />
+    <EmbeddedResource Include="Data/Compact24/Migrations/DynamicHoldingDateConstraint.sql" LogicalName="BHome.Compact24.DynamicHoldingDateConstraint.sql" />
     <EmbeddedResource Include="Data/Compact24/Compatibility/compact24-2026-11-04.schema-reference" LogicalName="BHome.Compact24.PreviousProperty.schema-reference" />
     <EmbeddedResource Include="Data/Compact24/Migrations/InitialCompact24.sql" LogicalName="BHome.Compact24.InitialBaseline.sql" />
     <EmbeddedResource Include="../../../docs/database/2026-11-03/compact-24/UPGRADE_LOCATION_ROOM.sql" LogicalName="BHome.Compact24.PropertyUpgrade.sql" />

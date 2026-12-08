@@ -9,21 +9,25 @@ import {
 } from '../../../../../../packages/client-core/src/contracts';
 import {
   mainInitialPaymentClient,
+  isInitialPaymentUnavailable,
   type MainInitialPayment,
 } from '../../../../../../packages/client-core/src/mainInitialPayment';
 import { ui } from '../../../components/WorkspaceKit';
 import { ContractLoading } from '../ContractLoading';
 import { HoldingInfoRow, HoldingSectionCard, HoldingStatusBadge } from '../holding/HoldingUi';
 import { PaymentStatusCountdown, PAYMENT_STATUS_REFRESH_MS } from '../PaymentStatusCountdown';
+import { AdvanceRentDetails } from './AdvanceRentDetails';
 
 export function MainInitialPaymentCard({
   api,
   contractId,
   onPaid,
+  roomCheckoutOnly = false,
 }: {
   api: ContractClient;
   contractId: string;
   onPaid: () => void;
+  roomCheckoutOnly?: boolean;
 }) {
   const service = useMemo(
     () => mainInitialPaymentClient(api.transport, contractId),
@@ -47,10 +51,19 @@ export function MainInitialPaymentCard({
         if (!controller.signal.aborted) {
           setData(result);
           setError('');
-          if (result.paid) onPaid();
+          if (result.paid && !roomCheckoutOnly) onPaid();
         }
       } catch (e) {
-        if (!controller.signal.aborted) setError(contractError(e));
+        if (!controller.signal.aborted) {
+          if (roomCheckoutOnly && isInitialPaymentUnavailable(e)) {
+            setData(null);
+            setQr(null);
+            setError('');
+          } else {
+            setQr(null);
+            setError(contractError(e));
+          }
+        }
       } finally {
         loading = false;
       }
@@ -61,7 +74,7 @@ export function MainInitialPaymentCard({
       controller.abort();
       clearInterval(timer);
     };
-  }, [service, onPaid]);
+  }, [service, onPaid, roomCheckoutOnly]);
   async function generate() {
     if (lock.current) return;
     lock.current = true;
@@ -71,7 +84,7 @@ export function MainInitialPaymentCard({
       const result = await service.qr();
       setData(result);
       setQr(result);
-      if (result.paid) onPaid();
+      if (result.paid && !roomCheckoutOnly) onPaid();
     } catch (e) {
       setQr(null);
       setError(contractError(e));
@@ -81,20 +94,38 @@ export function MainInitialPaymentCard({
     }
   }
   const currentQr =
+    !error &&
     qr?.transferReference &&
     data &&
     data.transferReference === qr.transferReference &&
     qr.outstandingAmount === data.outstandingAmount
       ? qr
       : null;
+  if (
+    roomCheckoutOnly &&
+    !error &&
+    (!data ||
+      (!data.advanceRent &&
+        (!/^\d+(?:\.\d+)?$/.test(data.outstandingAmount) ||
+          /^0+(?:\.0+)?$/.test(data.outstandingAmount))))
+  )
+    return null;
   if (!data && !error) return <ContractLoading compact label="Đang tải thông tin thanh toán…" />;
   return (
     <>
-      <HoldingSectionCard title="Thanh toán ban đầu">
+      <HoldingSectionCard
+        title={roomCheckoutOnly ? 'Thanh toán chung của phòng' : 'Thanh toán ban đầu'}
+      >
         {data && (
           <>
             <HoldingStatusBadge
-              label={data.paid ? 'Đã thanh toán đủ' : 'Chờ thanh toán'}
+              label={
+                data.paid
+                  ? roomCheckoutOnly
+                    ? 'Đã chốt yêu cầu thanh toán chung'
+                    : 'Đã thanh toán đủ'
+                  : 'Chờ thanh toán'
+              }
               tone={data.paid ? 'success' : 'warning'}
             />
             {!data.paid &&
@@ -114,10 +145,19 @@ export function MainInitialPaymentCard({
                 value={formatContractMoney(data.outstandingDeposit ?? '0')}
               />
               <HoldingInfoRow
-                label="Tiền thuê tháng đầu tiên"
+                label={
+                  roomCheckoutOnly
+                    ? 'Tiền thuê kỳ đầu trong yêu cầu chung'
+                    : 'Tiền thuê tháng đầu tiên'
+                }
                 value={formatContractMoney(data.firstMonthRent)}
               />
-              <Text style={styles.note}>Tổng số tiền cần thanh toán</Text>
+              {data.advanceRent && <AdvanceRentDetails summary={data.advanceRent} agreement />}
+              <Text style={styles.note}>
+                {roomCheckoutOnly
+                  ? 'Số tiền còn thiếu của yêu cầu chung'
+                  : 'Tổng số tiền cần thanh toán'}
+              </Text>
               <Text selectable style={styles.amount}>
                 {formatContractMoney(data.outstandingAmount)}
               </Text>
@@ -130,7 +170,9 @@ export function MainInitialPaymentCard({
             )}
             {data.paid ? (
               <Text style={ui.green}>
-                Thanh toán đã được xác nhận. Tiếp tục bước kích hoạt hợp đồng.
+                {roomCheckoutOnly
+                  ? 'Yêu cầu thanh toán chung đã được chốt. Không cần chuyển thêm theo mã này.'
+                  : 'Thanh toán đã được xác nhận. Tiếp tục bước kích hoạt hợp đồng.'}
               </Text>
             ) : null}
           </>
@@ -149,7 +191,9 @@ export function MainInitialPaymentCard({
               {currentQr.qrImageDataUri ? (
                 <View style={styles.qrFrame}>
                   <Image
-                    accessibilityLabel="QR thanh toán ban đầu"
+                    accessibilityLabel={
+                      roomCheckoutOnly ? 'QR thanh toán chung của phòng' : 'QR thanh toán ban đầu'
+                    }
                     source={{ uri: currentQr.qrImageDataUri }}
                     resizeMode="contain"
                     style={styles.qrImage}
@@ -177,7 +221,9 @@ export function MainInitialPaymentCard({
                 </Text>
               </View>
               <Text style={styles.note}>
-                Chuyển đúng số tiền và nội dung để hệ thống tự đối soát.
+                Chuyển đúng nội dung để hệ thống đối soát. Các kỳ thuê bổ sung là tự nguyện; hệ
+                thống chỉ ghi nhận các kỳ được thanh toán đủ và xử lý phần dư theo quy trình hiện
+                tại.
               </Text>
             </>
           )}

@@ -8,7 +8,7 @@ import {
   Text,
   TextInput,
 } from 'react-native-paper';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import {
   residenceAction,
   residenceAlert,
@@ -27,10 +27,13 @@ import { useSession } from '../../lib/SessionProvider';
 import { useWorkspaceHeaderRefresh } from '../../components/WorkspaceHeaderContext';
 import { ChoiceField } from '../../components/WorkflowControls';
 import { ContractDateField } from '../../components/ContractDateField';
+import { KeyboardFormScrollView } from '../../components/KeyboardFormScrollView';
 import { ResidenceEvidence } from '../residence/ResidenceEvidence';
 import { colors as c } from '../../theme/theme';
 
 export function TenantResidenceScreen() {
+  const params = useLocalSearchParams<{ contractId?: string | string[] }>();
+  const contractId = typeof params.contractId === 'string' ? params.contractId : '';
   const { api, session } = useSession();
   const client = useMemo(
     () => (api ? residenceClient((path, init, type) => api.request(path, init, type)) : null),
@@ -38,10 +41,12 @@ export function TenantResidenceScreen() {
   );
   if (!client || !session?.roles.includes('Tenant'))
     return <Text>Bạn cần tài khoản Khách thuê để xem hồ sơ tạm trú.</Text>;
-  return <ResidenceList key={session.userId} api={client} />;
+  return (
+    <ResidenceList key={`${session.userId}:${contractId}`} api={client} contractId={contractId} />
+  );
 }
-function ResidenceList({ api }: { api: ResidenceClient }) {
-  const list = useResidenceList(api);
+function ResidenceList({ api, contractId }: { api: ResidenceClient; contractId: string }) {
+  const list = useResidenceList(api, '', '', contractId);
   const [selected, setSelected] = useState('');
   const reload = list.reload;
   useFocusEffect(
@@ -246,12 +251,12 @@ function ResidenceContent({
   }
   const entries = [...task.history].reverse();
   return (
-    <>
-      <View style={s.card}>
+    <KeyboardFormScrollView contentContainerStyle={s.page}>
+      <View style={s.hero}>
         <Text variant="titleMedium" style={s.title}>
-          Phòng {task.roomNumber}
+          Tạm trú · Phòng {task.roomNumber}
         </Text>
-        <Text variant="bodyLarge">{task.residentLabel}</Text>
+        <Text variant="bodyMedium">{task.residentLabel}</Text>
         <Text variant="bodySmall" style={s.muted}>
           {task.residentRole === 'Representative' ? 'Người đại diện' : 'Người ở cùng'}
         </Text>
@@ -267,9 +272,7 @@ function ResidenceContent({
             {task.ownerConfirmed ? 'Owner đã xác nhận' : 'Chờ Owner xác nhận'}
           </Text>
         )}
-        {task.accommodationConfirmed && (
-          <Text>Owner đã ghi nhận xác nhận chỗ ở trên kênh chính thức.</Text>
-        )}
+        {task.accommodationConfirmed && <Text>Owner đã xác nhận thông tin chỗ ở.</Text>}
         {task.registrationDeadline && (
           <Text>Hạn đăng ký được ghi nhận {displayContractDate(task.registrationDeadline)}</Text>
         )}
@@ -284,11 +287,18 @@ function ResidenceContent({
         {task.registrationRequired === false && (
           <Text>Owner đã ghi nhận thành viên không thuộc diện phải đăng ký.</Text>
         )}
-        <Text>
-          {task.householdCompleted
-            ? 'Tất cả thành viên thuộc diện đăng ký đã được Owner xác nhận.'
-            : 'Hộ gia đình còn thành viên chưa hoàn thành đăng ký.'}
-        </Text>
+        {members.length > 1 && (
+          <Text variant="bodySmall" style={s.muted}>
+            {task.householdCompleted
+              ? 'Các thành viên đã được xác nhận.'
+              : 'Tiến độ hộ gia đình: ' +
+                members.filter((member) => member.status === 'Completed' && member.ownerConfirmed)
+                  .length +
+                '/' +
+                members.filter((member) => member.registrationRequired !== false).length +
+                ' người đã xác nhận.'}
+          </Text>
+        )}
         {task.ownerConfirmedAt && (
           <Text variant="bodySmall">Xác nhận lúc: {formatInstant(task.ownerConfirmedAt)}</Text>
         )}
@@ -299,6 +309,7 @@ function ResidenceContent({
         )}
         <Button
           compact
+          mode="text"
           style={s.smallButton}
           disabled={record.busy || record.loading}
           onPress={() => void record.reload()}
@@ -306,25 +317,49 @@ function ResidenceContent({
           Làm mới trạng thái
         </Button>
       </View>
-      <View style={s.card}>
-        <Text variant="titleSmall" style={s.title}>
-          Thực hiện trên VNeID
-        </Text>
-        <Text>Đăng ký tạm trú trên VNeID. Sau khi có kết quả, quay lại BHOME để cập nhật.</Text>
-        <Button compact style={s.smallButton} onPress={() => setGuide(!guide)}>
-          Xem hướng dẫn
-        </Button>
-        {guide && (
+      <View style={s.guide}>
+        <View style={s.row}>
+          <Text variant="titleSmall" style={s.title}>
+            Thực hiện ngoài BHOME
+          </Text>
+          <Button compact onPress={() => setGuide(!guide)}>
+            {guide ? 'Thu gọn' : 'Hướng dẫn'}
+          </Button>
+        </View>
+        {!guide ? (
           <Text variant="bodySmall">
-            Mở ứng dụng VNeID chính thức trên thiết bị để thực hiện đăng ký. BHOME chỉ theo dõi kết
-            quả; không nộp hồ sơ thay bạn. Liên hệ Chủ cơ sở khi cần xác nhận chỗ ở trên VNeID.
+            Bạn tự đăng ký trên VNeID, sau đó quay lại đây cập nhật kết quả.
+          </Text>
+        ) : (
+          <Text variant="bodySmall">
+            Mở ứng dụng VNeID chính thức để thực hiện đăng ký. BHOME chỉ lưu tiến độ và ảnh minh
+            chứng; không nộp hồ sơ thay bạn. Liên hệ Owner nếu cần xác nhận thông tin chỗ ở.
+          </Text>
+        )}
+        {task.registrationDeadline && (
+          <Text variant="bodySmall" style={s.muted}>
+            Hạn được Owner ghi nhận: {displayContractDate(task.registrationDeadline)}
           </Text>
         )}
       </View>
-      <View style={s.card}>
-        <Text variant="titleMedium" style={s.title}>
-          Cập nhật kết quả
-        </Text>
+      <View style={s.section}>
+        <View style={s.sectionHead}>
+          <Text variant="titleMedium" style={s.title}>
+            Cập nhật tiến độ
+          </Text>
+          <Text variant="bodySmall" style={s.muted}>
+            {completed
+              ? 'Đã có kết quả'
+              : task.status === 'InProgress'
+                ? 'Đang tiến hành'
+                : 'Chưa bắt đầu'}
+          </Text>
+        </View>
+        {task.status === 'Pending' && (
+          <Text variant="bodySmall" style={s.muted}>
+            Bắt đầu theo dõi trước; chỉ ghi ngày có kết quả sau khi đã đăng ký bên ngoài.
+          </Text>
+        )}
         {task.resultAt && <Text>Thời điểm có kết quả: {formatInstant(task.resultAt)}</Text>}
         {members.length > 1 && task.status !== 'Pending' && (
           <View>
@@ -358,13 +393,16 @@ function ResidenceContent({
             revision={record.revision}
             disabled={disabled || !known}
             reviewRequired={record.review}
-            upload={(bytes) =>
-              record.mutate(
+            upload={async (bytes) => {
+              const success = await record.mutate(
                 () =>
                   api.upload(task, bytes, selectedMembers.length > 1 ? selectedMembers : undefined),
                 'Đã lưu ảnh minh chứng cho các thành viên được chọn.',
-              )
-            }
+              );
+              if (!success) throw record.error || new Error('Chưa lưu được ảnh minh chứng.');
+              return true;
+            }}
+            evidence={task.evidence ?? []}
           />
         )}
         {completed && !editing && (
@@ -397,12 +435,14 @@ function ResidenceContent({
                 />
               </>
             )}
-            <ContractDateField
-              label="Ngày cư trú thực tế (dd/MM/yyyy)"
-              value={actual}
-              onChange={setActual}
-              disabled={disabled}
-            />
+            {task.status !== 'Pending' && (
+              <ContractDateField
+                label="Ngày cư trú thực tế (dd/MM/yyyy)"
+                value={actual}
+                onChange={setActual}
+                disabled={disabled}
+              />
+            )}
             {task.status !== 'Pending' && (
               <>
                 <ContractDateField
@@ -422,12 +462,14 @@ function ResidenceContent({
                 />
               </>
             )}
-            <ContractDateField
-              label="Ngày hết hạn tạm trú (nếu có)"
-              value={expiresOn}
-              onChange={setExpiresOn}
-              disabled={disabled}
-            />
+            {task.status !== 'Pending' && (
+              <ContractDateField
+                label="Ngày hết hạn tạm trú (nếu có)"
+                value={expiresOn}
+                onChange={setExpiresOn}
+                disabled={disabled}
+              />
+            )}
             <TextInput
               mode="outlined"
               label="Ghi chú (không bắt buộc)"
@@ -450,7 +492,7 @@ function ResidenceContent({
               contentStyle={{ minHeight: 46 }}
             >
               {task.status === 'Pending'
-                ? 'Bắt đầu đăng ký'
+                ? 'Bắt đầu theo dõi'
                 : completed
                   ? 'Lưu kết quả cập nhật'
                   : 'Xác nhận đã có kết quả'}
@@ -464,9 +506,9 @@ function ResidenceContent({
         )}
       </View>
       {!!entries.length && (
-        <View style={s.card}>
+        <View style={s.history}>
           <Text variant="titleSmall" style={s.title}>
-            Lịch sử cập nhật
+            Lịch sử
           </Text>
           {(history ? entries : entries.slice(0, 3)).map((entry, index) => (
             <View key={index} style={{ gap: 3 }}>
@@ -479,12 +521,12 @@ function ResidenceContent({
           ))}
           {entries.length > 3 && (
             <Button compact onPress={() => setHistory(!history)}>
-              {history ? 'Thu gọn lịch sử' : 'Xem thêm lịch sử'}
+              {history ? 'Thu gọn' : `Xem tất cả · ${entries.length}`}
             </Button>
           )}
         </View>
       )}
-    </>
+    </KeyboardFormScrollView>
   );
 }
 function HistoryNote({ note }: { note: string }) {
@@ -504,6 +546,29 @@ function HistoryNote({ note }: { note: string }) {
   );
 }
 const s = StyleSheet.create({
+  page: { gap: 14, paddingBottom: 24 },
+  hero: { padding: 16, gap: 6, borderRadius: 16, backgroundColor: c.soft },
+  guide: {
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    gap: 6,
+    borderLeftWidth: 3,
+    borderColor: c.blue,
+    backgroundColor: c.tint,
+  },
+  section: { gap: 12, paddingTop: 4 },
+  sectionHead: {
+    gap: 2,
+    paddingBottom: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: c.border,
+  },
+  history: {
+    gap: 10,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderColor: c.border,
+  },
   card: {
     padding: 14,
     gap: 8,

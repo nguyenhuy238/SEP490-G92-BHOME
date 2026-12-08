@@ -2,10 +2,32 @@
 import React from 'react';
 import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { contractClient, type ContractView } from '../../../../packages/client-core/src/contracts';
+import {
+  contractClient,
+  holdingExpiryMessages,
+  type ContractView,
+} from '../../../../packages/client-core/src/contracts';
 vi.mock('react-native-paper', () => ({
   Text: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
+it('shows forfeited Holding separately from extra money pending review without claiming a refund', () => {
+  const messages = holdingExpiryMessages({
+    cancellationReason: 'HoldingDeadlineMissed',
+    holdingExpiry: {
+      forfeitedHolding: '600000',
+      additionalDeposit: '2400000',
+      initialRent: '3000000',
+      refundOrReviewRequired: '5400000',
+      holdingCreditEnded: true,
+      financialStatus: 'PendingManualReview',
+    },
+  });
+  expect(messages.join(' ')).toContain('600.000');
+  expect(messages.join(' ')).toContain('2.400.000');
+  expect(messages.join(' ')).toContain('3.000.000');
+  expect(messages.join(' ')).toContain('Chưa có xác nhận hoàn tiền');
+  expect(holdingExpiryMessages({ cancellationReason: 'OwnerCannotProvideRoom' })).toEqual([]);
+});
 vi.mock('../components/WorkspaceKit', () => ({
   Box: ({ children }: { children: React.ReactNode }) => <section>{children}</section>,
   Heading: ({ title }: { title: string }) => <h2>{title}</h2>,

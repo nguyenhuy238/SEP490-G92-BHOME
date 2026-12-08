@@ -9,11 +9,13 @@ namespace BHome.Domain.TenantContracts;
 // Signed versions are never edited. A renewal is a new version of the same tenancy.
 public sealed class Contract : AuditableEntity
 {
+    [NotMapped] public string? ContractCode { get; set; }
     [System.ComponentModel.DataAnnotations.Schema.NotMapped] public string SigningMode { get; set; } = "";
     [System.ComponentModel.DataAnnotations.Schema.NotMapped] public string InternalAcceptance { get; set; } = "{}";
     [System.ComponentModel.DataAnnotations.Schema.NotMapped] public bool InitialPaymentRequired { get; set; }
     [System.ComponentModel.DataAnnotations.Schema.NotMapped] public Guid? ParentContractId { get; set; }
     [System.ComponentModel.DataAnnotations.Schema.NotMapped] public string OperatingPolicySnapshot { get; set; } = "";
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped] public string HoldingLifecycleSnapshot { get; set; } = "";
     public Guid RoomId { get; set; }
     public Room Room { get; set; } = null!;
     public Guid OwnerSignerId { get; set; }

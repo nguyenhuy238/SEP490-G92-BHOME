@@ -14,6 +14,8 @@ public sealed partial class ContractService
         ? DemoEnabled && signature.Status == SignatureStatus.Simulated : signature.Status == SignatureStatus.Signed;
     private void RequireSigningMode(Contract contract)
     {
+        if (contract.Status is ContractStatus.Cancelled or ContractStatus.Expired)
+            throw ContractException.Conflict("contract_not_open_for_signing");
         if (contract.SigningMode == ContractSigningModes.Internal)
         {
             if (Actor != contract.OwnerSignerId || !user.IsInRole(Roles.Owner))

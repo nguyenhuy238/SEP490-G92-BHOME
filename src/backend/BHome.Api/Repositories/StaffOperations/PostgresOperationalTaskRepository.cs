@@ -318,9 +318,11 @@ internal sealed class PostgresOperationalTaskRepository(BHomePersistenceContext 
                 (x.MeterStatus == MeterTaskStatus.Assigned || x.MeterStatus == MeterTaskStatus.InProgress) &&
                 (x.Kind != OperationalTaskKind.MoveInInventory || x.ContractId == null));
         var count = await rows.CountAsync(t);
-        var ordered = query.LatestActionable ? rows.OrderByDescending(x => x.CreatedAt)
-            : query.ActionableOnly ? rows.OrderBy(x => x.MeterStatus == MeterTaskStatus.InProgress ? 0 : 1).ThenBy(x => x.CreatedAt)
-            : rows.OrderBy(x => x.DueAt);
+        var byAvailability = rows.OrderBy(x => x.Kind == OperationalTaskKind.AdHoc && x.ContractId != null &&
+            x.TaskTitle.StartsWith("Kiểm tra trả phòng") && x.MeterStatus == MeterTaskStatus.Assigned && x.ReadingDate > date);
+        var ordered = query.LatestActionable ? byAvailability.ThenByDescending(x => x.CreatedAt)
+            : query.ActionableOnly ? byAvailability.ThenBy(x => x.MeterStatus == MeterTaskStatus.InProgress ? 0 : 1).ThenBy(x => x.CreatedAt)
+            : byAvailability.ThenBy(x => x.DueAt);
         var items = await ordered.ThenBy(x => x.Id).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
             .Select(task => new
             {
@@ -337,7 +339,10 @@ internal sealed class PostgresOperationalTaskRepository(BHomePersistenceContext 
         return new(items.Select(x => new TaskView(x.Task.Id, x.Task.RequiredLocationId, x.Task.Kind.ToString(), x.Task.TaskTitle, x.Task.Requirements,
             x.Task.TaskPriority.ToString(), x.Task.DueAt, x.Task.EvidenceRequired, x.Task.MeterStatus.ToString(), x.Task.IsOverdue(now), x.Responsible,
             x.Task.AssignedStaffUserId, x.Responsible != null, x.Task.Result, x.Task.Version, x.Task.VerifiedByUserId, x.Task.VerifiedAt,
-            x.Task.CreatedAt, x.Task.UpdatedAt, OperationalTaskService.TargetView(x.Task))).ToArray(), query.Page, query.PageSize, count);
+            x.Task.CreatedAt, x.Task.UpdatedAt, OperationalTaskService.TargetView(x.Task),
+            NotYetDue: OperationalTaskService.IsNotYetDue(x.Task, date),
+            AvailableOn: x.Task.Kind == OperationalTaskKind.AdHoc && x.Task.ContractId is { } contractId && x.Task.Id == ContractHandoverTaskIds.MoveOut(contractId)
+                ? x.Task.ReadingDate : null)).ToArray(), query.Page, query.PageSize, count);
     }
     public async Task<TaskPage<TaskHistoryView>> HistoryAsync(Guid taskId, int page, int size, CancellationToken t)
     {

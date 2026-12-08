@@ -151,9 +151,18 @@ internal sealed class SePayOwnerConnections(BHomePersistenceContext db, IPayment
         runtime.Test = original.Test; runtime.Live = original.Live; runtime.Enabled = original.Enabled; runtime.Mode = original.Mode;
         runtime.InstanceCode = original.InstanceCode; runtime.OwnerUserId = ownerId; runtime.LegacyServerMode = null; runtime.Select(original.Mode);
         var test = original.For("Test").Copy(); var live = original.For("Live").Copy(); var found = false;
+        // Both modes belong to the same owner row. Load the configuration in
+        // one database read, with no cache across requests or owners.
+        var storedJson = await db.Database.SqlQuery<string>($"""
+            SELECT (business_profile->'sepayConnections')::text AS "Value" FROM users WHERE id={ownerId} AND 'Owner'=ANY(roles)
+            """).SingleOrDefaultAsync(token);
+        using var storedDocument = storedJson is null ? null : JsonDocument.Parse(storedJson);
         foreach (var profile in new[] { test, live })
         {
-            var stored = await Read(ownerId, profile.Mode, token); if (stored is null) continue;
+            var root = storedDocument?.RootElement;
+            var stored = root is { ValueKind: JsonValueKind.Object } && root.Value.TryGetProperty(profile.Mode, out var entry)
+                ? entry.Deserialize<Stored>(Json) : null;
+            if (stored is null) continue;
             found = true;
             try
             {
@@ -175,9 +184,9 @@ internal sealed class SePayOwnerConnections(BHomePersistenceContext db, IPayment
     }
     public async Task ApplyLocationAsync(Guid locationId, CancellationToken token)
     { if (await payments.ReceivingOwnerAsync(locationId, token) is { } owner) await ApplyOwnerAsync(owner, token); }
-    public async Task<IReadOnlyList<SePayOwnerProfile>> ProfilesAsync(CancellationToken token)
+    public async Task<IReadOnlyList<SePayOwnerProfile>> ProfilesAsync(CancellationToken token, bool requireApiToken = true)
     {
-        var result = defaults.Value.Profiles.Where(p => !string.IsNullOrEmpty(p.ApiToken))
+        var result = defaults.Value.Profiles.Where(p => !requireApiToken || !string.IsNullOrEmpty(p.ApiToken))
             .Select(p => new SePayOwnerProfile(null, p.Mode, p.PollIntervalSeconds)).ToList();
         if (db is not Compact24DbContext) return result;
         var owners = await db.Database.SqlQuery<Guid>($"""
@@ -186,7 +195,7 @@ internal sealed class SePayOwnerConnections(BHomePersistenceContext db, IPayment
         foreach (var owner in owners)
         {
             await ApplyOwnerAsync(owner, token);
-            foreach (var profile in runtime.Profiles.Where(p => !string.IsNullOrEmpty(p.ApiToken)))
+            foreach (var profile in runtime.Profiles.Where(p => !requireApiToken || !string.IsNullOrEmpty(p.ApiToken)))
                 if (await Read(owner, profile.Mode, token) is not null)
                     result.Add(new(owner, profile.Mode, profile.PollIntervalSeconds));
         }

@@ -11,12 +11,14 @@ export function ContractPreviewSummary({
   start,
   end,
   showSigner = true,
+  contractCode,
 }: {
   preparation: MainDraftPreparation;
   status: string;
   start: string;
   end: string;
   showSigner?: boolean;
+  contractCode?: string | null;
 }) {
   const representative = preparation.residents.find((person) => person.representative);
   return (
@@ -30,6 +32,7 @@ export function ContractPreviewSummary({
       <Text style={styles.room}>
         Phòng {preparation.roomNumber} · {preparation.locationName}
       </Text>
+      {!!contractCode && <Text selectable>Mã hợp đồng: {contractCode}</Text>}
       <View style={styles.values}>
         <Text style={styles.label}>Thời hạn</Text>
         <Text style={styles.value}>

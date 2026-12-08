@@ -107,12 +107,13 @@ public sealed class AnonymousContractSigningService(IContractRepository contract
         var result = await contracts.InTransactionAsync(before.RoomId, async () =>
         {
             var c = await SigningOperator(id, t); Intact(c);
+            await HoldingConversionRules.RequireSourceAsync(contracts, c, clock.BusinessUtcNow(), t);
             if (c.Signatures.Any(s => s.Status != SignatureStatus.Failed &&
                 !(AllowsEitherSigningOrder(c) && s.SignerUserId == c.OwnerSignerId && s.SnapshotHash == c.SnapshotHashOrEmpty)))
                 throw ContractException.Conflict("signing_already_started");
             if (input.SnapshotHash != c.SnapshotHashOrEmpty || Evidence(c) is not null || MainSandboxAcceptance.Read(c) is not null)
                 throw ContractException.Conflict("signing_review_changed");
-            if (c.Kind == ContractKind.Holding && c.HoldingExpiryAt <= clock.BusinessUtcNow())
+            if (c.Kind == ContractKind.Holding && c.HoldingExpiryAt <= HoldingPaymentDeadline.LifecycleNow(c, clock))
                 throw ContractException.Conflict("holding_expired");
             if (c.Kind == ContractKind.Main && c.DraftMetadata != "{}" && c.Status == ContractStatus.Draft) throw ContractException.Conflict("main_draft_review_required");
             if (c.Kind is ContractKind.Main or ContractKind.Renewal or ContractKind.Holding)
@@ -409,6 +410,10 @@ public sealed class AnonymousContractSigningService(IContractRepository contract
             if (i.SignatureHash != strokeHash) throw ContractException.Conflict("acceptance_already_recorded");
             return true;
         }
+        if (c.Kind == ContractKind.Holding && HoldingPaymentDeadline.Policy(c) is { } policy &&
+            (clock.GetUtcNow() >= policy.ExpiresAt || c.Status is not (ContractStatus.Draft or ContractStatus.PendingSigning)))
+            throw ContractException.Conflict("holding_expired");
+        await HoldingConversionRules.RequireSourceAsync(contracts, c, clock.BusinessUtcNow(), t);
         await ValidateLinkedTenantEmailAsync(c, i.RecipientEmail, t);
         var ownerSignature = AllowsEitherSigningOrder(c) ? VerifiedOwnerSignature(c) : null;
         if (ownerSignature is not null && ownerSignature.SignedHash != i.DocumentHash && ownerSignature.SourceHashOrEmpty != i.DocumentHash)
@@ -455,6 +460,7 @@ public sealed class AnonymousContractSigningService(IContractRepository contract
         await contracts.InTransactionAsync(before.RoomId, async () =>
         {
             var c = simulation ? await SigningOperator(id, t) : await OwnerContract(id, t); Intact(c);
+            await HoldingConversionRules.RequireSourceAsync(contracts, c, clock.BusinessUtcNow(), t);
             if (!simulation && !c.IsDevelopmentDemo)
                 throw ContractException.Conflict("owner_verified_signature_required");
             if (simulation && !TestMain(c)) throw new ContractException(404, "sandbox_unavailable");
@@ -511,7 +517,7 @@ public sealed class AnonymousContractSigningService(IContractRepository contract
             if (e is null && TestHolding(c))
             {
                 var simulated = SandboxSignatures.Read(c);
-                if (c.HoldingExpiryAt <= clock.BusinessUtcNow()) throw ContractException.Conflict("holding_expired");
+                if (c.HoldingExpiryAt <= HoldingPaymentDeadline.LifecycleNow(c, clock)) throw ContractException.Conflict("holding_expired");
                 if (!input.Consent || input.ConsentVersion != ContractSigningModes.InternalConsent || input.DocumentHash != c.SnapshotHashOrEmpty)
                     throw ContractException.Invalid("exact_document_consent_required");
                 if (!simulated.OwnerConfirmed(c))
@@ -526,6 +532,9 @@ public sealed class AnonymousContractSigningService(IContractRepository contract
             if (!input.Consent || input.ConsentVersion != ContractSigningModes.InternalConsent || input.DocumentHash != e.SourceHash || e.SnapshotHash != c.SnapshotHashOrEmpty)
                 throw ContractException.Invalid("exact_document_consent_required");
             if (e.OwnerAcceptedAt is not null) return true;
+            if (c.Kind == ContractKind.Holding && HoldingPaymentDeadline.Policy(c) is { } policy &&
+                (clock.GetUtcNow() >= policy.ExpiresAt || c.Status is not (ContractStatus.Draft or ContractStatus.PendingSigning)))
+                throw ContractException.Conflict("holding_expired");
             var pdf = evidenceRenderer.ConfirmOwner(await Read(e.TenantDocumentKey, e.TenantDocumentHash, t), actor.UserId!.Value, Now, e.SourceHash);
             var key = $"contracts/{id:N}/internal/{e.InvitationId:N}/owner-confirmed.pdf";
             await files.PutAsync(c.RoomId, key, pdf, "application/pdf", t);

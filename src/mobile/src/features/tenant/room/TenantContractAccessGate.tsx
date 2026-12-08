@@ -1,3 +1,4 @@
+import { ContractTerms } from '../../contracts/main/ContractTerms';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, StyleSheet, View } from 'react-native';
 import { ActivityIndicator, Button, Icon, IconButton, Text } from 'react-native-paper';
@@ -17,7 +18,10 @@ import { useSession } from '../../../lib/SessionProvider';
 import { colors } from '../../../theme/theme';
 import { useWorkspace } from '../../workspace/WorkspaceProvider';
 import { isActiveRoomRental } from './tenantContractEligibility';
-import { TenantCurrentRentalContext } from './TenantCurrentRentalContext';
+import {
+  TenantCurrentRentalContext,
+  TenantRentalRefreshContext,
+} from './TenantCurrentRentalContext';
 import { linkedClassifiedRefundLabel } from '../../../../../../packages/client-core/src/refunds';
 import {
   loadHistoricalMoveOutRefundRequests,
@@ -112,6 +116,7 @@ function TenantContractAccess({ children }: { children: React.ReactNode }) {
     },
     [api],
   );
+  const refreshRental = useCallback(() => refresh(true), [refresh]);
   useEffect(() => {
     // The first check runs after effect setup; initial render is already fail closed.
     let mounted = true;
@@ -133,7 +138,9 @@ function TenantContractAccess({ children }: { children: React.ReactNode }) {
   if (access === 'active' && rental)
     return (
       <TenantCurrentRentalContext.Provider value={rental}>
-        {children}
+        <TenantRentalRefreshContext.Provider value={refreshRental}>
+          {children}
+        </TenantRentalRefreshContext.Provider>
       </TenantCurrentRentalContext.Provider>
     );
   return (
@@ -605,11 +612,7 @@ function TenantHistoricalContractDetail({ contract }: { contract: ContractSummar
         <Text variant="titleMedium" style={historyStyles.detailSectionTitle}>
           Điều khoản hợp đồng
         </Text>
-        {detail && (
-          <Text selectable variant="bodyMedium" style={historyStyles.terms}>
-            {detail.terms || 'Không có thông tin.'}
-          </Text>
-        )}
+        {detail && <ContractTerms terms={detail.terms || 'Không có thông tin.'} />}
         {!detail && !error && <ActivityIndicator accessibilityLabel="Đang tải chi tiết hợp đồng" />}
         {error && (
           <View style={historyStyles.error}>

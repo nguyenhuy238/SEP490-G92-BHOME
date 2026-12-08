@@ -49,7 +49,8 @@ public sealed record InvoicePaymentView(Guid InvoiceId, string PaymentStatus,
     [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal OriginalIssuedAmount = 0,
     [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal ApprovedAdjustmentTotal = 0,
     [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal PotentialExcessAmount = 0,
-    int FinancialVersion = 0, string ReviewStatus = "None", string? PaymentMode = null);
+    int FinancialVersion = 0, string ReviewStatus = "None", string? PaymentMode = null,
+    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal PrepaidRentAmount = 0);
 public sealed record TransferView(Guid Id, string ProviderIdentity, string BankReference,
     [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal Amount,
     string Currency, DateTimeOffset OccurredAt, string TransferDescription, string StatementReference,
@@ -61,6 +62,8 @@ public sealed record TransferView(Guid Id, string ProviderIdentity, string BankR
     BankStatementEvidenceView? StatementEvidence = null);
 public sealed record BankStatementEvidenceView(string ContentType, long Length, string Sha256);
 public sealed record PaymentLedgerEntry(PaymentAllocation Allocation, Payment Transfer, bool ExternalPayerVerified = false);
+public sealed record ReceiptAllocationSummary(decimal Amount, Guid? InvoiceId = null, Guid? DepositContractId = null,
+    Guid? SettlementContractId = null, Guid? SettlementReceivableId = null);
 public sealed record PaymentReviewResult(string Status, string Reason, Guid TransferId, Guid? InvoiceId, Guid? DepositContractId = null);
 public sealed record ReconciliationView(long Sequence, Guid? InvoiceId, string Decision, string Reason, Guid ActorId, DateTimeOffset OccurredAt);
 public sealed record PayerChoice(Guid UserId, string DisplayLabel);
@@ -97,6 +100,7 @@ public interface IPaymentRepository
     Task<Payment?> TransferAsync(Guid id, CancellationToken t);
     Task<Payment?> TransferReferenceAsync(string provider, string reference, CancellationToken t);
     Task<PaymentAllocation?> AllocationAsync(Guid transferId, CancellationToken t);
+    Task<ReceiptAllocationSummary?> ReceiptAllocationsAsync(Guid transferId, CancellationToken t) => Task.FromResult<ReceiptAllocationSummary?>(null);
     Task<PaymentReconciliation?> LatestReviewAsync(Guid transferId, CancellationToken t);
     Task<IReadOnlyList<PaymentLedgerEntry>> HistoryAsync(Guid invoiceId, CancellationToken t);
     Task<decimal> AllocatedAsync(Guid invoiceId, CancellationToken t);

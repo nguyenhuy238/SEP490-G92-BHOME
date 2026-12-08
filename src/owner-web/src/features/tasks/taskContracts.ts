@@ -9,6 +9,8 @@ export interface OwnerTask {
   evidenceRequired: boolean;
   status: string;
   isOverdue: boolean;
+  notYetDue?: boolean;
+  availableOn?: string | null;
   currentResponsibleStaffUserId: string | null;
   recordedStaffUserId: string | null;
   responsibilityAvailable: boolean;

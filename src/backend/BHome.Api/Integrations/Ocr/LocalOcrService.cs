@@ -29,15 +29,48 @@ public sealed class LocalOcrService : IOcrService, IAutomaticOcrService, IExperi
         }, cancellationToken);
 
     public Task<OcrProposal> ExtractAsync(Stream temporaryInput, OcrDocumentKind kind, CancellationToken cancellationToken)
+        => ExtractCoreAsync(temporaryInput, kind, null, cancellationToken);
+
+    public Task<OcrProposal> ExtractFramedMeterAsync(Stream temporaryInput, OcrDocumentKind kind, MeterOcrRegion region, CancellationToken cancellationToken)
+    {
+        if (kind is not (OcrDocumentKind.MechanicalElectricity or OcrDocumentKind.DigitalElectricity or
+            OcrDocumentKind.MechanicalWater or OcrDocumentKind.DigitalWater)) throw new OcrInputException("unsupported_profile");
+        return ExtractCoreAsync(temporaryInput, kind, region, cancellationToken);
+    }
+
+    public Task<OcrProposal> ExtractMeterLabRegionAsync(Stream temporaryInput, OcrDocumentKind kind, MeterOcrRegion region, CancellationToken cancellationToken)
+    {
+        if (kind is not (OcrDocumentKind.MechanicalElectricity or OcrDocumentKind.DigitalElectricity or
+            OcrDocumentKind.MechanicalWater or OcrDocumentKind.DigitalWater)) throw new OcrInputException("unsupported_profile");
+        ArgumentNullException.ThrowIfNull(region);
+        return ExtractCoreAsync(temporaryInput, kind, region, cancellationToken, labRegionOnly: true);
+    }
+
+    private Task<OcrProposal> ExtractCoreAsync(Stream temporaryInput, OcrDocumentKind kind, MeterOcrRegion? region, CancellationToken cancellationToken, bool labRegionOnly = false)
     {
         if (!Enum.IsDefined(kind)) throw new OcrInputException("unsupported_profile");
         var identity = kind is OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack;
         var clock = Stopwatch.StartNew();
         return ExecuteAsync(temporaryInput, async (readyEngine, bytes, token) =>
         {
-            var text = await readyEngine.RecognizeAsync(bytes, kind, token);
+            var text = labRegionOnly ? await readyEngine.RecognizeMeterLabRegionAsync(bytes, kind, region!, token) :
+                region is null ? await readyEngine.RecognizeAsync(bytes, kind, token) :
+                    await readyEngine.RecognizeFramedMeterAsync(bytes, kind, region, token);
             token.ThrowIfCancellationRequested();
             var proposal = OcrFieldParser.Parse(text, kind);
+            if (labRegionOnly)
+            {
+                var observed = text.LabObservedLines ?? text.Lines;
+                // Bounded diagnostic response, only from the cropped lab image. No logs/storage.
+                var lines = observed.Where(line => !string.IsNullOrWhiteSpace(line.Text)).Take(32)
+                    .Select(line => new MeterLabLine(new string(line.Text.Where(c => !char.IsControl(c)).Take(160).ToArray()),
+                        float.IsFinite(line.Confidence) ? Math.Clamp(line.Confidence, 0, 1) : 0)).ToArray();
+                proposal = proposal with
+                {
+                    LabDiagnostic = new(lines, proposal.Warnings,
+                    proposal.ProposedFields.ContainsKey("reading") ? "reading_extracted" : lines.Length == 0 ? "no_text" : "reading_not_extracted")
+                };
+            }
             if (identity)
                 logger.LogInformation("Identity OCR {Side}: {ElapsedMs} ms, {FieldCount} proposed fields, fallback {Fallback}",
                     kind, clock.ElapsedMilliseconds, proposal.ProposedFields.Count, proposal.IsFallback);
@@ -47,7 +80,8 @@ public sealed class LocalOcrService : IOcrService, IAutomaticOcrService, IExperi
         {
             if (identity)
                 logger.LogInformation("Identity OCR {Side}: {ElapsedMs} ms, fallback {Code}", kind, clock.ElapsedMilliseconds, code);
-            return Fallback(code);
+            var fallback = Fallback(code);
+            return labRegionOnly ? fallback with { LabDiagnostic = new([], [code], "unavailable") } : fallback;
         }, cancellationToken, options.TimeoutFor(kind));
     }
 

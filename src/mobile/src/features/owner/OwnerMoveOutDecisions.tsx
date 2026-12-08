@@ -18,7 +18,10 @@ import {
   type SettlementSummary,
   type ContractView,
 } from '../../../../../packages/client-core/src/contracts';
-import { moveOutCompletionReady } from '../../../../../packages/client-core/src/moveOutCompletion';
+import {
+  moveOutCompletionReady,
+  type ForcedSettlement,
+} from '../../../../../packages/client-core/src/moveOutCompletion';
 
 type Source = MoveOutProposalPreview['items'][number] & {
   kind: MoveOutProposalCharge['kind'];
@@ -26,6 +29,7 @@ type Source = MoveOutProposalPreview['items'][number] & {
   baselineEvidenceIds?: string[];
 };
 type Preview = Omit<MoveOutProposalPreview, 'items'> & {
+  forcedSettlement?: ForcedSettlement | null;
   inspectionId: string;
   inspectionVersion: number | string;
   baselineContractId?: string | null;
@@ -100,7 +104,6 @@ function matchesInspectionVersion(value: unknown, version: number) {
 }
 function isReady(moveOut: MoveOut, inspection?: FinalInspection) {
   return (
-    !moveOut.isForced &&
     !!inspection?.id &&
     inspection.version > 0 &&
     inspection.ownerDecision !== 'Reinspection' &&
@@ -185,11 +188,13 @@ export function OwnerMoveOutDecisions({
     view.inspectionId === inspectionId &&
     matchesInspectionVersion(view.inspectionVersion, version) &&
     !!view.reference &&
-    !view.forced &&
+    !!view.forced === !!moveOut.isForced &&
     Array.isArray(view.items);
   return (
     <Box>
-      <Heading title="Đề xuất quyết toán trả phòng" />
+      <Heading
+        title={moveOut.isForced ? 'Quyết toán trả phòng bắt buộc' : 'Đề xuất quyết toán trả phòng'}
+      />
       {!current && <Text>Đang tải dữ liệu phí từ máy chủ…</Text>}
       {!!current?.error && (
         <Text accessibilityRole="alert" style={ui.red}>
@@ -221,7 +226,10 @@ export function OwnerMoveOutDecisions({
           evidenceError={current.evidenceError}
           keys={keys}
           refresh={() => setRevision((n) => n + 1)}
-          onChanged={onChanged}
+          onChanged={() => {
+            if (moveOut.isForced) setRevision((n) => n + 1);
+            onChanged();
+          }}
         />
       ) : (
         <Action secondary disabled={!current} onPress={() => setRevision((n) => n + 1)}>
@@ -241,12 +249,14 @@ export function OwnerMoveOutDecisions({
               inspection.version,
               view.reference,
               view.latestProposal?.id,
+              view.forcedSettlement?.reference,
               summary.reference,
             ])}
             api={api}
             id={id}
             inspection={inspection}
             summary={summary}
+            forced={!!moveOut.isForced}
             keys={keys}
             onChanged={() => {
               setRevision((n) => n + 1);
@@ -270,6 +280,7 @@ function CompletionForm({
   id,
   inspection,
   summary,
+  forced,
   keys,
   onChanged,
 }: {
@@ -277,6 +288,7 @@ function CompletionForm({
   id: string;
   inspection: FinalInspection;
   summary: SettlementSummary;
+  forced: boolean;
   keys: ReturnType<typeof mutationKeys>;
   onChanged: () => void;
 }) {
@@ -322,6 +334,12 @@ function CompletionForm({
     <Box>
       <Heading title="Hoàn tất trả phòng" />
       <Text>Ngày kết thúc thực tế: {inspection.observed.date}</Text>
+      {forced && (
+        <Text>
+          Các khoản còn nợ và cọc còn lại vẫn được theo dõi; hoàn tất không xác nhận đã thanh toán
+          hoặc hoàn tiền.
+        </Text>
+      )}
       {summary.otherActiveContracts ? (
         <Text>Phòng còn người thuê khác; máy chủ giữ trạng thái Đang thuê.</Text>
       ) : (
@@ -384,7 +402,7 @@ function ProposalForm({
   const { session } = useSession();
   const [charges, setCharges] = useState<Record<string, Draft>>(() =>
     Object.fromEntries(
-      (view.latestProposal?.items ?? []).map((item) => [
+      (view.forcedSettlement?.forcedItems ?? view.latestProposal?.items ?? []).map((item) => [
         keyOf(item),
         {
           amount: integer(item.amount)?.toString() ?? item.amount,
@@ -393,7 +411,9 @@ function ProposalForm({
       ]),
     ),
   );
-  const [note, setNote] = useState(view.latestProposal?.note ?? '');
+  const [note, setNote] = useState(
+    view.forcedSettlement?.forcedReason ?? view.latestProposal?.note ?? '',
+  );
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -408,12 +428,14 @@ function ProposalForm({
     };
   }, []);
   const proposal = view.latestProposal;
+  const forced = view.forced === true;
+  const forcedSettlement = forced ? view.forcedSettlement : null;
+  const mutationOperation = forced ? 'move-out/receivables/forced-close' : operation;
   const settlement = proposal?.issuedSettlement ?? proposal?.tenantFeedback?.settlement;
   const editable =
     session?.roles.includes('Owner') &&
     moveOut.status === 'Inspected' &&
-    !moveOut.isForced &&
-    !view.forced &&
+    (forced ? !forcedSettlement && proposal === null : !moveOut.isForced) &&
     ['None', 'Disputed', 'Outdated'].includes(view.status) &&
     proposal?.tenantFeedback?.confirmed !== true &&
     !sent &&
@@ -447,14 +469,18 @@ function ProposalForm({
   const removed = Object.entries(charges).filter(
     ([key, draft]) => !sourceKeys.has(key) && !!draft.amount && draft.amount !== '0',
   );
-  const automatic = editable
-    ? view.automaticCharges
-    : (proposal?.automaticCharges ?? view.automaticCharges);
+  const automatic = forcedSettlement
+    ? forcedSettlement.forcedAutomaticCharges
+    : editable
+      ? view.automaticCharges
+      : (proposal?.automaticCharges ?? view.automaticCharges);
   const autoReady =
     Array.isArray(automatic) &&
     automatic.every(
       (item) =>
         integer(item.amount) !== null &&
+        integer(item.prepaidRentApplied ?? '0') !== null &&
+        integer(item.prepaidRentApplied ?? '0')! <= integer(item.amount)! &&
         Array.isArray(item.missingInputs) &&
         !item.missingInputs.length,
     );
@@ -466,16 +492,32 @@ function ProposalForm({
       ? view.existingOutstanding
       : (proposal?.existingOutstanding ?? view.existingOutstanding),
   );
-  const total = editable
-    ? autoReady && valid && !removed.length
-      ? entries.reduce((sum, item) => sum + BigInt(item.amount), 0n) +
-        automatic!.reduce((sum, item) => sum + integer(item.amount)!, 0n)
+  const forcedAmounts =
+    forcedSettlement?.forcedItems && forcedSettlement.forcedAutomaticCharges
+      ? [...forcedSettlement.forcedItems, ...forcedSettlement.forcedAutomaticCharges].map((item) =>
+          integer(item.amount),
+        )
+      : null;
+  const total = forcedSettlement
+    ? forcedAmounts && forcedAmounts.every((amount) => amount !== null)
+      ? forcedAmounts.reduce<bigint>((sum, amount) => sum + (amount ?? 0n), 0n)
       : null
-    : integer(proposal?.totalCharges);
+    : editable
+      ? autoReady && valid && !removed.length
+        ? entries.reduce((sum, item) => sum + BigInt(item.amount), 0n) +
+          automatic!.reduce((sum, item) => sum + integer(item.amount)!, 0n)
+        : null
+      : integer(proposal?.totalCharges);
   const balance =
     deposit === null || outstanding === null || total === null
       ? null
-      : deposit - total - outstanding;
+      : deposit -
+        total -
+        outstanding +
+        (automatic?.reduce(
+          (sum, item) => sum + (integer(item.prepaidRentApplied ?? '0') ?? 0n),
+          0n,
+        ) ?? 0n);
   const canSend =
     editable &&
     valid &&
@@ -508,8 +550,8 @@ function ProposalForm({
       note: note.trim() || null,
     };
     try {
-      await api.mutate(id, operation, body, keys.get(operation, body));
-      keys.confirmed(operation, body);
+      await api.mutate(id, mutationOperation, body, keys.get(mutationOperation, body));
+      keys.confirmed(mutationOperation, body);
       if (active.current) {
         setSent(true);
         setChecked(false);
@@ -529,7 +571,13 @@ function ProposalForm({
   }
   return (
     <>
-      <Text>{statuses[view.status] ?? 'Chưa xác định trạng thái'}</Text>
+      <Text>
+        {forced
+          ? forcedSettlement
+            ? 'Owner đã xác nhận quyết toán'
+            : 'Chờ Owner xác nhận quyết toán'
+          : (statuses[view.status] ?? 'Chưa xác định trạng thái')}
+      </Text>
       {!!evidenceError && (
         <Text style={ui.red}>
           Không tải được ảnh bàn giao: {evidenceError}. Tải lại trước khi gửi.
@@ -637,6 +685,9 @@ function ProposalForm({
           <Text>
             {item.name}: {money(item.amount)}
           </Text>
+          {integer(item.prepaidRentApplied ?? '0')! > 0n && (
+            <Text>Tiền thuê đã trả trước: −{money(item.prepaidRentApplied)}</Text>
+          )}
           {item.missingInputs.map((input) => (
             <Text key={input} style={ui.red}>
               Thiếu dữ liệu: {input}
@@ -655,12 +706,14 @@ function ProposalForm({
         Nghĩa vụ còn nợ: {outstanding === null ? 'Chưa xác minh' : money(outstanding.toString())}
       </Text>
       <Text>Tổng phí: {total === null ? 'Chưa xác minh' : money(total.toString())}</Text>
-      <Text>
-        Chênh lệch dự kiến:{' '}
-        {balance === null
-          ? 'Chưa xác minh'
-          : (balance < 0n ? '−' : '') + money((balance < 0n ? -balance : balance).toString())}
-      </Text>
+      {!forcedSettlement && (
+        <Text>
+          Chênh lệch dự kiến:{' '}
+          {balance === null
+            ? 'Chưa xác minh'
+            : (balance < 0n ? '−' : '') + money((balance < 0n ? -balance : balance).toString())}
+        </Text>
+      )}
       {settlement && (
         <Box>
           <Text>
@@ -680,14 +733,26 @@ function ProposalForm({
           </Text>
         </Box>
       )}
+      {forcedSettlement && (
+        <Box>
+          <Text>
+            Tại thời điểm xác nhận, còn phải thu: {money(forcedSettlement.outstandingAmount)}
+          </Text>
+          <Text>
+            Cọc còn lại tại thời điểm xác nhận: {money(forcedSettlement.remainingDeposit)}
+          </Text>
+          <Text>Các số dư vẫn được theo dõi, chưa xác nhận thanh toán hoặc hoàn tiền.</Text>
+        </Box>
+      )}
       {editable ? (
         <>
           <Text>
-            Để trống hoặc nhập 0 nếu không thu phí. Khách thuê sẽ phản hồi đề xuất; máy chủ xử lý
-            quyết toán sau khi đủ điều kiện.
+            {forced
+              ? 'Để trống hoặc nhập 0 nếu không thu phí. Owner xác nhận quyết toán không cần khách thuê phản hồi. Các khoản còn nợ và cọc còn lại vẫn được theo dõi.'
+              : 'Để trống hoặc nhập 0 nếu không thu phí. Khách thuê sẽ phản hồi đề xuất; máy chủ xử lý quyết toán sau khi đủ điều kiện.'}
           </Text>
           <Input
-            label="Ghi chú đề xuất"
+            label={forced ? 'Ghi chú quyết toán' : 'Ghi chú đề xuất'}
             multiline
             value={note}
             disabled={busy}
@@ -704,7 +769,7 @@ function ProposalForm({
             onPress={() => setChecked((value) => !value)}
           />
           <Action disabled={!canSend} onPress={() => void send()}>
-            Gửi đề xuất quyết toán
+            {forced ? 'Xác nhận quyết toán bắt buộc' : 'Gửi đề xuất quyết toán'}
           </Action>
         </>
       ) : (
@@ -715,7 +780,13 @@ function ProposalForm({
           {error} Tải lại dữ liệu trước khi gửi lại.
         </Text>
       )}
-      {sent && <Text>Máy chủ đã ghi nhận đề xuất quyết toán.</Text>}
+      {sent && (
+        <Text>
+          {forced
+            ? 'Máy chủ đã ghi nhận quyết toán bắt buộc.'
+            : 'Máy chủ đã ghi nhận đề xuất quyết toán.'}
+        </Text>
+      )}
       <Action secondary disabled={busy} onPress={refresh}>
         Tải lại dữ liệu phí
       </Action>

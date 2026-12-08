@@ -30,7 +30,8 @@ public sealed record MoveOutChargeProposalReconcileInput(Guid ProposalId);
 [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)]
 public sealed record MoveOutAutomaticCharge(string Kind, string Code, string Name, decimal? Amount,
     string Reference, IReadOnlyList<string> MissingInputs, Guid? ExistingReceivableId = null,
-    decimal? Quantity = null, decimal? PreviousReading = null, decimal? ConfirmedReading = null);
+    decimal? Quantity = null, decimal? PreviousReading = null, decimal? ConfirmedReading = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] decimal PrepaidRentApplied = 0);
 
 [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)]
 public sealed record MoveOutPayableReceivable(Guid Id, decimal Amount, string Name);
@@ -63,7 +64,8 @@ public sealed record MoveOutChargeProposalPreview(Guid ContractId, string Refere
     Guid InspectionId, int InspectionVersion, decimal VerifiedDeposit, decimal AvailableDeposit,
     IReadOnlyList<MoveOutChargeProposalItem> Items, MoveOutChargeProposal? LatestProposal, string Status,
     decimal ExistingOutstanding = 0, Guid? BaselineContractId = null,
-    MoveOutAutomaticCharge[]? AutomaticCharges = null, bool Forced = false);
+    MoveOutAutomaticCharge[]? AutomaticCharges = null, bool Forced = false,
+    SettlementFinancialClose? ForcedSettlement = null, bool PayablePaid = false);
 
 public sealed record MoveOutChargeProposalSource(SettlementChargeContext Context,
     MoveOutChargeProposalItem[] Items, string Reference, bool StaffInspectionReady,
@@ -143,10 +145,27 @@ public sealed partial class SettlementReceivablesService
             latest is not null && MatchesAcceptedPhysical(latest, feedback, source);
         var status = latest is null ? "None" : latest.SourceReference != source.Reference && !settledQuoteStillPhysical
             ? "Outdated" : feedback is null ? "PendingTenant" : feedback.Confirmed ? "Accepted" : "Disputed";
+        // The accepted quote is immutable. Report current payment separately,
+        // using the same ledger balances already loaded for this preview.
+        // Never confuse a fully paid receivable with physical contract closure.
+        var payablePaid = false;
+        if (status == "Accepted" && feedback?.Settlement is { Status: "Payable", PayableAmount: > 0 } payment)
+        {
+            var ids = payment.PayableReceivables is { Length: > 0 } targets
+                ? targets.Select(row => row.Id).ToArray()
+                : payment.PayableReceivableId is { } target ? new[] { target } : [];
+            payablePaid = ids.Length > 0 && ids.Distinct().Count() == ids.Length && ids.All(chargeId =>
+                MoveOutProposalSettlementRules.IsQuotedPayable(payment, chargeId) &&
+                source.Context.View.Receivables.Count(row => row.Charge.Id == chargeId && row.Outstanding == 0 &&
+                    (user.IsInRole(Roles.Owner) || row.Charge.RecipientUserIds.Contains(Actor))) == 1);
+        }
+        var forcedSettlement = source.Forced && user.IsInRole(Roles.Owner)
+            ? await repository.LatestFinancialCloseAsync(id, token) : null;
+        if (forcedSettlement?.ForcedInspectionId is null) forcedSettlement = null;
         return new(id, source.Reference, source.Context.InspectionId, source.Context.InspectionVersion,
             source.Context.VerifiedDeposit, source.Context.View.AvailableDeposit, source.Items, latest, status,
             source.Context.View.Receivables.Sum(row => row.Outstanding) + (source.Context.View.Invoices?.Sum(row => row.Outstanding) ?? 0),
-            source.BaselineContractId, source.AutomaticCharges, source.Forced);
+            source.BaselineContractId, source.AutomaticCharges, source.Forced, forcedSettlement, payablePaid);
     }
 
     public async Task<MoveOutChargeProposalPreview> GetProposalAsync(Guid id, CancellationToken token)
@@ -277,7 +296,7 @@ public sealed partial class SettlementReceivablesService
             var existingOutstanding = context.View.Receivables.Sum(row => row.Outstanding) + (context.View.Invoices?.Sum(row => row.Outstanding) ?? 0);
             var proposal = new MoveOutChargeProposal(Guid.NewGuid(), id, source.Reference, context.InspectionId,
                 context.InspectionVersion, items, context.VerifiedDeposit, context.View.AvailableDeposit,
-                total, context.View.AvailableDeposit - total - existingOutstanding, normalized.Note, Actor,
+                total, context.View.AvailableDeposit - total - existingOutstanding + source.AutomaticCharges.Sum(row => row.PrepaidRentApplied), normalized.Note, Actor,
                 clock.GetUtcNow(), context.RecipientUserIds.Order().ToArray(), key, fingerprint,
                 context.IsDevelopmentDemo, ExistingOutstanding: existingOutstanding,
                 PhysicalReference: source.PhysicalReference, AutomaticCharges: source.AutomaticCharges);

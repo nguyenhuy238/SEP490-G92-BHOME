@@ -36,9 +36,9 @@ public interface ISettlementChargeEvidence
 public sealed partial class SettlementReceivablesService
 {
     private async Task<FinalUtilityPreview> UtilityPreviewAsync(Guid id, UtilityType type, CancellationToken token,
-        bool staffProposal = false)
+        bool staffProposal = false, SettlementChargeContext? context = null)
     {
-        var source = await repository.FinalUtilityAsync(id, type, token);
+        var source = await repository.FinalUtilityAsync(id, type, token, context);
         var missing = source.MissingInputs.ToList(); decimal? amount = null, quantity = null; string calculation = "";
         Guid? pricePolicyId = null; int? pricePolicyVersion = null;
         if (!staffProposal && !source.Context.InspectionConfirmed) missing.Add("owner_confirmed_inspection_required");
@@ -84,7 +84,8 @@ public sealed partial class SettlementReceivablesService
     public async Task<IReadOnlyList<FinalUtilityPreview>> PreviewFinalUtilitiesAsync(Guid id, CancellationToken token)
     {
         await AuthorizeAsync(id, true, token);
-        return [await UtilityPreviewAsync(id, UtilityType.Electricity, token), await UtilityPreviewAsync(id, UtilityType.Water, token)];
+        var context = await repository.ContextAsync(id, token);
+        return [await UtilityPreviewAsync(id, UtilityType.Electricity, token, context: context), await UtilityPreviewAsync(id, UtilityType.Water, token, context: context)];
     }
     public async Task<SettlementReceivable> ApproveFinalUtilityAsync(Guid id, FinalUtilityApprovalInput input, Guid key, CancellationToken token)
     {
@@ -114,13 +115,14 @@ public sealed partial class SettlementReceivablesService
         }, token);
     }
     private async Task<SettlementReceivable> BuildFinalUtilityChargeAsync(Guid id, UtilityType type,
-        FinalUtilityPreview preview, Guid owner, Guid key, string fingerprint, string? channel, CancellationToken token)
+        FinalUtilityPreview preview, Guid owner, Guid key, string fingerprint, string? channel, CancellationToken token,
+        SettlementChargeContext? context = null)
     {
         if (preview.MissingInputs.Count != 0 || preview.Amount is null || preview.Quantity is null ||
             preview.Baseline is null || preview.Final is null || preview.ExistingReceivableId is not null)
             throw ContractException.Conflict("final_utility_inputs_required");
         if (chargeEvidence is null) throw new ContractException(503, "settlement_evidence_unavailable");
-        var source = await repository.FinalUtilityAsync(id, type, token);
+        var source = await repository.FinalUtilityAsync(id, type, token, context);
         var calculation = new SettlementUtilitySource(source.MeterId, preview.UtilityType, preview.BillingPeriod, preview.Baseline, preview.Final,
             preview.AlreadyBilledQuantity, preview.Quantity.Value, source.FullyCovered ? source.PreviousPricingSnapshot ?? "" : preview.CalculationSnapshot,
             preview.PricePolicyId, preview.PricePolicyVersion);
@@ -134,7 +136,7 @@ public sealed partial class SettlementReceivablesService
     private async Task VerifyChargeAsync(SettlementReceivable charge, CancellationToken token)
     {
         if (chargeEvidence is not null) { await chargeEvidence.VerifyAsync(charge, token); return; }
-        if (charge.Utility is not null) throw new ContractException(503, "settlement_evidence_unavailable");
+        if (charge.Utility is not null || charge.Lines is not null) throw new ContractException(503, "settlement_evidence_unavailable");
         var ids = charge.Evidence.Select(e => e.Id).Order().ToArray();
         var current = charge.Kind is "FinalFixed" or MoveOutProposalSettlementRules.EarlyTerminationDepositKind
             ? await SettlementInspectionEvidence.CaptureAsync(evidence, charge.ContractId, ids, token)

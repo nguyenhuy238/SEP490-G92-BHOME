@@ -34,6 +34,16 @@ public sealed class Compact24ApiAuditTests
         try
         {
             var factory = fixture.Factory!;
+            // This audit calls the template routes too. Its SQL-bootstrapped
+            // fixture needs their extension schema in addition to the 24 public tables.
+            await using (var connection = new NpgsqlConnection(fixture.Connection))
+            {
+                await connection.OpenAsync();
+                await using var stream = typeof(Compact24DbContext).Assembly.GetManifestResourceStream("BHome.Compact24.ContractTemplateManagement.sql")!;
+                using var reader = new StreamReader(stream);
+                await using var command = new NpgsqlCommand(await reader.ReadToEndAsync(), connection);
+                await command.ExecuteNonQueryAsync();
+            }
             await Compact24SampleSeed.RunAsync(factory.Services, "Development", Password);
             using var client = factory.CreateClient();
             var actions = factory.Services.GetRequiredService<IActionDescriptorCollectionProvider>().ActionDescriptors.Items
@@ -117,7 +127,7 @@ public sealed class Compact24ApiAuditTests
                 await using var evidenceScope = factory.Services.CreateAsyncScope();
                 var evidenceDb = evidenceScope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
                 var tableCount = await evidenceDb.Database.SqlQueryRaw<int>("SELECT count(*)::integer AS \"Value\" FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'").SingleAsync();
-                Assert.True(await evidenceDb.IsSchemaReadyAsync()); Assert.Equal(24, tableCount);
+                Assert.True(await evidenceDb.IsSchemaReadyAsync()); Assert.Equal(28, tableCount);
                 await File.WriteAllTextAsync(Path.Combine(directory, "swagger.json"), swaggerText);
                 await File.WriteAllTextAsync(Path.Combine(directory, "api-route-audit.json"), JsonSerializer.Serialize(new
                 {
@@ -172,7 +182,7 @@ public sealed class Compact24ApiAuditTests
             Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
             await using var connection = new NpgsqlConnection(fixture.Connection); await connection.OpenAsync();
             await using var count = new NpgsqlCommand("SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'", connection);
-            Assert.Equal(24L, await count.ExecuteScalarAsync());
+            Assert.Equal(28L, await count.ExecuteScalarAsync());
         }
         finally { await fixture.DisposeAsync(); }
     }

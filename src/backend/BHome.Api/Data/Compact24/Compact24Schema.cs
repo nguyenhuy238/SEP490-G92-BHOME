@@ -7,16 +7,16 @@ namespace BHome.Infrastructure.Persistence.Compact24;
 
 public static class Compact24Schema
 {
-    public const string Version = "compact24-2026-11-29-direct-work-order";
-    private static readonly string Script = ReadScript();
+    public const string Version = "compact24-2026-12-04-dynamic-holding-dates";
+    private static readonly string Script = ReadScript() + Environment.NewLine + ReadScript("BHome.Compact24.DynamicHoldingDateConstraint.sql");
     private static readonly string SettlementSePayCodesScript = ReadScript("BHome.Compact24.SettlementSePayCodes.sql");
     private static readonly string MainInitialPaymentNoFeesScript = ReadScript("BHome.Compact24.MainInitialPaymentNoFees.sql");
+    private static readonly string AdvanceRentPaymentScript = ReadScript("BHome.Compact24.AdvanceRentPayment.sql");
     private static readonly string SePayPaymentModesScript = ReadScript("BHome.Compact24.SePayPaymentModes.sql");
     private static readonly string SePayOwnerConnectionsScript = ReadScript("BHome.Compact24.SePayOwnerConnections.sql");
     private static readonly string DirectWorkOrderExecutionScript = ReadScript("BHome.Compact24.DirectWorkOrderExecution.sql");
     private static readonly string PreviousWorkOrderGuardScript = ReadScript("BHome.Compact24.ProactiveMaintenance.sql");
     public static string ScriptSha256 { get; } = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Script)));
-    private static readonly string[] Tables = Regex.Matches(Script, @"(?m)^CREATE TABLE ([a-z_]+)").Select(m => m.Groups[1].Value).Order(StringComparer.Ordinal).ToArray();
 
     // Offline import targets have their own strict name guard. Development startup uses
     // Compact24DevelopmentDatabase; neither path applies the legacy EF migrations.
@@ -42,6 +42,9 @@ public static class Compact24Schema
         return await db.Database.SqlQuery<bool>($"""
             SELECT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.contracts'::regclass
               AND conname='ck_contract_active_metadata' AND convalidated AND pg_get_constraintdef(oid) NOT LIKE '%tenant_user_id%')
+              AND EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.contracts'::regclass
+              AND conname='contracts_check' AND convalidated AND pg_get_constraintdef(oid) LIKE '%bhome_dynamic_holding_date_exception%')
+              AND to_regprocedure('public.bhome_dynamic_holding_date_exception(text,smallint,date,date,timestamptz,jsonb)') IS NOT NULL
               AND EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.contract_residents'::regclass
               AND conname='ck_resident_actual_dates' AND convalidated
               AND pg_get_constraintdef(oid) LIKE '%actual_residence_from IS NULL%') AS "Value"
@@ -51,15 +54,19 @@ public static class Compact24Schema
         VerifyReferenceAsync(db, PreviousPropertyReference, token);
     internal static string PreviousPropertyReference { get; } = ReadScript("BHome.Compact24.PreviousProperty.schema-reference");
     internal static int CurrentColumnCount => ExpectedColumns(Script).Length;
+    internal static int CurrentTableCount => ExpectedColumns(Script).Select(column => column.Split('.')[0]).Distinct().Count();
     internal static Task<bool> CanRefreshPropertyAsync(Compact24DbContext db, CancellationToken token) =>
         VerifyReferenceAsync(db, Script, token, propertyRefresh: true);
     internal static Task<bool> VerifyPreviousWorkOrderGuardAsync(Compact24DbContext db, CancellationToken token) =>
         VerifyReferenceAsync(db, Script, token, previousWorkOrderGuard: true);
+    internal static async Task<bool> VerifyWorkOrderUpgradeTargetAsync(Compact24DbContext db, CancellationToken token) =>
+        await VerifyAsync(db, token) || await VerifyReferenceAsync(db, Script, token, beforeAdvanceRent: true);
 
     // These profiles are used only for SELECT-based verification, never executed as SQL.
     private static async Task<bool> VerifyReferenceAsync(Compact24DbContext db, string reference, CancellationToken token, bool propertyRefresh = false,
-        bool previousWorkOrderGuard = false)
+        bool previousWorkOrderGuard = false, bool beforeAdvanceRent = false)
     {
+        var canonical = ReferenceEquals(reference, Script);
         await db.Database.OpenConnectionAsync(token);
         var connection = (NpgsqlConnection)db.Database.GetDbConnection();
         var transaction = (NpgsqlTransaction?)db.Database.CurrentTransaction?.GetDbTransaction();
@@ -73,6 +80,10 @@ public static class Compact24Schema
             await using var reader = await query.ExecuteReaderAsync(token);
             while (await reader.ReadAsync(token)) columns.Add($"{reader.GetString(0)}.{reader.GetString(1)}:{reader.GetString(2)}:{reader.GetBoolean(3)}");
         }
+        if (canonical && (beforeAdvanceRent || previousWorkOrderGuard && !columns.Any(column => column.StartsWith("advance_rent_", StringComparison.Ordinal))))
+            reference = reference[..reference.IndexOf("-- PA1 canonical extension", StringComparison.Ordinal)];
+        var expectedTables = Regex.Matches(reference, @"(?m)^CREATE TABLE (?:IF NOT EXISTS )?([a-z_]+)")
+            .Select(m => m.Groups[1].Value).Order(StringComparer.Ordinal).ToArray();
         var expected = ExpectedColumns(reference);
         if (propertyRefresh)
         {
@@ -83,7 +94,7 @@ public static class Compact24Schema
             columns.RemoveAll(c => retired.Contains(c, StringComparer.Ordinal));
         }
         if (columns.Count != expected.Length || !columns.Order(StringComparer.Ordinal).SequenceEqual(expected.Order(StringComparer.Ordinal)) ||
-            !columns.Select(c => c.Split('.')[0]).Distinct().Order(StringComparer.Ordinal).SequenceEqual(Tables)) return false;
+            !columns.Select(c => c.Split('.')[0]).Distinct().Order(StringComparer.Ordinal).SequenceEqual(expectedTables)) return false;
         var foreignKeys = new List<string>();
         await using (var query = new NpgsqlCommand("""
             SELECT origin.relname,
@@ -99,9 +110,10 @@ public static class Compact24Schema
         }
         if (!foreignKeys.Order(StringComparer.Ordinal).SequenceEqual(ExpectedForeignKeys(reference).Order(StringComparer.Ordinal))) return false;
         var functionReference = reference;
-        if (!propertyRefresh && ReferenceEquals(reference, Script))
+        if (!propertyRefresh && canonical)
         {
             var applied = (await db.Database.GetAppliedMigrationsAsync(token)).ToHashSet(StringComparer.Ordinal);
+            if (beforeAdvanceRent && applied.Contains("20261203000100_AdvanceRentPayment")) return false;
             if (applied.Contains("20261122000100_SettlementSePayCodes"))
                 functionReference += "\n" + SettlementSePayCodesScript;
             if (applied.Contains("20261126000200_MainInitialPaymentNoFees"))
@@ -117,6 +129,8 @@ public static class Compact24Schema
             }
             else if (previousWorkOrderGuard)
                 functionReference += "\n" + PreviousWorkOrderGuardScript;
+            if (!previousWorkOrderGuard && !beforeAdvanceRent && applied.Contains("20261203000100_AdvanceRentPayment"))
+                functionReference += "\n" + AdvanceRentPaymentScript;
         }
         // Verify the original append-only/invoice/payment/refresh protections, including their bodies.
         var functions = Regex.Matches(functionReference, @"CREATE(?: OR REPLACE)? FUNCTION ([a-z0-9_]+)\([^$]+?AS \$fn\$([\s\S]*?)\$fn\$;")
@@ -135,7 +149,7 @@ public static class Compact24Schema
         foreach (var function in functions)
             if (!actualFunctions.TryGetValue(function.Groups[1].Value, out var actual) ||
                 actual.Replace("\r\n", "\n", StringComparison.Ordinal).Trim() != function.Groups[2].Value.Replace("\r\n", "\n", StringComparison.Ordinal).Trim()) return false;
-        var requiredTriggers = Regex.Matches(reference, @"(?m)^CREATE TRIGGER ([a-z0-9_]+)").Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
+        var requiredTriggers = Regex.Matches(reference, @"(?m)^CREATE (?:CONSTRAINT )?TRIGGER ([a-z0-9_]+)").Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
         if (propertyRefresh) requiredTriggers.Remove("work_order_consistent");
         await using (var query = new NpgsqlCommand("SELECT t.tgname FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND NOT t.tgisinternal AND t.tgenabled='O'", connection, transaction))
         {
@@ -151,16 +165,19 @@ public static class Compact24Schema
         }
         if (requiredIndexes.Count != 0) return false;
         await using (var query = new NpgsqlCommand("""
-            SELECT count(*)=24 FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace
+            SELECT count(*)=@table_count FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace
             WHERE n.nspname='public' AND NOT t.tgisinternal AND t.tgname='no_business_truncate' AND t.tgenabled='O'
             """, connection, transaction))
+        {
+            query.Parameters.AddWithValue("table_count", expectedTables.Length);
             return (bool)(await query.ExecuteScalarAsync(token))!;
+        }
     }
 
     internal static string[] ExpectedColumns(string reference)
     {
         var columns = new List<string>();
-        foreach (Match table in Regex.Matches(reference, @"(?m)^CREATE TABLE ([a-z_]+) \(([\s\S]*?)^\);"))
+        foreach (Match table in Regex.Matches(reference, @"(?m)^CREATE TABLE (?:IF NOT EXISTS )?([a-z_]+) \(([\s\S]*?)^\);"))
             foreach (Match column in Regex.Matches(table.Groups[2].Value, @"(?m)^    ([a-z_]+) ([a-z]+(?:\([0-9,]+\))?(?:\[\])?)([^\r\n]*)"))
             {
                 var type = column.Groups[2].Value.Replace("varchar", "character varying", StringComparison.Ordinal)
@@ -174,7 +191,7 @@ public static class Compact24Schema
     internal static string[] ExpectedForeignKeys(string reference)
     {
         var keys = new List<string>();
-        foreach (Match table in Regex.Matches(reference, @"(?m)^CREATE TABLE ([a-z_]+) \(([\s\S]*?)^\);"))
+        foreach (Match table in Regex.Matches(reference, @"(?m)^CREATE TABLE (?:IF NOT EXISTS )?([a-z_]+) \(([\s\S]*?)^\);"))
         {
             foreach (Match column in Regex.Matches(table.Groups[2].Value, @"(?m)^    ([a-z_]+) [^\r\n]*?REFERENCES ([a-z_]+)\(([a-z_,]+)\)"))
                 keys.Add($"{table.Groups[1].Value}({column.Groups[1].Value})->{column.Groups[2].Value}({column.Groups[3].Value})");

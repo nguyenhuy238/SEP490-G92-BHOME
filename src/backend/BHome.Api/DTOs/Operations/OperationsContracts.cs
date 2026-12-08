@@ -112,7 +112,29 @@ public sealed record ResidenceTaskView(Guid ContractId, Guid ResidentId, Guid Lo
     DateTimeOffset? ResultAt, bool OwnerConfirmed, DateTimeOffset? OwnerConfirmedAt,
     IReadOnlyList<ResidenceHistoryView> History, string? Reference = null, bool AccommodationConfirmed = false,
     DateOnly? RegistrationDeadline = null, bool TrackingActive = false,
-    DateOnly? RegistrationExpiresOn = null, bool RegistrationRequired = true, bool HouseholdCompleted = false);
+    DateOnly? RegistrationExpiresOn = null, bool RegistrationRequired = true, bool HouseholdCompleted = false,
+    string? LocationName = null, IReadOnlyList<ResidenceEvidenceView>? Evidence = null);
+
+public sealed record ResidenceEvidenceView(string Id, string ContentType, long Length, DateTimeOffset UploadedAt);
+
+public sealed record OwnerResidenceStats(int Required, int Pending, int InProgress, int AwaitingConfirmation, int Confirmed, int Overdue);
+public sealed record OwnerResidencePage(IReadOnlyList<ResidenceTaskView> Items, int Page, int PageSize,
+    int TotalCount, OwnerResidenceStats Stats, DateOnly BusinessDate);
+public sealed class OwnerResidenceQuery
+{
+    [Range(1, int.MaxValue)] public int Page { get; set; } = 1;
+    [Range(1, 50)] public int PageSize { get; set; } = 20;
+    public Guid? LocationId { get; set; }
+    public Guid? RoomId { get; set; }
+    [StringLength(100)] public string? Search { get; set; }
+    [RegularExpression("^(All|Required|Pending|InProgress|AwaitingConfirmation|Confirmed|Overdue|NotRequired)$")]
+    public string Filter { get; set; } = "All";
+    [RegularExpression("^(Priority|Resident|Room|Deadline|Recent)$")]
+    public string Sort { get; set; } = "Priority";
+}
+
+public sealed record ResidenceHomeTask(Guid ContractId, string RoomNumber, int CompletedResidents,
+    int TotalResidents, string Status, DateOnly? RegistrationDeadline);
 
 public sealed record ResidenceTrackingSettings(bool RegistrationRequired, DateOnly? RegistrationExpiresOn,
     [Required] string ExpectedReference, [Required, StringLength(1000)] string Reason);
@@ -143,7 +165,9 @@ public sealed class ResidenceQuery
     [Range(1, int.MaxValue)] public int Page { get; set; } = 1;
     [Range(1, 100)] public int PageSize { get; set; } = 20;
     public Guid? LocationId { get; set; }
+    public Guid? ContractId { get; set; }
     public string? Status { get; set; }
+    internal Guid? OwnerId { get; set; }
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -298,6 +322,9 @@ public sealed record PublicPhotoAttachment<T>(T Content, bool Attached);
 
 public interface IOperationsRepository
 {
+    Task<OwnerResidencePage> OwnerResidenceAsync(Guid ownerId, DateOnly today, OwnerResidenceQuery query, CancellationToken t);
+    Task<bool> OwnsResidenceAsync(Guid ownerId, Guid contractId, Guid residentId, CancellationToken t);
+    Task<IReadOnlyList<ResidenceHomeTask>> ResidenceHomeTasksAsync(Guid tenantId, DateOnly today, CancellationToken t);
     Task<ProfileView?> ProfileAsync(Guid userId, CancellationToken t);
     Task<ProfileView> UpdateProfileAsync(Guid userId, ProfileUpdate input, DateTimeOffset now, CancellationToken t);
     Task<OperationsPage<StaffView>> StaffAsync(StaffQuery query, CancellationToken t);
@@ -323,6 +350,8 @@ public interface IOperationsRepository
     Task<ResidenceTrackingPage> ResidenceTrackingAsync(Guid staffId, DateOnly today, ResidenceTrackingQuery query, CancellationToken t);
     Task<IReadOnlyList<ResidenceTaskView>> AttachHouseholdEvidenceAsync(Guid actorId, Guid contractId,
         ResidenceEvidenceTarget[] targets, OperationsFile file, DateTimeOffset now, CancellationToken t);
+    Task<OperationsFile?> ResidenceEvidenceAsync(Guid contractId, Guid residentId, string evidenceId,
+        Guid? tenantUserId, CancellationToken t);
     Task<OperationsFile?> ResidenceEvidenceAsync(Guid contractId, Guid residentId, Guid? tenantUserId, CancellationToken t);
     Task<OperationsPage<RoomOccupancyView>> OccupancyAsync(OccupancyQuery query, Guid? staffUserId,
         DateOnly today, CancellationToken t);

@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Image, Linking, Platform, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { File, Paths } from 'expo-file-system';
+import { launchImageLibraryAsync } from 'expo-image-picker';
 import { Button, Text } from 'react-native-paper';
 import { styles } from './Controls';
 import { IdentityCaptureTooLargeError, prepareCapture } from '../lib/prepareCapture';
@@ -10,13 +11,25 @@ import { prepareWebCapture, webCaptureBytes } from '../lib/webCapture';
 import { LiveCaptureCamera } from './LiveCaptureCamera';
 import { DocumentCameraGuide, DocumentCameraView } from './DocumentCameraView';
 import { MeterCameraView } from './MeterCameraView';
+import {
+  meterGuideFrame,
+  meterProfiles,
+  validImageSize,
+  type MeterGuideSource,
+  type MeterProfile,
+  type MeterRoi,
+  type Size,
+} from '../lib/meterRoi';
 import { TaskEvidenceCameraView } from './TaskEvidenceCameraView';
 import { useFocusEffect } from 'expo-router';
-import { canUseLocalMeterDemo, createMeterDemoJpeg } from '../lib/meterDemoCapture';
+import { useLocalSamplePhoto, samplePhotoBytes, samplePhotoUri } from '../lib/localSamplePhoto';
 
 // Only URIs created by this component in the application's cache are accepted for deletion.
 function remove(uri: string) {
-  if (Platform.OS === 'web') return;
+  if (Platform.OS === 'web') {
+    if (uri.startsWith('blob:')) URL.revokeObjectURL(uri);
+    return;
+  }
   if (uri.startsWith(Paths.cache.uri)) {
     const f = new File(uri);
     if (f.exists) f.delete();
@@ -36,35 +49,54 @@ export function CameraCapture({
   onManual,
   onPhotoCaptured,
   onPhotoCleared,
+  onMeterRoiChange,
   meterStep = 1,
   meterCompact = false,
+  meterProfile,
+  requireMeterRoi = false,
+  meterGuideOnly = false,
+  allowGallery = false,
   autoOpen = false,
   captureInstruction,
   retryOnly = false,
   uploadError = '',
   lensPreferenceRef,
+  samplePhoto = true,
 }: {
   label: string;
   buttonMode?: 'outlined' | 'contained';
   disabled: boolean;
-  onCapture: (bytes: Uint8Array<ArrayBuffer>) => Promise<void | boolean>;
   retainPreview?: boolean;
   reviewBeforeSubmit?: boolean;
   reviewActionLabel?: string;
   reviewNotice?: string;
   documentSide?: 'front' | 'back';
-  presentation?: 'inline' | 'document' | 'meter' | 'evidence';
   retryOnly?: boolean;
   uploadError?: string;
   lensPreferenceRef?: { current: string };
   meterStep?: number;
   meterCompact?: boolean;
+  meterProfile?: MeterProfile;
+  requireMeterRoi?: boolean;
+  meterGuideOnly?: boolean;
+  allowGallery?: boolean;
   autoOpen?: boolean;
   captureInstruction?: string;
   onManual?: () => void;
   onPhotoCaptured?: () => void;
   onPhotoCleared?: () => void;
-}) {
+  samplePhoto?: boolean;
+  onMeterRoiChange?: () => void;
+} & (
+  | {
+      presentation: 'meter';
+      onCapture: (bytes: Uint8Array<ArrayBuffer>, roi?: MeterRoi) => Promise<void | boolean>;
+    }
+  | {
+      presentation?: 'inline' | 'document' | 'evidence';
+      onCapture: (bytes: Uint8Array<ArrayBuffer>) => Promise<void | boolean>;
+    }
+)) {
   const [permission, requestPermission] = useCameraPermissions();
   const camera = useRef<CameraView>(null);
   const localLensPreferenceRef = useRef('');
@@ -74,14 +106,27 @@ export function CameraCapture({
   const [ready, setReady] = useState(false);
   const [working, setWorking] = useState(false);
   const [preview, setPreview] = useState('');
+  const [roi, setRoi] = useState<MeterRoi>();
+  const [liveSize, setLiveSize] = useState<Size>();
+  const liveSizeRef = useRef<Size | undefined>(undefined);
+  const [guidePhoto, setGuidePhoto] = useState<{
+    uri: string;
+    generation: number;
+    source: MeterGuideSource;
+  }>();
+  const guideRoiRef = useRef<{ photo: NonNullable<typeof guidePhoto>; roi: MeterRoi } | undefined>(
+    undefined,
+  );
   const [error, setError] = useFeedbackState();
   const [cameraPermissionBlocked, setCameraPermissionBlocked] = useState(false);
   const files = useRef(new Set<string>());
   const pending = useRef('');
+  const pendingSample = useRef(false);
   const alive = useRef(true);
   const generation = useRef(0);
   const workingLock = useRef(false);
   const permissionLock = useRef(false);
+  const galleryLock = useRef(false);
   const readyAccess = useRef(false);
   const active = useRef(true);
   const pendingOpen = useRef<number | null>(null);
@@ -91,14 +136,7 @@ export function CameraCapture({
     clearCallback.current = onPhotoCleared;
   }, [onPhotoCleared]);
   const [requestingPermission, setRequestingPermission] = useState(false);
-  const localMeterDemo =
-    presentation === 'meter' &&
-    canUseLocalMeterDemo(
-      typeof __DEV__ !== 'undefined' && __DEV__,
-      Platform.OS,
-      globalThis.location?.hostname,
-      globalThis.location?.port,
-    );
+  const localSample = useLocalSamplePhoto() && samplePhoto;
   useEffect(() => {
     permissionAccess.current = { permission, requestPermission };
   }, [permission, requestPermission]);
@@ -106,8 +144,39 @@ export function CameraCapture({
     for (const uri of files.current) remove(uri);
     files.current.clear();
     pending.current = '';
+    pendingSample.current = false;
+    liveSizeRef.current = undefined;
+    setLiveSize(undefined);
+    guideRoiRef.current = undefined;
+    setGuidePhoto(undefined);
+    setRoi(undefined);
     clearCallback.current?.();
   }, []);
+  const onFixedGuide = useCallback(
+    (next?: MeterRoi) => {
+      if (
+        !guidePhoto ||
+        !alive.current ||
+        guidePhoto.generation !== generation.current ||
+        guidePhoto.uri !== pending.current
+      )
+        return;
+      const previous = guideRoiRef.current;
+      if (
+        previous?.photo === guidePhoto &&
+        next &&
+        previous.roi.x === next.x &&
+        previous.roi.y === next.y &&
+        previous.roi.width === next.width &&
+        previous.roi.height === next.height
+      )
+        return;
+      guideRoiRef.current = next ? { photo: guidePhoto, roi: next } : undefined;
+      setRoi(next);
+      onMeterRoiChange?.();
+    },
+    [guidePhoto, onMeterRoiChange],
+  );
   useFocusEffect(
     useCallback(
       () => () => {
@@ -174,7 +243,12 @@ export function CameraCapture({
         setOpen(true);
       }
       // Permission dialogs can inactivate the app before a camera has opened.
-      if (state === 'background' || (state !== 'active' && !permissionLock.current)) {
+      // Android's system photo picker is a separate Activity. The previous photo
+      // has already been cleared; let the picker return without invalidating it.
+      if (
+        !galleryLock.current &&
+        (state === 'background' || (state !== 'active' && !permissionLock.current))
+      ) {
         generation.current++;
         pendingOpen.current = null;
         readyAccess.current = false;
@@ -196,16 +270,22 @@ export function CameraCapture({
     };
   }, [clearFiles]);
   useEffect(() => {
-    // Local Web testers must be able to choose the demo photo without a camera
+    // Local testers must be able to choose the sample photo without a camera
     // permission prompt racing with/clearing the generated preview.
-    if (presentation !== 'document' && !(presentation === 'meter' && autoOpen && !localMeterDemo))
+    if (localSample || (presentation !== 'document' && !(presentation === 'meter' && autoOpen)))
       return;
     // Let the modal mount before requesting the native camera permission/view.
     const start = setTimeout(() => void openCamera(), 0);
     return () => clearTimeout(start);
-  }, [presentation, openCamera, autoOpen, localMeterDemo]);
+  }, [presentation, openCamera, autoOpen, localSample]);
   const take = async () => {
     if (!camera.current || workingLock.current || disabled || !readyAccess.current) return;
+    const measured = liveSizeRef.current;
+    if (meterGuideOnly && (!meterProfile || !validImageSize(measured))) {
+      setError('Chưa xác định được khung camera. Hãy thử lại.');
+      return;
+    }
+    const snapshot = measured ? { ...measured } : undefined;
     workingLock.current = true;
     setWorking(true);
     setError('');
@@ -226,8 +306,20 @@ export function CameraCapture({
         });
         if (!picture) throw new Error('Camera returned no image.');
         saved = await prepareWebCapture(picture, current, purpose);
+      } else if (presentation === 'meter' && meterProfile && Platform.OS !== 'ios') {
+        const picture = await camera.current.takePictureAsync({ quality: 1 });
+        if (!picture) throw new Error('Camera returned no image.');
+        try {
+          saved = await prepareCapture(
+            { sourceUri: picture.uri, width: picture.width, height: picture.height },
+            current,
+            purpose,
+          );
+        } finally {
+          remove(picture.uri);
+        }
+        files.current.add(saved);
       } else {
-        // Native image reference avoids saving an original full-resolution identity photo to disk.
         const picture = await camera.current.takePictureAsync(
           presentation === 'document' || documentSide
             ? { pictureRef: true, quality: 1 }
@@ -241,8 +333,15 @@ export function CameraCapture({
         files.current.add(saved);
       }
       if (epoch !== generation.current || !alive.current) return;
-      if (reviewBeforeSubmit || presentation === 'evidence') {
+      if (reviewBeforeSubmit || presentation === 'evidence' || meterGuideOnly) {
         pending.current = saved;
+        if (meterGuideOnly && snapshot) {
+          setGuidePhoto({
+            uri: saved,
+            generation: epoch,
+            source: { kind: 'camera', viewport: snapshot },
+          });
+        }
         setPreview(saved);
         setOpen(false);
         onPhotoCaptured?.();
@@ -283,6 +382,28 @@ export function CameraCapture({
   };
   const submitPending = async () => {
     if (!pending.current || workingLock.current || disabled) return;
+    if (pendingSample.current && !localSample) {
+      clearFiles();
+      setPreview('');
+      setEvidenceVisible(false);
+      return;
+    }
+    const selected = meterGuideOnly
+      ? guidePhoto &&
+        guideRoiRef.current?.photo === guidePhoto &&
+        guidePhoto.generation === generation.current &&
+        guidePhoto.uri === pending.current
+        ? guideRoiRef.current.roi
+        : undefined
+      : roi;
+    if (presentation === 'meter' && (requireMeterRoi || meterGuideOnly) && !selected) {
+      setError(
+        meterGuideOnly
+          ? 'Chưa xác định được khung chỉ số. Hãy chụp lại.'
+          : 'Hãy khoanh vùng chỉ số trước khi thử OCR.',
+      );
+      return;
+    }
     workingLock.current = true;
     const uri = pending.current;
     const epoch = generation.current;
@@ -292,10 +413,14 @@ export function CameraCapture({
     try {
       const bytes = uri.startsWith('data:image/jpeg;base64,')
         ? webCaptureBytes(uri)
-        : await new File(uri).bytes();
+        : Platform.OS === 'web' && uri.startsWith('blob:')
+          ? new Uint8Array(await (await fetch(uri)).arrayBuffer())
+          : await new File(uri).bytes();
       try {
         if (alive.current && epoch === generation.current) {
-          const result = await onCapture(bytes);
+          const result = await (selected && presentation === 'meter'
+            ? onCapture(bytes, selected)
+            : onCapture(bytes));
           confirmed = result !== false;
         }
       } finally {
@@ -330,6 +455,9 @@ export function CameraCapture({
       workingLock.current = false;
     }
   };
+  const frame = meterProfile
+    ? meterGuideFrame(meterProfile, meterGuideOnly ? liveSize : undefined)
+    : undefined;
   const liveCamera =
     open && !preview ? (
       <LiveCaptureCamera
@@ -341,6 +469,15 @@ export function CameraCapture({
         previewHeight={presentation === 'meter' ? (meterCompact ? 300 : 460) : undefined}
         preserveIdentityDetail={presentation === 'document' || !!documentSide}
         lensPreferenceRef={lensPreferenceRef ?? localLensPreferenceRef}
+        onPreviewLayout={
+          meterGuideOnly
+            ? (size) => {
+                if (!alive.current || generation.current !== session) return;
+                liveSizeRef.current = validImageSize(size) ? { ...size } : undefined;
+                setLiveSize(liveSizeRef.current);
+              }
+            : undefined
+        }
         onReady={(value) => {
           if (!alive.current || generation.current !== session) return;
           readyAccess.current = value;
@@ -353,12 +490,34 @@ export function CameraCapture({
         }}
       >
         {presentation === 'document' && <DocumentCameraGuide />}
+        {presentation === 'meter' && meterProfile && frame && (
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              top: `${frame.y * 100}%`,
+              left: `${frame.x * 100}%`,
+              width: `${frame.width * 100}%`,
+              height: `${frame.height * 100}%`,
+              borderColor: '#45e6ad',
+              borderWidth: 2,
+              borderRadius: 8,
+              justifyContent: 'flex-end',
+            }}
+          >
+            <Text style={{ backgroundColor: '#172b4d', color: 'white', padding: 4 }}>
+              {meterProfiles[meterProfile].label} · Căn vùng chỉ số
+            </Text>
+          </View>
+        )}
       </LiveCaptureCamera>
     ) : null;
   const closeCamera = () => {
     generation.current++;
     pendingOpen.current = null;
     readyAccess.current = false;
+    liveSizeRef.current = undefined;
+    setLiveSize(undefined);
     setReady(false);
     setOpen(false);
   };
@@ -369,7 +528,10 @@ export function CameraCapture({
     setError('');
   };
   const retake = () => {
-    if (pending.current.startsWith('data:image/jpeg;base64,')) {
+    if (
+      pending.current.startsWith('data:image/jpeg;base64,') ||
+      !permissionAccess.current.permission?.granted
+    ) {
       resetCapture();
       void openCamera();
       return;
@@ -378,16 +540,91 @@ export function CameraCapture({
     setSession(generation.current);
     setOpen(true);
   };
-  const selectDemoMeterPhoto = () => {
-    if (!localMeterDemo || disabled || workingLock.current || permissionLock.current) return;
+  const selectDemoPhoto = async () => {
+    if (!localSample || disabled || retryOnly || workingLock.current || permissionLock.current)
+      return;
+    workingLock.current = true;
+    setWorking(true);
+    let bytes: Uint8Array<ArrayBuffer> | undefined;
     try {
-      const uri = createMeterDemoJpeg();
+      bytes = samplePhotoBytes();
+      const uri = samplePhotoUri(bytes);
       resetCapture();
-      pending.current = uri;
-      setPreview(uri);
-      onPhotoCaptured?.();
+      if (
+        reviewBeforeSubmit ||
+        presentation === 'meter' ||
+        presentation === 'document' ||
+        presentation === 'evidence'
+      ) {
+        pending.current = uri;
+        pendingSample.current = true;
+        if (meterGuideOnly)
+          setGuidePhoto({ uri, generation: generation.current, source: { kind: 'demo' } });
+        setPreview(uri);
+        if (presentation === 'evidence') setEvidenceVisible(true);
+        onPhotoCaptured?.();
+      } else {
+        if (retainPreview) setPreview(uri);
+        await onCapture(bytes);
+      }
     } catch {
-      setError('Không tạo được ảnh mẫu. Hãy thử lại.');
+      if (alive.current) setError('Không tạo hoặc xử lý được ảnh mẫu. Hãy thử lại.');
+    } finally {
+      bytes?.fill(0);
+      workingLock.current = false;
+      if (alive.current) setWorking(false);
+    }
+  };
+  const sampleButton =
+    localSample &&
+    (!preview || (presentation === 'inline' && !reviewBeforeSubmit)) &&
+    !retryOnly ? (
+      <Button
+        mode="outlined"
+        disabled={disabled || working || requestingPermission}
+        onPress={() => void selectDemoPhoto()}
+      >
+        Tạo ảnh mẫu
+      </Button>
+    ) : null;
+  const chooseGallery = async () => {
+    if (!allowGallery || disabled || workingLock.current || permissionLock.current) return;
+    workingLock.current = true;
+    galleryLock.current = true;
+    setWorking(true);
+    resetCapture();
+    const epoch = generation.current;
+    let saved = '';
+    try {
+      const result = await launchImageLibraryAsync({ mediaTypes: ['images'], exif: false });
+      galleryLock.current = false;
+      if (result.canceled || !alive.current || epoch !== generation.current) return;
+      const asset = result.assets[0];
+      if (!asset) return;
+      saved = await prepareCapture(
+        { sourceUri: asset.uri, width: asset.width, height: asset.height },
+        () => alive.current && epoch === generation.current,
+        'evidence',
+        Platform.OS === 'web',
+      );
+      if (!alive.current || epoch !== generation.current) return;
+      clearFiles();
+      files.current.add(saved);
+      pending.current = saved;
+      if (meterGuideOnly)
+        setGuidePhoto({ uri: saved, generation: epoch, source: { kind: 'gallery' } });
+      setPreview(saved);
+      setOpen(false);
+      onPhotoCaptured?.();
+      saved = '';
+    } catch {
+      if (alive.current && epoch === generation.current)
+        setError('Không đọc được ảnh đã chọn. Hãy thử lại.');
+    } finally {
+      galleryLock.current = false;
+      if (saved) remove(saved);
+      workingLock.current = false;
+      if (alive.current) setWorking(false);
     }
   };
   if (presentation === 'evidence') {
@@ -410,6 +647,7 @@ export function CameraCapture({
         >
           {label}
         </Button>
+        {sampleButton}
         <TaskEvidenceCameraView
           visible={evidenceVisible}
           camera={liveCamera}
@@ -424,6 +662,9 @@ export function CameraCapture({
           onUse={() => void submitPending()}
           onOpen={() => void openCamera()}
           onRetake={retake}
+          onUseDemo={
+            localSample && !preview && !retryOnly ? () => void selectDemoPhoto() : undefined
+          }
         />
       </>
     );
@@ -435,10 +676,32 @@ export function CameraCapture({
         label={label}
         step={meterStep}
         compact={meterCompact}
+        captureInstruction={
+          meterGuideOnly && meterProfile === 'mechanical-electricity'
+            ? 'Căn đủ 6 bánh số vào khung xanh, giữ máy thẳng. Tránh lấy hàng hệ số nhỏ, chói sáng hoặc bánh số đang chuyển.'
+            : meterProfile
+              ? meterProfiles[meterProfile].instruction
+              : captureInstruction
+        }
+        roiEnabled={!!meterProfile}
+        roiRequired={requireMeterRoi}
+        guideOnly={meterGuideOnly}
+        guideProfile={meterProfile}
+        guideSource={guidePhoto?.source}
+        guideReviewKey={guidePhoto?.generation}
+        roi={roi}
+        onRoiChange={
+          meterGuideOnly
+            ? onFixedGuide
+            : (next) => {
+                setRoi(next);
+                onMeterRoiChange?.();
+              }
+        }
         preview={preview}
         disabled={disabled}
         working={working}
-        ready={ready}
+        ready={ready && (!meterGuideOnly || validImageSize(liveSize))}
         requestingPermission={requestingPermission}
         error={error}
         onOpen={() => void openCamera()}
@@ -446,7 +709,8 @@ export function CameraCapture({
         onClose={closeCamera}
         onUse={() => void submitPending()}
         onRetake={retake}
-        onUseDemo={localMeterDemo && !preview ? selectDemoMeterPhoto : undefined}
+        onUseDemo={localSample && !preview ? () => void selectDemoPhoto() : undefined}
+        onGallery={allowGallery ? () => void chooseGallery() : undefined}
       />
     );
   if (presentation === 'document')
@@ -463,6 +727,7 @@ export function CameraCapture({
         onTake={() => void take()}
         onUse={() => void submitPending()}
         onRetake={retake}
+        onUseDemo={localSample && !preview ? () => void selectDemoPhoto() : undefined}
         onRequestPermission={() => void openCamera()}
         showSettings={cameraPermissionBlocked}
         onOpenSettings={() => {
@@ -487,6 +752,7 @@ export function CameraCapture({
       >
         {label}
       </Button>
+      {sampleButton}
       {open && (
         <>
           <View style={{ height: 460, overflow: 'hidden', borderRadius: 12 }}>

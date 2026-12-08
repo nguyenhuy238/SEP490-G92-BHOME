@@ -1,5 +1,5 @@
 import { demoBusinessNow } from '../../../../../../packages/client-core/src/demoClock';
-import { UserFeedbackError } from '../../../../../../packages/client-core/src/api';
+import { ApiError, UserFeedbackError } from '../../../../../../packages/client-core/src/api';
 import { ContractNotice } from '../ContractNotice';
 import { useFeedbackState } from '../../../lib/useFeedbackState';
 import React, { useEffect, useRef, useState } from 'react';
@@ -49,6 +49,7 @@ export function ContractDraftForm({
     error?: string;
   }>({ key: '' });
   const [defaultsRevision, setDefaultsRevision] = useState(0);
+  const [holdingDays, setHoldingDays] = useState<number | undefined>();
   const [confirmedApplicantId, setConfirmedApplicantId] = useState('');
   const [step, setStep] = useState(0),
     [busy, setBusy] = useState(false),
@@ -94,7 +95,7 @@ export function ContractDraftForm({
   const roomValid = !!room && !!p && !query.loading && !query.error;
   const stepLoading = step === 0 ? query.checkingRoom : query.loading;
   const preparationAvailable = typeof api.holdingPreparation === 'function';
-  const defaultsKey = `${values.roomId}:${defaultsRevision}`;
+  const defaultsKey = `${values.roomId}:${defaultsRevision}:${holdingDays ?? 'default'}`;
   useEffect(() => {
     // Fetch the quote while the applicant fills their profile, instead of making
     // them wait again when they reach confirmation. The server checks its version on save.
@@ -102,22 +103,30 @@ export function ContractDraftForm({
     const controller = new AbortController();
     let active = true;
     void api
-      .holdingPreparation(values.roomId, controller.signal)
+      .holdingPreparation(values.roomId, controller.signal, holdingDays)
       .then((data) => {
         if (!active) return;
         if (data.roomId !== values.roomId || data.locationId !== room?.locationId)
           throw new UserFeedbackError('Cấu hình trả về không khớp phòng hoặc ngày giữ chỗ.');
+        if (holdingDays != null && data.holdingDays !== holdingDays)
+          throw new UserFeedbackError('Số ngày giữ chỗ trả về không khớp yêu cầu.');
         setDefaults({ key: defaultsKey, data });
       })
       .catch((e) => {
-        if (active) setDefaults({ key: defaultsKey, error: contractError(e) });
+        if (active)
+          setDefaults((previous) => ({
+            key: defaultsKey,
+            error: contractError(e),
+            data: previous.data,
+          }));
       });
     return () => {
       active = false;
       controller.abort();
     };
-  }, [values.roomId, room?.locationId, api, defaultsKey]);
-  const configured = defaults.key === defaultsKey ? defaults.data : undefined;
+  }, [values.roomId, room?.locationId, api, defaultsKey, holdingDays]);
+  const configured = defaults.key === defaultsKey && !defaults.error ? defaults.data : undefined;
+  const lastPolicy = defaults.data?.roomId === values.roomId ? defaults.data : undefined;
   const defaultsError = defaults.key === defaultsKey ? defaults.error : undefined;
   const defaultsLoading = preparationAvailable && !configured && !defaultsError && !!room;
   const defaultsReady =
@@ -164,8 +173,16 @@ export function ContractDraftForm({
         ),
         settingsVersion: configured!.settingsVersion,
         expiresAt: configured!.expiresAt,
+        ...(configured!.holdingDays != null && !configured!.isLegacyPolicy
+          ? { holdingDays: configured!.holdingDays, previewMonthlyRent: configured!.monthlyRent }
+          : {}),
       };
-      if (Date.parse(body.expiresAt) <= demoBusinessNow())
+      if (
+        Date.parse(body.expiresAt) <=
+        (configured!.holdingDays != null && !configured!.isLegacyPolicy
+          ? Date.now()
+          : demoBusinessNow())
+      )
         throw new UserFeedbackError('Hạn giữ chỗ phải ở tương lai.');
     } catch (e) {
       setError(contractError(e));
@@ -191,6 +208,10 @@ export function ContractDraftForm({
       onCreated(r.id);
     } catch (e) {
       setError(contractError(e));
+      if (e instanceof ApiError && e.problem?.code === 'holding_configuration_changed_reload') {
+        setHoldingDays(undefined);
+        setDefaultsRevision((value) => value + 1);
+      }
     } finally {
       lock.current = false;
       setBusy(false);
@@ -255,6 +276,7 @@ export function ContractDraftForm({
                     ownerSignerId: '',
                   }));
                   setConfirmedApplicantId('');
+                  setHoldingDays(undefined);
                   setError('');
                 }}
               />
@@ -277,6 +299,7 @@ export function ContractDraftForm({
                   ownerSignerId: '',
                 }));
                 setError('');
+                setHoldingDays(undefined);
               }}
             />
             {room && !query.catalogLoading && (
@@ -387,6 +410,26 @@ export function ContractDraftForm({
         )}
         {step === 3 && (
           <>
+            {lastPolicy?.maxHoldingDays != null && !lastPolicy.isLegacyPolicy && (
+              <HoldingSectionCard title="Thời gian giữ chỗ">
+                <ChoiceField
+                  label="Số ngày giữ chỗ"
+                  value={String(holdingDays ?? lastPolicy.holdingDays ?? lastPolicy.maxHoldingDays)}
+                  options={Array.from({ length: lastPolicy.maxHoldingDays }, (_, index) => ({
+                    id: String(index + 1),
+                    label: `${index + 1} ngày`,
+                  }))}
+                  disabled={busy}
+                  onChange={(value) => {
+                    setError('');
+                    setHoldingDays(Number(value));
+                  }}
+                />
+                <Text style={styles.description}>
+                  Tối đa {lastPolicy.maxHoldingDays} ngày theo chính sách Owner.
+                </Text>
+              </HoldingSectionCard>
+            )}
             <HoldingConfirmationSummary
               location={query.data?.locations.find((item) => item.id === room?.locationId)?.label}
               room={room?.label}
@@ -397,6 +440,7 @@ export function ContractDraftForm({
               deposit={configured?.holdingDeposit}
               startDate={configured?.startDate}
               endDate={configured?.endDate}
+              preparation={configured}
               terms={configured?.terms}
             />
             {!datesReady && !defaultsLoading && (
@@ -409,7 +453,13 @@ export function ContractDraftForm({
             {(!!defaultsError || (!!configured && !defaultsReady) || !preparationAvailable) && (
               <>
                 <ContractNotice message="Chưa có đủ cấu hình giữ chỗ. Vui lòng kiểm tra cấu hình cơ sở." />
-                <Button disabled={busy} onPress={() => setDefaultsRevision((value) => value + 1)}>
+                <Button
+                  disabled={busy}
+                  onPress={() => {
+                    setHoldingDays(undefined);
+                    setDefaultsRevision((value) => value + 1);
+                  }}
+                >
                   Tải lại cấu hình
                 </Button>
               </>

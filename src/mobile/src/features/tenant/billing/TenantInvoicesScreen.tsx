@@ -28,6 +28,7 @@ import { TenantPaymentPanel, TenantPaymentDetails, TenantPaymentModal } from './
 import { useTenantInvoicePayment } from './useTenantInvoicePayment';
 import { TenantAdjustmentPanel } from './TenantAdjustmentPanel';
 import { TenantSettlementReceivableDetail } from './TenantSettlementReceivableDetail';
+import { TenantSettlementReceivables } from './TenantSettlementReceivables';
 import { paymentText, type DebtInvoice } from '../../../../../../packages/client-core/src/payments';
 
 export function TenantInvoicesScreen({ intent }: { intent?: 'adjustment' } = {}) {
@@ -289,6 +290,7 @@ function TenantInvoiceList({ intent }: { intent?: 'adjustment' }) {
           </Text>
         </Box>
       )}
+      {!adjustmentView && <TenantSettlementReceivables invoiceList />}
       <View style={invoiceUi.card}>
         <Heading title="Danh sách hóa đơn" />
         <InvoiceFeedback {...list} />

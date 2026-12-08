@@ -226,7 +226,9 @@ internal sealed class OperationalWorkRepository(Compact24DbContext db) : IOperat
                 var worker = task.MeterStatus == MeterTaskStatus.Assigned ? moveOutStaff.GetValueOrDefault(contract) : task.AssignedStaffUserId;
                 if (worker is not null && worker != responsible) responsible = null;
             }
-            var state = TaskState(task, responsible, signatures, task.ContractId is { } key ? moveIn.GetValueOrDefault(key) : null);
+            var state = OperationalTaskService.IsNotYetDue(task, today)
+                ? new State("Chưa đến ngày làm nhiệm vụ", Active, $"Có thể bắt đầu từ {task.ReadingDate:dd/MM/yyyy}")
+                : TaskState(task, responsible, signatures, task.ContractId is { } key ? moveIn.GetValueOrDefault(key) : null);
             var assigned = task.MeterStatus is MeterTaskStatus.Completed or MeterTaskStatus.Cancelled
                 ? task.AssignedStaffUserId : responsible;
             var source = recurring.Contains(task.Id) ? "Recurring" :
@@ -316,7 +318,8 @@ internal sealed class OperationalWorkRepository(Compact24DbContext db) : IOperat
             filtered.Count(x => x.Item.IsOverdue), filtered.Count(x => x.Verification));
         var selected = filtered.Where(x => Match(query.Phase, x.Item.Phase) &&
             (query.Verification is null || x.Verification == query.Verification)).Select(x => x.Item).ToArray();
-        var items = selected.OrderBy(x => x.Phase == Owner ? 0 : x.Phase == Active ? 1 : 2)
+        var items = selected.OrderBy(x => x.Status == "Chưa đến ngày làm nhiệm vụ")
+            .ThenBy(x => x.Phase == Owner ? 0 : x.Phase == Active ? 1 : 2)
             .ThenByDescending(x => x.IsOverdue).ThenBy(x => x.DueAt ?? DateTimeOffset.MaxValue)
             .ThenByDescending(x => x.CreatedAt).ThenBy(x => x.Kind).ThenBy(x => x.Id)
             .Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).ToArray();

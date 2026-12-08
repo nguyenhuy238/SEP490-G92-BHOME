@@ -109,9 +109,11 @@ export const invoiceUi = StyleSheet.create({
 });
 export function InvoiceMoneyRow({ label, value }: { label: string; value: string }) {
   return (
-    <View style={invoiceUi.row}>
-      <Text style={invoiceUi.detailLabel}>{label}</Text>
-      <Text style={invoiceUi.amount}>{formatContractMoney(value)}</Text>
+    <View style={[invoiceUi.row, { alignItems: 'baseline' }]}>
+      <Text style={[invoiceUi.detailLabel, { flexBasis: 140 }]}>{label}</Text>
+      <Text selectable style={[invoiceUi.amount, { marginLeft: 'auto', maxWidth: '100%' }]}>
+        {formatContractMoney(value)}
+      </Text>
     </View>
   );
 }

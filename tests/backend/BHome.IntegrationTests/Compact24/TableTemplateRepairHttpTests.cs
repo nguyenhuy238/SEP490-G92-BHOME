@@ -1,0 +1,103 @@
+using System.Net;
+using System.Net.Http.Json;
+using BHome.Application.Contracts;
+using BHome.Application.Storage;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace BHome.IntegrationTests.Compact24;
+
+public sealed partial class Compact24OwnerSetupTests
+{
+    [CompactPostgresFact]
+    public async Task TableTemplateWarningCanBePreviewedAndConfirmedButErrorsCannot()
+    {
+        await using var scope = fixture.Factory!.Services.CreateAsyncScope();
+        using var stream = typeof(BHome.Infrastructure.Persistence.Compact24.Compact24DbContext).Assembly.GetManifestResourceStream("BHome.Compact24.ContractTemplateManagement.sql")!;
+        using var reader = new StreamReader(stream);
+        await using var connection = new Npgsql.NpgsqlConnection(fixture.Connection); await connection.OpenAsync();
+        await using (var command = new Npgsql.NpgsqlCommand(await reader.ReadToEndAsync(), connection)) await command.ExecuteNonQueryAsync();
+        var workspace = await Seed();
+        var files = new TableRepairFiles();
+        var apiPort = LoopbackBrowserApiBridge.AvailablePort(); var webPort = LoopbackBrowserApiBridge.AvailablePort();
+        using var host = Host().WithWebHostBuilder(builder => builder
+            .ConfigureServices(services => services.AddSingleton<IObjectStorage>(files))
+            .ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["MainDraft:LibreOfficeContainerImage"] = "bhome/contract-converter:local",
+                ["Cors:AllowedOrigins:0"] = $"http://127.0.0.1:{webPort}",
+                ["AuthWeb:AllowedOrigins:0"] = $"http://127.0.0.1:{webPort}"
+            })));
+        using var owner = await Client(workspace.Owner, host);
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !File.Exists(Path.Combine(root.FullName, "AGENTS.md"))) root = root.Parent;
+        var source = await File.ReadAllBytesAsync(Path.Combine(root!.FullName, "tests/fixtures/contract-template-repair/02_dang_bang.docx"));
+        const string api = "/api/v1/contract-templates";
+        using var form = new MultipartFormDataContent(); form.Add(new StringContent("Mẫu bảng tổng hợp kiểm thử"), "name"); form.Add(new ByteArrayContent(source), "file", "table.docx");
+        var library = await Read<ManagedContractTemplateView>(await owner.PostAsync(api + "/Main", form));
+        var version = Assert.Single(library.Versions);
+        Assert.Equal("Validated", version.Status);
+        Assert.All(version.Validation, issue => Assert.False(issue.Blocking));
+        Assert.Contains(version.Validation, issue => issue.Severity == "Warning" && issue.FieldIdentifier == "Room.Area");
+        var preview = await Read<TemplatePreviewView>(await owner.PostAsync($"{api}/versions/{version.Id}/preview", null));
+        Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync($"{api}/versions/{version.Id}/preview")).StatusCode);
+        var confirmed = await Read<ContractTemplateVersionView>(await owner.PostAsJsonAsync($"{api}/versions/{version.Id}/confirm", new TemplateConfirmation(preview.TemplateHash, preview.PreviewHash, true, true)));
+        Assert.Equal("Confirmed", confirmed.Status);
+        Assert.Equal(source, await owner.GetByteArrayAsync($"{api}/versions/{version.Id}/original"));
+        using var staff = await Client(workspace.Staff, host);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync($"{api}/versions/{version.Id}/recognition")).StatusCode);
+        // A different unsupported event date remains an error; warning acceptance is not a bypass.
+        using var bad = new MultipartFormDataContent(); bad.Add(new StringContent("Mẫu thiếu nguồn ngày thực tế"), "name");
+        using var changed = new MemoryStream(); changed.Write(source);
+        using (var zip = new System.IO.Compression.ZipArchive(changed, System.IO.Compression.ZipArchiveMode.Update, true))
+        {
+            var entry = zip.GetEntry("word/document.xml")!;
+            string xml; using (var xmlReader = new StreamReader(entry.Open())) xml = await xmlReader.ReadToEndAsync();
+            xml = xml.Replace("ngày thanh toán", "ngày thực tế thanh toán", StringComparison.Ordinal);
+            using var target = entry.Open(); target.SetLength(0); using var writer = new StreamWriter(target); await writer.WriteAsync(xml);
+        }
+        bad.Add(new ByteArrayContent(changed.ToArray()), "file", "actual-date.docx");
+        var invalid = Assert.Single((await Read<ManagedContractTemplateView>(await owner.PostAsync(api + "/Main", bad))).Versions);
+        Assert.Equal("Draft", invalid.Status); Assert.Contains(invalid.Validation, issue => issue.Blocking);
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsync($"{api}/versions/{invalid.Id}/preview", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsJsonAsync($"{api}/versions/{invalid.Id}/confirm", new TemplateConfirmation(invalid.Sha256, preview.PreviewHash, true, true))).StatusCode);
+        Assert.Equal(version.Sha256, (await owner.GetFromJsonAsync<ContractTemplateVersionView[]>($"{api}/{library.Id}/versions"))!.Single(v => v.Id == version.Id).Sha256);
+        await using var bridge = new LoopbackBrowserApiBridge(host.CreateClient(), apiPort);
+        var output = Path.Combine(root.FullName, ".tools/template-repair/browser"); Directory.CreateDirectory(output);
+        var configFile = Path.Combine(output, "fixture.json");
+        await File.WriteAllTextAsync(configFile, System.Text.Json.JsonSerializer.Serialize(new
+        {
+            root = root.FullName,
+            output,
+            api = $"http://127.0.0.1:{apiPort}",
+            web = $"http://127.0.0.1:{webPort}",
+            email = workspace.Owner.Email,
+            password = Password
+        }));
+        var start = new System.Diagnostics.ProcessStartInfo("node") { WorkingDirectory = root.FullName, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        start.ArgumentList.Add(Path.Combine(root.FullName, "scripts/Test-ContractTemplateRepairBrowser.mjs")); start.ArgumentList.Add(configFile);
+        using var process = System.Diagnostics.Process.Start(start)!;
+        var stdout = process.StandardOutput.ReadToEndAsync(); var stderr = process.StandardError.ReadToEndAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        try { await process.WaitForExitAsync(timeout.Token); } finally { if (!process.HasExited) process.Kill(true); }
+        var browserError = await stderr;
+        await File.WriteAllTextAsync(Path.Combine(output, "browser.log"), await stdout + "\n" + browserError);
+        Assert.True(process.ExitCode == 0, "Browser verification failed; inspect .tools/template-repair/browser/browser.log.\n" + browserError);
+    }
+    private sealed class TableRepairFiles : IObjectStorage
+    {
+        private readonly Dictionary<string, byte[]> data = [];
+        public async Task PutAsync(string key, Stream stream, long length, string type, CancellationToken token)
+        {
+            using var bytes = new MemoryStream();
+            await stream.CopyToAsync(bytes, token);
+            data[key] = bytes.ToArray();
+        }
+        public Task CopyToAsync(string key, Stream destination, CancellationToken token) => destination.WriteAsync(data[key], token).AsTask();
+        public Task DeleteAsync(string key, CancellationToken token)
+        {
+            data.Remove(key);
+            return Task.CompletedTask;
+        }
+    }
+}

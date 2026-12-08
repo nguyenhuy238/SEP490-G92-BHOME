@@ -29,6 +29,9 @@ export interface HoldingCustomerView {
   maskedCitizenNumber: string;
 }
 export interface ContractSummary {
+  contractCode?: string | null;
+  cancellationReason?: string | null;
+  holdingExpiry?: HoldingExpiryDisposition | null;
   representativeName?: string | null;
   representativeCitizenNumber?: string | null;
   holdingCustomer?: HoldingCustomerView | null;
@@ -45,6 +48,35 @@ export interface ContractSummary {
   monthlyRent: string;
   requiredDeposit?: string;
   holdingExpiresAt?: string | null;
+  holdingDays?: number | null;
+}
+export interface HoldingExpiryDisposition {
+  forfeitedHolding: string;
+  additionalDeposit: string;
+  initialRent: string;
+  refundOrReviewRequired: string;
+  holdingCreditEnded: boolean;
+  financialStatus: string;
+}
+export function holdingExpiryMessages(contract: {
+  cancellationReason?: string | null;
+  holdingExpiry?: HoldingExpiryDisposition | null;
+}): string[] {
+  if (contract.cancellationReason !== 'HoldingDeadlineMissed') return [];
+  const value = contract.holdingExpiry;
+  return [
+    'Hợp đồng đã bị hủy do hết thời hạn giữ chỗ.',
+    ...(value
+      ? [
+          `Tiền giữ chỗ không hoàn lại: ${formatContractMoney(value.forfeitedHolding)}.`,
+          `Tiền cọc đóng thêm chờ xử lý: ${formatContractMoney(value.additionalDeposit)}.`,
+          `Tiền thuê đã đóng chờ xử lý: ${formatContractMoney(value.initialRent)}.`,
+          value.financialStatus === 'PendingManualReview'
+            ? 'Khoản đóng thêm đang chờ Owner đối soát hoặc hoàn trả. Chưa có xác nhận hoàn tiền.'
+            : 'Không ghi nhận khoản đóng thêm cần hoàn trả tại thời điểm hết hạn.',
+        ]
+      : []),
+  ];
 }
 export interface ContractPage {
   items: ContractSummary[];
@@ -64,6 +96,9 @@ export interface Signature {
   certificateIssuer?: string | null;
 }
 export interface ContractView {
+  contractCode?: string | null;
+  cancellationReason?: string | null;
+  holdingExpiry?: HoldingExpiryDisposition | null;
   holdingCustomer?: HoldingCustomerView | null;
   onboardingDraft?: boolean;
   id: string;
@@ -95,6 +130,7 @@ export interface ContractView {
   occupants?: { id: string; label: string; representative: boolean }[] | null;
   roomOccupants?: { id: string; label: string }[] | null;
   holdingExpiresAt?: string | null;
+  holdingDays?: number | null;
   approvedAt?: string | null;
   priceLockedAt?: string | null;
   convertedMainContractId?: string | null;
@@ -335,6 +371,7 @@ export interface HandoverChoices {
 }
 export interface TerminationReview {
   status: 'Requested' | 'Approved' | 'Rejected' | 'AwaitingConsent';
+  isForced?: boolean;
   version: number;
   locationName: string;
   roomNumber: string;
@@ -370,6 +407,7 @@ export interface MoveOut {
   canReject?: boolean;
   isGroupPrimary?: boolean;
   financialReviewStatus?: 'PendingReview' | 'OwnerReviewed';
+  notYetDue?: boolean;
 }
 export interface ContractExpiryNotice {
   id: string;
@@ -453,6 +491,7 @@ export interface SettlementSummary {
   transferVerificationStatus: string;
 }
 export interface HoldingDepositStatus {
+  paymentDueAt?: string | null;
   contractId: string;
   status: string;
   required: string;
@@ -493,6 +532,8 @@ export interface DepositDeductionItem {
   evidenceIds: string[];
 }
 export interface SettlementReceivable {
+  /** Immutable component charges of a single MoveOutSettlement payment target. */
+  lines?: SettlementReceivable[] | null;
   fixedCharge?: FixedChargeSource | null;
   utility?: {
     meterId: string;
@@ -549,6 +590,7 @@ export interface FinalFixedChargePreview {
   missingInputs: string[];
 }
 export interface SettlementReceivableBalance {
+  prepaidRentApplied?: string;
   charge: SettlementReceivable;
   allocated: string;
   outstanding: string;
@@ -607,6 +649,8 @@ export interface DepositOffsetInput {
   humanConfirmed: boolean;
 }
 export interface SettlementTransferInstructions {
+  contractId: string;
+  receivableId: string;
   availability: string;
   bankIdentifier: string | null;
   accountNumber: string | null;
@@ -615,6 +659,13 @@ export interface SettlementTransferInstructions {
   transferReference: string;
   qrImageDataUri: string | null;
   isDevelopmentDemo: boolean;
+}
+
+export interface SettlementPaymentStatus {
+  contractId: string;
+  receivableId: string;
+  outstandingAmount: string;
+  status: 'Paid' | 'Unpaid' | 'PartiallyPaid';
 }
 
 export interface MoveOutProposalCharge {
@@ -644,6 +695,7 @@ export interface MoveOutProposalReconcileInput {
   proposalId: string;
 }
 export interface MoveOutAutomaticCharge {
+  prepaidRentApplied?: string;
   kind: 'FinalUtility' | 'FinalFixed' | 'EarlyTerminationDeposit';
   code: string;
   name: string;
@@ -674,6 +726,7 @@ export interface MoveOutProposalFeedback {
 }
 export interface MoveOutProposalPreview {
   contractId: string;
+  payablePaid?: boolean;
   reference: string;
   verifiedDeposit: string;
   availableDeposit: string;
@@ -1057,9 +1110,9 @@ export function contractClient(request: ContractRequest) {
     },
     configuration: (signal?: AbortSignal) =>
       request<ContractConfiguration>(root + '/configuration', { signal }),
-    holdingPreparation: (roomId: string, signal?: AbortSignal) =>
+    holdingPreparation: (roomId: string, signal?: AbortSignal, holdingDays?: number) =>
       request<HoldingPreparation>(
-        `${root}/holdings/preparation?roomId=${encodeURIComponent(roomId)}`,
+        `${root}/holdings/preparation?roomId=${encodeURIComponent(roomId)}${holdingDays == null ? '' : '&holdingDays=' + holdingDays}`,
         { signal },
       ),
     handover: (id: string, signal?: AbortSignal) =>
@@ -1301,7 +1354,19 @@ export const labels: Record<string, string> = {
   holding_settings_changed_reload: 'Cấu hình giữ chỗ đã thay đổi. Hãy tải lại trước khi lưu.',
   holding_configuration_changed_reload:
     'Giá phòng hoặc cấu hình giữ chỗ đã thay đổi. Hãy tải lại trước khi tạo hợp đồng.',
-  invalid_holding_configuration: 'Kiểm tra số tháng giữ chỗ, hệ số tiền cọc và điều khoản.',
+  invalid_holding_configuration:
+    'Kiểm tra số ngày giữ chỗ, tỷ lệ cọc, hạn thanh toán và điều khoản.',
+  holding_conversion_in_progress: 'Hợp đồng giữ chỗ đã có hợp đồng thuê đang xử lý.',
+  holding_conversion_terms_mismatch:
+    'Thông tin chuyển đổi không khớp hồ sơ đã chốt. Hãy tải lại và kiểm tra hợp đồng thuê đã tạo.',
+  holding_deposit_already_applied: 'Tiền giữ chỗ đã được chuyển sang hợp đồng thuê.',
+  holding_deposit_cannot_be_applied:
+    'Tiền giữ chỗ chưa đủ điều kiện chuyển đổi; Owner cần đối soát.',
+  holding_ledger_unavailable: 'Chưa thể xác minh số dư tiền giữ chỗ. Vui lòng thử lại.',
+  holding_not_convertible: 'Hợp đồng giữ chỗ không đủ điều kiện chuyển đổi.',
+  source_holding_not_convertible:
+    'Hợp đồng giữ chỗ nguồn không còn đủ điều kiện chuyển đổi. Cần Owner kiểm tra.',
+  receipt_excess_refund_pending: 'Còn tiền dư giao dịch cần đối soát hoặc hoàn lại.',
   Main: 'Hợp đồng thuê',
   Holding: 'Giữ chỗ',
   Addendum: 'Phụ lục',
@@ -1440,8 +1505,17 @@ export const labels: Record<string, string> = {
   personal_termination_completed: 'Đã chấm dứt hợp đồng cá nhân',
   move_out_waiting_members: 'Chờ tất cả thành viên đồng thuận',
   move_out_member_rejected: 'Có thành viên từ chối yêu cầu trả phòng',
+  forced_move_out_requested: 'Chờ Owner duyệt trả phòng bắt buộc',
+  forced_move_out_rejected: 'Yêu cầu trả phòng bắt buộc đã bị từ chối',
+  forced_move_out_invalid:
+    'Yêu cầu trả phòng bắt buộc cần hợp đồng đang hiệu lực, ngày nghiệp vụ hiện tại và lý do hợp lệ.',
   forced_move_out_inspection: 'Chờ kiểm tra trả phòng bắt buộc',
   forced_move_out_inspected: 'Đã lưu kết quả kiểm tra trả phòng bắt buộc',
+  forced_move_out_completed: 'Đã hoàn tất trả phòng bắt buộc',
+  forced_move_out_room_scope_requires_review:
+    'Phòng có hợp đồng khác đang hiệu lực hoặc đang ràng buộc phòng (chờ ký, chờ kích hoạt, giữ chỗ đã duyệt). Cần xử lý phạm vi hợp đồng trước khi tiếp tục trả phòng bắt buộc.',
+  forced_move_out_settlement_required:
+    'Cần hoàn tất quyết toán trả phòng bắt buộc trước khi kết thúc hợp đồng.',
   move_out_member_account_required: 'Mỗi thành viên cần có tài khoản khách thuê riêng để xác nhận.',
   move_out_residence_not_started:
     'Ngày nghiệp vụ hiện tại chưa tới ngày bắt đầu cư trú. Hãy kiểm tra ngày trên Demo Clock hoặc liên hệ chủ trọ.',
@@ -1633,6 +1707,7 @@ export function contractError(error: unknown): string {
     requestPath?: string;
     correlationId?: string;
     method?: string;
+    timeoutMilliseconds?: number;
     problem?: { code?: string };
   } | null;
   const code = e?.code ?? e?.problem?.code;
@@ -1641,7 +1716,7 @@ export function contractError(error: unknown): string {
   if (infrastructure) return infrastructure + diagnostic;
   if (code === 'request_timeout')
     return (
-      'Máy chủ không phản hồi trong 15 giây. Hãy tải lại để kiểm tra trước khi gửi lại.' +
+      `Máy chủ không phản hồi trong ${(e?.timeoutMilliseconds ?? 15000) / 1000} giây. Hãy tải lại để kiểm tra trước khi gửi lại.` +
       diagnostic
     );
   if (code === 'invalid_response')
@@ -1686,6 +1761,13 @@ export function dateOnly(value: string): string {
   return iso;
 }
 export const displayContractDate = (value: string) => value.split('-').reverse().join('/');
+export function rentalTermEnd(start: string, months: 6 | 12) {
+  const [year, month, day] = dateOnly(start).split('-').map(Number);
+  const lastDay = new Date(Date.UTC(year!, month! + months, 0)).getUTCDate();
+  return new Date(Date.UTC(year!, month! + months - 1, Math.min(day!, lastDay)))
+    .toISOString()
+    .slice(0, 10);
+}
 export function businessToday() {
   const simulated = demoBusinessDate();
   if (simulated) return simulated;
@@ -1835,7 +1917,9 @@ export function contractActions(
       ),
     );
   if (c.kind === 'Holding') {
-    const expired = !!c.holdingExpiresAt && Date.parse(c.holdingExpiresAt) <= demoBusinessNow();
+    const cutoffClock =
+      c.holdingDays != null && c.status !== 'Active' ? Date.now() : demoBusinessNow();
+    const expired = !!c.holdingExpiresAt && Date.parse(c.holdingExpiresAt) <= cutoffClock;
     if (owner && c.status === 'Draft' && !c.approvedAt && !expired)
       result.push(
         action(
@@ -1860,7 +1944,7 @@ export function contractActions(
           'holding-conversion',
           'Chuyển sang hợp đồng thuê chính',
           [],
-          'Tiền cọc đảm bảo lấy từ tiền giữ chỗ đã lưu. Tạo bản nháp hợp đồng thuê chính và áp dụng tiền giữ chỗ đã xác minh; chưa tự kích hoạt hợp đồng thuê.',
+          'Tạo bản nháp hợp đồng thuê chính và áp dụng tiền giữ chỗ đã xác minh, đủ điều kiện vào cọc đảm bảo; phần còn thiếu phải thanh toán theo hợp đồng thuê.',
         ),
       );
     return result;
@@ -1901,18 +1985,29 @@ export function contractActions(
       action(
         'forced-move-out',
         'Trả phòng bắt buộc',
-        proposedFields,
-        'Chỉ sử dụng khi xác minh tất cả khách thuê đã bỏ phòng. Chọn ngày hiện tại và ghi rõ lý do. Chỉ lưu kết quả kiểm tra, không tự quyết toán hoặc hoàn cọc.',
+        [{ name: 'reason', label: 'Lý do', type: 'multiline', max: 2000 }],
+        'Chỉ sử dụng khi xác minh tất cả khách thuê đã bỏ phòng. Gửi yêu cầu để Owner duyệt trước khi tạo nhiệm vụ kiểm tra trả phòng.',
       ),
     );
   if (owner && m?.status === 'Requested') {
-    result.push(action('move-out/approve', 'Duyệt yêu cầu chấm dứt hợp đồng'));
+    result.push(
+      action(
+        'move-out/approve',
+        'Duyệt yêu cầu chấm dứt hợp đồng',
+        [],
+        m.isForced
+          ? 'Sau khi duyệt, hệ thống tạo nhiệm vụ kiểm tra trả phòng cho Staff. Owner quyết toán sau khi kiểm tra, không cần người thuê phản hồi.'
+          : undefined,
+      ),
+    );
     result.push(
       action(
         'move-out/reject',
         'Từ chối yêu cầu',
         [{ name: 'reason', label: 'Lý do từ chối', type: 'multiline', max: 2000 }],
-        'Nêu rõ lý do để người thuê có thể điều chỉnh và gửi yêu cầu mới. Hợp đồng vẫn có hiệu lực.',
+        m.isForced
+          ? 'Nêu rõ lý do từ chối yêu cầu trả phòng bắt buộc. Hợp đồng vẫn có hiệu lực.'
+          : 'Nêu rõ lý do để người thuê có thể điều chỉnh và gửi yêu cầu mới. Hợp đồng vẫn có hiệu lực.',
       ),
     );
   }
@@ -1987,6 +2082,14 @@ export function earlyTerminationDate(
   return date;
 }
 
+export function holdingConversionPeriod(values: Record<string, string>) {
+  const startDate = dateOnly(values.startDate ?? '');
+  const endDate = dateOnly(values.endDate ?? '');
+  if (endDate <= startDate)
+    throw new UserFeedbackError('Ngày kết thúc thuê phải sau ngày bắt đầu.');
+  return { startDate, endDate };
+}
+
 export function actionPayload(
   a: ContractAction,
   values: Record<string, string>,
@@ -1994,6 +2097,13 @@ export function actionPayload(
 ): Record<string, unknown> | undefined {
   if (a.operation === 'signing' && c.isDevelopmentDemo)
     return { certificateId: '00000000-0000-0000-0000-000000000000' };
+  if (a.operation === 'holding-conversion') {
+    const period = holdingConversionPeriod(values);
+    const rentPaymentPeriods = Number(values.rentPaymentPeriods ?? '1');
+    if (!Number.isSafeInteger(rentPaymentPeriods) || rentPaymentPeriods < 1)
+      throw new UserFeedbackError('Chọn số kỳ tiền thuê nguyên trong giới hạn hợp đồng.');
+    return { ...period, rentPaymentPeriods, requireInitialPayment: true };
+  }
   if (!a.fields.length) return undefined;
   const body: Record<string, unknown> = {};
   for (const f of a.fields) {
@@ -2021,11 +2131,12 @@ export function actionPayload(
     body.cause = Number(values.cause);
     body.humanConfirmed = true;
   }
-  if (a.operation === 'expiry-move-out' || a.operation === 'owner-move-out') {
+  if (a.operation === 'expiry-move-out') {
     if (String(body.proposedDate) < businessToday())
       throw new UserFeedbackError('Ngày trả phòng không được trong quá khứ.');
-    if (a.operation === 'owner-move-out' && String(body.proposedDate) < c.startDate)
-      throw new UserFeedbackError('Ngày trả phòng phải từ ngày bắt đầu hợp đồng.');
+  }
+  if (['owner-move-out', 'forced-move-out'].includes(a.operation)) {
+    body.proposedDate = businessToday();
   }
   return body;
 }
@@ -2055,11 +2166,15 @@ function draftCore(
   };
 }
 export function draftPayload(values: Record<string, string>, residentIds: string[]) {
+  const rentPaymentPeriods = Number(values.rentPaymentPeriods ?? '1');
+  if (!Number.isSafeInteger(rentPaymentPeriods) || rentPaymentPeriods < 1)
+    throw new UserFeedbackError('Chọn số kỳ tiền thuê nguyên từ 1 đến giới hạn hợp đồng.');
   return {
     ...draftCore(values, residentIds),
     monthlyRent: vnd(values.monthlyRent ?? '', true),
     requiredDeposit: vnd(values.requiredDeposit ?? ''),
     holdingContractId: values.holdingContractId ? guid(values.holdingContractId) : null,
+    rentPaymentPeriods,
   };
 }
 export function holdingDraftPayload(values: Record<string, string>, residentIds: string[]) {
