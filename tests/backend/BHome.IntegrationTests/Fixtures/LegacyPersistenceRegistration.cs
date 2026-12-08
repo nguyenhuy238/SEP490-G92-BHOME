@@ -142,6 +142,9 @@ internal static class LegacyPersistenceRegistration
         foreach (var worker in services.Where(s => s.ServiceType == typeof(IHostedService) &&
             s.ImplementationType == typeof(NotificationAutomationWorker)).ToArray()) services.Remove(worker);
         services.RemoveAll<IOperationsRepository>(); services.RemoveAll<OperationsService>();
+        // Employment document history is stored in the Compact24 staff_employments JSONB projection.
+        // The archived source-schema host deliberately has no Compact24DbContext.
+        services.RemoveAll<EmploymentDocumentService>();
         services.RemoveAll<IResidentAdministrationRepository>(); services.RemoveAll<ResidentAdministrationService>();
         services.RemoveAll<RecurringOperationsJob>();
         // Operational work aggregates incidents, maintenance orders and tasks from

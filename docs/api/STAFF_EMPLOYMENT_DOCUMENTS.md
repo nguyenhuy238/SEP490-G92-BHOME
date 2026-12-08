@@ -2,16 +2,16 @@
 
 Owner đính kèm bản hợp đồng đã ký bên ngoài BHome vào từng kỳ lao động. Tính năng lưu bản gốc; không tạo chữ ký, xử lý OCR, xác nhận tính pháp lý hay thay đổi điều khoản/lương/phân công.
 
-| Phương thức | Đường dẫn | Quyền và kết quả |
-| --- | --- | --- |
-| GET | `/api/v1/staff/{staffId}/employments` | Owner; DTO kỳ lao động hiện có bổ sung `documents` |
-| GET | `/api/v1/account/employments` | Staff; các kỳ của chính tài khoản, không có lý do audit nội bộ; tài liệu Active của mỗi kỳ |
-| GET | `/api/v1/staff/{staffId}/employments/{employmentId}/documents` | Owner; tài liệu Active và Archived, sắp xếp theo `sortOrder`, `uploadedAt`, `id` |
-| POST | `/api/v1/staff/{staffId}/employments/{employmentId}/documents` | Owner; multipart `file`, `documentId` (GUID), `sortOrder` (số nguyên không âm); trả metadata của tệp |
-| DELETE | `/api/v1/staff/{staffId}/employments/{employmentId}/documents/{documentId}` | Owner; archive mềm, HTTP 204, không xóa bản gốc |
-| GET | `/api/v1/employment-documents/{id}/file` | Owner hoặc Staff sở hữu tài liệu Active; tải bản gốc với Content-Disposition attachment |
-| GET | `/api/v1/employment-documents/{id}/preview` | Cùng quyền tải tệp; PDF trả `{pageCount}` |
-| GET | `/api/v1/employment-documents/{id}/preview/pages/{page}` | Cùng quyền tải tệp; trang PDF dạng PNG, số trang bắt đầu từ 1 |
+| Phương thức | Đường dẫn                                                                   | Quyền và kết quả                                                                                     |
+| ----------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| GET         | `/api/v1/staff/{staffId}/employments`                                       | Owner; DTO kỳ lao động hiện có bổ sung `documents`                                                   |
+| GET         | `/api/v1/account/employments`                                               | Staff; các kỳ của chính tài khoản, không có lý do audit nội bộ; tài liệu Active của mỗi kỳ           |
+| GET         | `/api/v1/staff/{staffId}/employments/{employmentId}/documents`              | Owner; tài liệu Active và Archived, sắp xếp theo `sortOrder`, `uploadedAt`, `id`                     |
+| POST        | `/api/v1/staff/{staffId}/employments/{employmentId}/documents`              | Owner; multipart `file`, `documentId` (GUID), `sortOrder` (số nguyên không âm); trả metadata của tệp |
+| DELETE      | `/api/v1/staff/{staffId}/employments/{employmentId}/documents/{documentId}` | Owner; archive mềm, HTTP 204, không xóa bản gốc                                                      |
+| GET         | `/api/v1/employment-documents/{id}/file`                                    | Owner hoặc Staff sở hữu tài liệu Active; tải bản gốc với Content-Disposition attachment              |
+| GET         | `/api/v1/employment-documents/{id}/preview`                                 | Cùng quyền tải tệp; PDF trả `{pageCount}`                                                            |
+| GET         | `/api/v1/employment-documents/{id}/preview/pages/{page}`                    | Cùng quyền tải tệp; trang PDF dạng PNG, số trang bắt đầu từ 1                                        |
 
 Metadata: `id`, `fileName`, `contentType`, `fileSize` (byte), `sortOrder`, `uploadedAt` (UTC), `status` (`Active` hoặc `Archived`). Không trả object key, checksum hay thông tin người thao tác nội bộ. Kỳ Staff tự xem gồm `id`, `contractNumber`, `startDate`, `endDate`, `salaryType`, `baseRate`, `status` và `documents`. `baseRate` của API Staff tự xem trả chuỗi số nguyên hoặc `null`, giữ nguyên độ chính xác tối đa 18 chữ số; DTO Owner hiện có vẫn dùng số JSON.
 

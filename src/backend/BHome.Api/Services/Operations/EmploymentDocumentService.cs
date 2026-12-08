@@ -106,7 +106,9 @@ public sealed class EmploymentDocumentService(Compact24DbContext db, ICurrentUse
             var completed = pending.Document with { Status = "Active", UploadedAt = completedAt };
             current.History = EmploymentDocumentHistory.Append(current.History, pending with
             {
-                ActorId = Actor, OccurredAt = completedAt, Document = completed
+                ActorId = Actor,
+                OccurredAt = completedAt,
+                Document = completed
             });
             await db.SaveChangesAsync(t);
             await tx.CommitAsync(t);
@@ -128,7 +130,9 @@ public sealed class EmploymentDocumentService(Compact24DbContext db, ICurrentUse
         RequireEditable(row);
         row.History = EmploymentDocumentHistory.Append(row.History, existing with
         {
-            ActorId = Actor, OccurredAt = clock.GetUtcNow(), Document = existing.Document with { Status = "Archived" }
+            ActorId = Actor,
+            OccurredAt = clock.GetUtcNow(),
+            Document = existing.Document with { Status = "Archived" }
         });
         await db.SaveChangesAsync(t);
         await tx.CommitAsync(t);

@@ -17,7 +17,7 @@ public sealed class EmploymentDocumentsController(EmploymentDocumentService serv
     [HttpPost, Consumes("multipart/form-data")]
     [RequestSizeLimit(EmploymentDocumentService.MaximumBytes + 65536)]
     [RequestFormLimits(MultipartBodyLengthLimit = EmploymentDocumentService.MaximumBytes + 65536, ValueCountLimit = 4)]
-    public async Task<EmploymentDocumentView> Upload(Guid staffId, Guid employmentId, [FromForm] IFormFile file,
+    public async Task<EmploymentDocumentView> Upload(Guid staffId, Guid employmentId, IFormFile file,
         [FromForm] Guid documentId, [FromForm] int sortOrder, CancellationToken t)
     {
         if (file.Length > EmploymentDocumentService.MaximumBytes)
