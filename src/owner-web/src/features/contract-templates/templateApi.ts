@@ -87,6 +87,7 @@ export interface Field {
   usableInConfiguration?: boolean;
 }
 export interface RecognitionItem {
+  correction?: Correction | null;
   state: string;
   name: string;
   group: string;

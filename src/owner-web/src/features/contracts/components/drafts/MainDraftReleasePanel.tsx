@@ -1,3 +1,4 @@
+import { templateOperationMessage } from '../../../contract-templates/ownerTemplateMessages';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Checkbox, FormControlLabel, Stack, Typography } from '@mui/material';
@@ -64,7 +65,10 @@ export function MainDraftReleasePanel({
   }, []);
   function message(e: unknown) {
     const code = (e as { code?: string })?.code;
-    return (code && mainDraftMessages[code]) || contractError(e);
+    return (
+      templateOperationMessage(e, 'runtime') ??
+      ((code && mainDraftMessages[code]) || contractError(e))
+    );
   }
   async function preview() {
     if (lock.current || disabled) return;

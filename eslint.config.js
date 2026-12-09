@@ -27,6 +27,8 @@ export default tseslint.config(
       'scripts/Test-PublicContentWorkflow.mjs',
       'scripts/Test-ContractTemplatesBrowser.mjs',
       'scripts/Test-ContractTemplateRepairBrowser.mjs',
+      'scripts/Test-ContractTemplate*.mjs',
+      'scripts/Test-Task5RuntimeGuidance.mjs',
     ],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
   },

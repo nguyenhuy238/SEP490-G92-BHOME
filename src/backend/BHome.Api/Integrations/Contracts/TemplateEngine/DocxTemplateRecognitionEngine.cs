@@ -32,7 +32,10 @@ internal sealed class DocxTemplateRecognitionEngine
     public DocxRecognitionResult Analyze(byte[] source, ContractKind kind)
     {
         var preflight = new DocxTemplateValidator().Validate(source, kind, enforceRequiredPlaceholders: false);
-        if (preflight.Errors.Count != 0)
+        // A semantic issue does not make the package unreadable. Continue collecting
+        // valid fields for an accurate checklist; final validation still blocks and
+        // PrepareUpload never persists a partly normalized invalid document.
+        if (preflight.Errors.Any(error => error.Source is null))
             return new(source, [], [], new(preflight.Errors, []));
 
         var recognized = new List<RecognizedTemplateField>();
@@ -177,6 +180,13 @@ internal sealed class DocxTemplateRecognitionEngine
             document.Root!.SetAttributeValue(DocumentRecognitionPolicy.Namespace + "waterUnit", units[0]);
         else if (units.Length > 1)
             document.Root!.SetAttributeValue(DocumentRecognitionPolicy.Namespace + "waterUnit", "ambiguous");
+    }
+
+    internal static IReadOnlyDictionary<XElement, string> SemanticContexts(XDocument document)
+    {
+        var paragraphs = document.Descendants(W + "p").ToArray();
+        return ResolveContexts(paragraphs, ResolvePartyRoles(string.Join('\n', paragraphs.Select(DocxTemplateValidator.Text))))
+            .ToDictionary(pair => pair.Key, pair => pair.Value.ToString());
     }
 
     private static Dictionary<XElement, PartyContext> ResolveContexts(XElement[] paragraphs, PartyRoles roles)

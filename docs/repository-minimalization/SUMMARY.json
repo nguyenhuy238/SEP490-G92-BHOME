@@ -1,0 +1,704 @@
+{
+  "before": 788,
+  "after": 201,
+  "groups": {
+    "gitConfiguration": 1,
+    "trackedWordNeedsDecision": 10,
+    "productionSource": 26,
+    "testCodeAndScripts": 48,
+    "essentialDocumentation": 25,
+    "essentialFixtures": 91
+  },
+  "newlyIgnoredBeforeFiles": 603,
+  "previousArchiveFiles": 4948,
+  "previousArchiveBytes": 201382947,
+  "previousArchiveSha256": "13f002fc6fee035b0188bc8caf6cc7b08ac4d2a486e04c11e2b6bf1577a489bd",
+  "exactPreviouslyArchivedBeforeFiles": 768,
+  "supplementFiles": 20,
+  "supplementBytes": 434953,
+  "supplementSha256": "636ac7dfe84827d32075a75306475e728b0ed0e7c4f9c606cd1805d5aa01f4d8",
+  "unitPassed": 222,
+  "unitFailed": 0,
+  "uiPassed": 105,
+  "uiFailed": 0,
+  "integration": "PASS — closure after approved build cleanup: 6 passed / 0 failed / 0 skipped in independent workspace",
+  "ownerBuild": "PASS (tsc -b and vite build in isolated export)",
+  "dotnetUnitBuild": "PASS (Release in isolated export)",
+  "originalsVerified": 30,
+  "checklistAndCatalogFilesConsolidated": 28,
+  "consolidatedOracleFiles": 1,
+  "byteDuplicateDocxFilesRemoved": 0,
+  "trackedWordDecisions": 10,
+  "trackedTmpFiles": 1,
+  "unknownChangeOrigin": 10,
+  "deletedFiles": 0,
+  "unstagedExistingChangesUnstaged": true,
+  "indexUnchanged": true,
+  "productionChanged": 0,
+  "isolatedVerificationRoot": "C:\\FPT\\Test\\BHOME-evidence-archives\\repository-cleanup-20261209T103545Z\\phase2-validation\\repository",
+  "integrationPassedPriorCleanup": 6,
+  "integrationPriorResultIsHistorical": true,
+  "gitDiffCheck": "PASS; pre-existing CRLF warnings",
+  "syntaxChecks": "PASS: two changed MJS helpers and new export Python AST",
+  "ignoreRuleLines": 133,
+  "phase2PhysicalRepositoryDeletions": 0,
+  "verificationManifest": "C:\\FPT\\Test\\BHOME-evidence-archives\\repository-cleanup-20261209T103545Z\\phase2-validation\\verification-manifest.json",
+  "verificationFiles": 63,
+  "groupBytes": {
+    "essentialDocumentation": 666660,
+    "essentialFixtures": 2397682,
+    "gitConfiguration": 10066,
+    "productionSource": 401522,
+    "testCodeAndScripts": 459759,
+    "trackedWordNeedsDecision": 19250848
+  },
+  "stagedFiles": 0,
+  "retainedSourceRuntimeCaseInputs": 75,
+  "uniqueSourceRuntimeInputSha256": 72,
+  "phase2IntegrationBeforeClosure": "BLOCKED — no integration test executed in Phase 2; isolated build exhausted C: copying native symbols; Docker temporarily unavailable then recovered",
+  "phase2IntegrationPassed": 0,
+  "integrationPassedClosure": 6,
+  "closure": {
+    "date": "09/12/2026",
+    "branch": "member/Long",
+    "gitChangesBefore": 201,
+    "gitChangesAfter": 201,
+    "proposedCommitFiles": 191,
+    "wordFilesHeldOutsideProposedCommits": 10,
+    "commitGroups": {
+      "6 — chore(repo): verified cleanup and reproducible export": 16,
+      "HOLD — Word macro decision; exclude from proposed commits until approved": 10,
+      "4 — prior contract draft changes: review separately; preserve existing work": 14,
+      "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts": 108,
+      "1 — fix(contracts): recognition and semantic validation with unit regression": 16,
+      "2 — feat(owner-web): template guidance and validation UX with component oracles": 24,
+      "5 — docs(contracts): supported scope and acceptance": 13
+    },
+    "wordDecision": "User explicitly chose KEEP ALL 10 AS IS; no restore/untrack; exact archived backup verified by SHA256",
+    "deletion": {
+      "targets": [
+        {
+          "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\tests\\backend\\BHome.Application.UnitTests\\bin",
+          "files": 450,
+          "logicalBytes": 1967999902,
+          "status": "validated exact user-approved build output"
+        },
+        {
+          "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\tests\\backend\\BHome.Domain.UnitTests\\bin",
+          "files": 446,
+          "logicalBytes": 1964623104,
+          "status": "validated exact user-approved build output"
+        }
+      ],
+      "freeBeforeBytes": 1077321728,
+      "freeAfterBytes": 5012422656,
+      "observedFreeDeltaBytes": 3935100928,
+      "userApproval": "Explicit approval in current closure task; exactly two bin directories",
+      "noOtherDeletion": true
+    },
+    "diskFreeAtClosureBytes": 5434404864,
+    "diskCandidates": [
+      {
+        "path": "C:\\FPT\\Test\\BHOME-evidence-archives\\repository-cleanup-20261209T103545Z\\phase2-validation\\repository\\src\\backend\\BHome.Api\\bin",
+        "bytes": 999107361,
+        "files": 201,
+        "group": "isolated validation build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\BHOME-evidence-archives\\repository-cleanup-20261209T103545Z\\phase2-validation\\repository\\src\\backend\\BHome.Api\\obj",
+        "bytes": 23710676,
+        "files": 27,
+        "group": "isolated validation build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\BHOME-evidence-archives\\repository-cleanup-20261209T103545Z\\phase2-validation\\repository\\src\\digital-signing\\BHome.DigitalSigning.Application\\bin",
+        "bytes": 148185,
+        "files": 5,
+        "group": "isolated validation build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\BHOME-evidence-archives\\repository-cleanup-20261209T103545Z\\phase2-validation\\repository\\src\\digital-signing\\BHome.DigitalSigning.Application\\obj",
+        "bytes": 221016,
+        "files": 19,
+        "group": "isolated validation build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\BHOME-evidence-archives\\repository-cleanup-20261209T103545Z\\phase2-validation\\repository\\src\\digital-signing\\BHome.DigitalSigning.Domain\\bin",
+        "bytes": 24193,
+        "files": 3,
+        "group": "isolated validation build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\BHOME-evidence-archives\\repository-cleanup-20261209T103545Z\\phase2-validation\\repository\\src\\digital-signing\\BHome.DigitalSigning.Domain\\obj",
+        "bytes": 54709,
+        "files": 17,
+        "group": "isolated validation build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\BHOME-evidence-archives\\repository-cleanup-20261209T103545Z\\phase2-validation\\repository\\src\\digital-signing\\BHome.DigitalSigning.Infrastructure\\bin",
+        "bytes": 863172,
+        "files": 7,
+        "group": "isolated validation build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\BHOME-evidence-archives\\repository-cleanup-20261209T103545Z\\phase2-validation\\repository\\src\\digital-signing\\BHome.DigitalSigning.Infrastructure\\obj",
+        "bytes": 1069113,
+        "files": 19,
+        "group": "isolated validation build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\BHOME-evidence-archives\\repository-cleanup-20261209T103545Z\\phase2-validation\\repository\\src\\owner-web\\dist",
+        "bytes": 3485750,
+        "files": 143,
+        "group": "isolated validation build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\BHOME-evidence-archives\\repository-cleanup-20261209T103545Z\\phase2-validation\\repository\\tests\\backend\\BHome.Infrastructure.UnitTests\\bin",
+        "bytes": 990814749,
+        "files": 240,
+        "group": "isolated validation build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\BHOME-evidence-archives\\repository-cleanup-20261209T103545Z\\phase2-validation\\repository\\tests\\backend\\BHome.Infrastructure.UnitTests\\obj",
+        "bytes": 2035331,
+        "files": 20,
+        "group": "isolated validation build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\BHOME-evidence-archives\\repository-cleanup-20261209T103545Z\\phase2-validation\\repository\\tests\\backend\\BHome.IntegrationTests\\bin",
+        "bytes": 814609982,
+        "files": 240,
+        "group": "isolated validation build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\BHOME-evidence-archives\\repository-cleanup-20261209T103545Z\\phase2-validation\\repository\\tests\\backend\\BHome.IntegrationTests\\obj",
+        "bytes": 10802520,
+        "files": 18,
+        "group": "isolated validation build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\BHOME-evidence-archives\\repository-cleanup-20261209T103545Z\\phase2-validation\\repository\\tools\\BHome.Compact24Migration\\bin",
+        "bytes": 980157950,
+        "files": 142,
+        "group": "isolated validation build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\BHOME-evidence-archives\\repository-cleanup-20261209T103545Z\\phase2-validation\\repository\\tools\\BHome.Compact24Migration\\obj",
+        "bytes": 766737,
+        "files": 21,
+        "group": "isolated validation build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\BHOME-evidence-archives\\repository-cleanup-20261209T103545Z\\phase2-validation\\repository\\tools\\BHome.DatabaseCheck\\bin",
+        "bytes": 980159323,
+        "files": 142,
+        "group": "isolated validation build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\BHOME-evidence-archives\\repository-cleanup-20261209T103545Z\\phase2-validation\\repository\\tools\\BHome.DatabaseCheck\\obj",
+        "bytes": 770242,
+        "files": 21,
+        "group": "isolated validation build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\BHOME-evidence-archives\\repository-cleanup-20261209T103545Z\\phase2-validation\\repository\\tools\\BHome.LegacyPersistence\\bin",
+        "bytes": 19490578,
+        "files": 18,
+        "group": "isolated validation build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\BHOME-evidence-archives\\repository-cleanup-20261209T103545Z\\phase2-validation\\repository\\tools\\BHome.LegacyPersistence\\obj",
+        "bytes": 3924642,
+        "files": 20,
+        "group": "isolated validation build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\BHOME-evidence-archives\\repository-cleanup-20261209T103545Z\\phase2-validation\\repository\\tools\\BHome.LocalDevelopment\\bin",
+        "bytes": 980606792,
+        "files": 142,
+        "group": "isolated validation build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\BHOME-evidence-archives\\repository-cleanup-20261209T103545Z\\phase2-validation\\repository\\tools\\BHome.LocalDevelopment\\obj",
+        "bytes": 1321789,
+        "files": 21,
+        "group": "isolated validation build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\.tmp\\deferred-email-cleanup\\obj",
+        "bytes": 1136452,
+        "files": 39,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\.tmp\\reset-owner-password\\obj",
+        "bytes": 723314,
+        "files": 22,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\.tmp\\tenant-email-diagnosis\\obj",
+        "bytes": 222445,
+        "files": 22,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\.tmp\\tenant-email-repair\\obj",
+        "bytes": 769479,
+        "files": 28,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\src\\backend\\BHome.Api\\bin",
+        "bytes": 1999541194,
+        "files": 402,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\src\\backend\\BHome.Api\\obj",
+        "bytes": 48019361,
+        "files": 56,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\src\\backend\\BHome.Application\\bin",
+        "bytes": 12040940,
+        "files": 10,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\src\\backend\\BHome.Application\\obj",
+        "bytes": 18245841,
+        "files": 35,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\src\\backend\\BHome.Domain\\bin",
+        "bytes": 421996,
+        "files": 6,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\src\\backend\\BHome.Domain\\obj",
+        "bytes": 787110,
+        "files": 31,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\src\\backend\\BHome.Infrastructure\\bin",
+        "bytes": 32516244,
+        "files": 32,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\src\\backend\\BHome.Infrastructure\\obj",
+        "bytes": 24252719,
+        "files": 38,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\src\\digital-signing\\BHome.DigitalSigning.Application\\bin",
+        "bytes": 308474,
+        "files": 10,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\src\\digital-signing\\BHome.DigitalSigning.Application\\obj",
+        "bytes": 444474,
+        "files": 35,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\src\\digital-signing\\BHome.DigitalSigning.Domain\\bin",
+        "bytes": 51526,
+        "files": 6,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\src\\digital-signing\\BHome.DigitalSigning.Domain\\obj",
+        "bytes": 116821,
+        "files": 31,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\src\\digital-signing\\BHome.DigitalSigning.Infrastructure\\bin",
+        "bytes": 1748296,
+        "files": 14,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\src\\digital-signing\\BHome.DigitalSigning.Infrastructure\\obj",
+        "bytes": 1887549,
+        "files": 35,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\src\\digital-signing\\BHome.DigitalSigning.MySign\\bin",
+        "bytes": 484182,
+        "files": 14,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\src\\digital-signing\\BHome.DigitalSigning.MySign\\obj",
+        "bytes": 347117,
+        "files": 35,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\src\\digital-signing\\tests\\BHome.DigitalSigning.UnitTests\\bin",
+        "bytes": 53264406,
+        "files": 284,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\src\\digital-signing\\tests\\BHome.DigitalSigning.UnitTests\\obj",
+        "bytes": 911740,
+        "files": 37,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\src\\mobile\\dist",
+        "bytes": 9180586,
+        "files": 41,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\src\\owner-web\\dist",
+        "bytes": 4261264,
+        "files": 167,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\src\\public-web\\dist",
+        "bytes": 1340433,
+        "files": 53,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\tests\\backend\\BHome.Application.UnitTests\\bin",
+        "bytes": 1967999902,
+        "files": 450,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "DELETED with explicit approval; exactly generated bin directory"
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\tests\\backend\\BHome.Application.UnitTests\\obj",
+        "bytes": 4388536,
+        "files": 37,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\tests\\backend\\BHome.Domain.UnitTests\\bin",
+        "bytes": 1964623104,
+        "files": 446,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "DELETED with explicit approval; exactly generated bin directory"
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\tests\\backend\\BHome.Domain.UnitTests\\obj",
+        "bytes": 1087493,
+        "files": 37,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\tests\\backend\\BHome.Infrastructure.UnitTests\\bin",
+        "bytes": 1983114458,
+        "files": 480,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\tests\\backend\\BHome.Infrastructure.UnitTests\\obj",
+        "bytes": 3659907,
+        "files": 37,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\tests\\backend\\BHome.IntegrationTests\\bin",
+        "bytes": 2025916787,
+        "files": 1139,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\tests\\backend\\BHome.IntegrationTests\\obj",
+        "bytes": 24916296,
+        "files": 39,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\tests\\backend\\BHome.PlanIntegrationTests\\bin",
+        "bytes": 14278546,
+        "files": 186,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\tests\\backend\\BHome.PlanIntegrationTests\\obj",
+        "bytes": 2720138,
+        "files": 37,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\tools\\BHome.Compact24Migration\\bin",
+        "bytes": 1961750820,
+        "files": 284,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\tools\\BHome.Compact24Migration\\obj",
+        "bytes": 1162300,
+        "files": 39,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\tools\\BHome.DatabaseCheck\\bin",
+        "bytes": 1961754206,
+        "files": 284,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\tools\\BHome.DatabaseCheck\\obj",
+        "bytes": 1167047,
+        "files": 39,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\tools\\BHome.DatabaseUpgrade\\obj",
+        "bytes": 1036188,
+        "files": 39,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\tools\\BHome.LegacyPersistence\\bin",
+        "bytes": 40410080,
+        "files": 36,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\tools\\BHome.LegacyPersistence\\obj",
+        "bytes": 7509094,
+        "files": 37,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\tools\\BHome.LocalDevelopment\\bin",
+        "bytes": 1962717684,
+        "files": 284,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\tools\\BHome.LocalDevelopment\\obj",
+        "bytes": 2309498,
+        "files": 39,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\tools\\BHome.OcrSmoke\\bin",
+        "bytes": 1956649392,
+        "files": 280,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\tools\\BHome.OcrSmoke\\obj",
+        "bytes": 2201075,
+        "files": 39,
+        "group": "working repository build outputs",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\FPT\\Test\\SEP490-G92-BHOME\\node_modules",
+        "bytes": 878889778,
+        "files": 109654,
+        "group": "installed npm dependencies; npm ci",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\Users\\baolo\\.nuget\\packages",
+        "bytes": 3782215115,
+        "files": 11445,
+        "group": "NuGet download cache; dotnet restore",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      },
+      {
+        "path": "C:\\Users\\baolo\\AppData\\Local\\npm-cache",
+        "bytes": 209479431,
+        "files": 649,
+        "group": "npm download cache; network/offline availability required",
+        "recreatable": true,
+        "action": "RETAINED; report only. Rebuild/restore can regenerate, but no deletion approved."
+      }
+    ],
+    "integration": {
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0,
+      "trx": "C:\\FPT\\Test\\BHOME-evidence-archives\\repository-cleanup-20261209T103545Z\\closure\\integration-after-approved-cleanup\\baolo_DESKTOP-P7A62OR_2026-12-09_18_49_42.trx",
+      "command": "scripts/Test-Compact24Isolated.ps1 -Configuration Release; existing Phase 2 filter; after approved cleanup; no extra hardlink property on final command",
+      "scope": "Independent exported source; disposable test PostgreSQL/converter, no user database configuration",
+      "firstHardlinkRunPassed": 6,
+      "duplicateRunsNotAddedToTestCount": true,
+      "testNames": [
+        "BHome.IntegrationTests.Compact24.Task6ContractPermissionTests.StaffContractListRemainsScopedToAssignedLocations",
+        "BHome.IntegrationTests.Compact24.Compact24OwnerSetupTests.TemplateManagementHttpPreviewVersionsAssignmentsAndConflicts",
+        "BHome.IntegrationTests.Compact24.Task5OwnerRepairedWorkflowTests.ExactOwnerCopyFullLifecycle(id: \"10\")",
+        "BHome.IntegrationTests.Compact24.Task6ContractPermissionTests.TenantReadsOwnSignedDocumentAndCannotReadOtherTenantsDocument",
+        "BHome.IntegrationTests.Compact24.Task5OwnerRepairedWorkflowTests.ExactOwnerCopyFullLifecycle(id: \"03\")",
+        "BHome.IntegrationTests.Compact24.Task5OwnerRepairedWorkflowTests.ExactOwnerCopyFullLifecycle(id: \"01\")"
+      ]
+    },
+    "dotnetIntegrationBuild": "PASS — Release in isolated export after cleanup",
+    "ownerBuild": "PASS in Phase 2; protected source unchanged; not rerun in closure",
+    "unitUi": "Phase 2 222 unit and 105 UI remain historical executed results on unchanged protected inputs; not rerun in closure",
+    "integrity": {
+      "productionSnapshotFilesVerified": 2273,
+      "protectedSourceTestFixtureScriptFilesVerified": 2776,
+      "protectedFilesChanged": [],
+      "originalsSha256Verified": 30,
+      "wordFilesUnchanged": 10,
+      "gitIndexUnchanged": true,
+      "approvedBuildDirectoriesRemoved": 2,
+      "approvedBuildFilesRemoved": 896,
+      "noOtherRepositoryFileDeletion": true,
+      "retainedInputAndEssentialDocHashesVerified": 101
+    },
+    "gitDiffCheck": "PASS; existing CRLF warnings",
+    "sourceOrFixturesDeleted": false,
+    "existingDatabaseStorageVolumesOrArchiveDeleted": false,
+    "commitOrPushPerformed": false,
+    "gitStatuses": {
+      " M": 41,
+      "??": 160
+    }
+  }
+}

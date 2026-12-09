@@ -68,6 +68,17 @@ internal static class StaticContractFacts
             .Select(match => ParseAmount(match.Groups["amount"].Value))
             .Distinct().ToArray();
     }
+    // Library-only illustration: preserve each unique explicit amount without changing runtime facts.
+    internal static void ApplySyntheticAmounts(string text, bool holding, IDictionary<string, object?> values)
+    {
+        foreach (var key in AmountKeys(holding ? ContractKind.Holding : ContractKind.Main))
+        {
+            var amounts = FixedAmounts(text, key);
+            if (amounts.Count > 1 || amounts.Any(amount => amount < 0))
+                throw new TemplateEngineException([new("document_data_conflict", "Các số tiền cố định mâu thuẫn hoặc không thể đọc an toàn; cần kiểm tra lại mẫu.", key)]);
+            if (amounts.Count == 1) values[key] = amounts[0];
+        }
+    }
     internal static IReadOnlyList<TemplateError> Check(string text, IReadOnlyDictionary<string, object?> values)
     {
         var errors = new List<TemplateError>();
