@@ -51,7 +51,7 @@ describe('TemplateChecklistView', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     render(<TemplateChecklistView value={checklist} />);
     expect(screen.getByText(/21\/24 thông tin bắt buộc đã đạt/)).toBeInTheDocument();
-    expect(screen.getByText(/Chưa đủ điều kiện/)).toBeInTheDocument();
+    expect(screen.getByText('Mẫu hợp đồng cần chỉnh sửa.')).toBeInTheDocument();
     expect(screen.queryByText(/Contract.PaymentTerms|word\/|Đoạn văn/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Sao chép ví dụ' }));
     expect(writeText).toHaveBeenCalledWith(
@@ -93,13 +93,15 @@ describe('TemplateChecklistView', () => {
         }}
       />,
     );
-    expect(screen.getByText(/0 lỗi cần sửa · 1 cảnh báo/)).toBeVisible();
-    expect(screen.getByText('Thông tin phòng').closest('[role="alert"]')).toHaveClass(
-      'MuiAlert-colorInfo',
+    expect(screen.getByText('Mẫu hợp đồng đã vượt qua kiểm tra.')).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Thông tin cần sửa' })).toBeNull();
+    expect(screen.getByText('Cảnh báo (1)')).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Cảnh báo' })).toHaveTextContent('Số tiền cố định');
+    const details = screen.getByText('Xem chi tiết kiểm tra').closest('details')!;
+    expect(details).not.toHaveAttribute('open');
+    fireEvent.click(screen.getByText('Xem chi tiết kiểm tra'));
+    expect(screen.getByRole('note', { name: 'Thông tin Thông tin phòng' })).toHaveTextContent(
+      'Đã được thể hiện bằng biến tổng hợp.',
     );
-    expect(screen.getByText('Số tiền cố định').closest('[role="alert"]')).toHaveClass(
-      'MuiAlert-colorWarning',
-    );
-    expect(screen.getByText(/Đủ điều kiện xem trước/)).toBeVisible();
   });
 });

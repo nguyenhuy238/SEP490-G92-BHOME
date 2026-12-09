@@ -19,9 +19,12 @@ using Microsoft.AspNetCore.TestHost;
 namespace BHome.IntegrationTests.Contracts;
 public sealed partial class MainDraftApiTests
 {
-    internal async Task DynamicMainDraftPinsCustomVersionAndUsesRealPdf(int rentPaymentPeriods = 1)
+    internal async Task DynamicMainDraftPinsCustomVersionAndUsesRealPdf(int rentPaymentPeriods = 1, string? templatePath = null, bool configureCalendar = false, bool probePinnedLegacy = false)
     {
         var w = await Setup();
+        if (configureCalendar)
+            await Success(await w.Owner.PutAsJsonAsync($"/api/v1/billing-automation/{w.Location}/schedule",
+                new BHome.Application.Billing.LocationBillingScheduleWrite(24, 26, 0, 27, 0, 28, 0, 5, 1, 0, 0)));
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetFixturePersistence();
@@ -33,7 +36,7 @@ public sealed partial class MainDraftApiTests
             }
         }
         var legacy = await Save(w, Input(w) with { StartDate = Today.AddYears(10), EndDate = Today.AddYears(11) });
-        var structured = rentPaymentPeriods == 1;
+        var structured = !probePinnedLegacy && templatePath is null && rentPaymentPeriods == 1;
         var tenant = structured ? await User("Tenant") : ((HttpClient Client, Guid Id)?)null;
         using var tenantClient = tenant?.Client;
         var email = new AppendixSigningEmail();
@@ -66,7 +69,7 @@ public sealed partial class MainDraftApiTests
         w = w with { Owner = owner, Staff = staff };
         const string api = "/api/v1/contract-templates";
         var defaultBytes = await owner.GetByteArrayAsync(api + "/defaults/Main/file");
-        var bytes = structured ? DynamicContractTemplatePdfTests.StructuredRowsTemplate(defaultBytes) : defaultBytes;
+        var bytes = templatePath is not null ? await File.ReadAllBytesAsync(templatePath) : structured ? DynamicContractTemplatePdfTests.StructuredRowsTemplate(defaultBytes) : defaultBytes;
         Guid? memberId = null;
         if (structured)
         {
@@ -93,6 +96,49 @@ public sealed partial class MainDraftApiTests
             await owner.GetByteArrayAsync($"{api}/versions/{v.Id}/preview"); await Success(await owner.PostAsJsonAsync($"{api}/versions/{v.Id}/confirm", new TemplateConfirmation(preview.TemplateHash, preview.PreviewHash, true, true)));
         }
         var v1 = Assert.Single(library.Versions); await Confirm(v1);
+        if (probePinnedLegacy)
+        {
+            // Seed a historical bad version + previously pinned contract exclusively in this
+            // disposable fixture. Insert fresh records; never disable immutability triggers.
+            await using var scope = host.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetFixturePersistence();
+            var legacyObjects = scope.ServiceProvider.GetRequiredService<BHome.Application.Storage.IObjectStorage>();
+            using var buffer = new MemoryStream(); buffer.Write(bytes);
+            using (var zip = new System.IO.Compression.ZipArchive(buffer, System.IO.Compression.ZipArchiveMode.Update, true))
+            {
+                var entry = zip.GetEntry("word/document.xml")!; var xml = BHome.Infrastructure.Contracts.TemplateEngine.DocxTemplateValidator.Read(entry);
+                var word = BHome.Infrastructure.Contracts.TemplateEngine.DocxTemplateValidator.W;
+                xml.Root!.Element(word + "body")!.AddFirst(new System.Xml.Linq.XElement(word + "p", new System.Xml.Linq.XElement(word + "r", new System.Xml.Linq.XElement(word + "t", "Ngày cấp CCCD người thuê: {{Tenant.CitizenNumber}}"))));
+                using var stream = entry.Open(); stream.SetLength(0); xml.Save(stream);
+            }
+            var badBytes = buffer.ToArray(); var badHash = Convert.ToHexString(SHA256.HashData(badBytes)); var badId = Guid.NewGuid();
+            var legacyKey = "synthetic-task5-legacy/" + badId + "/source.docx";
+            await legacyObjects.PutAsync(legacyKey, new MemoryStream(badBytes), badBytes.Length, "application/vnd.openxmlformats-officedocument.wordprocessingml.document", default);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO bhome_templates.versions(id,template_id,version_number,original_filename,storage_key,file_size,sha256,validation,status,preview_key,preview_hash,preview_size,preview_viewed_by,preview_viewed_at,created_at,confirmed_at,confirmed_by,history)
+                SELECT {badId},template_id,2,'synthetic-legacy.docx',{legacyKey},{badBytes.Length},{badHash},validation,'Archived',{legacyKey + ".preview"},preview_hash,preview_size,preview_viewed_by,preview_viewed_at,created_at,confirmed_at,confirmed_by,history
+                FROM bhome_templates.versions WHERE id={v1.Id}
+                """);
+            var binding = new DynamicMainTemplateBinding.Binding(library.Id, badId, 2, badHash, 1, 1, "Custom", w.Location, Today, "Main");
+            var encoded = scope.ServiceProvider.GetRequiredService<BHome.Application.Ocr.IIdentityProtection>()
+                .Encrypt(System.Text.Encoding.UTF8.GetBytes("{}"), new(w.OwnerId, legacy.Id));
+            var state = System.Text.Json.JsonSerializer.Serialize(encoded); var bindingJson = System.Text.Json.JsonSerializer.Serialize(binding);
+            await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO bhome_templates.main_bindings(contract_id,owner_id,binding,render_state,recorded_by) VALUES({legacy.Id},{w.OwnerId},CAST({bindingJson} AS jsonb),{state},{w.OwnerId})");
+            var adapter = scope.ServiceProvider.GetRequiredService<DynamicMainTemplateBinding>();
+            var contract = await db.Set<BHome.Domain.TenantContracts.Contract>().SingleAsync(c => c.Id == legacy.Id);
+            var error = await Assert.ThrowsAsync<ContractException>(() => adapter.ProcessContractAsync(contract, true, default));
+            Assert.Contains("placeholder_semantic_mismatch", error.Code);
+            Assert.Equal(binding, await adapter.ReadAsync(legacy.Id, default));
+            Assert.Equal(badBytes, await adapter.SourceAsync(binding, default));
+            var documents = await staff.PostAsync($"{Root}/{legacy.Id}/documents", null);
+            Assert.Equal(System.Net.HttpStatusCode.Conflict, documents.StatusCode);
+            var documentError = await documents.Content.ReadAsStringAsync();
+            Assert.True(documentError.Contains("placeholder_semantic_mismatch", StringComparison.Ordinal), documentError);
+            Assert.Equal(binding, await adapter.ReadAsync(legacy.Id, default));
+            var report = Path.Combine(Environment.GetEnvironmentVariable("BHOME_CONTRACT_QA_DIR")!, "pinned-legacy-semantic.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(report)!);
+            await File.WriteAllTextAsync(report, System.Text.Json.JsonSerializer.Serialize(new { syntheticHistoricalFixture = true, status = "Archived", runtimeBlocked = true, documentsHttp = (int)documents.StatusCode, hashUnchanged = true, bindingUnchanged = true }));
+            return;
+        }
         await Success(await owner.PutAsJsonAsync($"{api}/locations/{w.Location}/Main", new TemplateAssignmentInput(v1.Id, 0)));
         var draftKey = Guid.NewGuid();
         var input = Input(w) with { RentPaymentPeriods = rentPaymentPeriods, ResidentIds = memberId is { } id ? [w.Resident, id] : [w.Resident] };
@@ -161,6 +207,9 @@ public sealed partial class MainDraftApiTests
         using (var financialPdf = new iText.Kernel.Pdf.PdfDocument(new iText.Kernel.Pdf.PdfReader(new MemoryStream(reviewedBytes))))
             Assert.Contains(MainContractFinancialClauseBuilder.Heading, ContractPdfRendererTests.Text(financialPdf));
         var secondLocation = await Setup();
+        if (configureCalendar)
+            await Success(await owner.PutAsJsonAsync($"/api/v1/billing-automation/{secondLocation.Location}/schedule",
+                new BHome.Application.Billing.LocationBillingScheduleWrite(24, 26, 0, 27, 0, 28, 0, 5, 1, 0, 0)));
         using var secondStaff = host.CreateClient(); secondStaff.DefaultRequestHeaders.Authorization = secondLocation.Staff.DefaultRequestHeaders.Authorization;
         await Success(await owner.PutAsJsonAsync($"{api}/locations/{secondLocation.Location}/Main", new TemplateAssignmentInput(v2.Id, 0)));
         var shared = await Save(secondLocation with { Staff = secondStaff });

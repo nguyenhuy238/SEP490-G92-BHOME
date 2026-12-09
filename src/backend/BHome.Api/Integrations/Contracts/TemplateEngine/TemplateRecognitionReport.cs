@@ -30,14 +30,15 @@ internal static class TemplateRecognitionReport
                     ? "Chưa có vùng hiển thị; khi tạo hợp đồng thật, Backend vẫn kiểm tra nếu có dữ liệu áp dụng."
                     : "Không có vùng hiển thị; không ảnh hưởng dữ liệu quản lý nội bộ.", false, "Information"));
         }
-        foreach (var error in result.Validation.Errors)
+        foreach (var error in result.Validation.Errors.Where(e => e.Source is null))
             items.Add(new(error.Code == "placeholder_required" ? "RequiredMissing" : error.Code.Contains("unsupported", StringComparison.Ordinal) ? "UnsupportedStructure" : "Ambiguous",
                 error.Placeholder is null ? "Tài liệu Word" : ContractPlaceholderAliases.Presentation(error.Placeholder)?.Label ?? "Thông tin hợp đồng", "Cần kiểm tra", error.Part ?? "Nội dung hợp đồng",
                 error.Placeholder == "Room.Number" ? "Mẫu chưa xác định duy nhất phòng thuê. Địa chỉ chung của cơ sở không đủ để xác định phòng." : error.Code == "placeholder_required" ? "Chưa có vùng nhận diện an toàn cho thông tin này; chưa thể xác nhận mẫu." :
                 error.Code.StartsWith("signature_", StringComparison.Ordinal) ? "Vị trí chữ ký chưa xác định an toàn hoặc xuất hiện nhiều lần; chưa thể xác nhận mẫu." : error.Message, true, "Error",
                 Resolution: "Cần xử lý thông tin bắt buộc này trước khi xác nhận mẫu."));
-        items.AddRange(result.RecognitionIssues.Select(issue => new TemplateRecognitionItem(
-            issue.Code.Contains("data_unavailable", StringComparison.Ordinal) ? "DataUnavailable" : "Ambiguous",
+        var locatedIssues = result.RecognitionIssues.Concat(result.Validation.Errors.Where(e => e.Source is not null).Select(e => e.Source!)).ToArray();
+        items.AddRange(locatedIssues.Select(issue => new TemplateRecognitionItem(
+            issue.Code.Contains("data_unavailable", StringComparison.Ordinal) ? "DataUnavailable" : issue.Code == "placeholder_semantic_mismatch" ? "SemanticMismatch" : "Ambiguous",
             issue.Field is { } field ? ContractPlaceholderAliases.Presentation(field)?.Label ?? field :
                 issue.OriginalText?.Split(':', '：')[0].Trim() is { Length: > 0 } label ? label : "Thông tin cần xác định",
             issue.Blocking ? "Cần kiểm tra" : "Cảnh báo",
@@ -49,8 +50,8 @@ internal static class TemplateRecognitionReport
         {
             if (!item.Blocking && item.Severity != "Warning") return item;
             var key = ContractPlaceholderCatalog.All.FirstOrDefault(f => ContractPlaceholderAliases.Presentation(f.Key)?.Label == item.Name)?.Key;
-            var sourceIssue = result.RecognitionIssues.FirstOrDefault(i => i.OriginalText == item.OriginalText && i.Order is not null)
-                ?? result.RecognitionIssues.FirstOrDefault(i => key is not null && i.Field == key && i.Severity == item.Severity);
+            var sourceIssue = locatedIssues.FirstOrDefault(i => i.OriginalText == item.OriginalText && i.Order is not null &&
+                ContractPlaceholderAliases.Presentation(i.Field ?? "")?.Label == item.Name);
             var code = sourceIssue?.Code ?? (item.Name.Contains("Chữ ký", StringComparison.OrdinalIgnoreCase) ? "signature_role_ambiguous" : item.State == "UnsupportedStructure" ? "docx_structure_unsupported" : "placeholder_required");
             var correction = ContractTemplateGuidance.For(code, key, item.OriginalText is not null);
             return item with

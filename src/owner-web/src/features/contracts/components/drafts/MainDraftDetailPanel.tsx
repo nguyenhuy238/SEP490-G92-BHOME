@@ -1,3 +1,4 @@
+import { templateOperationMessage } from '../../../contract-templates/ownerTemplateMessages';
 import { TextField } from '../../../../components/common/ValidatedForm';
 import { useEffect, useRef, useState } from 'react';
 import { contactPhoneError } from '../../../../../../../packages/client-core/src/contactPhone';
@@ -72,7 +73,7 @@ export function MainDraftDetailPanel({
         }
       })
       .catch((e) => {
-        if (!c.signal.aborted) setError(contractError(e));
+        if (!c.signal.aborted) setError(templateOperationMessage(e, 'runtime') ?? contractError(e));
       });
     return () => c.abort();
   }, [api, id]);
@@ -97,7 +98,10 @@ export function MainDraftDetailPanel({
       if (preview) setFiles(await api.generate(id));
     } catch (e) {
       const code = (e as { code?: string }).code;
-      setError(code && mainDraftMessages[code] ? mainDraftMessages[code] : contractError(e));
+      setError(
+        templateOperationMessage(e, 'runtime') ??
+          (code && mainDraftMessages[code] ? mainDraftMessages[code] : contractError(e)),
+      );
     } finally {
       lock.current = false;
       setBusy(false);
@@ -127,7 +131,7 @@ export function MainDraftDetailPanel({
         bytes.fill(0);
       }
     } catch (e) {
-      setError(contractError(e));
+      setError(templateOperationMessage(e, 'runtime') ?? contractError(e));
     } finally {
       lock.current = false;
       setBusy(false);
@@ -405,7 +409,9 @@ export function MainDraftDetailPanel({
           </Stack>
           {files?.previewError && (
             <Alert severity="warning">
-              {mainDraftMessages[files.previewError] ?? files.previewError}
+              {templateOperationMessage({ code: files.previewError }, 'runtime') ??
+                mainDraftMessages[files.previewError] ??
+                'Chưa tạo được PDF cho bản nháp này. Hãy kiểm tra nội dung và dữ liệu hợp đồng trước khi thử lại.'}
             </Alert>
           )}
           {files?.pdf && (

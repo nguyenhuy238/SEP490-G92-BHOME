@@ -1,0 +1,1560 @@
+{
+  "auditOnly": true,
+  "notIntegratedIntoOwnerUI": true,
+  "canonicalFieldCount": 41,
+  "dateComponentNote": ".Day/.Month/.Year/.YearAfter20 accepted for Date fields by Find; not separate catalog rows",
+  "recognizedUnsupported": [
+    {
+      "fieldId": null,
+      "displayName": "Người bảo lãnh",
+      "contractTypeTested": "Main",
+      "group": "C",
+      "autoFill": false,
+      "missingDataPolicy": "Chặn vùng yêu cầu điền; không dùng trường khác thay thế",
+      "ownerGuidance": "Chưa hỗ trợ vai trò/nguồn dữ liệu; cần quyết định phạm vi nếu thực sự cần.",
+      "verifiedRejectedExample": "Người bảo lãnh: ........",
+      "evidence": "TC-04; evidence/probe-results.json; evidence/http-results.json"
+    },
+    {
+      "fieldId": null,
+      "displayName": "Thời điểm bàn giao",
+      "contractTypeTested": "Main",
+      "group": "C",
+      "autoFill": false,
+      "missingDataPolicy": "Chặn vùng yêu cầu điền; không dùng trường khác thay thế",
+      "ownerGuidance": "Không lấy ngày lập/ký làm ngày bàn giao; điều khoản tĩnh là cách dùng khác.",
+      "verifiedRejectedExample": "Thời điểm bàn giao: ........",
+      "evidence": "TC-05; evidence/probe-results.json; evidence/http-results.json"
+    },
+    {
+      "fieldId": null,
+      "displayName": "Ngày thanh toán thực tế",
+      "contractTypeTested": "Main",
+      "group": "C",
+      "autoFill": false,
+      "missingDataPolicy": "Chặn vùng yêu cầu điền; không dùng trường khác thay thế",
+      "ownerGuidance": "Không dùng ngày đến hạn hoặc ngày ký thay receipt date.",
+      "verifiedRejectedExample": "Ngày thanh toán thực tế: ........",
+      "evidence": "TC-06; evidence/probe-results.json; evidence/http-results.json"
+    },
+    {
+      "fieldId": null,
+      "displayName": "Internet riêng",
+      "contractTypeTested": "Main",
+      "group": "C",
+      "autoFill": false,
+      "missingDataPolicy": "Chặn vùng yêu cầu điền; không dùng trường khác thay thế",
+      "ownerGuidance": "Dùng danh sách phí bổ sung đã chốt nếu phù hợp; chưa có scalar binding Internet.",
+      "verifiedRejectedExample": "Internet: ........",
+      "evidence": "TC-25; evidence/probe-results.json; evidence/http-results.json"
+    }
+  ],
+  "knownUnsafeLabels": [
+    {
+      "fieldId": null,
+      "displayName": "Nơi cấp CCCD người thuê",
+      "contractType": "Holding",
+      "autoFill": false,
+      "warning": "TC-26 hiện nhận sai Tenant.CitizenNumber; không khuyến nghị dùng trước khi sửa Task 2"
+    }
+  ],
+  "fields": [
+    {
+      "fieldId": "Owner.FullName",
+      "displayName": "Tên chủ nhà",
+      "contractType": "Main",
+      "group": "Bên cho thuê",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Tên chủ nhà",
+        "Họ tên chủ nhà",
+        "Họ và tên chủ nhà",
+        "Người cho thuê",
+        "Bên cho thuê",
+        "Đại diện bên cho thuê"
+      ],
+      "ownerGuidance": "Đặt mục này dưới đúng tiêu đề BÊN CHO THUÊ hoặc BÊN THUÊ. Tách thành dòng có nhãn và dấu chấm để trống theo ví dụ.",
+      "verifiedExample": "Tên chủ nhà: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "MainContractSettings.Owner.FullName",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:1; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:17; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:48; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Owner.FullName",
+      "displayName": "Tên chủ nhà",
+      "contractType": "Holding",
+      "group": "Bên cho thuê",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Tên chủ nhà",
+        "Họ tên chủ nhà",
+        "Họ và tên chủ nhà",
+        "Người cho thuê",
+        "Bên cho thuê",
+        "Đại diện bên cho thuê"
+      ],
+      "ownerGuidance": "Đặt mục này dưới đúng tiêu đề BÊN CHO THUÊ hoặc BÊN THUÊ. Tách thành dòng có nhãn và dấu chấm để trống theo ví dụ.",
+      "verifiedExample": "Tên chủ nhà: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "MainContractSettings.Owner.FullName",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:1; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:17; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:48; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Owner.DateOfBirth",
+      "displayName": "Ngày sinh chủ nhà",
+      "contractType": "Main",
+      "group": "Bên cho thuê",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "dd/MM/yyyy",
+      "recognitionLabels": [
+        "Ngày sinh chủ nhà"
+      ],
+      "ownerGuidance": "Đặt mục này dưới đúng tiêu đề BÊN CHO THUÊ hoặc BÊN THUÊ. Tách thành dòng có nhãn và dấu chấm để trống theo ví dụ.",
+      "verifiedExample": "Ngày sinh chủ nhà: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "MainContractSettings.Owner.DateOfBirth",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:1; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:37; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:49; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Owner.BirthYear",
+      "displayName": "Năm sinh chủ nhà",
+      "contractType": "Holding",
+      "group": "Bên cho thuê",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Năm sinh chủ nhà"
+      ],
+      "ownerGuidance": "Đặt mục này dưới đúng tiêu đề BÊN CHO THUÊ hoặc BÊN THUÊ. Tách thành dòng có nhãn và dấu chấm để trống theo ví dụ.",
+      "verifiedExample": "Năm sinh chủ nhà: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "MainContractSettings.Owner.DateOfBirth.Year",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:1; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:76; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:50; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Owner.CitizenNumber",
+      "displayName": "CCCD chủ nhà",
+      "contractType": "Main",
+      "group": "Bên cho thuê",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "CCCD chủ nhà",
+        "Số CCCD chủ nhà",
+        "CCCD bên cho thuê",
+        "Số CCCD bên cho thuê",
+        "Số CMND chủ nhà",
+        "CMND chủ nhà"
+      ],
+      "ownerGuidance": "Đặt mục này dưới đúng tiêu đề BÊN CHO THUÊ hoặc BÊN THUÊ. Tách thành dòng có nhãn và dấu chấm để trống theo ví dụ.",
+      "verifiedExample": "CCCD chủ nhà: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "MainContractSettings.Owner.CitizenNumber",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:1; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:18; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:51; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Owner.CitizenNumber",
+      "displayName": "CCCD chủ nhà",
+      "contractType": "Holding",
+      "group": "Bên cho thuê",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "CCCD chủ nhà",
+        "Số CCCD chủ nhà",
+        "CCCD bên cho thuê",
+        "Số CCCD bên cho thuê",
+        "Số CMND chủ nhà",
+        "CMND chủ nhà"
+      ],
+      "ownerGuidance": "Đặt mục này dưới đúng tiêu đề BÊN CHO THUÊ hoặc BÊN THUÊ. Tách thành dòng có nhãn và dấu chấm để trống theo ví dụ.",
+      "verifiedExample": "CCCD chủ nhà: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "MainContractSettings.Owner.CitizenNumber",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:1; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:18; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:51; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Owner.IdentityIssueDate",
+      "displayName": "Ngày cấp CCCD chủ nhà",
+      "contractType": "Main",
+      "group": "Bên cho thuê",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "dd/MM/yyyy",
+      "recognitionLabels": [
+        "Ngày cấp CCCD chủ nhà"
+      ],
+      "ownerGuidance": "Đặt mục này dưới đúng tiêu đề BÊN CHO THUÊ hoặc BÊN THUÊ. Tách thành dòng có nhãn và dấu chấm để trống theo ví dụ.",
+      "verifiedExample": "Ngày cấp CCCD chủ nhà: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "MainContractSettings.Owner.DateOfIssue",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:1; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:19; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:52; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Owner.IdentityIssueDate",
+      "displayName": "Ngày cấp CCCD chủ nhà",
+      "contractType": "Holding",
+      "group": "Bên cho thuê",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "dd/MM/yyyy",
+      "recognitionLabels": [
+        "Ngày cấp CCCD chủ nhà"
+      ],
+      "ownerGuidance": "Đặt mục này dưới đúng tiêu đề BÊN CHO THUÊ hoặc BÊN THUÊ. Tách thành dòng có nhãn và dấu chấm để trống theo ví dụ.",
+      "verifiedExample": "Ngày cấp CCCD chủ nhà: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "MainContractSettings.Owner.DateOfIssue",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:1; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:19; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:52; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Owner.Address",
+      "displayName": "Địa chỉ thường trú chủ nhà",
+      "contractType": "Main",
+      "group": "Bên cho thuê",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Địa chỉ thường trú chủ nhà"
+      ],
+      "ownerGuidance": "Đặt mục này dưới đúng tiêu đề BÊN CHO THUÊ hoặc BÊN THUÊ. Tách thành dòng có nhãn và dấu chấm để trống theo ví dụ.",
+      "verifiedExample": "Địa chỉ thường trú chủ nhà: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "MainContractSettings.Owner.Address",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:1; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:21; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:54; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Owner.Address",
+      "displayName": "Địa chỉ thường trú chủ nhà",
+      "contractType": "Holding",
+      "group": "Bên cho thuê",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Địa chỉ thường trú chủ nhà"
+      ],
+      "ownerGuidance": "Đặt mục này dưới đúng tiêu đề BÊN CHO THUÊ hoặc BÊN THUÊ. Tách thành dòng có nhãn và dấu chấm để trống theo ví dụ.",
+      "verifiedExample": "Địa chỉ thường trú chủ nhà: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "MainContractSettings.Owner.Address",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:1; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:21; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:54; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Owner.Phone",
+      "displayName": "Số điện thoại chủ nhà",
+      "contractType": "Main",
+      "group": "Bên cho thuê",
+      "auditGroups": [
+        "B"
+      ],
+      "required": "Không bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Số điện thoại chủ nhà"
+      ],
+      "ownerGuidance": "Đặt mục này dưới đúng tiêu đề BÊN CHO THUÊ hoặc BÊN THUÊ. Tách thành dòng có nhãn và dấu chấm để trống theo ví dụ.",
+      "verifiedExample": "Số điện thoại chủ nhà: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "MainContractSettings.Owner.Phone",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:1; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:22; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:55; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Owner.Phone",
+      "displayName": "Số điện thoại chủ nhà",
+      "contractType": "Holding",
+      "group": "Bên cho thuê",
+      "auditGroups": [
+        "B"
+      ],
+      "required": "Không bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Số điện thoại chủ nhà"
+      ],
+      "ownerGuidance": "Đặt mục này dưới đúng tiêu đề BÊN CHO THUÊ hoặc BÊN THUÊ. Tách thành dòng có nhãn và dấu chấm để trống theo ví dụ.",
+      "verifiedExample": "Số điện thoại chủ nhà: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "MainContractSettings.Owner.Phone",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:1; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:22; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:55; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Tenant.FullName",
+      "displayName": "Tên người thuê",
+      "contractType": "Main",
+      "group": "Bên thuê",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Tên người thuê",
+        "Họ tên người thuê",
+        "Họ và tên người thuê",
+        "Khách thuê",
+        "Người thuê phòng",
+        "Bên thuê",
+        "Đại diện bên thuê"
+      ],
+      "ownerGuidance": "Đặt mục này dưới đúng tiêu đề BÊN CHO THUÊ hoặc BÊN THUÊ. Tách thành dòng có nhãn và dấu chấm để trống theo ví dụ.",
+      "verifiedExample": "Tên người thuê: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "IdentityConfirmation.FullName",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:1; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:23; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:56; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Tenant.FullName",
+      "displayName": "Tên người thuê",
+      "contractType": "Holding",
+      "group": "Bên thuê",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Tên người thuê",
+        "Họ tên người thuê",
+        "Họ và tên người thuê",
+        "Khách thuê",
+        "Người thuê phòng",
+        "Bên thuê",
+        "Đại diện bên thuê"
+      ],
+      "ownerGuidance": "Đặt mục này dưới đúng tiêu đề BÊN CHO THUÊ hoặc BÊN THUÊ. Tách thành dòng có nhãn và dấu chấm để trống theo ví dụ.",
+      "verifiedExample": "Tên người thuê: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "IdentityConfirmation.FullName",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:1; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:23; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:56; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Tenant.DateOfBirth",
+      "displayName": "Ngày sinh người thuê",
+      "contractType": "Main",
+      "group": "Bên thuê",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "dd/MM/yyyy",
+      "recognitionLabels": [
+        "Ngày sinh người thuê"
+      ],
+      "ownerGuidance": "Đặt mục này dưới đúng tiêu đề BÊN CHO THUÊ hoặc BÊN THUÊ. Tách thành dòng có nhãn và dấu chấm để trống theo ví dụ.",
+      "verifiedExample": "Ngày sinh người thuê: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "IdentityConfirmation.DateOfBirth",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:1; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:38; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:57; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Tenant.BirthYear",
+      "displayName": "Năm sinh người thuê",
+      "contractType": "Holding",
+      "group": "Bên thuê",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Năm sinh người thuê"
+      ],
+      "ownerGuidance": "Đặt mục này dưới đúng tiêu đề BÊN CHO THUÊ hoặc BÊN THUÊ. Tách thành dòng có nhãn và dấu chấm để trống theo ví dụ.",
+      "verifiedExample": "Năm sinh người thuê: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "IdentityConfirmation.DateOfBirth.Year",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:1; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:77; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:58; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Tenant.CitizenNumber",
+      "displayName": "CCCD người thuê",
+      "contractType": "Main",
+      "group": "Bên thuê",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "CCCD người thuê",
+        "Số CCCD người thuê",
+        "CCCD bên thuê",
+        "Số CCCD bên thuê",
+        "Số CMND người thuê",
+        "CMND người thuê"
+      ],
+      "ownerGuidance": "Đặt mục này dưới đúng tiêu đề BÊN CHO THUÊ hoặc BÊN THUÊ. Tách thành dòng có nhãn và dấu chấm để trống theo ví dụ.",
+      "verifiedExample": "CCCD người thuê: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "IdentityConfirmation.CitizenIdentityNumber",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:1; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:24; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:59; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Tenant.CitizenNumber",
+      "displayName": "CCCD người thuê",
+      "contractType": "Holding",
+      "group": "Bên thuê",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "CCCD người thuê",
+        "Số CCCD người thuê",
+        "CCCD bên thuê",
+        "Số CCCD bên thuê",
+        "Số CMND người thuê",
+        "CMND người thuê"
+      ],
+      "ownerGuidance": "Đặt mục này dưới đúng tiêu đề BÊN CHO THUÊ hoặc BÊN THUÊ. Tách thành dòng có nhãn và dấu chấm để trống theo ví dụ.",
+      "verifiedExample": "CCCD người thuê: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "IdentityConfirmation.CitizenIdentityNumber",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:1; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:24; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:59; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Tenant.IdentityIssueDate",
+      "displayName": "Ngày cấp CCCD người thuê",
+      "contractType": "Main",
+      "group": "Bên thuê",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "dd/MM/yyyy",
+      "recognitionLabels": [
+        "Ngày cấp CCCD người thuê"
+      ],
+      "ownerGuidance": "Đặt mục này dưới đúng tiêu đề BÊN CHO THUÊ hoặc BÊN THUÊ. Tách thành dòng có nhãn và dấu chấm để trống theo ví dụ.",
+      "verifiedExample": "Ngày cấp CCCD người thuê: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "IdentityConfirmation.DateOfIssue",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:11; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:25; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:60; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Tenant.IdentityIssueDate",
+      "displayName": "Ngày cấp CCCD người thuê",
+      "contractType": "Holding",
+      "group": "Bên thuê",
+      "auditGroups": [
+        "A",
+        "D"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Cho phép null/rỗng; xuất 'Chưa cung cấp'",
+      "format": "dd/MM/yyyy",
+      "recognitionLabels": [
+        "Ngày cấp CCCD người thuê"
+      ],
+      "ownerGuidance": "Đặt mục này dưới đúng tiêu đề BÊN CHO THUÊ hoặc BÊN THUÊ. Tách thành dòng có nhãn và dấu chấm để trống theo ví dụ.",
+      "verifiedExample": "Ngày cấp CCCD người thuê: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "IdentityConfirmation.DateOfIssue",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:11; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:25; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:60; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Tenant.Address",
+      "displayName": "Địa chỉ thường trú người thuê",
+      "contractType": "Main",
+      "group": "Bên thuê",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Địa chỉ thường trú người thuê"
+      ],
+      "ownerGuidance": "Đặt mục này dưới đúng tiêu đề BÊN CHO THUÊ hoặc BÊN THUÊ. Tách thành dòng có nhãn và dấu chấm để trống theo ví dụ.",
+      "verifiedExample": "Địa chỉ thường trú người thuê: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "IdentityConfirmation.ResidentialAddress",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:11; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:26; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:62; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Tenant.Address",
+      "displayName": "Địa chỉ thường trú người thuê",
+      "contractType": "Holding",
+      "group": "Bên thuê",
+      "auditGroups": [
+        "A",
+        "D"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Cho phép null/rỗng; xuất 'Chưa cung cấp'",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Địa chỉ thường trú người thuê"
+      ],
+      "ownerGuidance": "Đặt mục này dưới đúng tiêu đề BÊN CHO THUÊ hoặc BÊN THUÊ. Tách thành dòng có nhãn và dấu chấm để trống theo ví dụ.",
+      "verifiedExample": "Địa chỉ thường trú người thuê: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "IdentityConfirmation.ResidentialAddress",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:11; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:26; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:62; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Tenant.Phone",
+      "displayName": "Số điện thoại người thuê",
+      "contractType": "Main",
+      "group": "Bên thuê",
+      "auditGroups": [
+        "B",
+        "D"
+      ],
+      "required": "Không bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Cho phép null/rỗng; xuất 'Chưa cung cấp'",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Số điện thoại người thuê"
+      ],
+      "ownerGuidance": "Đặt mục này dưới đúng tiêu đề BÊN CHO THUÊ hoặc BÊN THUÊ. Tách thành dòng có nhãn và dấu chấm để trống theo ví dụ.",
+      "verifiedExample": "Số điện thoại người thuê: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "MainDraftState.Input.TenantPhone / IMainDraftData.PhoneAsync",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:1; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:27; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:63; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Tenant.Phone",
+      "displayName": "Số điện thoại người thuê",
+      "contractType": "Holding",
+      "group": "Bên thuê",
+      "auditGroups": [
+        "B",
+        "D"
+      ],
+      "required": "Không bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Cho phép null/rỗng; xuất 'Chưa cung cấp'",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Số điện thoại người thuê"
+      ],
+      "ownerGuidance": "Đặt mục này dưới đúng tiêu đề BÊN CHO THUÊ hoặc BÊN THUÊ. Tách thành dòng có nhãn và dấu chấm để trống theo ví dụ.",
+      "verifiedExample": "Số điện thoại người thuê: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "MainDraftState.Input.TenantPhone / IMainDraftData.PhoneAsync",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:1; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:27; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:63; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Owner.IdentityIssuePlace",
+      "displayName": "Nơi cấp CCCD chủ nhà",
+      "contractType": "Main",
+      "group": "Bên cho thuê",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Nơi cấp CCCD chủ nhà"
+      ],
+      "ownerGuidance": "Đặt mục này dưới đúng tiêu đề BÊN CHO THUÊ hoặc BÊN THUÊ. Tách thành dòng có nhãn và dấu chấm để trống theo ví dụ.",
+      "verifiedExample": "Nơi cấp CCCD chủ nhà: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "LessorProfile.PlaceOfIssue",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:58; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:20; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:53; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Owner.IdentityIssuePlace",
+      "displayName": "Nơi cấp CCCD chủ nhà",
+      "contractType": "Holding",
+      "group": "Bên cho thuê",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Nơi cấp CCCD chủ nhà"
+      ],
+      "ownerGuidance": "Đặt mục này dưới đúng tiêu đề BÊN CHO THUÊ hoặc BÊN THUÊ. Tách thành dòng có nhãn và dấu chấm để trống theo ví dụ.",
+      "verifiedExample": "Nơi cấp CCCD chủ nhà: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "LessorProfile.PlaceOfIssue",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:58; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:20; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:53; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Tenant.IdentityIssuePlace",
+      "displayName": "Nơi cấp CCCD người thuê",
+      "contractType": "Main",
+      "group": "Bên thuê",
+      "auditGroups": [
+        "B",
+        "D"
+      ],
+      "required": "Không bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Cho phép null/rỗng; xuất chuỗi rỗng",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Nơi cấp CCCD người thuê"
+      ],
+      "ownerGuidance": "Đặt mục này dưới đúng tiêu đề BÊN CHO THUÊ hoặc BÊN THUÊ. Tách thành dòng có nhãn và dấu chấm để trống theo ví dụ.",
+      "verifiedExample": "Nơi cấp CCCD người thuê: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "MainDraftInput.TenantPlaceOfIssue",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:59; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:39; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:61; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Contract.Id",
+      "displayName": "Mã hợp đồng",
+      "contractType": "Main",
+      "group": "Thông tin bổ sung",
+      "auditGroups": [
+        "B"
+      ],
+      "required": "Miễn mục riêng trong ordinary Word policy=2; canonical chưa đánh policy vẫn RequiredInTemplate=true",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Mã hợp đồng",
+        "Số hợp đồng"
+      ],
+      "ownerGuidance": "Không bắt buộc có vùng riêng. Nếu thêm vào mẫu, dùng nhãn và vùng trống như ví dụ; BHOME lấy dữ liệu từ hợp đồng.",
+      "verifiedExample": "Mã hợp đồng: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "ContractDisplayCode.For(c), không phải raw Guid dù catalog Source ghi Contract.Id",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:60; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:15; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:64; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Contract.Id",
+      "displayName": "Mã hợp đồng",
+      "contractType": "Holding",
+      "group": "Thông tin bổ sung",
+      "auditGroups": [
+        "B"
+      ],
+      "required": "Miễn mục riêng trong ordinary Word policy=2; canonical chưa đánh policy vẫn RequiredInTemplate=true",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Mã hợp đồng",
+        "Số hợp đồng"
+      ],
+      "ownerGuidance": "Không bắt buộc có vùng riêng. Nếu thêm vào mẫu, dùng nhãn và vùng trống như ví dụ; BHOME lấy dữ liệu từ hợp đồng.",
+      "verifiedExample": "Mã hợp đồng: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "ContractDisplayCode.For(c), không phải raw Guid dù catalog Source ghi Contract.Id",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:60; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:15; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:64; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Document.Date",
+      "displayName": "Ngày lập hợp đồng",
+      "contractType": "Main",
+      "group": "Thời gian hợp đồng",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "dd/MM/yyyy",
+      "recognitionLabels": [
+        "Ngày lập hợp đồng",
+        "Ngày lập"
+      ],
+      "ownerGuidance": "Bổ sung hoặc tách mục này thành một dòng có nhãn và dấu chấm để trống theo ví dụ. Giữ nguyên các điều khoản riêng khác.",
+      "verifiedExample": "Ngày lập hợp đồng: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "Main date đầu bind GMT+7; CaptureValuesAsync giữ binding.DocumentDate. Holding Common dùng CreatedAt GMT+7; metadata binding date là thời điểm bind",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:61; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:16; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:65; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Document.Date",
+      "displayName": "Ngày lập hợp đồng",
+      "contractType": "Holding",
+      "group": "Thời gian hợp đồng",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "dd/MM/yyyy",
+      "recognitionLabels": [
+        "Ngày lập hợp đồng",
+        "Ngày lập"
+      ],
+      "ownerGuidance": "Bổ sung hoặc tách mục này thành một dòng có nhãn và dấu chấm để trống theo ví dụ. Giữ nguyên các điều khoản riêng khác.",
+      "verifiedExample": "Ngày lập hợp đồng: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "Main date đầu bind GMT+7; CaptureValuesAsync giữ binding.DocumentDate. Holding Common dùng CreatedAt GMT+7; metadata binding date là thời điểm bind",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:61; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:16; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:65; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Room.Number",
+      "displayName": "Số phòng",
+      "contractType": "Main",
+      "group": "Phòng thuê",
+      "auditGroups": [
+        "A",
+        "E"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Số phòng",
+        "Phòng số",
+        "Số hiệu phòng"
+      ],
+      "ownerGuidance": "Bổ sung hoặc tách mục này thành một dòng có nhãn và dấu chấm để trống theo ví dụ. Giữ nguyên các điều khoản riêng khác.",
+      "verifiedExample": "Số phòng: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "MainDraftRenderData.RoomNumber / Contract.Room.RoomNumber",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:62; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:40; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:66; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Room.Number",
+      "displayName": "Số phòng",
+      "contractType": "Holding",
+      "group": "Phòng thuê",
+      "auditGroups": [
+        "A",
+        "E"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Số phòng",
+        "Phòng số",
+        "Số hiệu phòng"
+      ],
+      "ownerGuidance": "Bổ sung hoặc tách mục này thành một dòng có nhãn và dấu chấm để trống theo ví dụ. Giữ nguyên các điều khoản riêng khác.",
+      "verifiedExample": "Số phòng: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "MainDraftRenderData.RoomNumber / Contract.Room.RoomNumber",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:62; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:40; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:66; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Location.Name",
+      "displayName": "Tên cơ sở",
+      "contractType": "Main",
+      "group": "Phòng thuê",
+      "auditGroups": [
+        "B"
+      ],
+      "required": "Miễn mục riêng trong ordinary Word policy=2; canonical chưa đánh policy vẫn RequiredInTemplate=true",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Tên cơ sở"
+      ],
+      "ownerGuidance": "Không bắt buộc có vùng riêng. Nếu thêm vào mẫu, dùng nhãn và vùng trống như ví dụ; BHOME lấy dữ liệu từ hợp đồng.",
+      "verifiedExample": "Tên cơ sở: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "MainDraftRenderData.LocationName / Contract.Room.Location.Name",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:63; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:40; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:67; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Location.Name",
+      "displayName": "Tên cơ sở",
+      "contractType": "Holding",
+      "group": "Phòng thuê",
+      "auditGroups": [
+        "B"
+      ],
+      "required": "Miễn mục riêng trong ordinary Word policy=2; canonical chưa đánh policy vẫn RequiredInTemplate=true",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Tên cơ sở"
+      ],
+      "ownerGuidance": "Không bắt buộc có vùng riêng. Nếu thêm vào mẫu, dùng nhãn và vùng trống như ví dụ; BHOME lấy dữ liệu từ hợp đồng.",
+      "verifiedExample": "Tên cơ sở: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "MainDraftRenderData.LocationName / Contract.Room.Location.Name",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:63; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:40; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:67; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Location.Address",
+      "displayName": "Địa chỉ cơ sở",
+      "contractType": "Main",
+      "group": "Phòng thuê",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Địa chỉ cơ sở",
+        "Địa chỉ phòng thuê"
+      ],
+      "ownerGuidance": "Bổ sung hoặc tách mục này thành một dòng có nhãn và dấu chấm để trống theo ví dụ. Giữ nguyên các điều khoản riêng khác.",
+      "verifiedExample": "Địa chỉ cơ sở: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "MainDraftRenderData.Address / Contract.Room.Location.Address",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:64; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:40; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:68; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Location.Address",
+      "displayName": "Địa chỉ cơ sở",
+      "contractType": "Holding",
+      "group": "Phòng thuê",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Địa chỉ cơ sở",
+        "Địa chỉ phòng thuê"
+      ],
+      "ownerGuidance": "Bổ sung hoặc tách mục này thành một dòng có nhãn và dấu chấm để trống theo ví dụ. Giữ nguyên các điều khoản riêng khác.",
+      "verifiedExample": "Địa chỉ cơ sở: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "MainDraftRenderData.Address / Contract.Room.Location.Address",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:64; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:40; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:68; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Document.SigningPlace",
+      "displayName": "Địa điểm lập hợp đồng",
+      "contractType": "Main",
+      "group": "Thông tin bổ sung",
+      "auditGroups": [
+        "B"
+      ],
+      "required": "Không bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Địa điểm lập hợp đồng",
+        "Địa điểm ký hợp đồng"
+      ],
+      "ownerGuidance": "Bổ sung hoặc tách mục này thành một dòng có nhãn và dấu chấm để trống theo ví dụ. Giữ nguyên các điều khoản riêng khác.",
+      "verifiedExample": "Địa điểm lập hợp đồng: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "Địa chỉ Location tương ứng với phòng; quyết định Owner 03/12/2026",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:65; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:41; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:46; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Document.SigningPlace",
+      "displayName": "Địa điểm lập hợp đồng",
+      "contractType": "Holding",
+      "group": "Thông tin bổ sung",
+      "auditGroups": [
+        "B"
+      ],
+      "required": "Không bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Địa điểm lập hợp đồng",
+        "Địa điểm ký hợp đồng"
+      ],
+      "ownerGuidance": "Bổ sung hoặc tách mục này thành một dòng có nhãn và dấu chấm để trống theo ví dụ. Giữ nguyên các điều khoản riêng khác.",
+      "verifiedExample": "Địa điểm lập hợp đồng: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "Địa chỉ Location tương ứng với phòng; quyết định Owner 03/12/2026",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:65; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:41; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:46; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Room.Area",
+      "displayName": "Diện tích phòng",
+      "contractType": "Main",
+      "group": "Phòng thuê",
+      "auditGroups": [
+        "D"
+      ],
+      "required": "Không bắt buộc trên mẫu",
+      "autoFill": false,
+      "missingDataPolicy": "Chưa cung cấp (adapter cố ý null); cảnh báo, không lấy tin đăng/0",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Diện tích phòng",
+        "Diện tích",
+        "Diện tích phòng thuê",
+        "Diện tích sử dụng",
+        "Diện tích (m²)",
+        "Diện tích (m2)"
+      ],
+      "ownerGuidance": "Không bắt buộc xuất hiện. Hợp đồng thuê chính thức hiện chưa có diện tích trong dữ liệu đã chốt, nên có thể hiển thị Chưa cung cấp; không nhập 0 hoặc lấy diện tích tin đăng để thay thế.",
+      "verifiedExample": "Diện tích phòng: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "Main: null có chủ ý (không có agreed snapshot); Holding: c.Room.RoomType?.AreaM2?.ToString(vi-VN), không có frozen area riêng trước bind",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:66; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:44; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:69; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Room.Area",
+      "displayName": "Diện tích phòng",
+      "contractType": "Holding",
+      "group": "Phòng thuê",
+      "auditGroups": [
+        "B",
+        "D"
+      ],
+      "required": "Không bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Cho phép null/rỗng; xuất chuỗi rỗng",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Diện tích phòng",
+        "Diện tích",
+        "Diện tích phòng thuê",
+        "Diện tích sử dụng",
+        "Diện tích (m²)",
+        "Diện tích (m2)"
+      ],
+      "ownerGuidance": "Không bắt buộc xuất hiện. Hợp đồng thuê chính thức hiện chưa có diện tích trong dữ liệu đã chốt, nên có thể hiển thị Chưa cung cấp; không nhập 0 hoặc lấy diện tích tin đăng để thay thế.",
+      "verifiedExample": "Diện tích phòng: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "Main: null có chủ ý (không có agreed snapshot); Holding: c.Room.RoomType?.AreaM2?.ToString(vi-VN), không có frozen area riêng trước bind",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:66; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:44; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:69; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Contract.StartDate",
+      "displayName": "Ngày bắt đầu thuê",
+      "contractType": "Main",
+      "group": "Thời gian hợp đồng",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "dd/MM/yyyy",
+      "recognitionLabels": [
+        "Ngày bắt đầu thuê",
+        "Ngày bắt đầu hợp đồng"
+      ],
+      "ownerGuidance": "Bổ sung hoặc tách mục này thành một dòng có nhãn và dấu chấm để trống theo ví dụ. Giữ nguyên các điều khoản riêng khác.",
+      "verifiedExample": "Ngày bắt đầu thuê: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "Contract.StartDate",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:67; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:28; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:70; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Contract.StartDate",
+      "displayName": "Ngày bắt đầu thuê",
+      "contractType": "Holding",
+      "group": "Thời gian hợp đồng",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "dd/MM/yyyy",
+      "recognitionLabels": [
+        "Ngày bắt đầu thuê",
+        "Ngày bắt đầu hợp đồng"
+      ],
+      "ownerGuidance": "Bổ sung hoặc tách mục này thành một dòng có nhãn và dấu chấm để trống theo ví dụ. Giữ nguyên các điều khoản riêng khác.",
+      "verifiedExample": "Ngày bắt đầu thuê: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "Contract.StartDate",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:67; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:28; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:70; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Contract.EndDate",
+      "displayName": "Ngày kết thúc thuê",
+      "contractType": "Main",
+      "group": "Thời gian hợp đồng",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "dd/MM/yyyy",
+      "recognitionLabels": [
+        "Ngày kết thúc thuê",
+        "Ngày kết thúc hợp đồng"
+      ],
+      "ownerGuidance": "Bổ sung hoặc tách mục này thành một dòng có nhãn và dấu chấm để trống theo ví dụ. Giữ nguyên các điều khoản riêng khác.",
+      "verifiedExample": "Ngày kết thúc thuê: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "Contract.EndDate",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:68; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:29; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:71; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Contract.EndDate",
+      "displayName": "Ngày kết thúc thuê",
+      "contractType": "Holding",
+      "group": "Thời gian hợp đồng",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "dd/MM/yyyy",
+      "recognitionLabels": [
+        "Ngày kết thúc thuê",
+        "Ngày kết thúc hợp đồng"
+      ],
+      "ownerGuidance": "Bổ sung hoặc tách mục này thành một dòng có nhãn và dấu chấm để trống theo ví dụ. Giữ nguyên các điều khoản riêng khác.",
+      "verifiedExample": "Ngày kết thúc thuê: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "Contract.EndDate",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:68; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:29; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:71; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Contract.MonthlyRent",
+      "displayName": "Giá thuê",
+      "contractType": "Main",
+      "group": "Tài chính",
+      "auditGroups": [
+        "A",
+        "E"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "#,0.#### (vi-VN); đơn vị ghi trong mẫu",
+      "recognitionLabels": [
+        "Giá thuê",
+        "Tiền thuê",
+        "Tiền phòng",
+        "Đơn giá thuê",
+        "Giá thuê hàng tháng",
+        "Giá thuê tháng"
+      ],
+      "ownerGuidance": "Dùng nhãn và vùng trống theo ví dụ. Số tiền ghi cố định chỉ được chấp nhận ở định dạng hệ thống nhận diện và phải khớp dữ liệu hợp đồng; BHOME không sửa số tiền cố định.",
+      "verifiedExample": "Giá thuê: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "Contract.RentAmount",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:69; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:30; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:72; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Contract.MonthlyRent",
+      "displayName": "Giá thuê",
+      "contractType": "Holding",
+      "group": "Tài chính",
+      "auditGroups": [
+        "A",
+        "E"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "#,0.#### (vi-VN); đơn vị ghi trong mẫu",
+      "recognitionLabels": [
+        "Giá thuê",
+        "Tiền thuê",
+        "Tiền phòng",
+        "Đơn giá thuê",
+        "Giá thuê hàng tháng",
+        "Giá thuê tháng"
+      ],
+      "ownerGuidance": "Dùng nhãn và vùng trống theo ví dụ. Số tiền ghi cố định chỉ được chấp nhận ở định dạng hệ thống nhận diện và phải khớp dữ liệu hợp đồng; BHOME không sửa số tiền cố định.",
+      "verifiedExample": "Giá thuê: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "Contract.RentAmount",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:69; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:30; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:72; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Contract.SecurityDeposit",
+      "displayName": "Tiền đặt cọc thuê",
+      "contractType": "Main",
+      "group": "Tài chính",
+      "auditGroups": [
+        "A",
+        "E"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "#,0.#### (vi-VN); đơn vị ghi trong mẫu",
+      "recognitionLabels": [
+        "Tiền đặt cọc thuê",
+        "Tiền cọc thuê",
+        "Tiền bảo đảm thuê"
+      ],
+      "ownerGuidance": "Dùng nhãn và vùng trống theo ví dụ. Số tiền ghi cố định chỉ được chấp nhận ở định dạng hệ thống nhận diện và phải khớp dữ liệu hợp đồng; BHOME không sửa số tiền cố định.",
+      "verifiedExample": "Tiền đặt cọc thuê: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "Contract.RequiredDeposit",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:70; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:42; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:73; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Holding.DepositAmount",
+      "displayName": "Tiền giữ chỗ",
+      "contractType": "Holding",
+      "group": "Tài chính",
+      "auditGroups": [
+        "A",
+        "E"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "#,0.#### (vi-VN); đơn vị ghi trong mẫu",
+      "recognitionLabels": [
+        "Tiền giữ chỗ",
+        "Tiền đặt cọc giữ chỗ",
+        "Tiền cọc giữ chỗ"
+      ],
+      "ownerGuidance": "Dùng nhãn và vùng trống theo ví dụ. Số tiền ghi cố định chỉ được chấp nhận ở định dạng hệ thống nhận diện và phải khớp dữ liệu hợp đồng; BHOME không sửa số tiền cố định.",
+      "verifiedExample": "Tiền giữ chỗ: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "Contract.RequiredDeposit (Holding)",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:71; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:81; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:74; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Holding.ExpiresAt",
+      "displayName": "Hạn giữ chỗ",
+      "contractType": "Holding",
+      "group": "Thời gian hợp đồng",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "HH:mm dd/MM/yyyy (UTC+07)",
+      "recognitionLabels": [
+        "Hạn giữ chỗ",
+        "Ngày hết hạn giữ chỗ"
+      ],
+      "ownerGuidance": "Đây là hạn giữ chỗ từ backend, khác thời hạn thuê và hạn thanh toán ban đầu. Nếu hợp đồng chưa có hạn giữ chỗ đã xác định, bước tạo hợp đồng sẽ bị chặn; không đổi nhãn sang ngày khác.",
+      "verifiedExample": "Hạn giữ chỗ: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "HoldingPaymentDeadline.SignedTimingTerms(c) nếu có policy (chuỗi thời lượng + cửa sổ thanh toán + cutoff ký), fallback c.HoldingExpiryAt; không nhất thiết là ngày tuyệt đối",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:15; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:82; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:75; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Contract.PaymentTerms",
+      "displayName": "Điều kiện thanh toán",
+      "contractType": "Main",
+      "group": "Tài chính",
+      "auditGroups": [
+        "A",
+        "E"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Điều kiện thanh toán",
+        "Hình thức thanh toán",
+        "Phương thức thanh toán",
+        "Cách thức thanh toán"
+      ],
+      "ownerGuidance": "Thêm dòng điều kiện thanh toán theo ví dụ. Có thể giữ nội dung cố định có nhãn rõ nếu khớp điều kiện backend. Ngày đến hạn không thay thế điều kiện thanh toán.",
+      "verifiedExample": "Điều kiện thanh toán: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "MainContractSettings.PaymentTerms",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:73; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:43; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:76; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Contract.PaymentDueDay",
+      "displayName": "Ngày đến hạn thanh toán định kỳ",
+      "contractType": "Main",
+      "group": "Tài chính",
+      "auditGroups": [
+        "B"
+      ],
+      "required": "Không bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Ngày đến hạn thanh toán định kỳ",
+        "Ngày thanh toán",
+        "Ngày đến hạn thanh toán",
+        "Hạn thanh toán định kỳ"
+      ],
+      "ownerGuidance": "Không bắt buộc xuất hiện. Đây là ngày đến hạn định kỳ theo lịch hóa đơn đã chốt, không phải ngày người thuê thực trả tiền. Nếu mẫu dùng mục này nhưng hợp đồng chưa có lịch đã chốt, backend sẽ chặn tạo bản xuất.",
+      "verifiedExample": "Ngày đến hạn thanh toán định kỳ: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "MainDraftState.PaymentSchedule (lịch hóa đơn có hiệu lực tại ngày bắt đầu thuê)",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:74; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:45; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:77; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Contract.RentPaymentPeriods",
+      "displayName": "Chu kỳ thanh toán tiền thuê",
+      "contractType": "Main",
+      "group": "Tài chính",
+      "auditGroups": [
+        "B"
+      ],
+      "required": "Không bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Chu kỳ thanh toán tiền thuê",
+        "Kỳ thanh toán",
+        "Chu kỳ thanh toán"
+      ],
+      "ownerGuidance": "Bổ sung hoặc tách mục này thành một dòng có nhãn và dấu chấm để trống theo ví dụ. Giữ nguyên các điều khoản riêng khác.",
+      "verifiedExample": "Chu kỳ thanh toán tiền thuê: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "MainDraftState.Input.RentPaymentPeriods",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:75; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:46; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:78; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Utilities.ElectricityRate",
+      "displayName": "Đơn giá điện",
+      "contractType": "Main",
+      "group": "Tài chính",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "#,0.#### (vi-VN); đơn vị ghi trong mẫu",
+      "recognitionLabels": [
+        "Đơn giá điện",
+        "Tiền điện",
+        "Giá điện"
+      ],
+      "ownerGuidance": "Bổ sung hoặc tách mục này thành một dòng có nhãn và dấu chấm để trống theo ví dụ. Giữ nguyên các điều khoản riêng khác.",
+      "verifiedExample": "Đơn giá điện: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "MainDraftState.Charges[ELECTRICITY].Rate",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:76; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:47; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:79; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Utilities.WaterRate",
+      "displayName": "Đơn giá nước",
+      "contractType": "Main",
+      "group": "Tài chính",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "#,0.#### (vi-VN); đơn vị ghi trong mẫu",
+      "recognitionLabels": [
+        "Đơn giá nước",
+        "Tiền nước",
+        "Giá nước"
+      ],
+      "ownerGuidance": "Ví dụ đồng/m³ chỉ dùng khi cơ sở tính nước theo đồng hồ. Mẫu phải khớp đơn vị tính thực tế của hợp đồng; BHOME không tự quy đổi theo người hoặc theo phòng.",
+      "verifiedExample": "Đơn giá nước: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "MainDraftState.Charges[WATER].Rate",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:77; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:48; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:80; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Utilities.WaterUnit",
+      "displayName": "Đơn vị tính tiền nước",
+      "contractType": "Main",
+      "group": "Tài chính",
+      "auditGroups": [
+        "B",
+        "D"
+      ],
+      "required": "Không bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Cho phép null/rỗng; xuất chuỗi rỗng",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Đơn vị tính tiền nước"
+      ],
+      "ownerGuidance": "Bổ sung hoặc tách mục này thành một dòng có nhãn và dấu chấm để trống theo ví dụ. Giữ nguyên các điều khoản riêng khác.",
+      "verifiedExample": "Đơn vị tính tiền nước: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "Main State.Charges[WATER].Method -> person/metered/room/unknown; formatter từ chối unknown",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:78; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:49; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:47; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Charges.Additional",
+      "displayName": "Các khoản phí bổ sung",
+      "contractType": "Main",
+      "group": "Tài chính",
+      "auditGroups": [
+        "B",
+        "D"
+      ],
+      "required": "Không bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Cho phép null/rỗng; xuất chuỗi rỗng",
+      "format": "Mỗi phần tử một dòng",
+      "recognitionLabels": [
+        "Các khoản phí bổ sung"
+      ],
+      "ownerGuidance": "Bổ sung hoặc tách mục này thành một dòng có nhãn và dấu chấm để trống theo ví dụ. Giữ nguyên các điều khoản riêng khác.",
+      "verifiedExample": "Các khoản phí bổ sung: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "Main State.Charges ngoài RENT/ELECTRICITY/WATER; DynamicMainTemplateBinding.Presentation thêm Holding credit và phần cọc còn lại nếu conversion",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:79; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:56; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:81; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Occupants.Names",
+      "displayName": "Danh sách người cùng ở",
+      "contractType": "Main",
+      "group": "Thông tin bổ sung",
+      "auditGroups": [
+        "B",
+        "D"
+      ],
+      "required": "Không bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Cho phép null/rỗng; xuất chuỗi rỗng",
+      "format": "Mỗi phần tử một dòng",
+      "recognitionLabels": [
+        "Danh sách người cùng ở",
+        "Người cùng ở"
+      ],
+      "ownerGuidance": "Bổ sung hoặc tách mục này thành một dòng có nhãn và dấu chấm để trống theo ví dụ. Giữ nguyên các điều khoản riêng khác.",
+      "verifiedExample": "Danh sách người cùng ở: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "MainDraftRenderData.Occupants",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:80; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:58; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:82; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Contract.Terms",
+      "displayName": "Điều khoản hợp đồng",
+      "contractType": "Main",
+      "group": "Điều khoản",
+      "auditGroups": [
+        "A",
+        "D",
+        "E"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Cho phép null/rỗng; xuất chuỗi rỗng",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Điều khoản hợp đồng",
+        "Điều khoản bổ sung",
+        "Nội quy đã thỏa thuận"
+      ],
+      "ownerGuidance": "Giữ nguyên các điều khoản riêng. Hệ thống hỗ trợ phần văn bản tĩnh có tiêu đề như Trách nhiệm, Quyền và nghĩa vụ hoặc Quy định chung; hoặc vùng Điều khoản hợp đồng theo ví dụ. Không hiểu mọi cách diễn đạt pháp lý tự do.",
+      "verifiedExample": "Điều khoản hợp đồng: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "Main: c.Terms đã bỏ heading metadata nội quy bằng regex; Holding: c.Terms. Main RequiredData được miễn",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:12; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:31; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:83; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Contract.Terms",
+      "displayName": "Điều khoản hợp đồng",
+      "contractType": "Holding",
+      "group": "Điều khoản",
+      "auditGroups": [
+        "A",
+        "E"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Khi mẫu tham chiếu và null/rỗng: placeholder_data_required; workflow có thể chặn sớm hơn",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Điều khoản hợp đồng",
+        "Điều khoản bổ sung",
+        "Nội quy đã thỏa thuận"
+      ],
+      "ownerGuidance": "Giữ nguyên các điều khoản riêng. Hệ thống hỗ trợ phần văn bản tĩnh có tiêu đề như Trách nhiệm, Quyền và nghĩa vụ hoặc Quy định chung; hoặc vùng Điều khoản hợp đồng theo ví dụ. Không hiểu mọi cách diễn đạt pháp lý tự do.",
+      "verifiedExample": "Điều khoản hợp đồng: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "Main: c.Terms đã bỏ heading metadata nội quy bằng regex; Holding: c.Terms. Main RequiredData được miễn",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:12; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:31; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:83; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Document.DraftNotice",
+      "displayName": "Nhãn bản nháp",
+      "contractType": "Main",
+      "group": "Thông tin bổ sung",
+      "auditGroups": [
+        "B",
+        "D"
+      ],
+      "required": "Không bắt buộc trên mẫu",
+      "autoFill": true,
+      "missingDataPolicy": "Cho phép null/rỗng; xuất chuỗi rỗng",
+      "format": "Plain text; giữ xuống dòng",
+      "recognitionLabels": [
+        "Nhãn bản nháp"
+      ],
+      "ownerGuidance": "Bổ sung hoặc tách mục này thành một dòng có nhãn và dấu chấm để trống theo ví dụ. Giữ nguyên các điều khoản riêng khác.",
+      "verifiedExample": "Nhãn bản nháp: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "ForMain dùng display code; ProcessContractAsync ghi lại BẢN NHÁP – raw contract.Id khi không signingReview (chênh lệch cần xem xét)",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:82; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:60; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:84; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Signature.Owner",
+      "displayName": "Chữ ký chủ nhà",
+      "contractType": "Main",
+      "group": "Chữ ký",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": false,
+      "missingDataPolicy": "Anchor bắt buộc; PDF proof kiểm tra vị trí; không phải bằng chứng đã ký",
+      "format": "Reserved anchor; không phải bằng chứng đã ký",
+      "recognitionLabels": [
+        "Chữ ký chủ nhà",
+        "Chữ ký bên cho thuê",
+        "Đại diện bên cho thuê ký",
+        "Chủ nhà ký"
+      ],
+      "ownerGuidance": "Ghi rõ BÊN CHO THUÊ (BÊN A), BÊN THUÊ (BÊN B) ở đầu file Word. Cuối file dùng tiêu đề ký theo vai trò, mỗi vùng ký có khoảng trống riêng. Nếu khối ký gần cuối trang, chuyển cả khối sang trang mới.",
+      "verifiedExample": "Chữ ký chủ nhà: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "PDF signature slot; chưa ký",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:83; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:1; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:85; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Signature.Owner",
+      "displayName": "Chữ ký chủ nhà",
+      "contractType": "Holding",
+      "group": "Chữ ký",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": false,
+      "missingDataPolicy": "Anchor bắt buộc; PDF proof kiểm tra vị trí; không phải bằng chứng đã ký",
+      "format": "Reserved anchor; không phải bằng chứng đã ký",
+      "recognitionLabels": [
+        "Chữ ký chủ nhà",
+        "Chữ ký bên cho thuê",
+        "Đại diện bên cho thuê ký",
+        "Chủ nhà ký"
+      ],
+      "ownerGuidance": "Ghi rõ BÊN CHO THUÊ (BÊN A), BÊN THUÊ (BÊN B) ở đầu file Word. Cuối file dùng tiêu đề ký theo vai trò, mỗi vùng ký có khoảng trống riêng. Nếu khối ký gần cuối trang, chuyển cả khối sang trang mới.",
+      "verifiedExample": "Chữ ký chủ nhà: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "PDF signature slot; chưa ký",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:83; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:1; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:85; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Signature.Tenant",
+      "displayName": "Chữ ký người thuê",
+      "contractType": "Main",
+      "group": "Chữ ký",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": false,
+      "missingDataPolicy": "Anchor bắt buộc; PDF proof kiểm tra vị trí; không phải bằng chứng đã ký",
+      "format": "Reserved anchor; không phải bằng chứng đã ký",
+      "recognitionLabels": [
+        "Chữ ký người thuê",
+        "Chữ ký bên thuê",
+        "Đại diện bên thuê ký",
+        "Người thuê ký"
+      ],
+      "ownerGuidance": "Ghi rõ BÊN CHO THUÊ (BÊN A), BÊN THUÊ (BÊN B) ở đầu file Word. Cuối file dùng tiêu đề ký theo vai trò, mỗi vùng ký có khoảng trống riêng. Nếu khối ký gần cuối trang, chuyển cả khối sang trang mới.",
+      "verifiedExample": "Chữ ký người thuê: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "PDF signature slot; chưa ký",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:84; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:1; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:86; evidence/catalog-raw.json; evidence/label-probes.json"
+    },
+    {
+      "fieldId": "Signature.Tenant",
+      "displayName": "Chữ ký người thuê",
+      "contractType": "Holding",
+      "group": "Chữ ký",
+      "auditGroups": [
+        "A"
+      ],
+      "required": "Bắt buộc trên mẫu",
+      "autoFill": false,
+      "missingDataPolicy": "Anchor bắt buộc; PDF proof kiểm tra vị trí; không phải bằng chứng đã ký",
+      "format": "Reserved anchor; không phải bằng chứng đã ký",
+      "recognitionLabels": [
+        "Chữ ký người thuê",
+        "Chữ ký bên thuê",
+        "Đại diện bên thuê ký",
+        "Người thuê ký"
+      ],
+      "ownerGuidance": "Ghi rõ BÊN CHO THUÊ (BÊN A), BÊN THUÊ (BÊN B) ở đầu file Word. Cuối file dùng tiêu đề ký theo vai trò, mỗi vùng ký có khoảng trống riêng. Nếu khối ký gần cuối trang, chuyển cả khối sang trang mới.",
+      "verifiedExample": "Chữ ký người thuê: ................",
+      "exampleVerification": "recognition only; other aliases not individually tested; PDF proof separate",
+      "dataSource": "PDF signature slot; chưa ký",
+      "evidence": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderCatalog.cs:84; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateData.cs:1; src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractPlaceholderAliases.cs:86; evidence/catalog-raw.json; evidence/label-probes.json"
+    }
+  ]
+}

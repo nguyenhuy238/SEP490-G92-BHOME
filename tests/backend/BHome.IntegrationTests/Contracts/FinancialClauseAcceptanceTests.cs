@@ -9,6 +9,7 @@ using BHome.Domain.TenantContracts;
 using BHome.Domain.PaymentsDebt;
 using BHome.Infrastructure.Contracts;
 using BHome.Infrastructure.Persistence.Compact24;
+using BHome.Infrastructure.Persistence.Compact24.Migrations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Configuration;
@@ -19,15 +20,33 @@ namespace BHome.IntegrationTests.Contracts;
 
 public sealed partial class MainDraftApiTests
 {
-    internal async Task FinancialAcceptance(string kind, string? departure = null, bool browser = false)
+    internal async Task FinancialAcceptance(string kind, string? departure = null, bool browser = false, string? ownerTemplatePath = null, bool missingDataBrowser = false)
     {
         var w = await Setup(); var tenantA = await User("Tenant"); var tenantB = await User("Tenant");
+        MainDraftView? historicalMissingDraft = missingDataBrowser ? await Save(w) : null;
+        ContractTemplateVersionView? ownerVersion = null; Guid ownerLibraryId = Guid.Empty;
+        if (ownerTemplatePath is not null)
+        {
+            if (!missingDataBrowser) await Success(await w.Owner.PutAsJsonAsync($"/api/v1/billing-automation/{w.Location}/schedule",
+                new BHome.Application.Billing.LocationBillingScheduleWrite(24, 26, 0, 27, 0, 28, 0, 5, 1, 0, 0)));
+            await using var scope = fixture.Factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetFixturePersistence();
+            if (!await db.Database.SqlQuery<bool>($"SELECT to_regclass('bhome_templates.main_bindings') IS NOT NULL AS \"Value\"").SingleAsync())
+            {
+                using var sql = typeof(MainTemplateBindingsMigration).Assembly.GetManifestResourceStream("BHome.Compact24.ContractTemplateManagement.sql")!;
+                using var reader = new StreamReader(sql); var connection = db.Database.GetDbConnection(); await connection.OpenAsync();
+                await using var command = connection.CreateCommand(); command.CommandText = await reader.ReadToEndAsync() + MainTemplateBindingsMigration.Sql; await command.ExecuteNonQueryAsync();
+            }
+        }
         var apiPort = BHome.IntegrationTests.Compact24.LoopbackBrowserApiBridge.AvailablePort();
         var webPort = BHome.IntegrationTests.Compact24.LoopbackBrowserApiBridge.AvailablePort();
         var providerGate = new AcceptanceProviderGate();
         await using var host = ReleaseHost(w.Location).WithWebHostBuilder(b =>
         {
             b.ConfigureAppConfiguration((_, c) => c.AddInMemoryCollection(new Dictionary<string, string?> { ["ContractPdf:TemplateId"] = "main-contract-development-v1", ["Cors:AllowedOrigins:0"] = $"http://127.0.0.1:{webPort}", ["AuthWeb:AllowedOrigins:0"] = $"http://127.0.0.1:{webPort}" }));
+            if (ownerTemplatePath is not null) b.ConfigureAppConfiguration((_, c) => c.AddInMemoryCollection(new Dictionary<string, string?> {
+                ["MainDraft:DynamicTemplates:Enabled"] = "true", ["MainDraft:DynamicTemplates:OwnerLegalContentApproved"] = "true",
+                ["MainDraft:LibreOfficeContainerImage"] = "bhome/contract-converter:local" }));
             if (departure == "during-provider") b.ConfigureTestServices(services => services.AddScoped<IContractSigningProvider>(sp => new AcceptanceProvider((IContractSigningProvider)ActivatorUtilities.CreateInstance(sp, typeof(ContractSigningRouter).Assembly.GetType("BHome.Infrastructure.Contracts.DevelopmentContractSigningAdapter", true)!), providerGate)));
         });
         using var owner = InHost(host, w.Owner); using var staff = InHost(host, w.Staff);
@@ -39,6 +58,46 @@ public sealed partial class MainDraftApiTests
             (await db.Set<Resident>().SingleAsync(r => r.Id == w.Resident)).TenantUserId = tenantA.Id;
             db.Add(new ReceivingBankAccount { LocationId = w.Location, BankIdentifier = "970416", AccountNumber = "0000000001", AccountHolder = "SYNTHETIC TEST", Enabled = true, IsDevelopmentDemo = true, Version = 1, ConfirmedByUserId = w.OwnerId, ConfirmedAt = DateTimeOffset.UtcNow });
             await db.SaveChangesAsync();
+        }
+        if (ownerTemplatePath is not null)
+        {
+            const string templates = "/api/v1/contract-templates";
+            using var form = new MultipartFormDataContent(); form.Add(new StringContent("Synthetic repaired owner copy"), "name");
+            form.Add(new ByteArrayContent(await File.ReadAllBytesAsync(ownerTemplatePath)), "file", "owner-copy.docx");
+            var uploaded = await owner.PostAsync(templates + "/Main", form); await Success(uploaded);
+            var library = (await uploaded.Content.ReadFromJsonAsync<ManagedContractTemplateView>())!;
+            var version = Assert.Single(library.Versions); ownerVersion = version; ownerLibraryId = library.Id;
+            var generated = await owner.PostAsync($"{templates}/versions/{version.Id}/preview", null); await Success(generated);
+            var preview = (await generated.Content.ReadFromJsonAsync<TemplatePreviewView>())!;
+            await owner.GetByteArrayAsync($"{templates}/versions/{version.Id}/preview");
+            await Success(await owner.PostAsJsonAsync($"{templates}/versions/{version.Id}/confirm", new TemplateConfirmation(preview.TemplateHash, preview.PreviewHash, true, true)));
+            await Success(await owner.PutAsJsonAsync($"{templates}/locations/{w.Location}/Main", new TemplateAssignmentInput(version.Id, 0)));
+        }
+        if (missingDataBrowser)
+        {
+            var missingDraft = historicalMissingDraft!;
+            await using (var stateScope = host.Services.CreateAsyncScope())
+            {
+                var stateDb = stateScope.ServiceProvider.GetFixturePersistence();
+                var protector = stateScope.ServiceProvider.GetRequiredService<BHome.Application.Ocr.IIdentityProtection>();
+                var binding = new DynamicMainTemplateBinding.Binding(ownerLibraryId, ownerVersion!.Id, ownerVersion.VersionNumber, ownerVersion.Sha256, 1, 1, "Custom", w.Location, Today, "Main");
+                var bindingJson = JsonSerializer.Serialize(binding);
+                var encoded = JsonSerializer.Serialize(protector.Encrypt(System.Text.Encoding.UTF8.GetBytes("{}"), new(w.OwnerId, missingDraft.Id)));
+                // Synthetic preexisting draft pinned to exact copy 01, before data capture.
+                // UI save must capture actual supported data and fail on absent calendar.
+                await stateDb.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO bhome_templates.main_bindings(contract_id,owner_id,binding,render_state,recorded_by) VALUES({missingDraft.Id},{w.OwnerId},CAST({bindingJson} AS jsonb),{encoded},{w.OwnerId})");
+            }
+            var rootDirectory = new DirectoryInfo(AppContext.BaseDirectory); while (rootDirectory is not null && !File.Exists(Path.Combine(rootDirectory.FullName, "AGENTS.md"))) rootDirectory = rootDirectory.Parent;
+            var output = Path.Combine(Environment.GetEnvironmentVariable("BHOME_FINANCIAL_ACCEPTANCE_OUTPUT")!, "missing-calendar-ui"); Directory.CreateDirectory(output);
+            await using var bridge = new BHome.IntegrationTests.Compact24.LoopbackBrowserApiBridge(host.CreateClient(), apiPort);
+            await using var scope = host.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetFixturePersistence();
+            var config = Path.Combine(rootDirectory!.FullName, ".tools/task5-runtime-private.json");
+            await File.WriteAllTextAsync(config, JsonSerializer.Serialize(new { root = rootDirectory.FullName, output, api = $"http://127.0.0.1:{apiPort}", web = $"http://127.0.0.1:{webPort}", email = await db.Users.Where(u => u.Id == w.OwnerId).Select(u => u.Email).SingleAsync(), password = BHome.IntegrationTests.Compact24.WorkflowTestUsers.Password, id = missingDraft.Id, location = w.Location, room = w.Room, resident = w.Resident, start = Today.ToString("yyyy-MM-dd"), end = Today.AddYears(1).ToString("yyyy-MM-dd") }));
+            var start = new System.Diagnostics.ProcessStartInfo("node") { WorkingDirectory = rootDirectory.FullName, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            start.ArgumentList.Add(Path.Combine(rootDirectory.FullName, "scripts/Test-Task5RuntimeGuidance.mjs")); start.ArgumentList.Add(config);
+            using var process = System.Diagnostics.Process.Start(start)!; var stdout = process.StandardOutput.ReadToEndAsync(); var stderr = process.StandardError.ReadToEndAsync();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(4)); try { await process.WaitForExitAsync(timeout.Token); } finally { if (!process.HasExited) process.Kill(true); File.Delete(config); }
+            var log = await stdout + "\n" + await stderr; await File.WriteAllTextAsync(Path.Combine(output, "browser.log"), log); Assert.True(process.ExitCode == 0, log); return;
         }
         async Task<HttpResponseMessage> Command(HttpClient client, string path, object? value = null)
         {
@@ -125,7 +184,7 @@ public sealed partial class MainDraftApiTests
         if (browser)
         {
             var rootDirectory = new DirectoryInfo(AppContext.BaseDirectory); while (rootDirectory is not null && !File.Exists(Path.Combine(rootDirectory.FullName, "AGENTS.md"))) rootDirectory = rootDirectory.Parent;
-            var output = Path.Combine(rootDirectory!.FullName, "docs/contract-template-hardening/conditional-financial-clause/final-acceptance/owner-web"); Directory.CreateDirectory(output);
+            var output = Path.Combine(rootDirectory!.FullName, "docs/contract-template-hardening/conditional-financial-clause/final-acceptance/owner-web"); if (Environment.GetEnvironmentVariable("BHOME_FINANCIAL_ACCEPTANCE_OUTPUT") is { Length: > 0 } redirected) output = Path.Combine(redirected, "owner-web"); Directory.CreateDirectory(output);
             await using var bridge = new BHome.IntegrationTests.Compact24.LoopbackBrowserApiBridge(host.CreateClient(), apiPort);
             await using var scope = host.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetFixturePersistence();
             var config = Path.Combine(rootDirectory.FullName, ".tools/final-acceptance-browser-private.json");
@@ -146,10 +205,10 @@ public sealed partial class MainDraftApiTests
         Assert.Contains(b.Preparation.InitialFinancialSummary.Clause, BHome.Infrastructure.Contracts.TemplateEngine.DocumentRecognitionPolicy.Text(docx));
         if (kind == "shared") Assert.Equal(0, b.Preparation.InitialFinancialSummary.Outstanding);
         Assert.DoesNotContain("Bên thuê đã thanh toán", b.Preparation.InitialFinancialSummary.Clause);
-        var path = Path.Combine(Directory.GetCurrentDirectory(), "docs/contract-template-hardening/conditional-financial-clause/final-acceptance", kind + (departure is null ? "" : "-" + departure));
+        var path = Path.Combine(Directory.GetCurrentDirectory(), "docs/contract-template-hardening/conditional-financial-clause/final-acceptance", (ownerTemplatePath is null ? kind : kind + "-owner-copy") + (departure is null ? "" : "-" + departure));
         // Tests run from repository root through the acceptance command.
         var root = new DirectoryInfo(AppContext.BaseDirectory); while (root is not null && !File.Exists(Path.Combine(root.FullName, "AGENTS.md"))) root = root.Parent;
-        path = Path.Combine(root!.FullName, "docs/contract-template-hardening/conditional-financial-clause/final-acceptance", kind + (departure is null ? "" : "-" + departure)); Directory.CreateDirectory(path);
+        path = Path.Combine(root!.FullName, "docs/contract-template-hardening/conditional-financial-clause/final-acceptance", (ownerTemplatePath is null ? kind : kind + "-owner-copy") + (departure is null ? "" : "-" + departure)); if (Environment.GetEnvironmentVariable("BHOME_FINANCIAL_ACCEPTANCE_OUTPUT") is { Length: > 0 } redirectedPath) path = Path.Combine(redirectedPath, (ownerTemplatePath is null ? kind : Path.GetFileNameWithoutExtension(ownerTemplatePath)) + (departure is null ? "" : "-" + departure)); Directory.CreateDirectory(path);
         await File.WriteAllBytesAsync(Path.Combine(path, "generated.docx"), docx); await File.WriteAllBytesAsync(Path.Combine(path, "reviewed.pdf"), pdf);
         await Publish(b, review, shared ? tenantB.Id : tenantA.Id);
         var endpoint = $"/api/v1/contracts/{b.Id}";

@@ -1,0 +1,1419 @@
+[
+  {
+    "path": ".gitignore",
+    "status": " M",
+    "proposedGroup": "6 — chore(repo): verified cleanup and reproducible export",
+    "group": "gitConfiguration",
+    "bytes": 10066
+  },
+  {
+    "path": "docs/mau-hop-dong-thue-nha-tro-ngan-gon.docm",
+    "status": " M",
+    "proposedGroup": "HOLD — Word macro decision; exclude from proposed commits until approved",
+    "decision": "User explicitly chose KEEP ALL 10; exclude from proposed commits until separate review",
+    "group": "trackedWordNeedsDecision",
+    "bytes": 835841
+  },
+  {
+    "path": "docs/mau-hop-dong-thue-nha-tro-ngan-gon.docx.tmp",
+    "status": " M",
+    "proposedGroup": "HOLD — Word macro decision; exclude from proposed commits until approved",
+    "decision": "User explicitly chose KEEP ALL 10; exclude from proposed commits until separate review",
+    "group": "trackedWordNeedsDecision",
+    "bytes": 835842
+  },
+  {
+    "path": "docs/reports/BHOME_Report-1_Project_Introduction (3).docm",
+    "status": " M",
+    "proposedGroup": "HOLD — Word macro decision; exclude from proposed commits until approved",
+    "decision": "User explicitly chose KEEP ALL 10; exclude from proposed commits until separate review",
+    "group": "trackedWordNeedsDecision",
+    "bytes": 828044
+  },
+  {
+    "path": "docs/reports/BHOME_Report-2_Project_Management_Plan (3).docm",
+    "status": " M",
+    "proposedGroup": "HOLD — Word macro decision; exclude from proposed commits until approved",
+    "decision": "User explicitly chose KEEP ALL 10; exclude from proposed commits until separate review",
+    "group": "trackedWordNeedsDecision",
+    "bytes": 2590290
+  },
+  {
+    "path": "docs/reports/BHome_Report-3_Software Requirement Specification.docm",
+    "status": " M",
+    "proposedGroup": "HOLD — Word macro decision; exclude from proposed commits until approved",
+    "decision": "User explicitly chose KEEP ALL 10; exclude from proposed commits until separate review",
+    "group": "trackedWordNeedsDecision",
+    "bytes": 6415365
+  },
+  {
+    "path": "docs/reports/Report-4_Software Design Specification (1).docm",
+    "status": " M",
+    "proposedGroup": "HOLD — Word macro decision; exclude from proposed commits until approved",
+    "decision": "User explicitly chose KEEP ALL 10; exclude from proposed commits until separate review",
+    "group": "trackedWordNeedsDecision",
+    "bytes": 3935054
+  },
+  {
+    "path": "docs/testing/BHOME_Postman_Test_Execution_Plan.docm",
+    "status": " M",
+    "proposedGroup": "HOLD — Word macro decision; exclude from proposed commits until approved",
+    "decision": "User explicitly chose KEEP ALL 10; exclude from proposed commits until separate review",
+    "group": "trackedWordNeedsDecision",
+    "bytes": 1001280
+  },
+  {
+    "path": "docs/testing/BHOME_Report-5.1_Login_Test_Execution_Guide.docm",
+    "status": " M",
+    "proposedGroup": "HOLD — Word macro decision; exclude from proposed commits until approved",
+    "decision": "User explicitly chose KEEP ALL 10; exclude from proposed commits until separate review",
+    "group": "trackedWordNeedsDecision",
+    "bytes": 995281
+  },
+  {
+    "path": "docs/testing/BHOME_Report-5.1_Login_Test_Execution_Guide_EN.docm",
+    "status": " M",
+    "proposedGroup": "HOLD — Word macro decision; exclude from proposed commits until approved",
+    "decision": "User explicitly chose KEEP ALL 10; exclude from proposed commits until separate review",
+    "group": "trackedWordNeedsDecision",
+    "bytes": 1001979
+  },
+  {
+    "path": "packages/client-core/src/mainDrafts.ts",
+    "status": " M",
+    "proposedGroup": "4 — prior contract draft changes: review separately; preserve existing work",
+    "group": "productionSource",
+    "bytes": 11269
+  },
+  {
+    "path": "scripts/Test-ContractTemplateRepairBrowser.mjs",
+    "status": " M",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "testCodeAndScripts",
+    "bytes": 4649
+  },
+  {
+    "path": "scripts/Test-ContractTemplatesBrowser.mjs",
+    "status": " M",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "testCodeAndScripts",
+    "bytes": 24166
+  },
+  {
+    "path": "src/backend/BHome.Api/DTOs/Contracts/ContractContracts.cs",
+    "status": " M",
+    "proposedGroup": "4 — prior contract draft changes: review separately; preserve existing work",
+    "group": "productionSource",
+    "bytes": 29890
+  },
+  {
+    "path": "src/backend/BHome.Api/DTOs/Contracts/MainDraftContracts.cs",
+    "status": " M",
+    "proposedGroup": "4 — prior contract draft changes: review separately; preserve existing work",
+    "group": "productionSource",
+    "bytes": 7110
+  },
+  {
+    "path": "src/backend/BHome.Api/Integrations/Contracts/DynamicMainTemplateBinding.cs",
+    "status": " M",
+    "proposedGroup": "1 — fix(contracts): recognition and semantic validation with unit regression",
+    "group": "productionSource",
+    "bytes": 14018
+  },
+  {
+    "path": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContextualDocxFields.cs",
+    "status": " M",
+    "proposedGroup": "1 — fix(contracts): recognition and semantic validation with unit regression",
+    "group": "productionSource",
+    "bytes": 12387
+  },
+  {
+    "path": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/ContractTemplateGuidance.cs",
+    "status": " M",
+    "proposedGroup": "1 — fix(contracts): recognition and semantic validation with unit regression",
+    "group": "productionSource",
+    "bytes": 12498
+  },
+  {
+    "path": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/DocxTemplateRecognitionEngine.cs",
+    "status": " M",
+    "proposedGroup": "1 — fix(contracts): recognition and semantic validation with unit regression",
+    "group": "productionSource",
+    "bytes": 47217
+  },
+  {
+    "path": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/DocxTemplateValidator.cs",
+    "status": " M",
+    "proposedGroup": "1 — fix(contracts): recognition and semantic validation with unit regression",
+    "group": "productionSource",
+    "bytes": 13877
+  },
+  {
+    "path": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/StaticContractFacts.cs",
+    "status": " M",
+    "proposedGroup": "1 — fix(contracts): recognition and semantic validation with unit regression",
+    "group": "productionSource",
+    "bytes": 4732
+  },
+  {
+    "path": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/TemplateRecognitionReport.cs",
+    "status": " M",
+    "proposedGroup": "1 — fix(contracts): recognition and semantic validation with unit regression",
+    "group": "productionSource",
+    "bytes": 6620
+  },
+  {
+    "path": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/UnsupportedDocxRegions.cs",
+    "status": " M",
+    "proposedGroup": "1 — fix(contracts): recognition and semantic validation with unit regression",
+    "group": "productionSource",
+    "bytes": 5147
+  },
+  {
+    "path": "src/backend/BHome.Api/Services/Contracts/ContractTemplateManagementService.cs",
+    "status": " M",
+    "proposedGroup": "1 — fix(contracts): recognition and semantic validation with unit regression",
+    "group": "productionSource",
+    "bytes": 44221
+  },
+  {
+    "path": "src/owner-web/src/features/contract-templates/ContractTemplatesPage.tsx",
+    "status": " M",
+    "proposedGroup": "2 — feat(owner-web): template guidance and validation UX with component oracles",
+    "group": "productionSource",
+    "bytes": 44948
+  },
+  {
+    "path": "src/owner-web/src/features/contract-templates/DefaultTemplatePreview.test.tsx",
+    "status": " M",
+    "proposedGroup": "2 — feat(owner-web): template guidance and validation UX with component oracles",
+    "group": "testCodeAndScripts",
+    "bytes": 6072
+  },
+  {
+    "path": "src/owner-web/src/features/contract-templates/RecognitionSummary.tsx",
+    "status": " M",
+    "proposedGroup": "2 — feat(owner-web): template guidance and validation UX with component oracles",
+    "group": "productionSource",
+    "bytes": 4011
+  },
+  {
+    "path": "src/owner-web/src/features/contract-templates/TemplateChecklistView.test.tsx",
+    "status": " M",
+    "proposedGroup": "2 — feat(owner-web): template guidance and validation UX with component oracles",
+    "group": "testCodeAndScripts",
+    "bytes": 2392
+  },
+  {
+    "path": "src/owner-web/src/features/contract-templates/TemplateChecklistView.tsx",
+    "status": " M",
+    "proposedGroup": "2 — feat(owner-web): template guidance and validation UX with component oracles",
+    "group": "productionSource",
+    "bytes": 12439
+  },
+  {
+    "path": "src/owner-web/src/features/contract-templates/templateApi.ts",
+    "status": " M",
+    "proposedGroup": "2 — feat(owner-web): template guidance and validation UX with component oracles",
+    "group": "productionSource",
+    "bytes": 4521
+  },
+  {
+    "path": "src/owner-web/src/features/contracts/ContractDraftInventory.test.tsx",
+    "status": " M",
+    "proposedGroup": "4 — prior contract draft changes: review separately; preserve existing work",
+    "group": "testCodeAndScripts",
+    "bytes": 10720
+  },
+  {
+    "path": "src/owner-web/src/features/contracts/MainDraftReleasePanel.test.tsx",
+    "status": " M",
+    "proposedGroup": "4 — prior contract draft changes: review separately; preserve existing work",
+    "group": "testCodeAndScripts",
+    "bytes": 6753
+  },
+  {
+    "path": "src/owner-web/src/features/contracts/components/detail/ContractActionDialog.tsx",
+    "status": " M",
+    "proposedGroup": "4 — prior contract draft changes: review separately; preserve existing work",
+    "group": "productionSource",
+    "bytes": 10398
+  },
+  {
+    "path": "src/owner-web/src/features/contracts/components/detail/ContractDetailPanel.tsx",
+    "status": " M",
+    "proposedGroup": "4 — prior contract draft changes: review separately; preserve existing work",
+    "group": "productionSource",
+    "bytes": 38012
+  },
+  {
+    "path": "src/owner-web/src/features/contracts/components/detail/ContractWorkflowPanel.tsx",
+    "status": " M",
+    "proposedGroup": "4 — prior contract draft changes: review separately; preserve existing work",
+    "group": "productionSource",
+    "bytes": 11840
+  },
+  {
+    "path": "src/owner-web/src/features/contracts/components/drafts/ContractDraftDialog.tsx",
+    "status": " M",
+    "proposedGroup": "4 — prior contract draft changes: review separately; preserve existing work",
+    "group": "productionSource",
+    "bytes": 28494
+  },
+  {
+    "path": "src/owner-web/src/features/contracts/components/drafts/MainDraftDetailPanel.tsx",
+    "status": " M",
+    "proposedGroup": "4 — prior contract draft changes: review separately; preserve existing work",
+    "group": "productionSource",
+    "bytes": 10849
+  },
+  {
+    "path": "src/owner-web/src/features/contracts/components/drafts/MainDraftReleasePanel.tsx",
+    "status": " M",
+    "proposedGroup": "4 — prior contract draft changes: review separately; preserve existing work",
+    "group": "productionSource",
+    "bytes": 6416
+  },
+  {
+    "path": "tests/backend/BHome.IntegrationTests/Contracts/DynamicMainWorkflowTests.cs",
+    "status": " M",
+    "proposedGroup": "4 — prior contract draft changes: review separately; preserve existing work",
+    "group": "testCodeAndScripts",
+    "bytes": 16308
+  },
+  {
+    "path": "tests/backend/BHome.IntegrationTests/Contracts/FinancialClauseAcceptanceTests.cs",
+    "status": " M",
+    "proposedGroup": "4 — prior contract draft changes: review separately; preserve existing work",
+    "group": "testCodeAndScripts",
+    "bytes": 33342
+  },
+  {
+    "path": "tests/fixtures/contract-template-repair/02_dang_bang.docm",
+    "status": " M",
+    "proposedGroup": "HOLD — Word macro decision; exclude from proposed commits until approved",
+    "decision": "User explicitly chose KEEP ALL 10; exclude from proposed commits until separate review",
+    "group": "trackedWordNeedsDecision",
+    "bytes": 811872
+  },
+  {
+    "path": "docs/contract-template-field-audit/CONTRACT_TEMPLATE_AUDIT_REPORT.md",
+    "status": "??",
+    "proposedGroup": "5 — docs(contracts): supported scope and acceptance",
+    "group": "essentialDocumentation",
+    "bytes": 20115
+  },
+  {
+    "path": "docs/contract-template-field-audit/FIELD_DATA_SOURCE_MATRIX.csv",
+    "status": "??",
+    "proposedGroup": "5 — docs(contracts): supported scope and acceptance",
+    "group": "essentialDocumentation",
+    "bytes": 58729
+  },
+  {
+    "path": "docs/contract-template-field-audit/OWNER_FIELD_SUPPORT_CATALOG.json",
+    "status": "??",
+    "proposedGroup": "5 — docs(contracts): supported scope and acceptance",
+    "group": "essentialDocumentation",
+    "bytes": 95553
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-01-runtime.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1275
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-01-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1126
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-02-runtime.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1256
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-02-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1101
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-03-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1117
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-04-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1155
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-05-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1158
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-06-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1154
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-07-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1160
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-08-runtime.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1305
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-08-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1152
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-09-runtime.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1267
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-09-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1101
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-10-runtime.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1266
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-10-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1101
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-11-runtime.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1328
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-11-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1181
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-12-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1162
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-13-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1157
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-14-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1151
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-15-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1126
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-16-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1188
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-17-runtime.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1273
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-17-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1124
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-18-runtime.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1287
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-18-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1145
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-19-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1164
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-20-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1143
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-21-runtime.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1309
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-21-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1159
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-22-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1160
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-23-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1158
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-24-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1159
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-25-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1150
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-26-runtime.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1270
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-26-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1125
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-27-runtime.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1300
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-27-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1157
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/probe-results.json",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 356763
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/ORIGINAL_30_TEMPLATES_RESULTS.csv",
+    "status": "??",
+    "proposedGroup": "5 — docs(contracts): supported scope and acceptance",
+    "group": "essentialDocumentation",
+    "bytes": 20123
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/followup-retry/01-guided-copy.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 36020
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/followup-retry/03-guided-copy.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 36020
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/followup-retry/10-guided-copy.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 36008
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/negative-semantic-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 3762
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/original-manifest.json",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 28158
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-2/owner-correction/18_Cach_goi_hai_ben.docx",
+    "status": "??",
+    "proposedGroup": "5 — docs(contracts): supported scope and acceptance",
+    "group": "essentialDocumentation",
+    "bytes": 35827
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-2/required-corrected/12_Tab_khoang_trang.docx",
+    "status": "??",
+    "proposedGroup": "5 — docs(contracts): supported scope and acceptance",
+    "group": "essentialDocumentation",
+    "bytes": 35859
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-2/required-corrected/18_Cach_goi_hai_ben.docx",
+    "status": "??",
+    "proposedGroup": "5 — docs(contracts): supported scope and acceptance",
+    "group": "essentialDocumentation",
+    "bytes": 35818
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-01-runtime.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1275
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-01-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1126
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-02-runtime.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1256
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-02-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1101
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-03-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1117
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-04-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1155
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-05-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1158
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-06-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1154
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-07-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1160
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-08-runtime.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1305
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-08-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1152
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-09-runtime.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1267
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-09-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1101
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-10-runtime.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1266
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-10-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1101
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-11-runtime.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1328
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-11-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1181
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-12-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1162
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-13-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1157
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-14-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1151
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-15-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1126
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-16-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1188
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-17-runtime.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1273
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-17-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1124
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-18-runtime.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1287
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-18-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1145
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-19-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1164
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-20-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1143
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-21-runtime.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1309
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-21-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1159
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-22-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1160
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-23-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1158
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-24-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1159
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-25-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1150
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-26-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1125
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-27-library-preview.pdf",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 20978
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-27-runtime.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1300
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-27-source.docx",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 1157
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/probe-results.json",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 356659
+  },
+  {
+    "path": "docs/contract-template-task3/evidence/before/ContractTemplatesPage.tsx",
+    "status": "??",
+    "proposedGroup": "2 — feat(owner-web): template guidance and validation UX with component oracles",
+    "group": "essentialFixtures",
+    "bytes": 44989
+  },
+  {
+    "path": "docs/contract-template-task3/evidence/before/MainDraftDetailPanel.tsx",
+    "status": "??",
+    "proposedGroup": "2 — feat(owner-web): template guidance and validation UX with component oracles",
+    "group": "essentialFixtures",
+    "bytes": 10386
+  },
+  {
+    "path": "docs/contract-template-task3/evidence/before/TemplateChecklistView.tsx",
+    "status": "??",
+    "proposedGroup": "2 — feat(owner-web): template guidance and validation UX with component oracles",
+    "group": "essentialFixtures",
+    "bytes": 11963
+  },
+  {
+    "path": "docs/contract-template-task3/evidence/before/validationResultModel.ts",
+    "status": "??",
+    "proposedGroup": "2 — feat(owner-web): template guidance and validation UX with component oracles",
+    "group": "essentialFixtures",
+    "bytes": 3765
+  },
+  {
+    "path": "docs/contract-template-task5/LEGACY_AUDIT_RUNBOOK.md",
+    "status": "??",
+    "proposedGroup": "5 — docs(contracts): supported scope and acceptance",
+    "group": "essentialDocumentation",
+    "bytes": 2131
+  },
+  {
+    "path": "docs/contract-template-task5/OWNER_UAT_GUIDE.md",
+    "status": "??",
+    "proposedGroup": "5 — docs(contracts): supported scope and acceptance",
+    "group": "essentialDocumentation",
+    "bytes": 2200
+  },
+  {
+    "path": "docs/contract-template-task6/CONTRACT_TEMPLATE_SUPPORTED_SCOPE.md",
+    "status": "??",
+    "proposedGroup": "5 — docs(contracts): supported scope and acceptance",
+    "group": "essentialDocumentation",
+    "bytes": 4667
+  },
+  {
+    "path": "docs/contract-template-task6/FINAL_RELEASE_DECISION.md",
+    "status": "??",
+    "proposedGroup": "5 — docs(contracts): supported scope and acceptance",
+    "group": "essentialDocumentation",
+    "bytes": 3761
+  },
+  {
+    "path": "docs/contract-template-task6/FINAL_SCOPE_ACCEPTANCE.md",
+    "status": "??",
+    "proposedGroup": "5 — docs(contracts): supported scope and acceptance",
+    "group": "essentialDocumentation",
+    "bytes": 9438
+  },
+  {
+    "path": "docs/contract-template-task6/SCOPE_DECISION_RECORD.md",
+    "status": "??",
+    "proposedGroup": "5 — docs(contracts): supported scope and acceptance",
+    "group": "essentialDocumentation",
+    "bytes": 1643
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/repair-plan.json",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "essentialFixtures",
+    "bytes": 16342
+  },
+  {
+    "path": "docs/repository-minimalization/DEPENDENCY_REVIEW.json",
+    "status": "??",
+    "proposedGroup": "6 — chore(repo): verified cleanup and reproducible export",
+    "group": "essentialDocumentation",
+    "bytes": 143887
+  },
+  {
+    "path": "docs/repository-minimalization/EXPORT.json",
+    "status": "??",
+    "proposedGroup": "6 — chore(repo): verified cleanup and reproducible export",
+    "group": "essentialDocumentation",
+    "bytes": 186
+  },
+  {
+    "path": "docs/repository-minimalization/IGNORED_PATHS.json",
+    "status": "??",
+    "proposedGroup": "6 — chore(repo): verified cleanup and reproducible export",
+    "group": "essentialDocumentation",
+    "bytes": 47727
+  },
+  {
+    "path": "docs/repository-minimalization/IMPLEMENTATION_AND_ACCEPTANCE.md",
+    "status": "??",
+    "proposedGroup": "6 — chore(repo): verified cleanup and reproducible export",
+    "group": "essentialDocumentation",
+    "bytes": 14191
+  },
+  {
+    "path": "docs/repository-minimalization/INTEGRITY.json",
+    "status": "??",
+    "proposedGroup": "6 — chore(repo): verified cleanup and reproducible export",
+    "group": "essentialDocumentation",
+    "bytes": 1098
+  },
+  {
+    "path": "docs/repository-minimalization/OWNER_REPAIR_RESULTS.csv",
+    "status": "??",
+    "proposedGroup": "6 — chore(repo): verified cleanup and reproducible export",
+    "group": "essentialDocumentation",
+    "bytes": 4407
+  },
+  {
+    "path": "docs/repository-minimalization/README.md",
+    "status": "??",
+    "proposedGroup": "6 — chore(repo): verified cleanup and reproducible export",
+    "group": "essentialDocumentation",
+    "bytes": 17082
+  },
+  {
+    "path": "docs/repository-minimalization/RETAINED_INPUTS.json",
+    "status": "??",
+    "proposedGroup": "6 — chore(repo): verified cleanup and reproducible export",
+    "group": "essentialDocumentation",
+    "bytes": 6862
+  },
+  {
+    "path": "docs/repository-minimalization/SEMANTIC_VALIDATION_MATRIX.csv",
+    "status": "??",
+    "proposedGroup": "6 — chore(repo): verified cleanup and reproducible export",
+    "group": "essentialDocumentation",
+    "bytes": 10655
+  },
+  {
+    "path": "docs/repository-minimalization/SUMMARY.json",
+    "status": "??",
+    "proposedGroup": "6 — chore(repo): verified cleanup and reproducible export",
+    "group": "essentialDocumentation",
+    "bytes": 32849
+  },
+  {
+    "path": "docs/repository-minimalization/TRACKED_WORD_REVIEW.json",
+    "status": "??",
+    "proposedGroup": "6 — chore(repo): verified cleanup and reproducible export",
+    "group": "essentialDocumentation",
+    "bytes": 6092
+  },
+  {
+    "path": "docs/repository-minimalization/WORKTREE_AFTER.json",
+    "status": "??",
+    "proposedGroup": "6 — chore(repo): verified cleanup and reproducible export",
+    "group": "essentialDocumentation",
+    "bytes": 55760
+  },
+  {
+    "path": "scripts/Audit-ContractTemplateInventory.sql",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "testCodeAndScripts",
+    "bytes": 1101
+  },
+  {
+    "path": "scripts/Build-ContractTemplateFieldAudit.py",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "testCodeAndScripts",
+    "bytes": 22969
+  },
+  {
+    "path": "scripts/Build-ContractTemplateTask3Evidence.py",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "testCodeAndScripts",
+    "bytes": 5603
+  },
+  {
+    "path": "scripts/Export-ContractRegressionTree.py",
+    "status": "??",
+    "proposedGroup": "6 — chore(repo): verified cleanup and reproducible export",
+    "group": "testCodeAndScripts",
+    "bytes": 1694
+  },
+  {
+    "path": "scripts/Prepare-RepositoryCleanup.py",
+    "status": "??",
+    "proposedGroup": "6 — chore(repo): verified cleanup and reproducible export",
+    "group": "testCodeAndScripts",
+    "bytes": 15095
+  },
+  {
+    "path": "scripts/Prepare-Task4GuidedOwnerCopy.py",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "testCodeAndScripts",
+    "bytes": 2342
+  },
+  {
+    "path": "scripts/Prepare-Task6GuidedOwnerCopy.py",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "testCodeAndScripts",
+    "bytes": 3934
+  },
+  {
+    "path": "scripts/Report-ContractTemplateFinalAcceptance.py",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "testCodeAndScripts",
+    "bytes": 14797
+  },
+  {
+    "path": "scripts/Report-ContractTemplateTask5.py",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "testCodeAndScripts",
+    "bytes": 7256
+  },
+  {
+    "path": "scripts/Report-ContractTemplateTask6.py",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "testCodeAndScripts",
+    "bytes": 6475
+  },
+  {
+    "path": "scripts/Test-ContractTemplateFinalAcceptanceBrowser.mjs",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "testCodeAndScripts",
+    "bytes": 11673
+  },
+  {
+    "path": "scripts/Test-ContractTemplatePhase1Browser.mjs",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "testCodeAndScripts",
+    "bytes": 4280
+  },
+  {
+    "path": "scripts/Test-ContractTemplateTask3.mjs",
+    "status": "??",
+    "proposedGroup": "2 — feat(owner-web): template guidance and validation UX with component oracles",
+    "group": "testCodeAndScripts",
+    "bytes": 15880
+  },
+  {
+    "path": "scripts/Test-ContractTemplateTask6Browser.mjs",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "testCodeAndScripts",
+    "bytes": 12994
+  },
+  {
+    "path": "scripts/Test-ContractTemplateUx.mjs",
+    "status": "??",
+    "proposedGroup": "2 — feat(owner-web): template guidance and validation UX with component oracles",
+    "group": "testCodeAndScripts",
+    "bytes": 11347
+  },
+  {
+    "path": "scripts/Test-ContractTemplateValidationUx.mjs",
+    "status": "??",
+    "proposedGroup": "2 — feat(owner-web): template guidance and validation UX with component oracles",
+    "group": "testCodeAndScripts",
+    "bytes": 11490
+  },
+  {
+    "path": "scripts/Test-Task5RuntimeGuidance.mjs",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "testCodeAndScripts",
+    "bytes": 4297
+  },
+  {
+    "path": "scripts/Verify-RepositoryCleanup.py",
+    "status": "??",
+    "proposedGroup": "6 — chore(repo): verified cleanup and reproducible export",
+    "group": "testCodeAndScripts",
+    "bytes": 15890
+  },
+  {
+    "path": "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/DocxSemanticCompatibility.cs",
+    "status": "??",
+    "proposedGroup": "1 — fix(contracts): recognition and semantic validation with unit regression",
+    "group": "productionSource",
+    "bytes": 5853
+  },
+  {
+    "path": "src/owner-web/src/features/contract-templates/ContractTemplateUx.test.tsx",
+    "status": "??",
+    "proposedGroup": "2 — feat(owner-web): template guidance and validation UX with component oracles",
+    "group": "testCodeAndScripts",
+    "bytes": 17554
+  },
+  {
+    "path": "src/owner-web/src/features/contract-templates/ContractTemplatesPage.test.tsx",
+    "status": "??",
+    "proposedGroup": "2 — feat(owner-web): template guidance and validation UX with component oracles",
+    "group": "testCodeAndScripts",
+    "bytes": 10385
+  },
+  {
+    "path": "src/owner-web/src/features/contract-templates/OwnerTemplateGuidance.test.tsx",
+    "status": "??",
+    "proposedGroup": "2 — feat(owner-web): template guidance and validation UX with component oracles",
+    "group": "testCodeAndScripts",
+    "bytes": 9970
+  },
+  {
+    "path": "src/owner-web/src/features/contract-templates/SupportedTemplateInformation.tsx",
+    "status": "??",
+    "proposedGroup": "2 — feat(owner-web): template guidance and validation UX with component oracles",
+    "group": "productionSource",
+    "bytes": 7091
+  },
+  {
+    "path": "src/owner-web/src/features/contract-templates/ValidationResult.test.tsx",
+    "status": "??",
+    "proposedGroup": "2 — feat(owner-web): template guidance and validation UX with component oracles",
+    "group": "testCodeAndScripts",
+    "bytes": 6561
+  },
+  {
+    "path": "src/owner-web/src/features/contract-templates/ownerTemplateMessages.ts",
+    "status": "??",
+    "proposedGroup": "2 — feat(owner-web): template guidance and validation UX with component oracles",
+    "group": "productionSource",
+    "bytes": 2522
+  },
+  {
+    "path": "src/owner-web/src/features/contract-templates/templateApi.test.tsx",
+    "status": "??",
+    "proposedGroup": "2 — feat(owner-web): template guidance and validation UX with component oracles",
+    "group": "testCodeAndScripts",
+    "bytes": 2082
+  },
+  {
+    "path": "src/owner-web/src/features/contract-templates/validationResultModel.ts",
+    "status": "??",
+    "proposedGroup": "2 — feat(owner-web): template guidance and validation UX with component oracles",
+    "group": "productionSource",
+    "bytes": 5142
+  },
+  {
+    "path": "src/owner-web/src/features/contracts/MainDraftTemplateErrors.test.tsx",
+    "status": "??",
+    "proposedGroup": "4 — prior contract draft changes: review separately; preserve existing work",
+    "group": "testCodeAndScripts",
+    "bytes": 2204
+  },
+  {
+    "path": "tests/backend/BHome.Infrastructure.UnitTests/ContractSigning/ContractTemplateFieldAuditTests.cs",
+    "status": "??",
+    "proposedGroup": "1 — fix(contracts): recognition and semantic validation with unit regression",
+    "group": "testCodeAndScripts",
+    "bytes": 13583
+  },
+  {
+    "path": "tests/backend/BHome.Infrastructure.UnitTests/ContractSigning/ContractTemplateTask2ReplayTests.cs",
+    "status": "??",
+    "proposedGroup": "1 — fix(contracts): recognition and semantic validation with unit regression",
+    "group": "testCodeAndScripts",
+    "bytes": 13459
+  },
+  {
+    "path": "tests/backend/BHome.Infrastructure.UnitTests/ContractSigning/DocxRecognitionHardeningTests.cs",
+    "status": "??",
+    "proposedGroup": "1 — fix(contracts): recognition and semantic validation with unit regression",
+    "group": "testCodeAndScripts",
+    "bytes": 13224
+  },
+  {
+    "path": "tests/backend/BHome.Infrastructure.UnitTests/ContractSigning/TemplateRecognitionHardeningTests.cs",
+    "status": "??",
+    "proposedGroup": "1 — fix(contracts): recognition and semantic validation with unit regression",
+    "group": "testCodeAndScripts",
+    "bytes": 12464
+  },
+  {
+    "path": "tests/backend/BHome.Infrastructure.UnitTests/ContractSigning/TemplateSemanticCompatibilityTests.cs",
+    "status": "??",
+    "proposedGroup": "1 — fix(contracts): recognition and semantic validation with unit regression",
+    "group": "testCodeAndScripts",
+    "bytes": 7186
+  },
+  {
+    "path": "tests/backend/BHome.Infrastructure.UnitTests/ContractSigning/TemplateSemanticInventoryTests.cs",
+    "status": "??",
+    "proposedGroup": "1 — fix(contracts): recognition and semantic validation with unit regression",
+    "group": "testCodeAndScripts",
+    "bytes": 3741
+  },
+  {
+    "path": "tests/backend/BHome.IntegrationTests/Compact24/ContractTemplateFieldAuditHttpTests.cs",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "testCodeAndScripts",
+    "bytes": 4947
+  },
+  {
+    "path": "tests/backend/BHome.IntegrationTests/Compact24/ContractTemplateFinalAcceptanceTests.cs",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "testCodeAndScripts",
+    "bytes": 25241
+  },
+  {
+    "path": "tests/backend/BHome.IntegrationTests/Compact24/ContractTemplatePhase1Tests.cs",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "testCodeAndScripts",
+    "bytes": 26307
+  },
+  {
+    "path": "tests/backend/BHome.IntegrationTests/Compact24/ContractTemplateTask2HttpTests.cs",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "testCodeAndScripts",
+    "bytes": 5002
+  },
+  {
+    "path": "tests/backend/BHome.IntegrationTests/Compact24/Task4OwnerRepairedMainWorkflowTests.cs",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "testCodeAndScripts",
+    "bytes": 2059
+  },
+  {
+    "path": "tests/backend/BHome.IntegrationTests/Compact24/Task5OwnerRepairedWorkflowTests.cs",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "testCodeAndScripts",
+    "bytes": 1552
+  },
+  {
+    "path": "tests/backend/BHome.IntegrationTests/Compact24/Task6ContractPermissionTests.cs",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "testCodeAndScripts",
+    "bytes": 667
+  },
+  {
+    "path": "tests/backend/BHome.IntegrationTests/Contracts/ContractTemplateAuditRuntimePdfTests.cs",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "testCodeAndScripts",
+    "bytes": 1954
+  },
+  {
+    "path": "tests/backend/BHome.IntegrationTests/Contracts/ContractTemplateTask2RuntimePdfTests.cs",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "testCodeAndScripts",
+    "bytes": 2050
+  },
+  {
+    "path": "tests/backend/BHome.IntegrationTests/Contracts/Task4CrossOwnerTemplateTests.cs",
+    "status": "??",
+    "proposedGroup": "3 — test(contracts): HTTP lifecycle, permissions, replay fixtures and audit scripts",
+    "group": "testCodeAndScripts",
+    "bytes": 4048
+  },
+  {
+    "path": "tests/fixtures/contract-template-guidance/backend-cases.json",
+    "status": "??",
+    "proposedGroup": "2 — feat(owner-web): template guidance and validation UX with component oracles",
+    "group": "essentialFixtures",
+    "bytes": 1292929
+  },
+  {
+    "path": "tests/fixtures/contract-template-guidance/validation-before/ContractTemplatesPage.tsx",
+    "status": "??",
+    "proposedGroup": "2 — feat(owner-web): template guidance and validation UX with component oracles",
+    "group": "essentialFixtures",
+    "bytes": 44488
+  },
+  {
+    "path": "tests/fixtures/contract-template-guidance/validation-before/TemplateChecklistView.tsx",
+    "status": "??",
+    "proposedGroup": "2 — feat(owner-web): template guidance and validation UX with component oracles",
+    "group": "essentialFixtures",
+    "bytes": 9582
+  }
+]

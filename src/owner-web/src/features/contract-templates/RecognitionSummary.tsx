@@ -7,6 +7,11 @@ export function RecognitionSummary({ items }: { items: RecognitionItem[] }) {
       items.findIndex(
         (candidate) =>
           candidate.name === item.name &&
+          candidate.group === item.group &&
+          candidate.state === item.state &&
+          candidate.severity === item.severity &&
+          candidate.originalText === item.originalText &&
+          candidate.resolution === item.resolution &&
           candidate.location === item.location &&
           candidate.explanation === item.explanation &&
           candidate.severity === item.severity &&

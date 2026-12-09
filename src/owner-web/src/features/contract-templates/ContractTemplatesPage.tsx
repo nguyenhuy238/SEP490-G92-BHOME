@@ -13,6 +13,8 @@ import {
   FormControlLabel,
   LinearProgress,
   MenuItem,
+  Menu,
+  IconButton,
   Paper,
   Stack,
   Step,
@@ -49,9 +51,12 @@ import {
   type Version,
 } from './templateApi';
 
+import { MoreVert, DescriptionOutlined } from '@mui/icons-material';
 import { RecognitionSummary } from './RecognitionSummary';
 import { TemplateChecklistView } from './TemplateChecklistView';
 import { TemplateVariableLibrary } from './TemplateVariableLibrary';
+import { SupportedTemplateInformation } from './SupportedTemplateInformation';
+import { templateOperationMessage, templateScopeNote } from './ownerTemplateMessages';
 
 const status = (v: Version) =>
   v.status === 'Archived'
@@ -85,6 +90,8 @@ export default function ContractTemplatesPage({ embedded = false }: { embedded?:
   const [checklist, setChecklist] = useState<Checklist>();
   const [standard, setStandard] = useState<Standard>();
   const [guideOpen, setGuideOpen] = useState(false);
+  const [guideLoading, setGuideLoading] = useState(false);
+  const [guideError, setGuideError] = useState('');
   const [locations, setLocations] = useState<{ id: string; name: string }[]>([]);
   const [assignments, setAssignments] = useState<Record<string, Assignment>>({});
   const [choices, setChoices] = useState<Record<string, string>>({});
@@ -109,8 +116,11 @@ export default function ContractTemplatesPage({ embedded = false }: { embedded?:
   const [accepted, setAccepted] = useState(false);
   const [warningsAccepted, setWarningsAccepted] = useState(false);
   const hasWarnings = selected?.validation.some((issue) => issue.severity === 'Warning') ?? false;
-  const [pdfPage, setPdfPage] = useState(1);
-  const [zoom, setZoom] = useState(100);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [history, setHistory] = useState<Library>();
+  const [menu, setMenu] = useState<{ anchor: HTMLElement; library: Library; version: Version }>();
+  const [editingLocation, setEditingLocation] = useState<string>();
+  const [completed, setCompleted] = useState(false);
   const [archive, setArchive] = useState<Version>();
   const [removing, setRemoving] = useState<{ version: Version; name: string }>();
   useEffect(
@@ -168,7 +178,11 @@ export default function ContractTemplatesPage({ embedded = false }: { embedded?:
     try {
       await action();
     } catch (e) {
-      setError(infrastructureError(e) ?? getUserFriendlyMessage(e));
+      setError(
+        infrastructureError(e) ??
+          templateOperationMessage(e, 'preview') ??
+          getUserFriendlyMessage(e),
+      );
     } finally {
       lock.current = false;
       setBusy(false);
@@ -183,10 +197,10 @@ export default function ContractTemplatesPage({ embedded = false }: { embedded?:
     setReviewed(false);
     setAccepted(false);
     setWarningsAccepted(false);
-    setPdfPage(1);
-    setZoom(100);
+    setPreviewOpen(false);
   }
   function start(id?: string, title = '') {
+    setError('');
     resetPreview();
     setRecognition([]);
     setLibraryId(id);
@@ -204,14 +218,29 @@ export default function ContractTemplatesPage({ embedded = false }: { embedded?:
     setSelected(v);
     setStep(1);
     setOpen(true);
-    setRecognition(await api.recognition(v.id));
-    setChecklist(await api.checklist(v.id));
-    if (hasBlockingIssues(v)) return;
+    const [recognitionResult, checklistResult] = await Promise.allSettled([
+      api.recognition(v.id),
+      api.checklist(v.id),
+    ]);
+    if (recognitionResult.status === 'fulfilled') setRecognition(recognitionResult.value);
+    if (checklistResult.status === 'rejected') throw checklistResult.reason;
+    const checked = checklistResult.value;
+    setChecklist(checked);
+    if (
+      hasBlockingIssues(v) ||
+      !checked.canPreview ||
+      checked.errorCount > 0 ||
+      [...checked.documentIssues, ...checked.fields.flatMap((f) => f.issues)].some(
+        (i) => i.blocking,
+      )
+    )
+      return;
     let result: Preview;
     if (v.status === 'Confirmed' || v.status === 'Archived')
       result = { templateHash: v.sha256, previewHash: v.previewHash! };
     else result = await api.preview(v.id);
     const blob = await api.file(`/versions/${v.id}/preview`);
+    setChecklist(await api.checklist(v.id));
     setPdfBlob(blob);
     setPdf(URL.createObjectURL(blob));
     setHashes(result);
@@ -222,6 +251,7 @@ export default function ContractTemplatesPage({ embedded = false }: { embedded?:
     setLibraryId(undefined);
     setStep(1);
     setOpen(true);
+    setPreviewOpen(true);
     const blob = await api.file(`/defaults/${kind}/preview`);
     setPdfBlob(blob);
     setPdf(URL.createObjectURL(blob));
@@ -230,13 +260,52 @@ export default function ContractTemplatesPage({ embedded = false }: { embedded?:
     l.versions.filter((v) => v.status === 'Confirmed').map((v) => ({ ...v, name: l.name })),
   );
   const enabled = kind === 'Main' ? flags?.mainEnabled : flags?.holdingEnabled;
+  const blocked =
+    !!selected &&
+    (hasBlockingIssues(selected) ||
+      (!!checklist &&
+        (!checklist.canPreview ||
+          checklist.errorCount > 0 ||
+          [...checklist.documentIssues, ...checklist.fields.flatMap((f) => f.issues)].some(
+            (i) => i.blocking,
+          ))));
+  async function loadGuide() {
+    setGuideOpen(true);
+    setGuideLoading(true);
+    setGuideError('');
+    setStandard(undefined);
+    try {
+      setStandard(await api.standard(kind));
+    } catch (e) {
+      setGuideError(infrastructureError(e) ?? getUserFriendlyMessage(e));
+    } finally {
+      setGuideLoading(false);
+    }
+  }
   return (
-    <Stack spacing={2}>
-      {!embedded && <PageHeader title="Mẫu hợp đồng" />}
-      <Typography color="text.secondary">
-        Thay đổi mẫu chỉ áp dụng cho hợp đồng được tạo sau khi cập nhật. Các hợp đồng đã tạo trước
-        đó không bị ảnh hưởng.
-      </Typography>
+    <Stack spacing={2.5} sx={{ maxWidth: 1280, width: '100%', mx: 'auto', minWidth: 0 }}>
+      {embedded ? (
+        area === 0 && (
+          <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <Button variant="contained" disabled={busy || loading} onClick={() => start()}>
+              Thêm mẫu
+            </Button>
+          </Box>
+        )
+      ) : (
+      <PageHeader
+        title="Mẫu hợp đồng"
+        subtitle="Quản lý mẫu hợp đồng sử dụng tại các cơ sở của bạn."
+        actions={
+          area === 0 ? (
+            <Button variant="contained" disabled={busy || loading} onClick={() => start()}>
+              Thêm mẫu
+            </Button>
+          ) : undefined
+        }
+      />
+      )}
+
       {error && (
         <Alert severity="error" onClose={() => setError('')}>
           {error}
@@ -248,11 +317,19 @@ export default function ContractTemplatesPage({ embedded = false }: { embedded?:
           {notice}
         </Alert>
       )}
-      <Tabs value={area} onChange={(_, value) => setArea(value)}>
+      <Tabs aria-label="Khu vực quản lý mẫu" value={area} onChange={(_, value) => setArea(value)}>
         <Tab label="Thư viện mẫu" />
         <Tab label="Cấu hình theo cơ sở" />
       </Tabs>
       <Tabs
+        aria-label="Loại hợp đồng"
+        variant="scrollable"
+        sx={{
+          minHeight: 36,
+          '& .MuiTab-root': { minHeight: 36, borderRadius: 1, mr: 1 },
+          '& .Mui-selected': { bgcolor: 'action.selected' },
+          '& .MuiTabs-indicator': { display: 'none' },
+        }}
         value={kind}
         onChange={(_, value: Kind) => {
           if (!busy && !loading && value !== kind) {
@@ -280,104 +357,115 @@ export default function ContractTemplatesPage({ embedded = false }: { embedded?:
       {(loading || busy) && <LinearProgress aria-label="Đang xử lý mẫu hợp đồng" />}
       {area === 0 ? (
         <>
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-            <Button variant="contained" disabled={busy || loading} onClick={() => start()}>
-              Thêm mẫu
-            </Button>
-            <Button
-              onClick={() =>
-                void run(async () =>
-                  download(await api.file(`/standards/${kind}/file`), `BHOME-${kind}.docx`),
-                )
-              }
+          <Paper variant="outlined" sx={{ p: 2 }}>
+            <Stack
+              direction={{ xs: 'column', sm: 'row' }}
+              spacing={2}
+              sx={{ alignItems: { sm: 'center' } }}
             >
-              Tải mẫu chuẩn BHOME
-            </Button>
+              <DescriptionOutlined color="action" />
+              <Box sx={{ flex: 1 }}>
+                <Typography sx={{ fontWeight: 600 }}>
+                  Mẫu chuẩn BHOME · {kind === 'Main' ? 'Chính thức' : 'Giữ chỗ'}
+                </Typography>
+                <Chip size="small" label="Mẫu mặc định" sx={{ mt: 0.5 }} />
+              </Box>
+              <Button disabled={busy || loading} onClick={() => void run(showDefault)}>
+                Xem mẫu
+              </Button>
+              <Button
+                disabled={busy}
+                onClick={() =>
+                  void run(async () =>
+                    download(await api.file(`/standards/${kind}/file`), `BHOME-${kind}.docx`),
+                  )
+                }
+              >
+                Tải Word
+              </Button>
+            </Stack>
+          </Paper>
+          <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
+            <Typography variant="h6">Mẫu của bạn</Typography>
             <Button onClick={() => setCatalog(true)}>Hướng dẫn tải mẫu</Button>
             <TemplateVariableLibrary key={kind} kind={kind} load={api.catalog} />
           </Stack>
           <Paper variant="outlined" sx={{ overflowX: 'auto' }}>
-            <Table>
+            <Table aria-label="Thư viện mẫu của bạn">
               <TableHead>
                 <TableRow>
-                  <TableCell>Mẫu / phiên bản</TableCell>
+                  <TableCell>Tên mẫu</TableCell>
                   <TableCell>Trạng thái</TableCell>
-                  <TableCell>Ngày tạo</TableCell>
-                  <TableCell>Thao tác</TableCell>
+                  <TableCell>Cập nhật</TableCell>
+                  <TableCell align="right">Thao tác</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
-                <TableRow>
-                  <TableCell>
-                    Mẫu chuẩn BHOME · {kind === 'Main' ? 'Chính thức' : 'Giữ chỗ'}
-                  </TableCell>
-                  <TableCell>
-                    <Chip size="small" label="Mẫu mặc định" />
-                  </TableCell>
-                  <TableCell>—</TableCell>
-                  <TableCell>
-                    <Button disabled={busy || loading} onClick={() => void run(showDefault)}>
-                      Xem PDF mẫu chuẩn
-                    </Button>
-                    <Button
-                      onClick={() =>
-                        void run(async () =>
-                          download(await api.file(`/standards/${kind}/file`), `BHOME-${kind}.docx`),
-                        )
-                      }
-                    >
-                      Tải DOCX
-                    </Button>
-                  </TableCell>
-                </TableRow>
-                {libraries.map((l) =>
-                  l.versions.map((v) => (
-                    <TableRow key={v.id}>
+                {libraries.map((l) => {
+                  const v = [...l.versions].sort((a, b) => b.versionNumber - a.versionNumber)[0];
+                  if (!v) return null;
+                  const applied = l.versions.filter((item) =>
+                    Object.values(assignments).some(
+                      (assignment) =>
+                        !assignment.isDefault && assignment.templateVersionId === item.id,
+                    ),
+                  );
+                  return (
+                    <TableRow key={l.id}>
                       <TableCell>
-                        <Typography sx={{ fontWeight: 600 }}>{l.name}</Typography>Phiên bản{' '}
-                        {v.versionNumber}
+                        <Typography sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
+                          {l.name}
+                        </Typography>
+                        <Typography variant="body2" color="text.secondary">
+                          Phiên bản mới nhất: {v.versionNumber}
+                        </Typography>
+                        {applied.length > 0 && (
+                          <Typography variant="body2" color="text.secondary">
+                            Đang áp dụng:{' '}
+                            {applied.map((item) => `v${item.versionNumber}`).join(', ')}
+                          </Typography>
+                        )}
                       </TableCell>
                       <TableCell>
                         <Chip
                           size="small"
                           label={status(v)}
-                          color={v.status === 'Confirmed' ? 'success' : 'default'}
+                          sx={
+                            v.status !== 'Archived' &&
+                            v.status !== 'Confirmed' &&
+                            !hasBlockingIssues(v)
+                              ? { bgcolor: 'primary.light', color: 'primary.dark' }
+                              : undefined
+                          }
+                          color={
+                            v.status === 'Archived'
+                              ? 'default'
+                              : v.status === 'Confirmed'
+                                ? 'success'
+                                : hasBlockingIssues(v)
+                                  ? 'warning'
+                                  : 'info'
+                          }
                         />
                       </TableCell>
                       <TableCell>{new Date(v.createdAt).toLocaleDateString('vi-VN')}</TableCell>
-                      <TableCell>
-                        <Stack direction="row" sx={{ flexWrap: 'wrap' }}>
-                          <Button disabled={busy} onClick={() => void run(() => show(v))}>
-                            Xem / xác nhận
-                          </Button>
-                          <Button
-                            onClick={() =>
-                              void run(async () =>
-                                download(
-                                  await api.file(`/versions/${v.id}/original`),
-                                  `${l.name}-v${v.versionNumber}.docx`,
-                                ),
-                              )
-                            }
-                          >
-                            DOCX
-                          </Button>
-                          <Button onClick={() => start(l.id, l.name)}>Thêm phiên bản</Button>
-                          {v.status === 'Confirmed' && (
-                            <Button onClick={() => setArchive(v)}>Lưu trữ</Button>
-                          )}
-                          <Button
-                            color="error"
-                            disabled={busy || loading}
-                            onClick={() => setRemoving({ version: v, name: l.name })}
-                          >
-                            Xóa
-                          </Button>
-                        </Stack>
+                      <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                        <Button disabled={busy} onClick={() => void run(() => show(v))}>
+                          Chi tiết
+                        </Button>
+                        <IconButton
+                          aria-label={`Thao tác mẫu ${l.name}`}
+                          disabled={busy}
+                          onClick={(e) =>
+                            setMenu({ anchor: e.currentTarget, library: l, version: v })
+                          }
+                        >
+                          <MoreVert />
+                        </IconButton>
                       </TableCell>
                     </TableRow>
-                  )),
-                )}
+                  );
+                })}
               </TableBody>
             </Table>
           </Paper>
@@ -388,78 +476,277 @@ export default function ContractTemplatesPage({ embedded = false }: { embedded?:
           )}
         </>
       ) : (
-        <Stack spacing={2}>
-          {locations.map((location) => (
-            <Paper variant="outlined" key={location.id} sx={{ p: 2 }}>
-              <Typography variant="h6">{location.name}</Typography>
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mt: 1 }}>
-                <TextField
-                  select
-                  label="Mẫu áp dụng"
-                  value={choices[location.id] ?? 'default'}
-                  onChange={(e) => setChoices((c) => ({ ...c, [location.id]: e.target.value }))}
-                  sx={{ flex: 1 }}
-                >
-                  <MenuItem value="default">Mẫu mặc định BHOME</MenuItem>
-                  {confirmed.map((v) => (
-                    <MenuItem key={v.id} value={v.id}>
-                      {v.name} · Phiên bản {v.versionNumber}
-                    </MenuItem>
-                  ))}
-                </TextField>
-                <Button
-                  disabled={busy || !assignments[location.id]}
-                  onClick={() => {
-                    const v = confirmed.find((v) => v.id === choices[location.id]);
-                    if (v) void run(() => show(v));
-                    else void run(showDefault);
-                  }}
-                >
-                  Xem mẫu
-                </Button>
-                <Button
-                  variant="contained"
-                  disabled={busy || !assignments[location.id]}
-                  onClick={() =>
-                    void run(async () => {
-                      try {
-                        await api.assign(
-                          location.id,
-                          kind,
-                          choices[location.id],
-                          assignments[location.id].revision,
-                        );
-                        setNotice('Đã cập nhật cấu hình mẫu cho cơ sở.');
-                        await reload();
-                      } catch (e) {
-                        if ((e as { status?: number }).status === 409) {
-                          await reload();
-                          setError(
-                            'Cấu hình đã được thay đổi. Dữ liệu mới nhất đã được tải lại; hãy chọn và xác nhận lại.',
-                          );
-                        } else throw e;
-                      }
-                    })
-                  }
-                >
-                  Áp dụng
-                </Button>
-              </Stack>
-            </Paper>
-          ))}
-        </Stack>
+        <Paper variant="outlined" sx={{ overflowX: 'auto' }}>
+          <Table aria-label="Mẫu áp dụng theo cơ sở">
+            <TableHead>
+              <TableRow>
+                <TableCell>Cơ sở</TableCell>
+                <TableCell>Mẫu đang áp dụng</TableCell>
+                <TableCell>Phiên bản</TableCell>
+                <TableCell>Thao tác</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {locations.map((location) => {
+                const assignment = assignments[location.id];
+                const current = libraries
+                  .flatMap((l) => l.versions.map((v) => ({ ...v, name: l.name })))
+                  .find((v) => v.id === assignment?.templateVersionId);
+                return (
+                  <TableRow key={location.id}>
+                    <TableCell>{location.name}</TableCell>
+                    <TableCell>
+                      {!assignment
+                        ? 'Chưa tải được cấu hình'
+                        : assignment.isDefault
+                          ? 'Mẫu chuẩn BHOME'
+                          : (current?.name ?? 'Mẫu đã được gán')}
+                    </TableCell>
+                    <TableCell>{current ? `v${current.versionNumber}` : '—'}</TableCell>
+                    <TableCell>
+                      <Button
+                        disabled={busy || !assignment}
+                        onClick={() =>
+                          void run(() =>
+                            assignment.isDefault
+                              ? showDefault()
+                              : current
+                                ? show(current)
+                                : Promise.reject(
+                                    new Error(
+                                      'Không tìm thấy phiên bản mẫu. Vui lòng tải lại dữ liệu.',
+                                    ),
+                                  ),
+                          )
+                        }
+                      >
+                        Xem mẫu
+                      </Button>
+                      <Button
+                        disabled={busy || !assignment}
+                        onClick={() => setEditingLocation(location.id)}
+                      >
+                        Thay đổi mẫu
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+          {!loading && !error && !locations.length && (
+            <Typography sx={{ p: 3 }}>Chưa có cơ sở đang hoạt động.</Typography>
+          )}
+        </Paper>
       )}
+      <Menu anchorEl={menu?.anchor} open={!!menu} onClose={() => setMenu(undefined)}>
+        <MenuItem
+          onClick={() => {
+            const item = menu!;
+            setMenu(undefined);
+            void run(async () =>
+              download(
+                await api.file(`/versions/${item.version.id}/original`),
+                `${item.library.name}-v${item.version.versionNumber}.docx`,
+              ),
+            );
+          }}
+        >
+          Tải file Word
+        </MenuItem>
+        <MenuItem
+          onClick={() => {
+            start(menu!.library.id, menu!.library.name);
+            setMenu(undefined);
+          }}
+        >
+          Thêm phiên bản
+        </MenuItem>
+        <MenuItem
+          onClick={() => {
+            setHistory(menu!.library);
+            setMenu(undefined);
+          }}
+        >
+          Lịch sử phiên bản
+        </MenuItem>
+        {menu?.version.status === 'Confirmed' && (
+          <MenuItem
+            onClick={() => {
+              setArchive(menu!.version);
+              setMenu(undefined);
+            }}
+          >
+            Lưu trữ
+          </MenuItem>
+        )}
+        <MenuItem
+          onClick={() => {
+            setRemoving({ version: menu!.version, name: menu!.library.name });
+            setMenu(undefined);
+          }}
+          sx={{ color: 'error.main' }}
+        >
+          Xóa
+        </MenuItem>
+      </Menu>
+      <Dialog open={!!history} onClose={() => setHistory(undefined)} maxWidth="sm" fullWidth>
+        <DialogTitle>Lịch sử phiên bản · {history?.name}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2}>
+            {history?.versions
+              .slice()
+              .sort((a, b) => b.versionNumber - a.versionNumber)
+              .map((v) => (
+                <Stack
+                  key={v.id}
+                  direction="row"
+                  spacing={1}
+                  sx={{ alignItems: 'center', flexWrap: 'wrap' }}
+                >
+                  <Box sx={{ flex: 1 }}>
+                    <Typography>
+                      Phiên bản {v.versionNumber} · {status(v)}
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      {new Date(v.createdAt).toLocaleDateString('vi-VN')}
+                    </Typography>
+                  </Box>
+                  <Button
+                    disabled={busy}
+                    onClick={() => {
+                      setHistory(undefined);
+                      void run(() => show(v));
+                    }}
+                  >
+                    Chi tiết
+                  </Button>
+                  <IconButton
+                    aria-label={`Thao tác phiên bản ${v.versionNumber}`}
+                    disabled={busy}
+                    onClick={(e) =>
+                      setMenu({ anchor: e.currentTarget, library: history!, version: v })
+                    }
+                  >
+                    <MoreVert />
+                  </IconButton>
+                </Stack>
+              ))}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setHistory(undefined)}>Đóng</Button>
+        </DialogActions>
+      </Dialog>
       <Dialog
-        open={open}
+        open={!!editingLocation && !open}
+        onClose={() => {
+          if (!busy) setEditingLocation(undefined);
+        }}
+        maxWidth="sm"
+        fullWidth
+      >
+        <DialogTitle>
+          Thay đổi mẫu · {locations.find((x) => x.id === editingLocation)?.name}
+        </DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            <Typography>
+              Mẫu hiện tại:{' '}
+              {assignments[editingLocation ?? '']?.isDefault
+                ? 'Mẫu chuẩn BHOME'
+                : (confirmed.find(
+                    (v) => v.id === assignments[editingLocation ?? '']?.templateVersionId,
+                  )?.name ?? 'Mẫu đã được gán')}
+              {!assignments[editingLocation ?? '']?.isDefault &&
+                ` · v${confirmed.find((v) => v.id === assignments[editingLocation ?? '']?.templateVersionId)?.versionNumber ?? '—'}`}
+            </Typography>
+            <TextField
+              select
+              label="Mẫu mới"
+              value={choices[editingLocation ?? ''] ?? 'default'}
+              disabled={busy}
+              onChange={(e) => setChoices((c) => ({ ...c, [editingLocation!]: e.target.value }))}
+            >
+              <MenuItem value="default">Mẫu mặc định BHOME</MenuItem>
+              {confirmed.map((v) => (
+                <MenuItem key={v.id} value={v.id}>
+                  {v.name} · Phiên bản {v.versionNumber}
+                </MenuItem>
+              ))}
+            </TextField>
+            <Button
+              disabled={busy}
+              onClick={() => {
+                const v = confirmed.find((v) => v.id === choices[editingLocation!]);
+                void run(() => (v ? show(v) : showDefault()));
+              }}
+            >
+              Xem trước mẫu được chọn
+            </Button>
+            <Typography variant="body2" color="text.secondary">
+              Thay đổi này chỉ áp dụng cho các hợp đồng được tạo sau khi cập nhật. Các hợp đồng đã
+              tạo trước đó không bị ảnh hưởng.
+            </Typography>
+            {error && <Alert severity="error">{error}</Alert>}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button disabled={busy} onClick={() => setEditingLocation(undefined)}>
+            Hủy
+          </Button>
+          <Button
+            variant="contained"
+            disabled={
+              busy ||
+              !editingLocation ||
+              !assignments[editingLocation] ||
+              choices[editingLocation] ===
+                (assignments[editingLocation].isDefault
+                  ? 'default'
+                  : assignments[editingLocation].templateVersionId) ||
+              (choices[editingLocation] !== 'default' &&
+                !confirmed.some((v) => v.id === choices[editingLocation]))
+            }
+            onClick={() =>
+              void run(async () => {
+                try {
+                  await api.assign(
+                    editingLocation!,
+                    kind,
+                    choices[editingLocation!],
+                    assignments[editingLocation!].revision,
+                  );
+                  await reload();
+                  setEditingLocation(undefined);
+                  setNotice('Đã cập nhật mẫu hợp đồng cho cơ sở.');
+                } catch (e) {
+                  if ((e as { status?: number }).status === 409) {
+                    await reload();
+                    setError(
+                      'Cấu hình đã được thay đổi. Dữ liệu mới nhất đã được tải lại; hãy chọn và xác nhận lại.',
+                    );
+                  } else throw e;
+                }
+              })
+            }
+          >
+            Áp dụng
+          </Button>
+        </DialogActions>
+      </Dialog>
+      <Dialog
+        open={open && !previewOpen}
         onClose={() => {
           if (!busy) setOpen(false);
         }}
         fullWidth
-        maxWidth="lg"
+        maxWidth={step === 1 ? 'md' : 'sm'}
+        slotProps={{ paper: { sx: step === 1 ? { maxWidth: 720 } : undefined } }}
       >
         <DialogTitle>
           {selected
-            ? `Phiên bản ${selected.versionNumber}`
+            ? `${name} · Phiên bản ${selected.versionNumber}`
             : step > 0
               ? 'Mẫu chuẩn BHOME'
               : libraryId
@@ -477,49 +764,67 @@ export default function ContractTemplatesPage({ embedded = false }: { embedded?:
               ))}
             </Stepper>
             {busy && <LinearProgress />}
-            <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-              <Button
-                disabled={busy}
-                onClick={() =>
-                  void run(async () =>
-                    download(
-                      await api.file(`/standards/${kind}/file`),
-                      `BHOME-${kind}-mau-Word.docx`,
-                    ),
-                  )
-                }
-              >
-                Tải mẫu Word BHOME
-              </Button>
-              <Button
-                disabled={busy}
-                onClick={() =>
-                  void run(async () => {
-                    setStandard(await api.standard(kind));
-                    setGuideOpen(true);
-                  })
-                }
-              >
-                Hướng dẫn định dạng
-              </Button>
-              {selected && (
-                <Button
-                  disabled={busy}
-                  onClick={() =>
-                    void run(async () =>
-                      download(
-                        await api.file(`/versions/${selected.id}/original`),
-                        selected.originalFileName ?? 'hop-dong-goc.docx',
-                      ),
-                    )
-                  }
-                >
-                  Tải lại file gốc
-                </Button>
-              )}
-            </Stack>
+            {step === 0 && (
+              <Typography color="text.secondary">
+                Bạn có thể sử dụng mẫu hợp đồng Word của mình hoặc tải mẫu chuẩn BHOME để chỉnh sửa.
+              </Typography>
+            )}
+            {step !== 2 && (
+              <Box component={step === 1 ? 'details' : 'div'}>
+                {step === 1 && (
+                  <Box
+                    component="summary"
+                    sx={{ cursor: 'pointer', color: 'text.secondary', py: 0.5 }}
+                  >
+                    Trợ giúp về mẫu Word
+                  </Box>
+                )}
+                <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                  <Button disabled={guideLoading} onClick={() => void loadGuide()}>
+                    Thông tin BHOME hỗ trợ
+                  </Button>
+                  <Button
+                    disabled={busy}
+                    onClick={() =>
+                      void run(async () =>
+                        download(
+                          await api.file(`/standards/${kind}/file`),
+                          `BHOME-${kind}-mau-Word.docx`,
+                        ),
+                      )
+                    }
+                  >
+                    Tải mẫu Word BHOME
+                  </Button>
+                  <Button disabled={busy} onClick={() => void loadGuide()}>
+                    Hướng dẫn định dạng
+                  </Button>
+                  {selected && step !== 1 && (
+                    <Button
+                      disabled={busy}
+                      onClick={() =>
+                        void run(async () =>
+                          download(
+                            await api.file(`/versions/${selected.id}/original`),
+                            selected.originalFileName ?? 'hop-dong-goc.docx',
+                          ),
+                        )
+                      }
+                    >
+                      Tải lại file gốc
+                    </Button>
+                  )}
+                </Stack>
+              </Box>
+            )}
             {step === 0 && (
               <>
+                <Typography variant="body2" color="text.secondary">
+                  {kind === 'Main' ? 'Hợp đồng chính thức' : 'Hợp đồng giữ chỗ'}
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  {templateScopeNote}
+                </Typography>
                 <TextField
                   label="Tên mẫu"
                   value={name}
@@ -527,8 +832,13 @@ export default function ContractTemplatesPage({ embedded = false }: { embedded?:
                   required
                   disabled={!!libraryId}
                 />
-                <Button component="label" variant="outlined">
-                  Chọn DOCX · tối đa 5 MB
+                <Button
+                  component="label"
+                  variant="outlined"
+                  disabled={busy}
+                  sx={{ py: 4, borderStyle: 'dashed' }}
+                >
+                  {file ? 'Thay thế file DOCX' : 'Chọn DOCX · tối đa 5 MB'}
                   <input
                     hidden
                     type="file"
@@ -542,82 +852,68 @@ export default function ContractTemplatesPage({ embedded = false }: { embedded?:
                       ) {
                         setError('Chọn file DOCX không quá 5 MB.');
                         setFile(undefined);
-                      } else setFile(value);
+                      } else {
+                        setError('');
+                        setFile(value);
+                      }
+                      e.target.value = '';
                     }}
                   />
                 </Button>
                 {file && (
                   <Typography>
                     {file.name} · {(file.size / 1024).toFixed(0)} KB
+                    <Button disabled={busy} onClick={() => setFile(undefined)}>
+                      Bỏ chọn
+                    </Button>
                   </Typography>
                 )}
               </>
             )}
             {selected &&
-              step > 0 &&
+              step === 1 &&
               (checklist ? (
-                <TemplateChecklistView value={checklist} />
+                <TemplateChecklistView key={selected.id} value={checklist} />
               ) : (
-                <RecognitionSummary items={recognition} />
+                <>
+                  <Typography sx={{ fontWeight: 600 }}>
+                    {hasBlockingIssues(selected)
+                      ? 'Mẫu hợp đồng cần chỉnh sửa.'
+                      : busy
+                        ? 'Đang tải kết quả kiểm tra mẫu.'
+                        : 'Chưa tải được kết quả kiểm tra mẫu.'}
+                  </Typography>
+                  <RecognitionSummary items={recognition} />
+                </>
               ))}
-            {step > 0 && (!selected || !hasBlockingIssues(selected)) && (
-              <>
-                <Alert severity="info">
-                  PDF xem trước sử dụng dữ liệu giả lập. Hãy kiểm tra từng trang, nội dung và vùng
-                  ký.
-                </Alert>
-                {pdf ? (
-                  <Box
-                    component="iframe"
-                    title="PDF xem trước mẫu hợp đồng"
-                    src={`${pdf}#page=${pdfPage}&zoom=${zoom}&toolbar=1`}
-                    onLoad={() => setViewed(true)}
-                    sx={{
-                      width: '100%',
-                      height: step === 2 ? '36vh' : '46vh',
-                      minHeight: 220,
-                      border: 0,
-                    }}
-                  />
-                ) : (
-                  <Button
-                    disabled={busy}
-                    onClick={() => void run(() => (selected ? show(selected) : showDefault()))}
-                  >
-                    Tạo / thử lại PDF xem trước
-                  </Button>
-                )}
-                {pdf && (
-                  <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-                    <Button disabled={pdfPage <= 1} onClick={() => setPdfPage((p) => p - 1)}>
-                      Trang trước
-                    </Button>
-                    <TextField
-                      label="Trang"
-                      type="number"
-                      value={pdfPage}
-                      onChange={(e) => setPdfPage(Math.max(1, Number(e.target.value) || 1))}
-                      sx={{ width: 90 }}
-                    />
-                    <Button onClick={() => setPdfPage((p) => p + 1)}>Trang sau</Button>
-                    <Button disabled={zoom <= 50} onClick={() => setZoom((z) => z - 25)}>
-                      Thu nhỏ
-                    </Button>
-                    <Typography sx={{ alignSelf: 'center' }}>{zoom}%</Typography>
-                    <Button disabled={zoom >= 200} onClick={() => setZoom((z) => z + 25)}>
-                      Phóng to
-                    </Button>
-                  </Stack>
-                )}
-                {pdfBlob && (
-                  <Button onClick={() => download(pdfBlob, 'mau-hop-dong-xem-truoc.pdf')}>
-                    Tải PDF
-                  </Button>
-                )}
-              </>
+            {step > 0 && !blocked && (
+              <Button
+                variant={step === 1 ? 'contained' : 'text'}
+                disabled={busy || !pdf}
+                onClick={() => setPreviewOpen(true)}
+              >
+                {step === 2 ? 'Xem lại PDF' : 'Xem trước hợp đồng'}
+              </Button>
+            )}
+            {step === 1 && !pdf && !blocked && (
+              <Button
+                disabled={busy}
+                onClick={() => void run(() => (selected ? show(selected) : showDefault()))}
+              >
+                {selected && !checklist
+                  ? 'Tải lại kết quả kiểm tra'
+                  : 'Tạo / thử lại PDF xem trước'}
+              </Button>
             )}
             {step === 2 && (
               <>
+                <Typography>
+                  {kind === 'Main' ? 'Hợp đồng chính thức' : 'Hợp đồng giữ chỗ'} ·{' '}
+                  {selected && status(selected)}
+                </Typography>
+                <Typography color="text.secondary">
+                  Sau khi xác nhận, bạn có thể áp dụng mẫu này cho cơ sở của mình.
+                </Typography>
                 <FormControlLabel
                   control={
                     <Checkbox checked={reviewed} onChange={(e) => setReviewed(e.target.checked)} />
@@ -647,8 +943,13 @@ export default function ContractTemplatesPage({ embedded = false }: { embedded?:
         </DialogContent>
         <DialogActions>
           <Button disabled={busy} onClick={() => setOpen(false)}>
-            Đóng
+            {step === 0 ? 'Hủy' : 'Đóng'}
           </Button>
+          {step === 2 && (
+            <Button disabled={busy} onClick={() => setStep(1)}>
+              Quay lại
+            </Button>
+          )}
           {step === 0 && (
             <Button
               variant="contained"
@@ -666,21 +967,44 @@ export default function ContractTemplatesPage({ embedded = false }: { embedded?:
               Tải lên và kiểm tra
             </Button>
           )}
-          {selected && hasBlockingIssues(selected) ? (
+          {selected && step === 1 && (
             <Button
+              disabled={busy}
+              onClick={() =>
+                void run(async () =>
+                  download(
+                    await api.file(`/versions/${selected.id}/original`),
+                    selected.originalFileName ?? 'hop-dong-goc.docx',
+                  ),
+                )
+              }
+            >
+              Tải Word gốc
+            </Button>
+          )}
+          {selected && blocked ? (
+            <Button
+              variant="contained"
+              disabled={busy}
               onClick={() => {
                 setLibraryId(selected.templateId);
+                setSelected(undefined);
+                setFile(undefined);
+                resetPreview();
                 setStep(0);
               }}
             >
-              Tải phiên bản đã sửa
+              Tải lên mẫu đã sửa
             </Button>
           ) : (
             step === 1 &&
             !!selected &&
             selected?.status !== 'Confirmed' &&
             selected?.status !== 'Archived' && (
-              <Button disabled={!viewed || !hashes || busy} onClick={() => setStep(2)}>
+              <Button
+                disabled={!viewed || !hashes || busy || !checklist?.canConfirm}
+                onClick={() => setStep(2)}
+              >
                 Tiếp tục xác nhận
               </Button>
             )
@@ -695,13 +1019,17 @@ export default function ContractTemplatesPage({ embedded = false }: { embedded?:
                 !hashes ||
                 !selected ||
                 hasBlockingIssues(selected) ||
+                blocked ||
+                !checklist?.canConfirm ||
                 busy ||
                 (hasWarnings && !warningsAccepted)
               }
               onClick={() =>
                 void run(async () => {
-                  await api.confirm(selected!.id, hashes!, warningsAccepted);
+                  if (hasWarnings) await api.confirm(selected!.id, hashes!, warningsAccepted);
+                  else await api.confirm(selected!.id, hashes!);
                   setOpen(false);
+                  setCompleted(true);
                   setNotice('Đã xác nhận mẫu. Bạn có thể cấu hình mẫu cho cơ sở.');
                   await reload();
                 })
@@ -712,49 +1040,116 @@ export default function ContractTemplatesPage({ embedded = false }: { embedded?:
           )}
         </DialogActions>
       </Dialog>
-      <Dialog open={guideOpen} onClose={() => setGuideOpen(false)} maxWidth="md" fullWidth>
+      <Dialog
+        open={open && previewOpen}
+        onClose={() => {
+          if (!busy) {
+            setPreviewOpen(false);
+            if (!selected) setOpen(false);
+          }
+        }}
+        fullWidth
+        maxWidth="xl"
+        slotProps={{ paper: { sx: { height: '92dvh', maxHeight: 'calc(100dvh - 32px)', m: 2 } } }}
+      >
         <DialogTitle>
-          Hướng dẫn mẫu {standard?.contractType === 'Holding' ? 'giữ chỗ' : 'thuê chính thức'}
+          {selected ? `${name} · Phiên bản ${selected.versionNumber}` : 'Mẫu chuẩn BHOME'}
+          {selected && <Chip size="small" label={status(selected)} sx={{ ml: 2 }} />}
         </DialogTitle>
-        <DialogContent>
-          <Stack spacing={2}>
-            <Typography>{standard?.introduction}</Typography>
-            <Alert severity="info">
-              Nội dung tĩnh về giá, tiền cọc và thanh toán phải khớp dữ liệu hợp đồng. Mẫu đạt kiểm
-              tra chưa có nghĩa mọi hợp đồng cụ thể đều đủ dữ liệu để ký. Mẫu tiền nước theo m³ chỉ
-              dùng khi cơ sở tính theo đồng hồ.
-            </Alert>
-            {standard?.fields.map((field, index) => (
-              <Box key={index} component="details">
-                <Box component="summary" sx={{ cursor: 'pointer' }}>
-                  {field.group} · {field.name} ·{' '}
-                  {field.requiredInDocument
-                    ? 'Bắt buộc theo tiêu chuẩn'
-                    : 'Không bắt buộc xuất hiện'}
-                </Box>
-                <Typography variant="body2">{field.instruction}</Typography>
-                <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', my: 1 }}>
-                  {field.example}
-                </Typography>
-                <Typography variant="body2">Không hỗ trợ: {field.unsupportedExample}.</Typography>
-                {field.requiredWhenReferenced && (
-                  <Typography variant="body2">
-                    Khi mẫu yêu cầu mục này, hợp đồng phải có dữ liệu backend tương ứng.
-                  </Typography>
-                )}
-                {field.displayWhenNonempty && (
-                  <Typography variant="body2">
-                    Nếu hợp đồng có danh sách này, mẫu phải có vùng hiển thị để không mất thông tin.
-                  </Typography>
-                )}
-              </Box>
-            ))}
-          </Stack>
+        <DialogContent
+          sx={{
+            display: 'flex',
+            flexDirection: 'column',
+            minHeight: 0,
+            overflow: 'hidden',
+            gap: 1,
+          }}
+        >
+          <Typography variant="body2" color="text.secondary">
+            Bản xem trước sử dụng dữ liệu minh họa. Nội dung thực tế sẽ được kiểm tra lại khi tạo
+            hợp đồng.
+          </Typography>
+          <Typography variant="caption" color="text.secondary">
+            Các giá trị ghi sẵn trong mẫu cần phù hợp với dữ liệu của hợp đồng thực tế.{' '}
+            {templateScopeNote}
+          </Typography>
+          {error && <Alert severity="error">{error}</Alert>}
+          {busy && <LinearProgress />}
+          {pdf ? (
+            <Box
+              component="iframe"
+              title="PDF xem trước mẫu hợp đồng"
+              src={`${pdf}#view=FitH&toolbar=1`}
+              onLoad={() => setViewed(true)}
+              sx={{ width: '100%', flex: 1, minHeight: 240, border: 0 }}
+            />
+          ) : (
+            <Button
+              disabled={busy}
+              onClick={() => void run(() => (selected ? show(selected) : showDefault()))}
+            >
+              Tạo / thử lại PDF xem trước
+            </Button>
+          )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setGuideOpen(false)}>Đóng hướng dẫn</Button>
+          <Button
+            disabled={busy}
+            onClick={() => {
+              setPreviewOpen(false);
+              if (!selected) setOpen(false);
+            }}
+          >
+            Quay lại
+          </Button>
+          {pdfBlob && (
+            <Button onClick={() => download(pdfBlob, `${selected ? name : 'BHOME'}-xem-truoc.pdf`)}>
+              Tải PDF
+            </Button>
+          )}
+          {selected &&
+            selected.status !== 'Confirmed' &&
+            selected.status !== 'Archived' &&
+            !blocked &&
+            checklist?.canConfirm && (
+              <Button
+                variant="contained"
+                disabled={!viewed || !hashes || busy || !checklist?.canConfirm}
+                onClick={() => {
+                  setPreviewOpen(false);
+                  setStep(2);
+                }}
+              >
+                Tiếp tục xác nhận
+              </Button>
+            )}
         </DialogActions>
       </Dialog>
+      <Dialog open={completed} onClose={() => setCompleted(false)} maxWidth="xs" fullWidth>
+        <DialogTitle>Đã xác nhận mẫu hợp đồng</DialogTitle>
+        <DialogContent>Bạn có thể áp dụng mẫu này cho cơ sở của mình.</DialogContent>
+        <DialogActions>
+          <Button onClick={() => setCompleted(false)}>Hoàn tất</Button>
+          <Button
+            variant="contained"
+            onClick={() => {
+              setCompleted(false);
+              setArea(1);
+            }}
+          >
+            Cấu hình theo cơ sở
+          </Button>
+        </DialogActions>
+      </Dialog>
+      <SupportedTemplateInformation
+        open={guideOpen}
+        kind={kind}
+        standard={standard}
+        loading={guideLoading}
+        error={guideError}
+        onRetry={() => void loadGuide()}
+        onClose={() => setGuideOpen(false)}
+      />
       <Dialog open={catalog} onClose={() => setCatalog(false)} fullWidth maxWidth="md">
         <DialogTitle>Tải mẫu Word của bạn</DialogTitle>
         <DialogContent>
@@ -767,10 +1162,7 @@ export default function ContractTemplatesPage({ embedded = false }: { embedded?:
               Hệ thống nhận diện nhãn, vùng trống và vai trò bên cho thuê/người thuê. Bạn không cần
               chèn mã trường hoặc liên kết dữ liệu thủ công.
             </Typography>
-            <Typography>
-              Điều khoản cố định được giữ nguyên. Nếu bố cục chưa được hỗ trợ hoặc thông tin quan
-              trọng còn mơ hồ, hệ thống sẽ chỉ rõ giới hạn trước khi cho phép xác nhận.
-            </Typography>
+            <Typography>{templateScopeNote}</Typography>
           </Stack>
         </DialogContent>
         <DialogActions>
@@ -814,14 +1206,28 @@ export default function ContractTemplatesPage({ embedded = false }: { embedded?:
           </Button>
         </DialogActions>
       </Dialog>
-      <Dialog open={!!archive} onClose={() => setArchive(undefined)}>
+      <Dialog
+        open={!!archive}
+        onClose={() => {
+          if (!busy) setArchive(undefined);
+        }}
+      >
         <DialogTitle>Lưu trữ phiên bản mẫu?</DialogTitle>
         <DialogContent>
-          Phiên bản đang áp dụng cho cơ sở không thể lưu trữ. Hợp đồng đã tạo vẫn giữ nguyên tài
-          liệu.
+          <Typography>
+            Phiên bản đang áp dụng cho cơ sở không thể lưu trữ. Hợp đồng đã tạo vẫn giữ nguyên tài
+            liệu.
+          </Typography>
+          {error && (
+            <Alert severity="error" sx={{ mt: 2 }}>
+              {error}
+            </Alert>
+          )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setArchive(undefined)}>Hủy</Button>
+          <Button disabled={busy} onClick={() => setArchive(undefined)}>
+            Hủy
+          </Button>
           <Button
             disabled={busy}
             onClick={() =>

@@ -65,12 +65,12 @@ try {
   const row = page
     .getByRole('row')
     .filter({ has: page.getByText('Mẫu bảng tổng hợp kiểm thử', { exact: true }) });
-  await row.getByRole('button', { name: 'Xem / xác nhận' }).click();
+  await row.getByRole('button', { name: 'Chi tiết' }).click();
   stage = 'template-warning';
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Checklist mẫu hợp đồng').waitFor();
-  await dialog.getByText('Diện tích phòng · Cảnh báo', { exact: true }).waitFor();
-  assert.equal(await dialog.getByText('“Diện tích (m²)”', { exact: true }).count(), 1);
+  await dialog.getByText('Xem chi tiết kiểm tra', { exact: true }).waitFor();
+  await dialog.getByText('Diện tích phòng · Cảnh báo', { exact: true }).first().waitFor();
+  await dialog.getByText('Diện tích (m²)', { exact: true }).first().waitFor();
   assert.match(await dialog.innerText(), /Điều 1.*Bảng/s);
   for (const [name, width] of [
     ['desktop', 1440],

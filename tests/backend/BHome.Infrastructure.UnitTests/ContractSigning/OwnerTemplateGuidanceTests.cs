@@ -113,8 +113,8 @@ public sealed class OwnerTemplateGuidanceTests
         var owner = Assert.Single(checklist.Fields, field => field.FieldId == "Owner.FullName");
         Assert.True(owner.TemplateValidated);
         Assert.Contains(owner.Issues, issue => issue.State == "CompositeCoverage" && issue.Severity == "Information" && !issue.Blocking);
-        var birth = Assert.Single(checklist.Fields, field => field.FieldId == "Owner.DateOfBirth");
-        Assert.Contains(birth.Issues, issue => issue.State == "OptionalMissing" && issue.Severity == "Information" && !issue.Blocking);
+        var phone = Assert.Single(checklist.Fields, field => field.FieldId == "Owner.Phone");
+        Assert.Contains(phone.Issues, issue => issue.State == "OptionalMissing" && issue.Severity == "Information" && !issue.Blocking);
         Assert.Equal(0, checklist.ErrorCount);
         Assert.Equal(0, checklist.WarningCount);
         Assert.True(checklist.CanPreview);

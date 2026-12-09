@@ -14,12 +14,14 @@ const holdingIds = {
   resident: '00000000-0000-4000-8000-000000000004',
 };
 
-function mount(kind: 'Main' | 'Holding', fail = false, configured = false) {
+function mount(kind: 'Main' | 'Holding', fail = false, configured = false, templateError?: string) {
   const ownerId = configured ? holdingIds.owner : 'owner';
   const locationId = configured ? holdingIds.location : 'location';
   const request = vi.fn<ContractRequest>().mockImplementation(async (path, init) => {
-    if (configured && path === '/api/v1/contracts/holdings' && init?.method === 'POST')
+    if (configured && path === '/api/v1/contracts/holdings' && init?.method === 'POST') {
+      if (templateError) throw { code: `contract_template_${templateError}`, status: 409 };
       return { id: 'created-holding' } as never;
+    }
     if (configured && path.includes('/holdings/preparation?')) {
       const days = Number(
         new URL(path, 'https://example.invalid').searchParams.get('holdingDays') ?? 15,
@@ -146,6 +148,40 @@ it('gates only rental rooms using the same preparation eligibility as Staff', as
       .map(([path]) => path),
   ).toEqual([]);
 });
+
+it.each(['placeholder_data_required', 'document_data_conflict'])(
+  'keeps Holding selections after runtime %s without navigating away',
+  async (code) => {
+    mount('Holding', true, true, code);
+    await chooseLocation();
+    const room = screen.getByRole('combobox', { name: 'Phòng sẵn sàng' });
+    await waitFor(() => expect(room).not.toHaveAttribute('aria-disabled', 'true'));
+    fireEvent.mouseDown(room);
+    fireEvent.click(await screen.findByRole('option', { name: 'Phòng pending' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Người giữ chỗ thử' }));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Người đại diện' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Người giữ chỗ thử' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tiếp theo' }));
+    await screen.findByText(/Tiền giữ chỗ: 750\.000/);
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu bản nháp' }));
+    await waitFor(() =>
+      expect(
+        screen
+          .getAllByRole('alert')
+          .some((e) =>
+            e.textContent?.includes(
+              code === 'placeholder_data_required'
+                ? 'chưa có dữ liệu đã chốt'
+                : 'không phù hợp với dữ liệu',
+            ),
+          ),
+      ).toBe(true),
+    );
+    expect(screen.getByRole('combobox', { name: 'Số ngày giữ chỗ' })).toHaveTextContent('15 ngày');
+    expect(screen.getByText(/Tiền giữ chỗ: 750\.000/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Lưu bản nháp' })).toBeEnabled();
+  },
+);
 
 it('allows holding rooms regardless of inventory and never loads the review', async () => {
   const request = mount('Holding', true);

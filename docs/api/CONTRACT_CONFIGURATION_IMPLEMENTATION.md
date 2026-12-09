@@ -1,5 +1,7 @@
 # Contract configuration and document workflow — implementation audit
 
+> Integration 09/12/2026, member/Long: unified four-tab configuration UI retained from develop `6e4fd58d`; local template detail/preview/guidance retained. The Owner explicitly chose the previously accepted Main 24 / Holding 22 required-field policy rather than develop's relaxed optional-field policy. Catalog/validator checks and tests follow that decision. The original audit below describes the incoming implementation baseline; its optional-field claims are superseded by this recorded integration decision. No schema, payment or signing-policy change is authorized by this merge.
+
 Baseline: member/QHuy, a692776ca8af0d9a68d01c584cc43c32c68d4317. This is a source/working-tree audit with local acceptance evidence, not a statement of remote CI or production acceptance. The existing ten uncommitted Office report and fixture files are outside the implementation scope.
 
 ## 1. Source-of-truth and end-to-end mapping

@@ -7,7 +7,7 @@ using BHome.Domain.TenantContracts;
 
 namespace BHome.Infrastructure.Contracts.TemplateEngine;
 
-internal sealed record TemplateError(string Code, string Message, string? Placeholder = null, string? Part = null);
+internal sealed record TemplateError(string Code, string Message, string? Placeholder = null, string? Part = null, RecognitionIssue? Source = null);
 internal sealed record TemplateValidation(IReadOnlyList<TemplateError> Errors, IReadOnlyList<string> Placeholders)
 { public bool IsValid => Errors.Count == 0; }
 internal sealed class TemplateEngineException(IReadOnlyList<TemplateError> errors) : Exception("Mẫu hợp đồng không hợp lệ.")
@@ -165,6 +165,7 @@ internal sealed class DocxTemplateValidator
                             Error("signature_anchor_location_invalid", "Vùng chữ ký phải đứng riêng trong một đoạn của nội dung chính.", field.Key, part);
                     }
                 }
+                errors.AddRange(DocxSemanticCompatibility.Validate(xml, kind, part));
             }
             foreach (var entry in zip.Entries.Where(e => e.FullName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) && !stories.ContainsKey(e.FullName)))
                 if (Read(entry).Descendants(W + "t").Any(x => x.Value.Contains('{') || x.Value.Contains('}')))
