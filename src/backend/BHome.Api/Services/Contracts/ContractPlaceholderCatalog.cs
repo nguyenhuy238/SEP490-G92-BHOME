@@ -79,22 +79,22 @@ internal static class ContractPlaceholderCatalog
         {
             var source = party == "Owner" ? "MainContractSettings.Owner" : "IdentityConfirmation";
             Add(party + ".FullName", "Họ tên", PlaceholderType.Text, true, source + ".FullName");
-            Add(party + ".DateOfBirth", "Ngày sinh", PlaceholderType.Date, false, source + ".DateOfBirth", kinds: [ContractKind.Main], requiredData: true);
-            Add(party + ".BirthYear", "Năm sinh", PlaceholderType.Text, false, source + ".DateOfBirth.Year", kinds: [ContractKind.Holding], requiredData: true);
+            Add(party + ".DateOfBirth", "Ngày sinh", PlaceholderType.Date, true, source + ".DateOfBirth", kinds: [ContractKind.Main]);
+            Add(party + ".BirthYear", "Năm sinh", PlaceholderType.Text, true, source + ".DateOfBirth.Year", kinds: [ContractKind.Holding]);
             Add(party + ".CitizenNumber", "Số CCCD", PlaceholderType.Text, true, source + (party == "Owner" ? ".CitizenNumber" : ".CitizenIdentityNumber"));
-            Add(party + ".IdentityIssueDate", "Ngày cấp CCCD", PlaceholderType.Date, false, source + ".DateOfIssue",
-                party == "Tenant" ? "Bắt buộc với Main khi dùng biến; Holding có thể thiếu" : "Bắt buộc khi dùng biến", "Chưa cung cấp", requiredData: true);
+            Add(party + ".IdentityIssueDate", "Ngày cấp CCCD", PlaceholderType.Date, true, source + ".DateOfIssue",
+                party == "Tenant" ? "Bắt buộc với Main; Holding có thể thiếu" : "Bắt buộc", "Chưa cung cấp");
             Add(party + ".Address", "Địa chỉ thường trú", PlaceholderType.Text, true, source + (party == "Owner" ? ".Address" : ".ResidentialAddress"),
                 party == "Tenant" ? "Bắt buộc với Main; Holding có thể thiếu" : "Bắt buộc", "Chưa cung cấp");
             Add(party + ".Phone", "Điện thoại", PlaceholderType.Text, false,
                 party == "Owner" ? source + ".Phone" : "MainDraftState.Input.TenantPhone / IMainDraftData.PhoneAsync", party == "Owner" ? "Cấu hình Owner yêu cầu số hợp lệ; không bắt buộc xuất hiện trong mẫu" : "Tùy chọn", "Chưa cung cấp", requiredData: party == "Owner");
         }
-        Add("Owner.IdentityIssuePlace", "Nơi cấp CCCD Owner", PlaceholderType.Text, false, "LessorProfile.PlaceOfIssue", requiredData: true);
+        Add("Owner.IdentityIssuePlace", "Nơi cấp CCCD Owner", PlaceholderType.Text, true, "LessorProfile.PlaceOfIssue");
         Add("Tenant.IdentityIssuePlace", "Nơi cấp CCCD Tenant", PlaceholderType.Text, false, "MainDraftInput.TenantPlaceOfIssue", "Tùy chọn", kinds: [ContractKind.Main]);
-        Add("Contract.Id", "Mã hợp đồng", PlaceholderType.Text, false, "Mã hiển thị hợp đồng", requiredData: true);
+        Add("Contract.Id", "Mã hợp đồng", PlaceholderType.Text, true, "Contract.Id");
         Add("Document.Date", "Ngày ghi trên tài liệu", PlaceholderType.Date, true, "Main: ngày render UTC+07; Holding: Contract.CreatedAt UTC+07");
         Add("Room.Number", "Số phòng", PlaceholderType.Text, true, "MainDraftRenderData.RoomNumber / Contract.Room.RoomNumber");
-        Add("Location.Name", "Tên cơ sở", PlaceholderType.Text, false, "MainDraftRenderData.LocationName / Contract.Room.Location.Name", requiredData: true);
+        Add("Location.Name", "Tên cơ sở", PlaceholderType.Text, true, "MainDraftRenderData.LocationName / Contract.Room.Location.Name");
         Add("Location.Address", "Địa chỉ cơ sở", PlaceholderType.Text, true, "MainDraftRenderData.Address / Contract.Room.Location.Address");
         Add("Document.SigningPlace", "Địa điểm lập hợp đồng", PlaceholderType.Text, false, "Địa chỉ Location tương ứng với phòng; quyết định Owner 03/12/2026", requiredData: true);
         Add("Room.Area", "Diện tích phòng (m²)", PlaceholderType.Text, false, "Holding: Contract.Room.RoomType.AreaM2; Main: chưa có trong snapshot", "Tùy chọn");

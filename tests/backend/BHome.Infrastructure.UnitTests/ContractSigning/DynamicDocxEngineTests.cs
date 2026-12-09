@@ -265,27 +265,40 @@ public sealed class DynamicDocxEngineTests
     }
     [Theory]
     [InlineData("Owner.FullName", "placeholder_required")]
+    [InlineData("Owner.DateOfBirth", "placeholder_required")]
+    [InlineData("Tenant.DateOfBirth", "placeholder_required")]
+    [InlineData("Owner.IdentityIssueDate", "placeholder_required")]
+    [InlineData("Tenant.IdentityIssueDate", "placeholder_required")]
+    [InlineData("Owner.IdentityIssuePlace", "placeholder_required")]
     [InlineData("Signature.Owner", "placeholder_required")]
     public void ReportsMissingFields(string key, string code)
     {
         var template = Package(b => b.Elements().Single(p => p.Value == "{{" + key + "}}").Remove());
         Assert.Contains(new DocxTemplateValidator().Validate(template, ContractKind.Main).Errors, e => e.Code == code && e.Placeholder == key);
     }
+    [Theory]
+    [InlineData(ContractKind.Main, 24)]
+    [InlineData(ContractKind.Holding, 22)]
+    public void DevelopIntegrationPreservesApprovedRequiredFieldPolicy(ContractKind kind, int count)
+    {
+        Assert.Equal(count, ContractPlaceholderCatalog.All.Count(field =>
+            field.Kinds.Contains(kind) && DocumentRecognitionPolicy.IsRequired(field, "")));
+    }
     [Fact]
     public void MinimalTemplateAllowsOmittingOptionalFieldsButDoesNotRelaxDataRequirements()
     {
         var template = Package();
         var values = Values();
-        foreach (var key in new[] { "Owner.DateOfBirth", "Tenant.DateOfBirth", "Owner.IdentityIssueDate", "Tenant.IdentityIssueDate", "Owner.IdentityIssuePlace" })
+        foreach (var key in new[] { "Owner.Phone", "Tenant.Phone", "Tenant.IdentityIssuePlace", "Room.Area" })
         {
             Assert.False(ContractPlaceholderCatalog.Find(key)!.RequiredInTemplate);
             Assert.DoesNotContain(key, new DocxTemplateValidator().Validate(template, ContractKind.Main).Placeholders);
         }
         Assert.True(new DocxTemplateValidator().Validate(template, ContractKind.Main).IsValid);
-        values["Owner.DateOfBirth"] = null;
+        values["Owner.Phone"] = null;
         new DocxPlaceholderProcessor().Process(template, ContractKind.Main, values);
         Assert.Contains(Assert.Throws<TemplateEngineException>(() => new DocxPlaceholderProcessor().Process(
-            Package(b => b.Add(P("{{Owner.DateOfBirth}}"))), ContractKind.Main, values)).Errors, e => e.Code == "placeholder_data_required");
+            Package(b => b.Add(P("{{Owner.Phone}}"))), ContractKind.Main, values)).Errors, e => e.Code == "placeholder_data_required");
     }
     [Fact]
     public void AggregateFieldsCoverOnlyTheirComponentsAndRenderTrustedValues()

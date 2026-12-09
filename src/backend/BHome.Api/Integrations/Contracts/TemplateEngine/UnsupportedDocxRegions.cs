@@ -7,6 +7,8 @@ namespace BHome.Infrastructure.Contracts.TemplateEngine;
 // Explicit labelled requests only. Static clauses mentioning these concepts are not requests.
 internal static class UnsupportedDocxRegions
 {
+    // Only complete labelled requests qualify; leaders followed by a page number do not.
+    private static readonly Regex StructuredBlank = new(@"^\s*(?<label>[\p{L}][^:：;\r\n.…_]{0,99}?)\s+(?<blank>[.\u2026_]{2,})\s*$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
     private static readonly Regex LabelledBlank = new(@"(?<label>[^:：;\r\n]{1,100})[:：]\s*(?<blank>[.\u2026_]{2,}|\t+)", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
     internal static IEnumerable<RecognitionIssue> Remaining(string normalized, string original)
     {
@@ -21,7 +23,7 @@ internal static class UnsupportedDocxRegions
     internal static IReadOnlyList<RecognitionIssue> Find(XElement paragraph, string text, ContractKind kind, string role)
     {
         var result = new List<RecognitionIssue>();
-        foreach (Match match in LabelledBlank.Matches(text))
+        foreach (Match match in LabelledBlank.Matches(text).Cast<Match>().Concat(StructuredBlank.Matches(text).Cast<Match>()))
         {
             var label = LogicalDocxParagraph.Fold(match.Groups["label"].Value);
             var unavailable = Regex.IsMatch(label,
@@ -29,6 +31,7 @@ internal static class UnsupportedDocxRegions
                 RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
             if (kind == ContractKind.Holding && Regex.IsMatch(label, @"\bngay\s+thanh\s+toan\b", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1))) unavailable = true;
             if (Regex.IsMatch(label, @"\b(?:ngay\s+thanh\s+toan\s+thuc\s+te|thoi\s+diem\s+thanh\s+toan)\b", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1))) unavailable = true;
+            if (Regex.IsMatch(label, @"^\s*nguoi\s+thuc\s+hien\s+ban\s+giao\s*$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1))) unavailable = true;
             if (!unavailable && kind == ContractKind.Main && Regex.IsMatch(label, @"^\s*dien\s+tich(?:\s+phong(?:\s+thue)?|\s+su\s+dung)?(?:\s*\(m[²2]\))?\s*$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)))
             {
                 result.Add(new("recognition_optional_data_unavailable", "Diện tích chưa có trong dữ liệu đã chốt của hợp đồng. Khi xuất hợp đồng, BHOME ghi 'Chưa cung cấp', không dùng diện tích từ tin đăng hoặc mặc định bằng 0.",
@@ -38,6 +41,7 @@ internal static class UnsupportedDocxRegions
             }
             if (kind == ContractKind.Holding && Regex.IsMatch(label, @"\b(?:ngay\s+sinh|sinh\s+ngay|ngay\s+bat\s+dau\s+giu\s+cho)\b", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1))) unavailable = true;
             if (kind == ContractKind.Holding && role == "Tenant" && Regex.IsMatch(label, @"\bnoi\s+cap\b", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1))) unavailable = true;
+            if (kind == ContractKind.Holding && Regex.IsMatch(label, @"\bnoi\s+cap\b.*\b(?:nguoi|ben|khach)\s+thue\b", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1))) unavailable = true;
             if (!unavailable) continue;
             var originalLabel = match.Groups["label"].Value.Trim();
             var reason = Regex.IsMatch(label, @"\b(?:ngay|thoi\s+diem|thoi\s+han|han)\b", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1))

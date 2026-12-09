@@ -78,6 +78,12 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
         new DocxTemplateValidator().Validate(bytes, kind).Errors
             .Select(x => new TemplateIssue(x.Code, x.Message, x.Placeholder, x.Part)).ToArray();
 
+    private static void RequireSafeTemplate(byte[] bytes, ContractKind kind)
+    {
+        var validation = new DocxTemplateValidator().Validate(bytes, kind);
+        if (!validation.IsValid) throw ContractException.Conflict("contract_template_" + validation.Errors[0].Code);
+    }
+
     internal static (byte[] Bytes, IReadOnlyList<TemplateIssue> Issues) PrepareUpload(byte[] source, ContractKind kind)
     {
         // Preserve already-valid templates byte-for-byte (including their integrity hashes).
@@ -285,7 +291,12 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
     public async Task<TemplateFileDownload> ValidationAsync(Guid versionId, CancellationToken token)
     {
         var row = await ReadVersionAsync(versionId, Actor, token);
-        return new(JsonSerializer.SerializeToUtf8Bytes(JsonSerializer.Deserialize<TemplateIssue[]>(row.ValidationJson, Json) ?? [], Json),
+        var source = await ReadVerifiedAsync(row.StorageKey, row.FileSize, row.Sha256, token);
+        var currentSemantic = new DocxTemplateValidator().Validate(source, Kind(row.ContractType)).Errors.Where(e => e.Source is not null)
+            .Select(e => new TemplateIssue(e.Code, e.Message, ContractPlaceholderAliases.Presentation(e.Placeholder!)?.Label, e.Part, e.Placeholder));
+        var issues = (JsonSerializer.Deserialize<TemplateIssue[]>(row.ValidationJson, Json) ?? []).Concat(currentSemantic)
+            .DistinctBy(e => (e.Code, e.Message, e.Placeholder, e.Part)).ToArray();
+        return new(JsonSerializer.SerializeToUtf8Bytes(issues, Json),
             "validation.json", "application/json");
     }
 
@@ -295,15 +306,16 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
         await using var tx = await db.Database.BeginTransactionAsync(token);
         var row = await ReadVersionForUpdateAsync(versionId, owner, token);
         if (row.Status != "Validated") throw ContractException.Conflict("contract_template_version_not_validated");
+        var source = await ReadVerifiedAsync(row.StorageKey, row.FileSize, row.Sha256, token);
+        var kind = Kind(row.ContractType);
+        RequireSafeTemplate(source, kind);
         if (row.PreviewHash is not null)
         {
             await tx.CommitAsync(token);
             return new(row.Id, row.Sha256, row.PreviewHash, row.Status);
         }
-        var source = await ReadVerifiedAsync(row.StorageKey, row.FileSize, row.Sha256, token);
-        var kind = Kind(row.ContractType);
         var validation = new DocxTemplateValidator().Validate(source, kind);
-        if (!validation.IsValid) throw ContractException.Conflict("contract_template_validation_changed");
+        if (!validation.IsValid) throw ContractException.Conflict("contract_template_" + validation.Errors[0].Code);
         byte[] pdf;
         try
         {
@@ -378,7 +390,8 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
             throw ContractException.Invalid("contract_template_warnings_acknowledgement_required");
         if (!FixedEquals(row.Sha256, input.TemplateHash) || !FixedEquals(row.PreviewHash, input.PreviewHash))
             throw ContractException.Conflict("contract_template_confirmation_hash_mismatch");
-        _ = await ReadVerifiedAsync(row.StorageKey, row.FileSize, row.Sha256, token);
+        var source = await ReadVerifiedAsync(row.StorageKey, row.FileSize, row.Sha256, token);
+        RequireSafeTemplate(source, Kind(row.ContractType));
         _ = await ReadVerifiedAsync(row.PreviewKey, row.PreviewSize ?? 0, row.PreviewHash, token);
         var now = clock.GetUtcNow();
         var changed = await db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -447,6 +460,7 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
         await using var tx = await db.Database.BeginTransactionAsync(token); var now = clock.GetUtcNow();
         var version = await ReadVersionForUpdateAsync(input.TemplateVersionId, owner, token);
         if (version.ContractType != type || version.Status != "Confirmed") throw ContractException.Conflict("contract_template_assignment_requires_confirmed_matching_version");
+        RequireSafeTemplate(await ReadVerifiedAsync(version.StorageKey, version.FileSize, version.Sha256, token), Kind(type));
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({$"contract-template:{locationId:D}:{type}"},0))", token);
         var current = await db.Database.SqlQuery<int>($"SELECT COALESCE((SELECT revision FROM bhome_templates.assignments WHERE location_id={locationId} AND contract_type={type} AND owner_id={owner} FOR UPDATE),0) AS \"Value\"").SingleAsync(token);
         if (current != input.ExpectedRevision) throw ContractException.Conflict("contract_template_assignment_revision_changed");
@@ -552,6 +566,7 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
             var staticTerms = DocumentRecognitionPolicy.StaticPaymentTerms(text);
             if (staticTerms.Count == 1) values["Contract.PaymentTerms"] = staticTerms[0];
         }
+        StaticContractFacts.ApplySyntheticAmounts(DocumentRecognitionPolicy.Text(source), kind == ContractKind.Holding, values);
         return values;
     }
 

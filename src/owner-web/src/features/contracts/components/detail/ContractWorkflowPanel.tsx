@@ -1,3 +1,4 @@
+import { templateOperationMessage } from '../../../contract-templates/ownerTemplateMessages';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { Alert, Box, Button, LinearProgress, Stack, Tab, Tabs, Typography } from '@mui/material';
@@ -110,7 +111,7 @@ export function ContractWorkflowPanel({
     try {
       await work();
     } catch (e) {
-      setError(contractError(e));
+      setError(templateOperationMessage(e, 'runtime') ?? contractError(e));
     } finally {
       lock.current = false;
       setBusy(false);

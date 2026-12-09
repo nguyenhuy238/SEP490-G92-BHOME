@@ -74,7 +74,8 @@ public sealed class DynamicMainTemplateBinding(BHomePersistenceContext db, IObje
         var anyAssignment = await db.Database.SqlQuery<bool>($"SELECT EXISTS(SELECT 1 FROM bhome_templates.assignments WHERE location_id={locationId} AND contract_type={type}) AS \"Value\"").SingleAsync(token);
         if (assigned is null && anyAssignment) throw ContractException.Conflict("contract_template_assignment_invalid");
         var bytes = assigned is null ? await DefaultAsync(type, token) : await StoredAsync(assigned.Key, assigned.Size, assigned.Hash, token);
-        if (!new DocxTemplateValidator().Validate(bytes, kind).IsValid) throw ContractException.Conflict("contract_template_assignment_invalid");
+        var validation = new DocxTemplateValidator().Validate(bytes, kind);
+        if (!validation.IsValid) throw ContractException.Conflict("contract_template_" + validation.Errors[0].Code);
         var defaultId = new Guid(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("bhome-default-contract-template:" + type)).AsSpan(0, 16));
         var binding = new Binding(assigned?.TemplateId ?? defaultId, assigned?.VersionId ?? defaultId, assigned?.VersionNumber ?? 1,
             Hash(bytes), 1, 1, assigned is null ? "SystemDefault" : "Custom", locationId, DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(TimeSpan.FromHours(7)).DateTime), type);

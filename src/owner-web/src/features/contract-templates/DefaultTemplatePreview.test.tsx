@@ -41,7 +41,7 @@ it('shows the default PDF without a selected custom version', async () => {
     </MemoryRouter>,
   );
   await screen.findByText('Chưa có mẫu riêng. Tải file Word của bạn để bắt đầu.');
-  fireEvent.click(screen.getByRole('button', { name: 'Xem PDF mẫu chuẩn' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Xem mẫu' }));
   const dialog = await screen.findByRole('dialog');
   await waitFor(() => expect(within(dialog).getByTitle('PDF xem trước mẫu hợp đồng')).toBeTruthy());
   expect(mocks.file).toHaveBeenCalledWith('/defaults/Main/preview');
@@ -80,7 +80,7 @@ it('opens the Holding library directly and downloads its standard DOCX', async (
     'true',
   );
   expect(mocks.list).toHaveBeenCalledWith('Holding');
-  fireEvent.click(screen.getByRole('button', { name: 'Tải mẫu chuẩn BHOME' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Tải Word' }));
   await waitFor(() => expect(mocks.file).toHaveBeenCalledWith('/standards/Holding/file'));
   await waitFor(() => expect(click).toHaveBeenCalledOnce());
   expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe('BHOME-Holding.docx');
