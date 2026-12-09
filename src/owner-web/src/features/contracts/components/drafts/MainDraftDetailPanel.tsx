@@ -10,6 +10,7 @@ import {
 import {
   mainDraftMessages,
   formatDraftMoney,
+  type MainDraftAppendixChange,
   type MainDraftFiles,
   type MainDraftView,
 } from '../../../../../../../packages/client-core/src/mainDrafts';
@@ -52,6 +53,7 @@ export function MainDraftDetailPanel({
   const lock = useRef(false),
     [keys] = useState(() => mutationKeys(() => crypto.randomUUID()));
   const [dirty, setDirty] = useState(false);
+  const [appendixUpload, setAppendixUpload] = useState<{ file: File; key: string } | null>(null);
   const advanceRent = quote.summary ?? (dirty ? null : draft?.preparation.advanceRent);
   const [previewFile, setPreviewFile] = useState<{ id: string; blob: Blob } | null>(null);
   const previewUrl = useObjectUrl(
@@ -66,6 +68,7 @@ export function MainDraftDetailPanel({
         if (!c.signal.aborted) {
           setDraft(v);
           setDirty(false);
+          setAppendixUpload(null);
         }
       })
       .catch((e) => {
@@ -125,6 +128,63 @@ export function MainDraftDetailPanel({
       }
     } catch (e) {
       setError(contractError(e));
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+  async function changeAppendix(fileId?: string) {
+    if (!draft || draft.status !== 'Draft' || dirty || lock.current) return;
+    if (!fileId && !appendixUpload) return;
+    if (fileId && !window.confirm('Bỏ phụ lục này khỏi bản nháp và tạo lại PDF để duyệt?')) return;
+    lock.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      let change: MainDraftAppendixChange | undefined;
+      if (fileId) {
+        const input = { fileId, expectedVersion: draft.version };
+        change = await api.removeAppendix(
+          id,
+          fileId,
+          draft.version,
+          keys.get('main-draft-appendix-remove', input),
+        );
+        keys.confirmed('main-draft-appendix-remove', input);
+      } else if (appendixUpload) {
+        change = await api.addAppendix(id, draft.version, appendixUpload.file, appendixUpload.key);
+        setAppendixUpload(null);
+      }
+      setFiles(null);
+      setPreviewFile(null);
+      if (change) {
+        setDraft({ ...draft, version: change.version, appendices: change.appendices });
+      }
+      setDraft(await api.get(id));
+      onChanged();
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      setError(code && mainDraftMessages[code] ? mainDraftMessages[code] : contractError(e));
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+  async function downloadAppendix(fileId: string, name: string) {
+    if (!draft || draft.status !== 'Draft' || lock.current || dirty) return;
+    lock.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const bytes = await api.appendixFile(id, fileId, draft.version);
+      try {
+        downloadBlob(new Blob([bytes], { type: 'application/pdf' }), name);
+      } finally {
+        bytes.fill(0);
+      }
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      setError(code && mainDraftMessages[code] ? mainDraftMessages[code] : contractError(e));
     } finally {
       lock.current = false;
       setBusy(false);
@@ -254,6 +314,95 @@ export function MainDraftDetailPanel({
               </Button>
             </Stack>
           )}
+          <Stack spacing={1}>
+            <Typography variant="subtitle1">Phụ lục PDF ký cùng hợp đồng</Typography>
+            <Typography variant="body2" color="text.secondary">
+              Phụ lục được chuyển thành các trang ảnh PDF, ghép vào cuối hợp đồng để hai bên cùng
+              xem và ký. Bản DOCX chỉ chứa nội dung hợp đồng chính. Tối đa 3 tệp, 5 trang mỗi tệp,
+              tổng 10 trang và 5 MiB sau xử lý.
+            </Typography>
+            {(draft.appendices ?? []).length === 0 && (
+              <Typography variant="body2">Chưa có phụ lục.</Typography>
+            )}
+            {(draft.appendices ?? []).map((appendix) => (
+              <Stack
+                key={appendix.fileId}
+                direction="row"
+                sx={{ alignItems: 'center' }}
+                spacing={1}
+              >
+                <Typography variant="body2" sx={{ flex: 1, overflowWrap: 'anywhere' }}>
+                  {appendix.name} · {appendix.pageCount} trang
+                </Typography>
+                {draft.status === 'Draft' && (
+                  <>
+                    <Button
+                      disabled={busy || dirty}
+                      onClick={() => void downloadAppendix(appendix.fileId, appendix.name)}
+                    >
+                      Tải phụ lục
+                    </Button>
+                    <Button
+                      color="error"
+                      disabled={busy || dirty}
+                      onClick={() => void changeAppendix(appendix.fileId)}
+                    >
+                      Bỏ phụ lục
+                    </Button>
+                  </>
+                )}
+              </Stack>
+            ))}
+            {draft.status === 'Draft' && (draft.appendices ?? []).length < 3 && (
+              <Stack spacing={1}>
+                {dirty && (
+                  <Typography variant="body2">Lưu nháp trước khi thay đổi phụ lục.</Typography>
+                )}
+                <Button component="label" variant="outlined" disabled={dirty || busy}>
+                  Chọn PDF phụ lục
+                  <input
+                    hidden
+                    type="file"
+                    aria-label="Tệp phụ lục PDF"
+                    disabled={dirty || busy}
+                    accept=".pdf,application/pdf"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = '';
+                      if (!file) return;
+                      setAppendixUpload(null);
+                      if (
+                        !file.name.toLowerCase().endsWith('.pdf') ||
+                        file.size > 5 * 1024 * 1024
+                      ) {
+                        setError('Chọn tệp PDF không quá 5 MiB.');
+                        return;
+                      }
+                      setError('');
+                      setAppendixUpload({ file, key: crypto.randomUUID() });
+                    }}
+                  />
+                </Button>
+                {appendixUpload && (
+                  <Stack direction="row" sx={{ alignItems: 'center' }} spacing={1}>
+                    <Typography variant="body2" sx={{ flex: 1, overflowWrap: 'anywhere' }}>
+                      {appendixUpload.file.name}
+                    </Typography>
+                    <Button disabled={dirty || busy} onClick={() => setAppendixUpload(null)}>
+                      Hủy
+                    </Button>
+                    <Button
+                      variant="contained"
+                      disabled={dirty || busy}
+                      onClick={() => void changeAppendix()}
+                    >
+                      Thêm phụ lục
+                    </Button>
+                  </Stack>
+                )}
+              </Stack>
+            )}
+          </Stack>
           {files?.previewError && (
             <Alert severity="warning">
               {mainDraftMessages[files.previewError] ?? files.previewError}
@@ -280,7 +429,7 @@ export function MainDraftDetailPanel({
             <MainDraftReleasePanel
               key={`${draft.id}:${draft.version}`}
               draft={draft}
-              disabled={dirty || busy}
+              disabled={dirty || busy || !!appendixUpload}
               onReleased={onReleased || onChanged}
             />
           )}

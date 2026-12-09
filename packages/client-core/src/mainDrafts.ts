@@ -66,6 +66,19 @@ export interface MainDraftView {
   version: number;
   input: MainDraftInput;
   preparation: MainDraftPreparation;
+  appendices?: MainDraftAppendix[] | null;
+}
+export interface MainDraftAppendix {
+  fileId: string;
+  name: string;
+  sourceHash: string;
+  fileHash: string;
+  pageCount: number;
+  length: number;
+}
+export interface MainDraftAppendixChange {
+  version: number;
+  appendices: MainDraftAppendix[];
 }
 export interface MainDraftFiles {
   docx: ContractDocumentView;
@@ -143,6 +156,27 @@ export function mainDraftClient(request: MainDraftRequest) {
       }),
     generate: (id: string, signal?: AbortSignal) =>
       request<MainDraftFiles>(`${base}/${id}/documents`, { method: 'POST', signal }),
+    addAppendix: (id: string, expectedVersion: number, file: File, key: string) => {
+      const body = new FormData();
+      body.append('expectedVersion', String(expectedVersion));
+      body.append('file', file);
+      return request<MainDraftAppendixChange>(`${base}/${id}/appendices`, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': key },
+        body,
+      });
+    },
+    removeAppendix: (id: string, fileId: string, expectedVersion: number, key: string) =>
+      request<MainDraftAppendixChange>(
+        `${base}/${id}/appendices/${fileId}?expectedVersion=${expectedVersion}`,
+        { method: 'DELETE', headers: { 'Idempotency-Key': key } },
+      ),
+    appendixFile: (id: string, fileId: string, expectedVersion: number) =>
+      request<Uint8Array<ArrayBuffer>>(
+        `${base}/${id}/appendices/${fileId}?expectedVersion=${expectedVersion}`,
+        {},
+        'bytes',
+      ),
     signingReview: (id: string, signal?: AbortSignal) =>
       request<ContractDocumentView>(`${base}/${id}/signing-review`, { method: 'POST', signal }),
     release: (id: string, input: MainDraftReleaseInput, key: string) =>
@@ -235,4 +269,10 @@ export const mainDraftMessages: Record<string, string> = {
     'Chuyển DOCX sang PDF chưa thành công. Bản nháp vẫn được giữ lại.',
   contract_pdf_conversion_timeout: 'Tạo PDF quá thời gian chờ. Bản nháp vẫn được giữ lại.',
   draft_document_outdated: 'Tài liệu thuộc phiên bản cũ. Hãy tạo lại bản xem trước.',
+  draft_appendix_invalid_pdf: 'Phụ lục phải là PDF hợp lệ, không được mã hóa.',
+  draft_appendix_invalid_name: 'Tên tệp phụ lục không hợp lệ.',
+  draft_appendix_limit:
+    'Phụ lục vượt giới hạn: tối đa 3 tệp, 5 trang mỗi tệp, tổng 10 trang và 5 MiB.',
+  draft_appendix_duplicate: 'Phụ lục này đã được thêm vào hợp đồng.',
+  draft_appendix_bundle_limit: 'PDF hợp đồng kèm phụ lục vượt 20 trang hoặc 10 MiB.',
 };
