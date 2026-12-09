@@ -40,9 +40,12 @@ try {
   await page.locator('#login-password').fill(config.password);
   await page.locator('button[type=submit]').click();
   await page.waitForURL('**/dashboard');
-  await page.goto(config.web + '/contracts');
+  await page.goto(config.web + '/contracts?locationId=' + encodeURIComponent(config.location));
   const row = page.getByRole('row').filter({ hasText: 'NGƯỜI KIỂM THỬ' });
+  // The Single-Owner CI fixture legitimately contains drafts from earlier cases.
+  // Scope through the real Location filter, then prove this is the intended draft.
   await row.getByRole('button', { name: 'Chi tiết', exact: true }).click();
+  await page.waitForURL((url) => url.searchParams.get('contractId') === config.id);
   await page.getByRole('button', { name: 'Xem trước hợp đồng', exact: true }).waitFor();
   const failure = page.waitForResponse(
     (r) => ['POST', 'PUT'].includes(r.request().method()) && r.status() === 409,
