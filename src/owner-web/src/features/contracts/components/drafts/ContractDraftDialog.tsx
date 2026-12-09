@@ -32,6 +32,10 @@ import type { HoldingPreparation } from '../../../../../../../packages/client-co
 import { AdvanceRentOverview } from './AdvanceRentOverview';
 import { MainInitialFinancialOverview } from './MainInitialFinancialOverview';
 import { useAdvanceRentQuote } from '../../hooks/useAdvanceRentQuote';
+import {
+  rentPaymentPeriodFieldLabel,
+  rentPaymentPeriodOptionLabel,
+} from '../../../../../../../packages/client-core/src/advanceRent';
 
 export function ContractDraftDialog({
   api,
@@ -120,7 +124,9 @@ export function ContractDraftDialog({
     if (key === 'roomId') setHoldingDays(undefined);
     setValues((v) => ({
       ...v,
-      ...(['startDate', 'endDate', 'roomId'].includes(key) ? { rentPaymentPeriods: '1' } : {}),
+      ...(['startDate', 'endDate', 'roomId', 'representativeResidentId'].includes(key)
+        ? { rentPaymentPeriods: '1' }
+        : {}),
       [key]: value,
     }));
   };
@@ -324,6 +330,7 @@ export function ContractDraftDialog({
                         checked={residents.includes(r.id)}
                         disabled={busy}
                         onChange={(_, checked) => {
+                          set('rentPaymentPeriods', '1');
                           setResidents((ids) =>
                             checked
                               ? kind === 'Holding'
@@ -565,7 +572,7 @@ export function ContractDraftDialog({
                 <>
                   <TextField
                     select
-                    label="Số kỳ tiền thuê thanh toán"
+                    label={rentPaymentPeriodFieldLabel(quote.summary)}
                     value={values.rentPaymentPeriods ?? '1'}
                     disabled={busy || quote.loading || !quote.summary?.registrationAllowed}
                     onChange={(e) => set('rentPaymentPeriods', e.target.value)}
@@ -581,7 +588,7 @@ export function ContractDraftDialog({
                       { length: Math.max(1, quote.summary?.maxPeriods ?? 1) },
                       (_, index) => (
                         <MenuItem key={index + 1} value={String(index + 1)}>
-                          {index + 1} kỳ
+                          {rentPaymentPeriodOptionLabel(index + 1, quote.summary)}
                         </MenuItem>
                       ),
                     )}
@@ -647,11 +654,26 @@ export function ContractDraftDialog({
               query.loading ||
               !!query.error ||
               !roomConfirmed ||
-              (kind === 'Holding' && !holding)
+              (kind === 'Holding' && !holding) ||
+              (kind === 'Main' &&
+                (quote.loading ||
+                  !!quote.error ||
+                  !quote.summary ||
+                  !quote.preparation ||
+                  quote.preparation.blockers.length > 0))
             }
             onClick={() =>
               void run(async () => {
                 if (!roomConfirmed) return;
+                if (
+                  kind === 'Main' &&
+                  (quote.loading ||
+                    !!quote.error ||
+                    !quote.summary ||
+                    !quote.preparation ||
+                    quote.preparation.blockers.length > 0)
+                )
+                  return;
                 const input = { ...values, tenantUserId: representative?.tenantUserId ?? '' };
                 const body =
                   kind === 'Holding'

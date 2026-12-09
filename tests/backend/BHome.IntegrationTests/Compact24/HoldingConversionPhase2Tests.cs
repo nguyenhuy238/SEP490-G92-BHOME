@@ -148,8 +148,11 @@ public sealed partial class Compact24OwnerSetupTests
         var preparation = await Read<MainDraftPreparation>(await staff.GetAsync(
             $"/api/v1/contracts/main-drafts/preparation?roomId={w.Room}&representativeResidentId={before.RepresentativeResidentId}&residentIds={before.RepresentativeResidentId}&effectiveOn={from:yyyy-MM-dd}&endDate={through:yyyy-MM-dd}&contractId={holding}&rentPaymentPeriods={rentPeriods}"));
         Assert.Equal(3000000, preparation.SecurityDeposit);
-        Assert.Equal(AdvanceRentPlan.Maximum(from, through), preparation.AdvanceRent!.MaxPeriods);
+        Assert.Equal(2, preparation.AdvanceRent!.RentPeriodVersion);
+        Assert.Equal(AdvanceRentPlan.Maximum(from, through, AdvanceRentPlan.ContractMonthVersion), preparation.AdvanceRent.MaxPeriods);
         Assert.Equal(from, preparation.AdvanceRent.Periods[0].StartDate);
+        Assert.Equal(from.AddMonths(1).AddDays(-1), preparation.AdvanceRent.Periods[0].EndDate);
+        if (rentPeriods > 1) Assert.Equal(from.AddMonths(1), preparation.AdvanceRent.Periods[1].StartDate);
         Assert.Equal(credit, preparation.AdvanceRent!.HoldingCredit);
         Assert.Equal(remaining, preparation.AdvanceRent.OutstandingDeposit);
         Assert.Equal(total, preparation.AdvanceRent.MandatoryAmount);
@@ -168,6 +171,7 @@ public sealed partial class Compact24OwnerSetupTests
         var source = (await repo.FindAsync(holding, default))!;
         Assert.Equal(3000000, main.RequiredDeposit); Assert.Equal(credit, main.AppliedHoldingDeposit);
         Assert.Equal(from, main.StartDate); Assert.Equal(through, main.EndDate); Assert.True(main.InitialPaymentRequired);
+        Assert.Equal(RentCycle.New(from, main.Id), ContractChargeSnapshot.RentCycleOf(main));
         Assert.Equal(before.SnapshotHashOrEmpty, source.SnapshotHashOrEmpty);
         if (credit != 900000) Assert.Equal(before.AgreedPriceSnapshot, source.AgreedPriceSnapshot);
         Assert.Equal(before.HoldingExpiryAt, source.HoldingExpiryAt);

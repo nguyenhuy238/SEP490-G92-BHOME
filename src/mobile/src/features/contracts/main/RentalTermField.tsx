@@ -57,6 +57,7 @@ export function RentalTermField({
       <Text>
         {displayContractDate(startDate)} – {displayContractDate(endDate)}
       </Text>
+      <Text>Ngày kết thúc được tính trong thời hạn thuê.</Text>
     </>
   );
 }

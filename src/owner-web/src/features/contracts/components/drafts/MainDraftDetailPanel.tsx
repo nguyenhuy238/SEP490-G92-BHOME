@@ -22,6 +22,10 @@ import { downloadBlob } from '../../../../utils/downloadBlob';
 import { AdvanceRentOverview } from './AdvanceRentOverview';
 import { MainInitialFinancialOverview } from './MainInitialFinancialOverview';
 import { useAdvanceRentQuote } from '../../hooks/useAdvanceRentQuote';
+import {
+  rentPaymentPeriodFieldLabel,
+  rentPaymentPeriodOptionLabel,
+} from '../../../../../../../packages/client-core/src/advanceRent';
 
 export function MainDraftDetailPanel({
   id,
@@ -55,6 +59,15 @@ export function MainDraftDetailPanel({
   const [dirty, setDirty] = useState(false);
   const [appendixUpload, setAppendixUpload] = useState<{ file: File; key: string } | null>(null);
   const advanceRent = quote.summary ?? (dirty ? null : draft?.preparation.advanceRent);
+  const staleV2Quote =
+    dirty &&
+    (draft?.preparation.advanceRent?.rentPeriodVersion === 2 ||
+      quote.summary?.rentPeriodVersion === 2) &&
+    (quote.loading ||
+      !!quote.error ||
+      !quote.summary ||
+      !quote.preparation ||
+      quote.preparation.blockers.length > 0);
   const [previewFile, setPreviewFile] = useState<{ id: string; blob: Blob } | null>(null);
   const previewUrl = useObjectUrl(
     `${id}/${files?.pdf?.id ?? ''}`,
@@ -78,6 +91,10 @@ export function MainDraftDetailPanel({
   }, [api, id]);
   async function save(preview: boolean) {
     if (!draft || lock.current) return;
+    if (draft.status === 'Draft' && staleV2Quote) {
+      setError('Cần cập nhật báo giá theo kỳ thuê mới trước khi lưu bản nháp.');
+      return;
+    }
     if (contactPhoneError(draft.input.tenantPhone ?? '', true)) {
       setError(contactPhoneError(draft.input.tenantPhone ?? '', true));
       return;
@@ -227,13 +244,17 @@ export function MainDraftDetailPanel({
           </Typography>
           <TextField
             select
-            label="Số kỳ tiền thuê thanh toán"
+            label={rentPaymentPeriodFieldLabel(
+              quote.summary ?? (dirty ? null : draft.preparation.advanceRent),
+            )}
             value={draft.input.rentPaymentPeriods ?? 1}
             disabled={
               busy ||
               quote.loading ||
+              !!quote.error ||
               draft.status !== 'Draft' ||
-              !(quote.summary ?? draft.preparation.advanceRent)?.registrationAllowed
+              !(quote.summary ?? (dirty ? null : draft.preparation.advanceRent))
+                ?.registrationAllowed
             }
             onChange={(e) => {
               setFiles(null);
@@ -248,12 +269,16 @@ export function MainDraftDetailPanel({
               {
                 length: Math.max(
                   1,
-                  (quote.summary ?? draft.preparation.advanceRent)?.maxPeriods ?? 1,
+                  (quote.summary ?? (dirty ? null : draft.preparation.advanceRent))?.maxPeriods ??
+                    1,
                 ),
               },
               (_, index) => (
                 <MenuItem key={index + 1} value={index + 1}>
-                  {index + 1} kỳ
+                  {rentPaymentPeriodOptionLabel(
+                    index + 1,
+                    quote.summary ?? (dirty ? null : draft.preparation.advanceRent),
+                  )}
                 </MenuItem>
               ),
             )}
@@ -306,10 +331,14 @@ export function MainDraftDetailPanel({
           )}
           {draft.status === 'Draft' && (
             <Stack direction="row" spacing={1}>
-              <Button disabled={busy} onClick={() => void save(false)}>
+              <Button disabled={busy || staleV2Quote} onClick={() => void save(false)}>
                 Lưu nháp
               </Button>
-              <Button disabled={busy} variant="contained" onClick={() => void save(true)}>
+              <Button
+                disabled={busy || staleV2Quote}
+                variant="contained"
+                onClick={() => void save(true)}
+              >
                 Xem trước hợp đồng
               </Button>
             </Stack>

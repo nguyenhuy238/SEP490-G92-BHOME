@@ -313,8 +313,12 @@ public sealed partial class MainDraftApiTests
             IsInternalResidentAcceptance = true,
             AgreedCharges = ContractChargeSnapshot.Read(contract).Charges,
             ContractCode = contract.ContractCode,
-            FinancialClause = ContractChargeSnapshot.Read(contract).FinancialClause
+            FinancialClause = ContractChargeSnapshot.Read(contract).FinancialClause,
+            RentPeriodVersion = ContractChargeSnapshot.Read(contract).RentPeriodVersion,
+            RentCycleAnchor = ContractChargeSnapshot.Read(contract).RentCycleAnchor,
+            RentCycleId = ContractChargeSnapshot.Read(contract).RentCycleId
         };
+        Assert.Equal(contract.SnapshotHashOrEmpty, ContractDocumentSnapshot.Hash(document));
         Assert.Equal(bytes, await scope.ServiceProvider.GetRequiredService<IContractSigningDocumentSource>().ReadAsync(document, default));
         Assert.Single(await db.Set<ContractDocumentFile>().Where(f => f.ContractId == draft.Id && f.Kind == ContractFileKind.Preview).ToArrayAsync());
     }

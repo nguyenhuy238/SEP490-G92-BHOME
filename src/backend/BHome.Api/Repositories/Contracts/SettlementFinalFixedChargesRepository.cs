@@ -1,7 +1,9 @@
 using System.Text.Json;
 using BHome.Application.Contracts;
 using BHome.Application.Billing;
+using BHome.Application.PaymentsDebt;
 using BHome.Domain.Billing;
+using BHome.Domain.PropertyManagement;
 using BHome.Domain.TenantContracts;
 using BHome.Infrastructure.Billing;
 using Microsoft.EntityFrameworkCore;
@@ -17,6 +19,11 @@ internal sealed partial class SettlementReceivablesRepository
             JOIN advance_rent_tenancy_contracts m ON m.tenancy_id=b.tenancy_id AND m.contract_id={contractId}
             WHERE p.period_start={period} AND p.state='AVAILABLE' AND b.status='FUNDED'
               AND b.payment_mode=bhome24_contract_payment_mode({contractId})
+              AND CASE WHEN bhome24_advance_rent_period_version({contractId})=2 THEN
+                bhome24_advance_rent_period_version(b.source_contract_id)=2 AND
+                bhome24_advance_rent_signed_price(b.source_contract_id)->>'RentCycleId'=
+                  bhome24_advance_rent_signed_price({contractId})->>'RentCycleId'
+                ELSE bhome24_advance_rent_period_version(b.source_contract_id)=1 END
             """).SingleAsync(token);
 
     public async Task<FinalFixedChargeContext> FinalFixedAsync(Guid id, CancellationToken token,
@@ -39,7 +46,8 @@ internal sealed partial class SettlementReceivablesRepository
         var pricingContract = invoice?.RepresentativeContractId is { } representative ?
             (await NativeSettlementReads.ContractAsync(db, representative, token) ?? throw new InvalidOperationException("Missing invoice representative contract.")) : contract;
         if (string.IsNullOrWhiteSpace(pricingContract.SnapshotHashOrEmpty)) missing.Add("signed_contract_snapshot_required");
-        var occupancies = await new InvoiceRepository(db).OccupanciesAsync(contract.RoomId, period, through, token);
+        var invoices = new InvoiceRepository(db);
+        var occupancies = await invoices.OccupanciesAsync(contract.RoomId, period, through, token);
         foreach (var occupancy in occupancies.Where(o => o.Contract.Id == id)) occupancy.Contract.ActualEndDate = end;
         // Do not invent a personal share of the Room rent while other tenancies
         // continue. Its ordinary Room invoice remains the source of that debt.
@@ -50,14 +58,71 @@ internal sealed partial class SettlementReceivablesRepository
             (o.Contract.ActualEndDate ?? o.Contract.EndDate) >= period.AddDays(day)));
         if (occupiedDays == 0) missing.Add("fixed_charge_occupancy_required");
         var recipients = occupancies.SelectMany(o => o.TenantIds).Distinct().Order().ToArray();
+        var cycle = ContractChargeSnapshot.RentCycleOf(contract);
+        var v2Rent = cycle.Version == AdvanceRentPlan.ContractMonthVersion;
         var charges = ContractBillingPrices.Read(pricingContract, contract.Room.LocationId, missing);
         foreach (var occupancy in occupancies.Where(o => o.Contract.Id != pricingContract.Id))
         {
             var other = ContractBillingPrices.Read(occupancy.Contract, contract.Room.LocationId, missing);
-            if (!ContractBillingPrices.Equivalent(charges, other)) missing.Add("room_contract_price_conflict");
+            if (v2Rent
+                ? !ContractBillingPrices.Equivalent(charges.Where(p => p.Category != ChargeCategory.Rent).ToArray(),
+                    other.Where(p => p.Category != ChargeCategory.Rent).ToArray())
+                : !ContractBillingPrices.Equivalent(charges, other))
+                missing.Add("room_contract_price_conflict");
         }
-        return new(context, contract.Room.LocationId, period, end, schedule, pricingContract.RentAmount, pricingContract.SnapshotHashOrEmpty,
+        var monthlyRent = pricingContract.RentAmount;
+        AdvanceRentPeriod? rentPeriod = null;
+        if (v2Rent)
+        {
+            var mode = ContractPaymentModes.Of(contract);
+            bool SameCycle(Contract candidate) => ContractChargeSnapshot.RentCycleOf(candidate) == cycle &&
+                ContractPaymentModes.Of(candidate) == mode;
+            if (!SameCycle(pricingContract) || occupancies.Any(o => !SameCycle(o.Contract)))
+                missing.Add("room_rent_cycle_conflict");
+            rentPeriod = AdvanceRentPlan.ContractMonthContaining(cycle.Anchor, DateOnly.MaxValue, contract.RentAmount, end);
+            if (rentPeriod is null || rentPeriod.StartDate > contract.EndDate)
+                missing.Add("contract_rent_period_review_required");
+            else
+            {
+                // Rent belongs to the actual anniversary interval, independent
+                // of the representative used for calendar utilities and fees.
+                var rentOccupants = await invoices.OccupanciesAsync(contract.RoomId, rentPeriod.StartDate, rentPeriod.EndDate, token);
+                foreach (var occupancy in rentOccupants.Where(o => o.Contract.Id == id))
+                    occupancy.Contract.ActualEndDate = end;
+                var starting = InvoiceCalculator.V2StartOccupancies(rentOccupants, rentPeriod.StartDate);
+                var first = rentPeriod.StartDate == cycle.Anchor;
+                // Checkout rent is already an initial-payment obligation.
+                // Always prove the original signed anchor amount, even if a
+                // subsequent renewal has changed the monthly price.
+                var rentSource = first ? starting.FirstOrDefault(o => o.Contract.Id == cycle.Id)?.Contract
+                    : starting.FirstOrDefault()?.Contract;
+                if (rentSource is null)
+                    missing.Add("contract_rent_period_review_required");
+                else
+                {
+                    var sourceRent = ContractBillingPrices.Read(rentSource, contract.Room.LocationId, missing)
+                        .SingleOrDefault(p => p.Category == ChargeCategory.Rent);
+                    if (sourceRent is null) missing.Add("rate_Rent");
+                    else
+                    {
+                        monthlyRent = sourceRent.Rate;
+                        charges = charges.Where(p => p.Category != ChargeCategory.Rent).Append(sourceRent)
+                            .OrderBy(p => p.ChargeCode, StringComparer.Ordinal).ToArray();
+                    }
+                    foreach (var occupancy in rentOccupants)
+                    {
+                        if (!SameCycle(occupancy.Contract)) missing.Add("room_rent_cycle_conflict");
+                        if (!occupancy.ContactsComplete) missing.Add("occupant_account_email_required");
+                        var other = ContractBillingPrices.Read(occupancy.Contract, contract.Room.LocationId, missing);
+                        if (!first && other.FirstOrDefault(p => p.Category == ChargeCategory.Rent)?.Rate != sourceRent?.Rate)
+                            missing.Add("room_contract_price_conflict");
+                    }
+                }
+            }
+        }
+        return new(context, contract.Room.LocationId, period, end, schedule, monthlyRent, pricingContract.SnapshotHashOrEmpty,
             occupiedDays, recipients, missing.Distinct().ToArray(), charges,
-            PersonMonthOccupancy.ForRoomCapacity(contract.Room.Capacity, occupiedDays));
+            PersonMonthOccupancy.ForRoomCapacity(contract.Room.Capacity, occupiedDays),
+            cycle.Id, rentPeriod?.StartDate, rentPeriod?.EndDate, cycle.Id is null ? null : cycle.Anchor);
     }
 }

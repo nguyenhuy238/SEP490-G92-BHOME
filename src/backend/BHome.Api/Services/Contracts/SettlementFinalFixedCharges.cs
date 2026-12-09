@@ -9,7 +9,8 @@ namespace BHome.Application.Contracts;
 public sealed record FinalFixedChargeContext(SettlementChargeContext Context, Guid LocationId, DateOnly Period, DateOnly HandoverDate,
     BillingSchedule? Schedule, decimal MonthlyRent, string SignedContractHash, int OccupiedDays, Guid[] RecipientUserIds,
     IReadOnlyList<string> MissingInputs, IReadOnlyList<PolicyDto>? ContractCharges = null,
-    PersonMonthOccupancy? People = null);
+    PersonMonthOccupancy? People = null, Guid? RentCycleId = null,
+    DateOnly? RentPeriodStart = null, DateOnly? RentPeriodEnd = null, DateOnly? RentCycleAnchor = null);
 public sealed record FinalFixedChargePreview(string ChargeCode, string Name, DateOnly BillingPeriod, string Reference,
     [property: System.Text.Json.Serialization.JsonNumberHandling(System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString | System.Text.Json.Serialization.JsonNumberHandling.WriteAsString)] decimal? Amount,
     FixedChargeSource? Calculation, Guid? ExistingReceivableId, IReadOnlyList<string> MissingInputs);
@@ -35,18 +36,38 @@ public sealed partial class SettlementReceivablesService
         var result = new List<FinalFixedChargePreview>();
         foreach (var policy in policies.Where(p => !servicesOnly || p.Category == ChargeCategory.ServiceFee).OrderBy(p => p.ChargeCode))
         {
-            var coverage = await fixedCoverage.ReadAsync(source.Context.View.RoomId, source.Period, policy.ChargeCode, token);
+            var v2Rent = policy.Category == ChargeCategory.Rent && source.RentCycleId is not null;
+            var chargePeriod = v2Rent ? source.RentPeriodStart!.Value : source.Period;
+            if (v2Rent && chargePeriod == source.RentCycleAnchor)
+            {
+                // The first rent is an initial-payment obligation, never a new
+                // settlement receivable. Missing evidence blocks final review.
+                if (settlementLedger is not IContractSettlementDetails details ||
+                    !await details.VerifiedInitialRentCoveredAsync(id, chargePeriod, source.MonthlyRent, token))
+                    result.Add(new(policy.ChargeCode, policy.Name, chargePeriod, "", null, null, null, ["initial_rent_payment_review_required"]));
+                continue;
+            }
+            var coverage = v2Rent
+                ? await fixedCoverage.ReadAsync(source.Context.View.RoomId, chargePeriod, policy.ChargeCode, token, source.RentCycleId)
+                : await fixedCoverage.ReadAsync(source.Context.View.RoomId, chargePeriod, policy.ChargeCode, token);
             FixedChargeResult calculated;
-            try { calculated = FixedChargeCalculation.Calculate(source.Period, policy, schedule, source.SignedContractHash, source.OccupiedDays, coverage, source.People); }
+            try
+            {
+                calculated = v2Rent
+                    ? FixedChargeCalculation.CalculateContractRent(chargePeriod, source.RentPeriodEnd!.Value,
+                        source.RentCycleId!.Value, policy, schedule, coverage)
+                    : FixedChargeCalculation.Calculate(chargePeriod, policy, schedule, source.SignedContractHash, source.OccupiedDays, coverage, source.People);
+            }
             catch (Exception error) when (error is OverflowException or ArgumentOutOfRangeException) { throw ContractException.Invalid("settlement_amount_out_of_range"); }
             var existing = source.Context.View.Receivables.FirstOrDefault(r => r.Charge.ChargeLines().Any(line => line.FixedCharge == calculated.Source))?.Charge.Id;
             // The latest cumulative source remains authoritative after a zero acknowledgement.
             if (existing is null && calculated.Amount == 0)
                 existing = source.Context.View.Receivables.FirstOrDefault(r => r.Charge.ChargeLines().Any(line => line.FixedCharge is { } prior &&
-                    prior.BillingPeriod == source.Period && prior.ChargeCode == policy.ChargeCode && prior.PolicyReference == calculated.Source.PolicyReference &&
-                    prior.CumulativePricedAmount == calculated.Source.CumulativePricedAmount && prior.OccupiedDays == source.OccupiedDays &&
+                    prior.BillingPeriod == chargePeriod && prior.ChargeCode == policy.ChargeCode && prior.PolicyReference == calculated.Source.PolicyReference &&
+                    prior.RentCycleId == calculated.Source.RentCycleId &&
+                    prior.CumulativePricedAmount == calculated.Source.CumulativePricedAmount && prior.OccupiedDays == calculated.Source.OccupiedDays &&
                     prior.ResidentCount == calculated.Source.ResidentCount && prior.PersonDays == calculated.Source.PersonDays))?.Charge.Id;
-            var row = new FinalFixedChargePreview(policy.ChargeCode, policy.Name, source.Period, "", calculated.Amount, calculated.Source, existing, calculated.MissingInputs);
+            var row = new FinalFixedChargePreview(policy.ChargeCode, policy.Name, chargePeriod, "", calculated.Amount, calculated.Source, existing, calculated.MissingInputs);
             result.Add(row with { Reference = "FIXED-" + Fingerprint(id, new { source.Context.View.Reference, source.HandoverDate, source.RecipientUserIds, row }) });
         }
         return result;

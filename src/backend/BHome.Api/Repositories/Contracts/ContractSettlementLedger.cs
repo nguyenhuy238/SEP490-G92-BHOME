@@ -84,18 +84,18 @@ internal sealed class ContractSettlementLedger(BHomePersistenceContext db, ICont
     // Periodic invoice N prices rent N+1. Never use the invoice header month
     // as proof of rent for a different period. Historical lines without a
     // coverage snapshot retain their original invoice-period semantics.
-    private static bool CoversRent(Invoice invoice, InvoiceItem line, DateOnly period, decimal rent)
+    private static bool CoversRent(Invoice invoice, InvoiceItem line, DateOnly period, decimal rent, Guid? rentCycleId = null)
     {
         if (invoice.Status != InvoiceStatus.Final || line.Category != BHome.Domain.PropertyManagement.ChargeCategory.Rent ||
             line.ChargeCode != "RENT" || (line.CalculatedAmount ?? line.Amount) < rent) return false;
-        if (string.IsNullOrWhiteSpace(line.UtilityCalculationSnapshot)) return invoice.BillingPeriod == period;
+        if (string.IsNullOrWhiteSpace(line.UtilityCalculationSnapshot)) return rentCycleId is null && invoice.BillingPeriod == period;
         try
         {
             using var json = JsonDocument.Parse(line.UtilityCalculationSnapshot);
-            if (!json.RootElement.TryGetProperty("kind", out var kind) || kind.GetString() != "FixedChargeCoverage/v1" ||
+            if (!json.RootElement.TryGetProperty("kind", out var kind) || kind.GetString() is not ("FixedChargeCoverage/v1" or "FixedChargeCoverage/v2") ||
                 !json.RootElement.TryGetProperty("source", out var value)) return false;
             var source = value.Deserialize<FixedChargeSource>();
-            return source is not null && source.BillingPeriod == period && source.ChargeCode == "RENT" && source.Category == "Rent" &&
+            return source is not null && source.BillingPeriod == period && source.RentCycleId == rentCycleId && source.ChargeCode == "RENT" && source.Category == "Rent" &&
                 source.CumulativePricedAmount - source.AlreadyPricedAmount >= rent;
         }
         catch (JsonException) { return false; }
@@ -117,6 +117,20 @@ internal sealed class ContractSettlementLedger(BHomePersistenceContext db, ICont
 
     private async Task<bool> InitialRentCoveredAsync(Contract root, DateOnly period, decimal rent, CancellationToken token)
     {
+        var cycle = ContractChargeSnapshot.RentCycleOf(root);
+        if (cycle.Version == AdvanceRentPlan.ContractMonthVersion)
+        {
+            if (initialPayments is null || cycle.Id is null || period != cycle.Anchor) return false;
+            var anchor = cycle.Id == root.Id ? root : await NativeSettlementReads.ContractAsync(db, cycle.Id.Value, token);
+            if (anchor is null || anchor.StartDate != cycle.Anchor || anchor.RoomId != root.RoomId ||
+                ContractChargeSnapshot.RentCycleOf(anchor) != cycle || ContractPaymentModes.Of(anchor) != ContractPaymentModes.Of(root))
+                return false;
+            var initial = await initialPayments.ReadAsync(anchor.Id, token);
+            return initial is not null && initial.ContractId == anchor.Id && initial.SnapshotHash == anchor.SnapshotHashOrEmpty &&
+                initial.MonthlyRent == rent && initial.SharedInvoiceId is null && initial.SharedRentContractId is null &&
+                await initialPayments.SatisfiedAsync(anchor.Id, token) &&
+                (await initialPayments.OutstandingAsync(initial, token)).RentAndFees == 0;
+        }
         if (initialPayments is null || root.StartDate.Year != period.Year || root.StartDate.Month != period.Month) return false;
         var source = root;
         var visited = new HashSet<Guid>();
@@ -147,16 +161,34 @@ internal sealed class ContractSettlementLedger(BHomePersistenceContext db, ICont
         return false;
     }
     private async Task<bool> PaidSharedRentInvoiceAsync(Contract root, DateOnly period, decimal rent,
-        Guid? invoiceId, Guid? tenantId, CancellationToken token)
+        Guid? invoiceId, Guid? tenantId, CancellationToken token, Guid? rentCycleId = null)
     {
-        if (db is not Compact24DbContext native || invoiceId is null && tenantId is null) return false;
+        if (db is not Compact24DbContext native || invoiceId is null && tenantId is null && rentCycleId is null) return false;
+        // A joining occupant may not be a recipient of the invoice that
+        // already settled this room cycle. Check the precise signed source
+        // internally; never add that invoice to the occupant's visible ledger.
+        Guid[] cycleInvoices = [];
+        if (rentCycleId is { } cycle)
+        {
+            var (first, last) = FixedChargeCoverageRepository.V2InvoiceWindow(period);
+            cycleInvoices = await db.Database.SqlQuery<Guid>($"""
+                SELECT DISTINCT i.id AS "Value" FROM invoices i JOIN invoice_items l ON l.invoice_id=i.id
+                WHERE i.room_id={root.RoomId} AND i.status=1 AND i.invoice_type='PERIODIC' AND l.charge_code='RENT'
+                  AND i.billing_period>={first} AND i.billing_period<={last}
+                  AND NULLIF(l.calculation_snapshot->'compactState'->>'utilityCalculationSnapshot','')::jsonb->'source'->>'BillingPeriod'={period.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)}
+                  AND NULLIF(l.calculation_snapshot->'compactState'->>'utilityCalculationSnapshot','')::jsonb->'source'->>'RentCycleId'={cycle.ToString()}
+                LIMIT 501
+                """).ToArrayAsync(token);
+            if (cycleInvoices.Length > 500) throw ContractException.Conflict("fixed_charge_history_review_required");
+        }
         var candidates = await NativeInvoicePersistence.ReadAsync(native,
             native.Set<BHome.Domain.Billing.Invoice>().AsNoTracking().Where(i =>
                 i.RoomId == root.RoomId && i.Status == InvoiceStatus.Final && i.InvoiceType == "PERIODIC" &&
                 (invoiceId == null || i.Id == invoiceId) &&
                 (tenantId == null || i.RecipientUserIds.Contains(tenantId.Value)) &&
-                (i.BillingPeriod == period || i.BillingPeriod == period.AddMonths(-1))).Take(3), token);
-        foreach (var invoice in candidates.Where(i => i.Lines.Any(line => CoversRent(i, line, period, rent))))
+                (rentCycleId != null ? cycleInvoices.Contains(i.Id) : i.BillingPeriod == period || i.BillingPeriod == period.AddMonths(-1)))
+                .Take(rentCycleId is null ? 3 : 501), token);
+        foreach (var invoice in candidates.Where(i => i.Lines.Any(line => CoversRent(i, line, period, rent, rentCycleId))))
         {
             var reference = await NativeSettlementReads.ContractAsync(db, invoice.RepresentativeContractId, token);
             if (reference is null || ContractPaymentModes.Of(reference) != ContractPaymentModes.Of(root)) continue;
@@ -329,9 +361,19 @@ internal sealed class ContractSettlementLedger(BHomePersistenceContext db, ICont
             : await db.Set<InvoiceRecipient>().AsNoTracking().Where(r => ids.Contains(r.InvoiceId)).ToArrayAsync(t);
         var invoices = new List<SettlementInvoice>();
         var visibleInvoices = invoiceEntities.Where(i => allRecipients.Any(r => r.InvoiceId == i.Id && r.TenantUserId == c.TenantUserId)).ToArray();
+        var cycle = ContractChargeSnapshot.RentCycleOf(c);
+        var v2Rent = cycle.Version == AdvanceRentPlan.ContractMonthVersion;
         foreach (var month in Enumerable.Range(0, (through.Year - start.Year) * 12 + through.Month - start.Month + 1).Select(n => start.AddMonths(n)))
         {
             var hasPeriodic = visibleInvoices.Any(i => i.Type == "PERIODIC" && i.BillingPeriod == month && i.Status == InvoiceStatus.Final);
+            if (v2Rent)
+            {
+                // Utility/service coverage remains calendar-based. Rent
+                // coverage is checked independently below by actual cycle.
+                if (month != through || !approvedCharges)
+                    if (!hasPeriodic) blockers.Add("final_invoice_coverage_required:" + month.ToString("yyyy-MM"));
+                continue;
+            }
             var finalRentCharge = month == through && approvedCharges && charges.SelectMany(ch => ch.ChargeLines()).Any(ch => ch.FixedCharge is { Category: "Rent" } fixedCharge && fixedCharge.BillingPeriod == month);
             if (accepted is null && !forcedApproved)
             {
@@ -346,6 +388,52 @@ internal sealed class ContractSettlementLedger(BHomePersistenceContext db, ICont
                 visibleInvoices.Any(i => i.Type == "PERIODIC" && i.Lines.Any(line => CoversRent(i, line, month, rent))) ||
                 await InitialRentCoveredAsync(root, month, rent, t));
             if (!rentCovered || (month != through && !hasPeriodic)) blockers.Add("final_invoice_coverage_required:" + month.ToString("yyyy-MM"));
+        }
+        if (v2Rent)
+        {
+            if (cycle.Id is null || chain.Any(v => ContractChargeSnapshot.RentCycleOf(v) != cycle))
+                blockers.Add("room_rent_cycle_conflict");
+            else
+            {
+                var first = AdvanceRentPlan.ContractMonthContaining(cycle.Anchor, DateOnly.MaxValue, c.RentAmount, root.StartDate);
+                if (first is null || end < root.StartDate) blockers.Add("contract_rent_period_review_required");
+                else
+                {
+                    // Read actual cycle starts from the original anchor, not
+                    // the prior clamped boundary or calendar invoice month.
+                    var firstIndex = AdvanceRentPlan.Maximum(cycle.Anchor, first.StartDate, AdvanceRentPlan.ContractMonthVersion) - 1;
+                    var lastIndex = AdvanceRentPlan.Maximum(cycle.Anchor, end, AdvanceRentPlan.ContractMonthVersion) - 1;
+                    for (var index = firstIndex; index <= lastIndex; index++)
+                    {
+                        var period = cycle.Anchor.AddMonths(index);
+                        // Verify the room's original checkout obligation using
+                        // its signed anchor, not a later joining contract's rent.
+                        // Later anniversaries use the activated room occupant
+                        // at the actual start, as in ordinary invoice pricing.
+                        Contract? version;
+                        if (period == cycle.Anchor)
+                            version = await NativeSettlementReads.ContractAsync(db, cycle.Id.Value, t);
+                        else
+                        {
+                            var roomOccupants = await new InvoiceRepository(db).OccupanciesAsync(c.RoomId, period, period, t);
+                            version = InvoiceCalculator.V2StartOccupancies(roomOccupants, period).FirstOrDefault()?.Contract;
+                        }
+                        if (version is null || version.RoomId != c.RoomId || version.StartDate > period ||
+                            (version.ActualEndDate ?? version.EndDate) < period || ContractChargeSnapshot.RentCycleOf(version) != cycle ||
+                            ContractPaymentModes.Of(version) != ContractPaymentModes.Of(c))
+                        { blockers.Add("contract_rent_period_review_required"); continue; }
+                        var rent = version.RentAmount;
+                        var finalRentCharge = approvedCharges && charges.SelectMany(ch => ch.ChargeLines()).Any(ch =>
+                            ch.FixedCharge is { Category: "Rent" } fixedCharge && fixedCharge.BillingPeriod == period &&
+                            fixedCharge.RentCycleId == cycle.Id);
+                        var rentCovered = finalRentCharge ||
+                            visibleInvoices.Any(i => i.Type == "PERIODIC" && i.Lines.Any(line => CoversRent(i, line, period, rent, cycle.Id))) ||
+                            await InitialRentCoveredAsync(root, period, rent, t) ||
+                            await PaidSharedRentInvoiceAsync(root, period, rent, null, null, t, cycle.Id);
+                        if (!rentCovered) blockers.Add("final_rent_period_coverage_required:" + period.ToString("yyyy-MM-dd"));
+                    }
+                }
+            }
         }
         var finalIds = visibleInvoices.Where(i => i.Status == InvoiceStatus.Final).Select(i => i.Id).ToArray();
         var financials = db is Compact24DbContext && finalIds.Length > 0

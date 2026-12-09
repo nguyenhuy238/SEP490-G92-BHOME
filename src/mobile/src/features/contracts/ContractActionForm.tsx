@@ -23,6 +23,10 @@ import { mainDraftClient } from '../../../../../packages/client-core/src/mainDra
 import { useAdvanceRentQuote } from '../../../../../packages/client-core/src/useAdvanceRentQuote';
 import { AdvanceRentText } from './main/AdvanceRentText';
 import { RentalTermField } from './main/RentalTermField';
+import {
+  rentPaymentPeriodFieldLabel,
+  rentPaymentPeriodOptionLabel,
+} from '../../../../../packages/client-core/src/advanceRent';
 
 export function ContractActionForm({
   api,
@@ -107,6 +111,7 @@ export function ContractActionForm({
         (!period.startDate ||
           quote.loading ||
           !!quote.error ||
+          !quote.summary ||
           !quote.preparation ||
           quote.preparation.blockers.length > 0))
     )
@@ -175,11 +180,14 @@ export function ContractActionForm({
             onChange={(value) => update('endDate', value)}
           />
           <ChoiceField
-            label="Số kỳ tiền thuê thanh toán"
+            label={rentPaymentPeriodFieldLabel(quote.summary)}
             value={values.rentPaymentPeriods ?? '1'}
             options={Array.from(
               { length: Math.max(1, quote.summary?.maxPeriods ?? 1) },
-              (_, index) => ({ id: String(index + 1), label: `${index + 1} kỳ` }),
+              (_, index) => ({
+                id: String(index + 1),
+                label: rentPaymentPeriodOptionLabel(index + 1, quote.summary),
+              }),
             )}
             disabled={busy || quote.loading || !quote.summary?.registrationAllowed}
             onChange={(value) => update('rentPaymentPeriods', value)}
@@ -271,6 +279,7 @@ export function ContractActionForm({
             (!period.startDate ||
               quote.loading ||
               !!quote.error ||
+              !quote.summary ||
               !quote.preparation ||
               quote.preparation.blockers.length > 0))
         }

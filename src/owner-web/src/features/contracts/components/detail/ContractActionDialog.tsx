@@ -29,6 +29,10 @@ import { MoneyField } from '../../../../components/common/MoneyField';
 import { mainDraftClient } from '../../../../../../../packages/client-core/src/mainDrafts';
 import { useAdvanceRentQuote } from '../../hooks/useAdvanceRentQuote';
 import { AdvanceRentOverview } from '../drafts/AdvanceRentOverview';
+import {
+  rentPaymentPeriodFieldLabel,
+  rentPaymentPeriodOptionLabel,
+} from '../../../../../../../packages/client-core/src/advanceRent';
 
 export function ContractActionDialog({
   api,
@@ -81,6 +85,7 @@ export function ContractActionDialog({
     (!period.startDate ||
       quote.loading ||
       !!quote.error ||
+      !quote.summary ||
       !quote.preparation ||
       quote.preparation.blockers.length > 0);
   async function submit() {
@@ -157,9 +162,12 @@ export function ContractActionDialog({
               <Typography>
                 {displayContractDate(period.startDate)} – {displayContractDate(period.endDate)}
               </Typography>
+              <Typography variant="caption" color="text.secondary">
+                Ngày kết thúc được tính trong thời hạn thuê.
+              </Typography>
               <TextField
                 select
-                label="Số kỳ tiền thuê thanh toán"
+                label={rentPaymentPeriodFieldLabel(quote.summary)}
                 value={values.rentPaymentPeriods ?? '1'}
                 disabled={busy || quote.loading || !quote.summary?.registrationAllowed}
                 onChange={(event) =>
@@ -168,7 +176,7 @@ export function ContractActionDialog({
               >
                 {Array.from({ length: Math.max(1, quote.summary?.maxPeriods ?? 1) }, (_, index) => (
                   <MenuItem key={index + 1} value={String(index + 1)}>
-                    {index + 1} kỳ
+                    {rentPaymentPeriodOptionLabel(index + 1, quote.summary)}
                   </MenuItem>
                 ))}
               </TextField>

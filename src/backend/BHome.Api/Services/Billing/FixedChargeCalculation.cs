@@ -14,17 +14,26 @@ public sealed record FixedChargeSource(DateOnly BillingPeriod, string ChargeCode
     decimal? PolicyCalculatedAmount = null, decimal ApprovedReduction = 0, Guid[]? ApprovedAdjustmentIds = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ResidentCount = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? PersonDays = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? RoomCapacity = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? RoomCapacity = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? RentCycleId = null);
 public sealed record FixedChargeCoverage(Guid SourceId, FixedChargeSource Source, decimal ApprovedReduction = 0, Guid[]? AdjustmentIds = null);
 public sealed record FixedChargeResult(decimal? Amount, FixedChargeSource Source, IReadOnlyList<string> MissingInputs);
 public interface IFixedChargeCoverage
 {
     Task<IReadOnlyList<FixedChargeCoverage>> ReadAsync(Guid roomId, DateOnly period, string chargeCode, CancellationToken token);
+    // Keep existing implementations and test doubles compatible. V2 still
+    // returns all charges at the actual period: a foreign cycle must be
+    // detected as conflicting evidence, not hidden from reconciliation.
+    Task<IReadOnlyList<FixedChargeCoverage>> ReadAsync(Guid roomId, DateOnly period, string chargeCode,
+        CancellationToken token, Guid? rentCycleId) => ReadAsync(roomId, period, chargeCode, token);
 }
 
 public static class FixedChargeCalculation
 {
     public static string PolicyReference(PolicyDto policy, BillingSchedule schedule, string signedContractHash) =>
+        PolicyReference(policy, schedule, signedContractHash, schedule.PartialMonth);
+
+    private static string PolicyReference(PolicyDto policy, BillingSchedule schedule, string signedContractHash, PartialMonthRule partialMonth) =>
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {
             policy.Id,
@@ -37,18 +46,47 @@ public static class FixedChargeCalculation
             // legacy finalized invoices; decimal scale is not a price change.
             Rate = policy.Id == Guid.Empty && policy.Category == ChargeCategory.Rent && decimal.Truncate(policy.Rate) == policy.Rate
                 ? decimal.Truncate(policy.Rate) : policy.Rate,
-            schedule.PartialMonth,
+            PartialMonth = partialMonth,
             schedule.Rounding,
             SignedContract = policy.Id == Guid.Empty ? signedContractHash : ""
         })));
 
     public static FixedChargeResult Calculate(DateOnly period, PolicyDto policy, BillingSchedule schedule, string signedContractHash,
         int occupiedDays, IReadOnlyList<FixedChargeCoverage> coverage, PersonMonthOccupancy? people = null)
+        => CalculateCore(period, DateTime.DaysInMonth(period.Year, period.Month), policy, schedule,
+            signedContractHash, occupiedDays, coverage, people, null);
+
+    // Shared by the V2 calendar invoice and the final fixed-charge settlement.
+    // The stable room-cycle ID replaces the changing representative contract
+    // hash in the policy fingerprint. The date is the actual anniversary start.
+    public static FixedChargeResult CalculateForRentCycle(DateOnly periodStart, DateOnly periodEnd,
+        Guid rentCycleId, PolicyDto policy, BillingSchedule schedule, int occupiedDays,
+        IReadOnlyList<FixedChargeCoverage> coverage)
     {
-        var days = DateTime.DaysInMonth(period.Year, period.Month);
-        var reference = PolicyReference(policy, schedule, signedContractHash);
+        if (rentCycleId == Guid.Empty || periodEnd < periodStart ||
+            policy.Category != ChargeCategory.Rent || policy.ChargeCode != "RENT" ||
+            occupiedDays < 0 || occupiedDays > periodEnd.DayNumber - periodStart.DayNumber + 1)
+            throw new ArgumentOutOfRangeException(nameof(periodStart), "Invalid signed rent cycle coverage.");
+        return CalculateCore(periodStart, periodEnd.DayNumber - periodStart.DayNumber + 1,
+            policy, schedule, $"rent-cycle:{rentCycleId:N}", occupiedDays, coverage, null, rentCycleId);
+    }
+
+    public static FixedChargeResult CalculateContractRent(DateOnly start, DateOnly end, Guid cycleId,
+        PolicyDto policy, BillingSchedule schedule, IReadOnlyList<FixedChargeCoverage> coverage,
+        int? occupiedDays = null) =>
+        CalculateForRentCycle(start, end, cycleId, policy, schedule,
+            occupiedDays ?? end.DayNumber - start.DayNumber + 1, coverage);
+
+    private static FixedChargeResult CalculateCore(DateOnly period, int days, PolicyDto policy, BillingSchedule schedule,
+        string signedContractHash, int occupiedDays, IReadOnlyList<FixedChargeCoverage> coverage,
+        PersonMonthOccupancy? people, Guid? rentCycleId)
+    {
+        var partialMonth = rentCycleId is null ? schedule.PartialMonth : PartialMonthRule.FullMonth;
+        var reference = PolicyReference(policy, schedule, signedContractHash, partialMonth);
         var perPerson = policy.Method == ChargingMethod.FixedPerPersonPerMonth;
         var missing = new List<string>();
+        if (rentCycleId is not null && occupiedDays == 0)
+            missing.Add("fixed_charge_occupancy_required");
         decimal cumulative;
         if (perPerson)
         {
@@ -67,13 +105,15 @@ public static class FixedChargeCalculation
             }
         }
         else
-            cumulative = InvoiceMath.Amount(policy.Rate, 1, occupiedDays, days, schedule.PartialMonth, schedule.Rounding, false);
+            cumulative = InvoiceMath.Amount(policy.Rate, 1, occupiedDays, days, partialMonth, schedule.Rounding, false);
         var previous = coverage.Count == 0 ? 0 : coverage.Max(c => c.Source.CumulativePricedAmount);
         var reduction = coverage.Sum(c => c.ApprovedReduction);
         foreach (var prior in coverage)
         {
             if (prior.Source.BillingPeriod != period || prior.Source.ChargeCode != policy.ChargeCode || prior.Source.PolicyReference != reference)
                 missing.Add("fixed_charge_policy_changed");
+            if (rentCycleId is not null && prior.Source.RentCycleId != rentCycleId)
+                missing.Add("fixed_charge_rent_cycle_conflict");
             if (perPerson && (prior.Source.ResidentCount is not > 0 || prior.Source.PersonDays is not > 0))
                 missing.Add("fixed_charge_coverage_invalid");
             if (perPerson && prior.Source.RoomCapacity != people?.RoomCapacity)
@@ -84,11 +124,11 @@ public static class FixedChargeCalculation
                 missing.Add("fixed_charge_coverage_invalid");
         }
         var source = new FixedChargeSource(period, policy.ChargeCode, policy.Category.ToString(), policy.Id == Guid.Empty ? null : policy.Id,
-            policy.Id == Guid.Empty ? null : policy.Version, policy.Rate, reference, schedule.PartialMonth, schedule.Rounding,
+            policy.Id == Guid.Empty ? null : policy.Version, policy.Rate, reference, partialMonth, schedule.Rounding,
             occupiedDays, days, Math.Max(cumulative, previous), previous, cumulative, reduction,
             coverage.SelectMany(c => c.AdjustmentIds ?? []).Distinct().Order().ToArray(),
             perPerson ? people?.ResidentCount : null, perPerson ? people?.PersonDays : null,
-            perPerson ? people?.RoomCapacity : null);
+            perPerson ? people?.RoomCapacity : null, rentCycleId);
         return new(missing.Count == 0 ? Math.Max(0, cumulative - previous) : null, source, missing.Distinct().ToArray());
     }
 }

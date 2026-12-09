@@ -9,6 +9,7 @@ using BHome.Application.Contracts;
 using BHome.Application.IdentityAccess;
 using BHome.Application.Jobs;
 using BHome.Application.Notifications;
+using BHome.Application.PaymentsDebt;
 using BHome.Application.Storage;
 using BHome.Domain.TenantContracts;
 using BHome.Infrastructure.Persistence.Compact24;
@@ -31,6 +32,7 @@ namespace BHome.IntegrationTests.Compact24;
 public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixture<Compact24Fixture>
 {
     private static readonly string IdentityTestKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+    private const string SandboxSecret = "SYNTHETIC-SANDBOX-WEBHOOK-SECRET-ONLY-123456";
     internal string? LiveRecipient { get; init; }
     private sealed class Diagnostic : Microsoft.AspNetCore.Diagnostics.IExceptionHandler
     {
@@ -64,6 +66,62 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
     {
         Assert.True(response.IsSuccessStatusCode, $"{response.StatusCode}: {await response.Content.ReadAsStringAsync()} {string.Join("\n", Diagnostic.Errors.TakeLast(1))}");
         return (await response.Content.ReadFromJsonAsync<T>())!;
+    }
+    private static Dictionary<string, string?> SandboxConfiguration(bool enabled) => new()
+    {
+        ["SePay:Enabled"] = enabled ? "true" : "false",
+        ["SePay:Mode"] = "Test",
+        ["SePay:WebhookSecret"] = SandboxSecret,
+        ["SePay:ReceivingAccounts:0:LocationId"] = Compact24SampleSeed.Id(10).ToString(),
+        ["SePay:ReceivingAccounts:0:BankIdentifier"] = "970416",
+        ["SePay:ReceivingAccounts:0:Gateway"] = "ACB",
+        ["SePay:ReceivingAccounts:0:AccountNumber"] = "12345678"
+    };
+    private static async Task AddSandboxAccountAsync(IServiceProvider services)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
+        if (await db.Set<BHome.Domain.PaymentsDebt.ReceivingBankAccount>().AnyAsync(a =>
+            a.LocationId == Compact24SampleSeed.Id(10) && a.IsDevelopmentDemo && a.Enabled &&
+            a.BankIdentifier == "970416" && a.AccountNumber == "12345678")) return;
+        db.Add(new BHome.Domain.PaymentsDebt.ReceivingBankAccount { LocationId = Compact24SampleSeed.Id(10), BankIdentifier = "970416", AccountNumber = "12345678", AccountHolder = "SYNTHETIC TEST", Enabled = true, IsDevelopmentDemo = true, Version = 1, ConfirmedByUserId = Compact24SampleSeed.Id(1), ConfirmedAt = DateTimeOffset.UtcNow });
+        await db.SaveChangesAsync();
+    }
+    private static async Task PayRemainingAnniversaryRentAsync(HttpClient owner, HttpClient guest, string root, ContractView contract)
+    {
+        var readiness = await Result<ActivationReadiness>(await owner.GetAsync(root + "/activation-readiness"));
+        Assert.False(readiness.Ready);
+        Assert.Contains("initial_payment_required", readiness.Blockers);
+        Assert.Equal(HttpStatusCode.Conflict, (await Post(owner, root + "/activate", new { })).StatusCode);
+        var quote = await Result<MainInitialPaymentView>(await owner.PostAsync(root + "/initial-payment/transfer-instructions", null));
+        Assert.True(quote.IsDevelopmentDemo);
+        Assert.Equal(2, quote.AdvanceRent!.RentPeriodVersion);
+        Assert.Equal(contract.StartDate, Assert.Single(quote.AdvanceRent.Periods).StartDate);
+        Assert.Equal(0m, quote.OutstandingDeposit);
+        Assert.Equal(contract.MonthlyRent, quote.OutstandingAmount);
+        Assert.False(quote.Paid);
+        Assert.Matches("^BH[0-9]{8}$", quote.TransferReference!);
+        var code = quote.TransferReference!;
+        var body = JsonSerializer.Serialize(new
+        {
+            id = new Guid(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(code))[..16]).ToString(),
+            gateway = "ACB", transactionDate = DateTimeOffset.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+            accountNumber = "12345678", subAccount = "", code, content = "Synthetic transfer " + code,
+            transferType = "in", transferAmount = quote.OutstandingAmount, referenceCode = "SYN-" + code,
+            description = "Synthetic transfer", accumulated = quote.OutstandingAmount
+        });
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString();
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/integrations/sepay/webhook") { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
+            request.Headers.Add("X-SePay-Timestamp", timestamp);
+            request.Headers.Add("X-SePay-Signature", "sha256=" + Convert.ToHexString(HMACSHA256.HashData(System.Text.Encoding.UTF8.GetBytes(SandboxSecret), System.Text.Encoding.UTF8.GetBytes(timestamp + "." + body))));
+            (await guest.SendAsync(request)).EnsureSuccessStatusCode();
+        }
+        var paid = await Result<MainInitialPaymentView>(await owner.GetAsync(root + "/initial-payment"));
+        Assert.True(paid.Paid);
+        Assert.Equal(0m, paid.OutstandingAmount);
+        Assert.Equal(contract.MonthlyRent, paid.VerifiedRentAndFees);
     }
     private static async Task SignOwnerWithOtp(HttpClient owner, HttpClient staff, string path, Delivery delivery, bool retiredUpload = false, bool ownerSession = false)
     {
@@ -174,6 +232,7 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
         var delivery = new Delivery();
         using var host = fixture.Factory!.WithWebHostBuilder(b =>
         {
+            b.ConfigureAppConfiguration((_, c) => c.AddInMemoryCollection(SandboxConfiguration(true)));
             b.ConfigureAppConfiguration((_, c) => c.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["MainDraft:LibreOfficeContainerImage"] = "bhome/contract-converter:local",
@@ -203,6 +262,7 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
             });
         });
         await Compact24SampleSeed.RunAsync(host.Services, "Development", WorkflowTestUsers.Password);
+        await AddSandboxAccountAsync(host.Services);
         using var owner = host.CreateClient(); using var staff = host.CreateClient(); using var anonymous = host.CreateClient();
         async Task Login(HttpClient client, string email, string password)
         {
@@ -273,6 +333,8 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
         var root = $"/api/v1/contracts/{draft.Id}";
         var view = await owner.GetFromJsonAsync<ContractView>(root);
         Assert.Null(view!.TenantUserId); Assert.Equal(ContractSigningModes.Internal, view.SigningMode);
+        Assert.True(view.InitialPaymentRequired);
+        Assert.Equal("Test", view.PaymentMode);
         Assert.Equal(HttpStatusCode.NotFound, (await Post(owner, $"/api/v1/residents/{representative}/invitation", new TenantInvitationRequest(email))).StatusCode);
         var invitationInput = new SigningInvitationInput(DateTimeOffset.UtcNow.AddHours(1), view.SnapshotHash,
             deferredContacts ? email : null, deferredContacts ? [new(representative, email), new(coOccupant, familyEmail)] : null);
@@ -405,6 +467,7 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
         await using (var scope = host.Services.CreateAsyncScope())
             Assert.Equal(usersBefore, await scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>().Users.CountAsync());
         (await Post(owner, root + "/deposit-verifications", new DepositInput("SYNTHETIC-" + Guid.NewGuid(), view.RequiredDeposit, "Synthetic bank statement verified"))).EnsureSuccessStatusCode();
+        await PayRemainingAnniversaryRentAsync(owner, anonymous, root, view);
         var active = await Result<ContractView>(await Post(owner, root + "/activate", new { }));
         Assert.Equal("Active", active.Status); Assert.NotNull(active.TenantUserId);
         var dispatches = new List<(Guid Id, string Key, string Payload)>();
@@ -580,6 +643,7 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
 
     internal async Task AnonymousHoldingWorkflow(HoldingCancellationCause? cancellationCause = null, bool externalOwner = false, bool ownerSession = false, bool deferredContacts = false, bool qrPreview = false, bool ownerFirst = false, bool dynamicMain = false, bool dynamicHolding = false, bool finalChecks = false, bool configuredPolicy = false, int rentPaymentPeriods = 1, bool? expireLinkedMainSigned = null, string? expiryScenario = null, bool finalFinancialAcceptance = false)
     {
+        var manualHoldingThenMainCheckout = !qrPreview && cancellationCause is null && !finalChecks && LiveRecipient is null;
         if (dynamicMain || dynamicHolding)
         {
             await using var connection = new Npgsql.NpgsqlConnection(fixture.Connection); await connection.OpenAsync();
@@ -591,6 +655,7 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
         var sandboxDates = new Dictionary<string, string>();
         using var host = fixture.Factory!.WithWebHostBuilder(b =>
         {
+            if (manualHoldingThenMainCheckout) b.ConfigureAppConfiguration((_, c) => c.AddInMemoryCollection(SandboxConfiguration(true)));
             if (dynamicHolding) b.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?> { ["HoldingDraft:DynamicTemplates:Enabled"] = "true", ["HoldingDraft:DynamicTemplates:OwnerLegalContentApproved"] = "true" }));
             if (dynamicMain) b.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?> { ["MainDraft:DynamicTemplates:Enabled"] = "true", ["MainDraft:DynamicTemplates:OwnerLegalContentApproved"] = "true" }));
             if (qrPreview) b.ConfigureAppConfiguration((_, c) => c.AddInMemoryCollection(new Dictionary<string, string?>
@@ -623,6 +688,7 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
             });
         });
         await Compact24SampleSeed.RunAsync(host.Services, "Development", WorkflowTestUsers.Password);
+        if (manualHoldingThenMainCheckout) await AddSandboxAccountAsync(host.Services);
         using var owner = host.CreateClient(); using var guest = host.CreateClient(); using var assignedStaff = host.CreateClient();
         async Task RunAutomaticActivation(Guid id)
         {
@@ -1393,6 +1459,10 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
             Assert.Equal("PendingActivation", (await owner.GetFromJsonAsync<ContractView>(mainRoot))!.Status);
             return; // Live SMTP smoke stops before account provisioning; all data is disposable.
         }
+        var mainBeforeActivation = await Result<ContractView>(await owner.GetAsync(mainRoot));
+        Assert.True(mainBeforeActivation.InitialPaymentRequired);
+        Assert.Equal("Test", mainBeforeActivation.PaymentMode);
+        await PayRemainingAnniversaryRentAsync(owner, guest, mainRoot, mainBeforeActivation);
         var active = await Result<ContractView>(await Post(owner, mainRoot + "/activate", new { }));
         Assert.Equal(holdingDeposit, active.RequiredDeposit);
         Assert.Equal("Active", active.Status); Assert.Equal(holdingDeposit, active.AppliedHoldingDeposit);

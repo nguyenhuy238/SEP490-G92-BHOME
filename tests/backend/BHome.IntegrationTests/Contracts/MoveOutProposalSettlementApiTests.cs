@@ -75,6 +75,9 @@ public sealed partial class ContractLifecycleApiTests
             ? (await Success<ContractId>(await Post(w.Staff, "/api/v1/contracts", Input(w) with
             { StartDate = Today, EndDate = earlyTermination ? Today.AddDays(90) : sharedDeposit ? Today.AddDays(10) : returnDate }))).Id
             : await Active(w, earlyTermination ? null : returnDate);
+        // These existing exact settlement assertions cover calendar-month V1.
+        // Only change the unsigned synthetic fixture; payment remains real.
+        if (verifiedInitialRent) await RestoreHistoricalDraftAsync(contractId, Input(w).Terms);
         // A testing bank account and a marked synthetic contract keep every
         // test webhook out of the real/Live SePay payment environment.
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
@@ -157,6 +160,7 @@ public sealed partial class ContractLifecycleApiTests
             AdvanceTo(Today.AddDays(1));
             contractId = (await Success<ContractId>(await Post(w.Staff, "/api/v1/contracts",
                 Input(w) with { StartDate = Today, EndDate = returnDate }))).Id;
+            await RestoreHistoricalDraftAsync(contractId, Input(w).Terms);
             await using (var setup = fixture.Factory.Services.CreateAsyncScope())
             {
                 var db = setup.ServiceProvider.GetFixturePersistence();

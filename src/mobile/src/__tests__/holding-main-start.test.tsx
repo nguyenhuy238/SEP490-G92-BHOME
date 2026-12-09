@@ -122,6 +122,7 @@ function setup(
     eligibleCredit: '2300000',
     remainingDeposit: '0',
   },
+  rentPeriodVersion?: number,
 ) {
   const holding = {
     id: 'holding',
@@ -167,6 +168,7 @@ function setup(
             unusedAmount: '0',
             status: 'REGISTERED',
             periods: [],
+            ...(rentPeriodVersion === 2 ? { rentPeriodVersion: 2 } : {}),
           },
         }
       : {}),
@@ -183,6 +185,25 @@ function setup(
   );
   return { list, get, mutate, transport, converted };
 }
+it('uses V2 month options only with the matching backend quote and resets on term change', async () => {
+  setup({}, '3000000', false, [], true, undefined, 2);
+  await choosePeriod();
+  expect(screen.getByRole('option', { name: '1 tháng' })).toBeTruthy();
+  expect(screen.getByRole('option', { name: '3 tháng' })).toBeTruthy();
+  expect(screen.queryByRole('option', { name: '3 kỳ' })).toBeNull();
+  fireEvent.change(screen.getByLabelText('Số tháng tiền thuê thanh toán'), {
+    target: { value: '3' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '6 tháng' }));
+  fireEvent.click(screen.getByRole('button', { name: '1 năm' }));
+  // While the new quote is pending, never display a stale V2 label.
+  expect(screen.getByLabelText('Số kỳ tiền thuê thanh toán')).toHaveProperty('value', '1');
+  expect(screen.getByText('07/12/2026 – 06/12/2027')).toBeTruthy();
+  await waitFor(() =>
+    expect(screen.getByLabelText('Số tháng tiền thuê thanh toán')).toHaveProperty('value', '1'),
+  );
+  expect(screen.getByRole('option', { name: '1 tháng' })).toBeTruthy();
+});
 it('uses the selected Holding resident and confirmed CCCD without creating another resident, and converts once', async () => {
   const r = setup();
   await screen.findByText(/Synthetic Tenant · CCCD \*+0001 · Đã xác minh/);
@@ -198,16 +219,16 @@ it('uses the selected Holding resident and confirmed CCCD without creating anoth
   expect(r.mutate).toHaveBeenCalledWith(
     'holding',
     'holding-conversion',
-    { requireInitialPayment: true, startDate: '2026-12-07', endDate: '2027-06-07' },
+    { requireInitialPayment: true, startDate: '2026-12-07', endDate: '2027-06-06' },
     expect.any(String),
   );
 });
 it('uses the same default six-month term and start date as direct rental contracts', async () => {
   const r = setup({}, '3000000', false, [], true);
   await choosePeriod();
-  expect(screen.getByText('07/12/2026 – 07/06/2027')).toBeTruthy();
+  expect(screen.getByText('07/12/2026 – 06/06/2027')).toBeTruthy();
   expect(screen.queryByRole('textbox')).toBeNull();
-  expect(r.transport.mock.calls.some(([path]) => path.includes('endDate=2027-06-07'))).toBe(true);
+  expect(r.transport.mock.calls.some(([path]) => path.includes('endDate=2027-06-06'))).toBe(true);
 });
 it('resets prepayment and blocks submission while a changed term is being quoted', async () => {
   const r = setup({}, '3000000', false, [], true);
@@ -231,13 +252,13 @@ it('resets prepayment and blocks submission while a changed term is being quoted
   const result = await r.transport.mock.results[0]!.value;
   resolveQuote({ ...result, advanceRent: { ...result.advanceRent, maxPeriods: 13 } });
   await waitFor(() => expect(button).toHaveProperty('disabled', false));
-  expect(screen.getByText('07/12/2026 – 07/12/2027')).toBeTruthy();
+  expect(screen.getByText('07/12/2026 – 06/12/2027')).toBeTruthy();
   fireEvent.click(button);
   await waitFor(() =>
     expect(r.mutate).toHaveBeenCalledWith(
       'holding',
       'holding-conversion',
-      { requireInitialPayment: true, startDate: '2026-12-07', endDate: '2027-12-07' },
+      { requireInitialPayment: true, startDate: '2026-12-07', endDate: '2027-12-06' },
       expect.any(String),
     ),
   );
@@ -276,7 +297,7 @@ it('carries multiple rent periods into MAIN and uses the server quote after Hold
   await screen.findByText(/Synthetic Tenant · CCCD/);
   expect(r.transport.mock.calls[0][0]).toContain('contractId=holding');
   await choosePeriod();
-  expect(r.transport.mock.calls.at(-1)?.[0]).toContain('endDate=2027-06-07');
+  expect(r.transport.mock.calls.at(-1)?.[0]).toContain('endDate=2027-06-06');
   fireEvent.change(screen.getByLabelText('Số kỳ tiền thuê thanh toán'), { target: { value: '3' } });
   await waitFor(() =>
     expect(screen.getByText('Khoản thanh toán bắt buộc').parentElement?.textContent).toContain(
@@ -297,7 +318,7 @@ it('carries multiple rent periods into MAIN and uses the server quote after Hold
         requireInitialPayment: true,
         rentPaymentPeriods: 3,
         startDate: '2026-12-07',
-        endDate: '2027-06-07',
+        endDate: '2027-06-06',
       },
       expect.any(String),
     ),
@@ -334,7 +355,7 @@ it.each([null, '0', '99000000'])(
     expect(r.mutate).toHaveBeenCalledWith(
       'holding',
       'holding-conversion',
-      { requireInitialPayment: true, startDate: '2026-12-07', endDate: '2027-06-07' },
+      { requireInitialPayment: true, startDate: '2026-12-07', endDate: '2027-06-06' },
       expect.any(String),
     );
   },

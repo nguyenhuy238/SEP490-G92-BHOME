@@ -78,6 +78,31 @@ public sealed partial class MainDraftApiTests(ContractFixture fixture) : IClassF
         var response = await w.Staff.SendAsync(request); await Success(response); return (await response.Content.ReadFromJsonAsync<MainDraftView>())!;
     }
     [Fact]
+    public async Task AnniversaryPreparationRejectsSeventhPeriodAndPersistsSixMonthTerm()
+    {
+        var w = await Setup();
+        var start = new DateOnly(Today.Year, Today.Month, 15).AddMonths(1);
+        var end = start.AddMonths(6).AddDays(-1);
+        var url = $"{Root}/preparation?roomId={w.Room}&representativeResidentId={w.Resident}&residentIds={w.Resident}&effectiveOn={start:yyyy-MM-dd}&endDate={end:yyyy-MM-dd}";
+        var invalid = await w.Staff.GetAsync(url + "&rentPaymentPeriods=7");
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        var quote = await w.Staff.GetFromJsonAsync<MainDraftPreparation>(url + "&rentPaymentPeriods=6");
+        var plan = Assert.IsType<BHome.Application.PaymentsDebt.AdvanceRentSummary>(quote!.AdvanceRent);
+        Assert.Equal(2, plan.RentPeriodVersion);
+        Assert.Equal(6, plan.ContractMonths);
+        Assert.Equal(6, plan.MaxPeriods);
+        Assert.Equal(18_600_000m, plan.TotalBaseRent);
+        Assert.Equal(start, plan.Periods[0].StartDate);
+        Assert.Equal(end, plan.Periods[^1].EndDate);
+        var draft = await Save(w, Input(w) with { StartDate = start, EndDate = end, RentPaymentPeriods = 6 });
+        Assert.Equal(plan.Periods, draft.Preparation.AdvanceRent!.Periods);
+        Assert.Equal(end, draft.Input.EndDate);
+        var read = await w.Staff.GetFromJsonAsync<MainDraftView>($"{Root}/{draft.Id}");
+        Assert.Equal(2, read!.Preparation.AdvanceRent!.RentPeriodVersion);
+        Assert.Equal(plan.TotalBaseRent, read.Preparation.AdvanceRent.TotalBaseRent);
+    }
+
+    [Fact]
     public async Task VerifiedOnboardingCreatesDraftWithoutTenantAndPersistsDocxWhenPdfConverterMissing()
     {
         var w = await Setup();

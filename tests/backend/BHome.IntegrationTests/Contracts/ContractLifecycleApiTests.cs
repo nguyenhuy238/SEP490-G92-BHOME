@@ -148,6 +148,45 @@ public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFi
     { Assert.True(response.IsSuccessStatusCode, $"{response.StatusCode}: {await response.Content.ReadAsStringAsync()} {string.Join(Environment.NewLine, ApiFactory.Diagnostics.TakeLast(2))}"); return (await response.Content.ReadFromJsonAsync<T>())!; }
     private ContractDraftInput Input(Workspace w) => new(w.Room, w.Owner.Id, w.Tenant.Id, w.Resident, [w.Resident], Today.AddDays(-10), Today.AddDays(noticePeriod ? 90 : 30), 3000000, 3000000, "SYNTHETIC TEST TERMS");
     private async Task<Guid> Draft(Workspace w) => (await Success<ContractId>(await Post(w.Staff, "/api/v1/contracts", Input(w)))).Id;
+    // Older lifecycle scenarios intentionally exercise the historical calendar
+    // contract (including the deposit-only activation flow). Recreate that
+    // unsigned synthetic document, not any real or already signed contract.
+    private async Task RestoreHistoricalDraftAsync(Guid id, string terms)
+    {
+        if (!await UsesCompact24()) return;
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetFixturePersistence();
+        var contract = await db.Set<Contract>().Include(c => c.Residents).SingleAsync(c => c.Id == id);
+        Assert.Equal(ContractStatus.Draft, contract.Status);
+        Assert.False(await db.Set<ContractSigning>().AnyAsync(s => s.ContractId == id));
+        var snapshot = ContractChargeSnapshot.Read(contract);
+        if (snapshot.RentPeriodVersion is null) return;
+        contract.Terms = terms.Trim();
+        contract.InitialPaymentRequired = false;
+        contract.AgreedPriceSnapshot = System.Text.Json.JsonSerializer.Serialize(snapshot with
+        {
+            RentPeriodVersion = null, RentCycleAnchor = null, RentCycleId = null, FinancialClause = null
+        });
+        await RefreshUnsignedFinancialFixture(scope.ServiceProvider, contract);
+        contract.SnapshotHashOrEmpty = ContractDocumentSnapshot.Hash(ContractService.Document(contract));
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task NewAnniversaryContractCannotActivateAfterDepositAlone()
+    {
+        if (!await UsesCompact24()) return;
+        var w = await Setup();
+        var id = await Draft(w);
+        var contract = await Success<ContractView>(await w.Owner.Client.GetAsync(Path(id)));
+        Assert.True(contract.InitialPaymentRequired);
+        await Signed(w, id);
+        await Deposit(w, id);
+        var readiness = await Success<ActivationReadiness>(await w.Owner.Client.GetAsync(Path(id, "activation-readiness")));
+        Assert.False(readiness.Ready);
+        Assert.Contains("initial_payment_required", readiness.Blockers);
+        Assert.Equal(HttpStatusCode.Conflict, (await Post(w.Owner, Path(id, "activate"))).StatusCode);
+    }
     private static async Task Signed(Workspace w, Guid id)
     {
         foreach (var actor in new[] { w.Owner, w.Tenant })
@@ -163,6 +202,7 @@ public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFi
         var id = endDate is { } end
             ? (await Success<ContractId>(await Post(w.Staff, "/api/v1/contracts", Input(w) with { EndDate = end }))).Id
             : await Draft(w);
+        await RestoreHistoricalDraftAsync(id, Input(w).Terms);
         if (historicalDocument)
         {
             // Meter and occupancy isolation also apply to pre-clause contracts. Recreate their unsigned
@@ -574,6 +614,7 @@ public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFi
         // Draft creation now provisions these tasks before activation as well.
         var id = (await Success<ContractId>(await Post(assigned ? w.Staff : w.Owner,
             "/api/v1/contracts", Input(w)))).Id;
+        await RestoreHistoricalDraftAsync(id, Input(w).Terms);
         await Signed(w, id); await Deposit(w, id);
         var key = Guid.NewGuid();
         await Success<ContractView>(await Post(w.Owner, Path(id, "activate"), null, key));
@@ -1165,7 +1206,9 @@ public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFi
     [Fact]
     public async Task T01_T07_RealPersistenceTwoPartySignaturesActivationAndParallelReplay()
     {
-        var w = await Setup(); var id = await Draft(w); await Signed(w, id); await Deposit(w, id);
+        var w = await Setup(); var id = await Draft(w);
+        await RestoreHistoricalDraftAsync(id, Input(w).Terms);
+        await Signed(w, id); await Deposit(w, id);
         var key = Guid.NewGuid(); var replies = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => Post(w.Owner, Path(id, "activate"), key: key)));
         Assert.All(replies, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
         // Polling again is idempotent, including after activation; it cannot regress the contract.
@@ -1198,6 +1241,8 @@ public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFi
     public async Task T05_CompetingActivationsHaveOneWinnerAndNoPartialRoomState()
     {
         var w = await Setup(); var one = await Draft(w); var two = await Draft(w);
+        await RestoreHistoricalDraftAsync(one, Input(w).Terms);
+        await RestoreHistoricalDraftAsync(two, Input(w).Terms);
         await Signed(w, one); await Signed(w, two); await Deposit(w, one); await Deposit(w, two);
         var replies = await Task.WhenAll(Post(w.Owner, Path(one, "activate")), Post(w.Owner, Path(two, "activate")));
         Assert.Single(replies, r => r.StatusCode == HttpStatusCode.OK); Assert.Single(replies, r => r.StatusCode == HttpStatusCode.Conflict);
@@ -1890,6 +1935,7 @@ public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFi
         var w = await Setup();
         var id = (await Success<ContractId>(await Post(w.Staff, "/api/v1/contracts",
             Input(w) with { Terms = "Dữ liệu kiểm thử: Nguyễn Ánh; điều khoản từ bản chụp đã lưu." }))).Id;
+        await RestoreHistoricalDraftAsync(id, "Dữ liệu kiểm thử: Nguyễn Ánh; điều khoản từ bản chụp đã lưu.");
         var email = new CapturedEmail();
         await using var host = fixture.Factory.WithWebHostBuilder(b =>
         {

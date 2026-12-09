@@ -18,7 +18,9 @@ internal sealed class MainInitialPaymentLedger(BHomePersistenceContext db, IPaym
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     public async Task<(decimal Deposit, decimal Rent)> VerifiedAmountsAsync(Guid contractId, CancellationToken token) =>
         (await DepositAsync(contractId, token), await RentalAsync(contractId, token));
-    public async Task<MainInitialOrder?> ReadAsync(Guid id, CancellationToken token)
+    public Task<MainInitialOrder?> ReadAsync(Guid id, CancellationToken token) => ReadOrderAsync(db, id, token);
+
+    internal static async Task<MainInitialOrder?> ReadOrderAsync(BHomePersistenceContext db, Guid id, CancellationToken token)
     {
         if (db is not Compact24DbContext) return null;
         var raw = await db.Database.SqlQuery<string>($"""
@@ -33,12 +35,14 @@ internal sealed class MainInitialPaymentLedger(BHomePersistenceContext db, IPaym
             """).SingleOrDefaultAsync(token);
         return raw is null ? null : JsonSerializer.Deserialize<MainInitialOrder>(raw, Json);
     }
-    private Task<decimal> DepositAsync(Guid id, CancellationToken t) => db.Database.SqlQuery<decimal>($"""
+    private Task<decimal> DepositAsync(Guid id, CancellationToken t) => VerifiedDepositAsync(db, id, t);
+    internal static Task<decimal> VerifiedDepositAsync(BHomePersistenceContext db, Guid id, CancellationToken t) => db.Database.SqlQuery<decimal>($"""
         SELECT COALESCE(sum(a.amount),0) AS "Value"
         FROM payment_allocations a LEFT JOIN payments p ON p.id=a.source_payment_id
         WHERE a.target_deposit_contract_id={id} AND (p.status='VERIFIED' OR a.source_deposit_contract_id IS NOT NULL)
         """).SingleAsync(t);
-    private Task<decimal> RentalAsync(Guid id, CancellationToken t) => db.Database.SqlQuery<decimal>($"""
+    private Task<decimal> RentalAsync(Guid id, CancellationToken t) => VerifiedRentalAsync(db, id, t);
+    internal static Task<decimal> VerifiedRentalAsync(BHomePersistenceContext db, Guid id, CancellationToken t) => db.Database.SqlQuery<decimal>($"""
         SELECT COALESCE(sum(a.amount),0) AS "Value"
         FROM payment_allocations a JOIN payments p ON p.id=a.source_payment_id
         WHERE a.target_initial_contract_id={id} AND p.status='VERIFIED'

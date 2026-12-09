@@ -1773,9 +1773,11 @@ export const displayContractDate = (value: string) => value.split('-').reverse()
 export function rentalTermEnd(start: string, months: 6 | 12) {
   const [year, month, day] = dateOnly(start).split('-').map(Number);
   const lastDay = new Date(Date.UTC(year!, month! + months, 0)).getUTCDate();
-  return new Date(Date.UTC(year!, month! + months - 1, Math.min(day!, lastDay)))
-    .toISOString()
-    .slice(0, 10);
+  const nextAnniversary = new Date(Date.UTC(year!, month! + months - 1, Math.min(day!, lastDay)));
+  // The fixed-term picker creates new selections only. Existing saved terms
+  // remain untouched, while a six-month period ends the day BEFORE month six.
+  nextAnniversary.setUTCDate(nextAnniversary.getUTCDate() - 1);
+  return nextAnniversary.toISOString().slice(0, 10);
 }
 export function businessToday() {
   const simulated = demoBusinessDate();
