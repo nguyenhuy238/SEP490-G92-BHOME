@@ -35,7 +35,8 @@ internal sealed class MainDraftRenderer(IConfiguration configuration, TimeProvid
     public async Task<byte[]> DocxAsync(MainDraftRenderData data, CancellationToken t)
     {
         t.ThrowIfCancellationRequested();
-        if (dynamicTemplates is not null && await dynamicTemplates.ProcessAsync(data, t) is { } processed) return processed.Bytes;
+        if (dynamicTemplates is not null && await dynamicTemplates.ProcessAsync(data, t) is { } processed)
+            return TemplateEngine.MainFinancialClauseDocx.Insert(processed.Bytes, data.State.FinancialClause ?? ContractChargeSnapshot.DocumentFinancial(data.Contract));
         var owner = data.Settings.Owner; var tenant = data.Tenant;
         if (tenant.DateOfIssue is null || string.IsNullOrWhiteSpace(tenant.ResidentialAddress)) throw ContractException.Conflict("tenant_issue_date_and_address_required");
         using var source = typeof(MainDraftRenderer).Assembly.GetManifestResourceStream("BHome.Contracts.main-tenancy-original.docx") ?? throw new ContractException(503, "contract_template_not_found");
@@ -111,7 +112,7 @@ internal sealed class MainDraftRenderer(IConfiguration configuration, TimeProvid
             ContractDocxLayout.Apply(xml);
             using var stream = entry.Open(); stream.SetLength(0); xml.Save(stream, SaveOptions.DisableFormatting);
         }
-        return output.ToArray();
+        return TemplateEngine.MainFinancialClauseDocx.Insert(output.ToArray(), data.State.FinancialClause ?? ContractChargeSnapshot.DocumentFinancial(data.Contract));
     }
     public async Task<byte[]> PdfAsync(byte[] docx, CancellationToken t)
     {

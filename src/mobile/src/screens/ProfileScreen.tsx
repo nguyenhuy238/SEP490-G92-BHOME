@@ -127,6 +127,15 @@ export function ProfileScreen() {
               )}
             </View>
           )}
+          {staff && (
+            <View style={[styles.card, { padding: 0, gap: 0, overflow: 'hidden' }]}>
+              <ProfileSettingRow
+                icon="file-document-outline"
+                label="Hợp đồng làm việc"
+                onPress={() => go('staff-employments')}
+              />
+            </View>
+          )}
         </>
       )}
       <View style={[styles.card, { padding: 0, gap: 0, overflow: 'hidden' }]}>

@@ -43,6 +43,7 @@ public sealed record HoldingPriceSnapshot(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int SnapshotVersion { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? HoldingSettingsVersion { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public HoldingPolicySnapshot? HoldingPolicy { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public MainContractFinancialClauseSnapshot? FinancialClause { get; init; }
 }
 public sealed record HoldingPolicySnapshot(HoldingPolicyFields Policy, int HoldingDays, DateTimeOffset ExpiresAt,
     decimal MinimumDeposit, decimal DepositByDays, decimal ExpectedSecurityDeposit);
@@ -142,7 +143,7 @@ public sealed record ContractView(Guid Id, Guid RoomId, string Kind, string Stat
     string SigningMode = "", string SnapshotHash = "", IReadOnlyList<HoldingPriceCharge>? AgreedCharges = null, bool InitialPaymentRequired = false,
     bool OwnerOnlySandboxConfirmed = false, bool SandboxTenantSimulated = false, string? PaymentMode = null, HoldingCustomerView? HoldingCustomer = null,
     IReadOnlyList<RoomOccupantView>? RoomOccupants = null, int? HoldingDays = null,
-    HoldingExpiryDisposition? HoldingExpiry = null, string? CancellationReason = null, string? ContractCode = null);
+    HoldingExpiryDisposition? HoldingExpiry = null, string? CancellationReason = null, string? ContractCode = null, MainFinancialSummary? InitialFinancialSummary = null);
 public sealed record ActivationReadiness(bool Ready, [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal VerifiedDeposit, [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal RemainingDeposit,
     IReadOnlyList<string> Blockers);
 public interface IAdministrativeContractReadiness
@@ -180,6 +181,8 @@ public sealed record ContractDocument(Guid ContractId, Guid RoomId, Guid OwnerSi
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ContractCode { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MainContractFinancialClauseSnapshot? FinancialClause { get; init; }
     // Server-derived rendering context; excluded from the persisted historical document/hash format.
     [JsonIgnore] public bool IsOperatingPolicyAmendment { get; init; }
     [JsonIgnore] public bool IsInternalResidentAcceptance { get; init; }

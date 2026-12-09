@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   Avatar,
   Alert,
@@ -8,23 +8,27 @@ import {
   Box,
   Button,
   Chip,
+  Dialog,
   Divider,
-  Drawer,
   IconButton,
   Stack,
+  Tab,
+  Tabs,
   Typography,
   useMediaQuery,
 } from '@mui/material';
-import { ChevronDown, X } from 'lucide-react';
+import { ChevronDown, Pencil, Plus, X } from 'lucide-react';
 import { OwnerFeedback, OwnerTable } from '../../../components/common/OwnerWorkspace';
 import { useOwnerQuery } from '../../../hooks/useOwnerWorkspace';
 import { formatInstant } from '../../../../../../packages/client-core/src/localization';
+import { EmploymentDocuments } from './EmploymentDocuments';
 import {
   todayVietnam,
   salaryRateUnit,
   salaryTypeLabel,
   type Staff,
   type EmploymentPeriod,
+  type EmploymentHistoryEntry,
   type StaffResponsibilities,
 } from '../staffContracts';
 
@@ -200,13 +204,20 @@ export function StaffTable({
 }
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <Box sx={{ display: 'grid', gridTemplateColumns: '145px minmax(0,1fr)', gap: 1, py: 0.75 }}>
+    <Box
+      sx={{
+        display: 'grid',
+        gridTemplateColumns: { xs: 'minmax(0,1fr)', sm: '145px minmax(0,1fr)' },
+        gap: { xs: 0.25, sm: 1 },
+        py: 0.75,
+      }}
+    >
       <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>{label}</Typography>
       <Box sx={{ fontSize: 14, overflowWrap: 'anywhere' }}>{children}</Box>
     </Box>
   );
 }
-export function StaffDetailDrawer({
+export function StaffDetailDialog({
   open,
   staff,
   busy,
@@ -232,6 +243,11 @@ export function StaffDetailDrawer({
   actionBusy: boolean;
 }) {
   const employment = staff?.employment;
+  const [tab, setTab] = useState<'summary' | 'contract' | 'operations'>('contract');
+  const handleClose = () => {
+    setTab('contract');
+    close();
+  };
   const responsibilities = useOwnerQuery<StaffResponsibilities>(
     ['staff-responsibilities', staff?.userId],
     `/api/v1/staff/${staff?.userId}/responsibilities`,
@@ -242,23 +258,47 @@ export function StaffDetailDrawer({
     `/api/v1/staff/${staff?.userId}/employments`,
     open && !!staff,
   );
+  const employmentPeriods = Array.isArray(periods.data) ? periods.data : undefined;
+  const currentPeriod = employmentPeriods?.find((period) => period.id === employment?.id);
   return (
-    <Drawer
-      anchor="right"
+    <Dialog
       open={open}
-      onClose={close}
+      onClose={handleClose}
+      fullWidth
+      maxWidth="lg"
+      aria-label="Chi tiết nhân viên"
       slotProps={{
         paper: {
           role: 'dialog',
           'aria-label': 'Chi tiết nhân viên',
-          sx: { width: { xs: '100%', sm: 500 }, maxWidth: '100vw' },
+          sx: {
+            width: { xs: '100%', sm: 'min(1100px, calc(100vw - 48px))' },
+            maxWidth: 'none',
+            // Let short tabs (especially Summary) size to their content instead
+            // of reserving an entire viewport. Long tabs still stay bounded and
+            // scroll inside the content region.
+            height: { xs: '100dvh', sm: 'auto' },
+            maxHeight: { xs: '100dvh', sm: '88dvh' },
+            m: { xs: 0, sm: 2 },
+            borderRadius: { xs: 0, sm: 2 },
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden',
+          },
         },
       }}
     >
       <Stack
         direction="row"
         spacing={1.5}
-        sx={{ alignItems: 'center', p: 2.5, borderBottom: 1, borderColor: 'divider' }}
+        sx={{
+          alignItems: 'center',
+          px: { xs: 2, sm: 2.5 },
+          py: 1.25,
+          borderBottom: 1,
+          borderColor: 'divider',
+          flexShrink: 0,
+        }}
       >
         {staff && <Initials staff={staff} />}
         <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -267,136 +307,296 @@ export function StaffDetailDrawer({
           </Typography>
           {staff && <AccountBadge active={staff.isActive} />}
         </Box>
-        <IconButton aria-label="Đóng chi tiết" onClick={close}>
+        <IconButton aria-label="Đóng chi tiết" onClick={handleClose}>
           <X size={20} />
         </IconButton>
       </Stack>
-      <Box sx={{ p: 2.5, flex: 1, overflowY: 'auto' }}>
+      {staff && (
+        <Tabs
+          value={tab}
+          onChange={(_, value: typeof tab) => setTab(value)}
+          variant="scrollable"
+          scrollButtons="auto"
+          aria-label="Chi tiết nhân viên"
+          sx={{
+            px: { xs: 1, sm: 2 },
+            minHeight: 44,
+            borderBottom: 1,
+            borderColor: 'divider',
+            flexShrink: 0,
+            '& .MuiTab-root': {
+              minHeight: 44,
+              minWidth: { xs: 112, sm: 150 },
+              px: 2,
+              textTransform: 'none',
+              fontSize: 14,
+              fontWeight: 600,
+            },
+          }}
+        >
+          <Tab value="summary" label="Tổng quan" />
+          <Tab value="contract" label="Hợp đồng làm việc" />
+          <Tab value="operations" label="Vận hành" />
+        </Tabs>
+      )}
+      <Box
+        sx={{
+          p: { xs: 2, sm: 2.25 },
+          // Grow only as much as the selected tab needs; shrink and scroll
+          // when content exceeds the dialog's maxHeight.
+          flex: '0 1 auto',
+          minHeight: 0,
+          overflowY: 'auto',
+          overscrollBehavior: 'contain',
+        }}
+      >
         <OwnerFeedback busy={busy} error={error} notice={notice} />
         {!!error && <Button onClick={retry}>Tải lại hồ sơ</Button>}
         {staff && (
-          <Stack spacing={2.5} divider={<Divider />}>
-            <Box>
-              <Stack
-                direction="row"
+          <Stack spacing={2}>
+            {tab === 'summary' && (
+              <Box
                 sx={{
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  gap: 1,
+                  display: 'grid',
+                  gridTemplateColumns: {
+                    xs: 'minmax(0,1fr)',
+                    md: 'minmax(0,1.15fr) minmax(280px,.85fr)',
+                  },
+                  gap: { xs: 2, md: 2.5 },
                 }}
               >
-                <Typography variant="h6" sx={{ fontSize: 16 }}>
-                  Trách nhiệm vận hành
-                </Typography>
-                <Button href={`/staff-assignments?staffUserId=${encodeURIComponent(staff.userId)}`}>
-                  Xem phân công cơ sở
-                </Button>
-              </Stack>
-              <StaffResponsibilitiesPanel
-                staffId={staff.userId}
-                data={responsibilities.data}
-                busy={responsibilities.isFetching}
-                error={responsibilities.error}
-                retry={() => void responsibilities.refetch()}
-              />
-            </Box>
-            <Box>
-              <Typography variant="h6" sx={{ fontSize: 16, mb: 1 }}>
-                Thông tin tài khoản
-              </Typography>
-              <Field label="Họ và tên">{staffName(staff)}</Field>
-              <Field label="Email">{staff.email}</Field>
-              <Field label="Số điện thoại">{staff.phone || 'Chưa cập nhật'}</Field>
-            </Box>
-            <Box>
-              <Stack
-                direction="row"
-                sx={{
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  gap: 1,
-                }}
-              >
-                <Typography variant="h6" sx={{ fontSize: 16 }}>
-                  Hợp đồng lao động
-                </Typography>
-                <Button
-                  onClick={() => renew(staff)}
-                  disabled={busy || periods.isFetching || !!periods.error}
-                >
-                  {employment ? 'Tạo kỳ hợp đồng mới' : 'Thêm hợp đồng'}
-                </Button>
-              </Stack>
-              {employment ? (
-                <>
-                  <Field label="Mã hợp đồng">{employment.contractNumber || 'Chưa cập nhật'}</Field>
-                  <Field label="Trạng thái hợp đồng">
-                    <EmploymentBadge {...employment} />
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography variant="h6" sx={{ fontSize: 16, mb: 1 }}>
+                    Thông tin cá nhân
+                  </Typography>
+                  <Field label="Họ và tên">{staffName(staff)}</Field>
+                  <Field label="Email">{staff.email}</Field>
+                  <Field label="Số điện thoại">{staff.phone || 'Chưa cập nhật'}</Field>
+                </Box>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography variant="h6" sx={{ fontSize: 16, mb: 1 }}>
+                    Tài khoản
+                  </Typography>
+                  <Field label="Trạng thái">
+                    <AccountBadge active={staff.isActive} />
                   </Field>
-                  <Field label="Ngày bắt đầu">{staffDate(employment.startDate)}</Field>
-                  <Field label="Ngày kết thúc">{staffDate(employment.endDate)}</Field>
-                  <ExpiryHint staff={staff} />
-                  {employment.startDate > todayVietnam() && (
-                    <Typography color="warning.dark" variant="body2">
-                      Hợp đồng chưa đến ngày bắt đầu.
+                  <Stack spacing={1} sx={{ mt: 1.5 }}>
+                    <Button variant="contained" disabled={busy} onClick={() => edit(staff)}>
+                      Chỉnh sửa hồ sơ
+                    </Button>
+                    <Button
+                      variant="outlined"
+                      disabled={actionBusy || !staff.isActive}
+                      onClick={invite}
+                    >
+                      Gửi tài khoản và mật khẩu mới
+                    </Button>
+                  </Stack>
+                  {!staff.isActive && (
+                    <Typography sx={{ fontSize: 12, mt: 1 }} color="text.secondary">
+                      Chỉ gửi thông tin cho tài khoản đang hoạt động.
                     </Typography>
                   )}
-                </>
-              ) : (
-                <Typography sx={{ fontSize: 14 }} color="text.secondary">
-                  Chưa có hợp đồng
-                </Typography>
-              )}
-            </Box>
-            <Box>
-              <Typography variant="h6" sx={{ fontSize: 16, mb: 1 }}>
-                Chính sách lương
-              </Typography>
-              <Field label="Hình thức lương">{salaryTypeLabel(employment?.salaryType)}</Field>
-              <Field label={`Mức lương (${salaryRateUnit(employment?.salaryType)})`}>
-                {employment?.baseRate != null
-                  ? `${employment.baseRate.toLocaleString('vi-VN', { maximumFractionDigits: 0 })} ${salaryRateUnit(employment.salaryType)}`
-                  : 'Chưa thiết lập'}
-              </Field>
-              <EmploymentHistory
-                data={periods.data}
-                busy={periods.isFetching}
-                error={periods.error}
-                retry={() => void periods.refetch()}
-              />
-            </Box>
+                </Box>
+              </Box>
+            )}
+            {tab === 'contract' && (
+              <Stack spacing={1.5}>
+                <Stack
+                  direction={{ xs: 'column', sm: 'row' }}
+                  sx={{
+                    alignItems: { xs: 'stretch', sm: 'center' },
+                    justifyContent: 'space-between',
+                    gap: 1,
+                  }}
+                >
+                  <Box>
+                    <Typography variant="h6" sx={{ fontSize: 18, fontWeight: 700 }}>
+                      Hợp đồng hiện tại
+                    </Typography>
+                    {employment && <EmploymentBadge {...employment} />}
+                  </Box>
+                  <Button
+                    variant="contained"
+                    startIcon={<Plus size={17} />}
+                    onClick={() => renew(staff)}
+                    disabled={busy || periods.isFetching || !!periods.error}
+                    sx={{ alignSelf: { xs: 'stretch', sm: 'center' }, whiteSpace: 'nowrap' }}
+                  >
+                    {employment ? 'Tạo kỳ hợp đồng mới' : 'Thêm hợp đồng'}
+                  </Button>
+                </Stack>
+                <Box
+                  sx={{
+                    display: 'grid',
+                    gridTemplateColumns: {
+                      xs: 'minmax(0,1fr)',
+                      md: 'minmax(0,1fr) minmax(0,1.15fr)',
+                    },
+                    gap: { xs: 2, md: 2.5 },
+                    alignItems: 'start',
+                  }}
+                >
+                  <Box
+                    sx={{
+                      minWidth: 0,
+                      p: { xs: 1.5, sm: 2 },
+                      border: 1,
+                      borderColor: 'divider',
+                      borderRadius: 2,
+                      bgcolor: 'background.default',
+                    }}
+                  >
+                    <Typography variant="h6" sx={{ fontSize: 15, mb: 1 }}>
+                      Thông tin hợp đồng
+                    </Typography>
+                    {employment ? (
+                      <>
+                        <Field label="Mã hợp đồng">
+                          {employment.contractNumber || 'Chưa cập nhật'}
+                        </Field>
+                        <Field label="Ngày bắt đầu">{staffDate(employment.startDate)}</Field>
+                        <Field label="Ngày kết thúc">{staffDate(employment.endDate)}</Field>
+                        <ExpiryHint staff={staff} />
+                        {employment.startDate > todayVietnam() && (
+                          <Alert severity="warning" sx={{ mt: 1 }}>
+                            Hợp đồng chưa đến ngày bắt đầu.
+                          </Alert>
+                        )}
+                        <Divider sx={{ my: 1.5 }} />
+                        <Typography variant="body2" color="text.secondary">
+                          Mức lương thỏa thuận
+                        </Typography>
+                        <Typography
+                          sx={{
+                            mt: 0.25,
+                            fontSize: { xs: 24, sm: 28 },
+                            lineHeight: 1.2,
+                            fontWeight: 750,
+                            color: 'text.primary',
+                            fontVariantNumeric: 'tabular-nums',
+                          }}
+                        >
+                          {employment.baseRate != null
+                            ? `${employment.baseRate.toLocaleString('vi-VN', { maximumFractionDigits: 0 })} đ`
+                            : 'Chưa thiết lập'}
+                        </Typography>
+                        <Field label="Hình thức lương">
+                          {salaryTypeLabel(employment.salaryType)}
+                        </Field>
+                        <Button
+                          size="small"
+                          startIcon={<Pencil size={15} />}
+                          onClick={() => edit(staff)}
+                          sx={{ mt: 0.5, px: 0 }}
+                        >
+                          Chỉnh sửa thông tin
+                        </Button>
+                      </>
+                    ) : (
+                      <Typography variant="body2" color="text.secondary">
+                        Chưa có hợp đồng
+                      </Typography>
+                    )}
+                    {currentPeriod && <EmploymentChangeHistory period={currentPeriod} />}
+                  </Box>
+                  <Stack spacing={2} sx={{ minWidth: 0 }}>
+                    <OwnerFeedback busy={periods.isFetching} error={periods.error} />
+                    {!!periods.error && (
+                      <Button size="small" onClick={() => void periods.refetch()}>
+                        Tải lại kỳ hợp đồng
+                      </Button>
+                    )}
+                    <Box sx={{ minWidth: 0 }}>
+                      {currentPeriod ? (
+                        <EmploymentDocuments
+                          key={currentPeriod.id}
+                          staffId={staff.userId}
+                          fullName={staffName(staff)}
+                          period={currentPeriod}
+                        />
+                      ) : (
+                        <>
+                          <Typography variant="h6" sx={{ fontSize: 15, mb: 1 }}>
+                            Tài liệu hợp đồng
+                          </Typography>
+                          {!periods.isFetching && !periods.error && (
+                            <Typography variant="body2" color="text.secondary">
+                              {employment
+                                ? 'Chưa tải được tài liệu của kỳ hợp đồng hiện tại.'
+                                : 'Chưa có kỳ hợp đồng hiện tại.'}
+                            </Typography>
+                          )}
+                        </>
+                      )}
+                    </Box>
+                    <EmploymentHistory
+                      data={employmentPeriods}
+                      busy={periods.isFetching}
+                      error={periods.error}
+                      staff={staff}
+                      currentId={employment?.id}
+                    />
+                  </Stack>
+                </Box>
+              </Stack>
+            )}
+            {tab === 'operations' && (
+              <Box>
+                <Stack
+                  direction={{ xs: 'column', sm: 'row' }}
+                  sx={{
+                    alignItems: { xs: 'stretch', sm: 'center' },
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: 1,
+                  }}
+                >
+                  <Typography variant="h6" sx={{ fontSize: 16 }}>
+                    Trách nhiệm vận hành
+                  </Typography>
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+                    <Button
+                      href={`/staff-assignments?staffUserId=${encodeURIComponent(staff.userId)}`}
+                    >
+                      Xem phân công cơ sở
+                    </Button>
+                    <Button
+                      href={`/operational-tasks?staffUserId=${encodeURIComponent(staff.userId)}`}
+                    >
+                      Xem công việc vận hành
+                    </Button>
+                  </Stack>
+                </Stack>
+                <StaffResponsibilitiesPanel
+                  staffId={staff.userId}
+                  data={responsibilities.data}
+                  busy={responsibilities.isFetching}
+                  error={responsibilities.error}
+                  retry={() => void responsibilities.refetch()}
+                />
+              </Box>
+            )}
           </Stack>
         )}
       </Box>
-      {staff && (
-        <Stack
-          spacing={1}
-          sx={{
-            p: 2.5,
-            borderTop: 1,
-            borderColor: 'divider',
-            '& .MuiButton-root': { minHeight: 40, borderRadius: '8px', fontSize: 14 },
-          }}
-        >
-          <Button variant="contained" disabled={busy} onClick={() => edit(staff)}>
-            Chỉnh sửa hồ sơ
-          </Button>
-          <Button variant="outlined" disabled={actionBusy || !staff.isActive} onClick={invite}>
-            Gửi tài khoản và mật khẩu mới
-          </Button>
-          {!staff.isActive && (
-            <Typography sx={{ fontSize: 12 }} color="text.secondary">
-              Chỉ gửi thông tin cho tài khoản đang hoạt động.
-            </Typography>
-          )}
-          <Button href={`/operational-tasks?staffUserId=${encodeURIComponent(staff.userId)}`}>
-            Xem công việc vận hành
-          </Button>
-        </Stack>
-      )}
-    </Drawer>
+      <Stack
+        direction="row"
+        sx={{
+          justifyContent: 'flex-end',
+          px: { xs: 1.5, sm: 2 },
+          py: 1.25,
+          borderTop: 1,
+          borderColor: 'divider',
+          flexShrink: 0,
+          '& .MuiButton-root': { minHeight: 40, minWidth: 88, borderRadius: 2, fontSize: 14 },
+        }}
+      >
+        <Button variant="outlined" onClick={handleClose}>
+          Đóng
+        </Button>
+      </Stack>
+    </Dialog>
   );
 }
 
@@ -543,77 +743,129 @@ function EmploymentHistory({
   data,
   busy,
   error,
-  retry,
+  staff,
+  currentId,
 }: {
   data?: EmploymentPeriod[];
   busy: boolean;
   error: unknown;
-  retry: () => void;
+  staff: Staff;
+  currentId?: string;
 }) {
+  const previousPeriods = Array.isArray(data)
+    ? data.filter((period) => period.id !== currentId)
+    : [];
   return (
-    <Box sx={{ mt: 2 }}>
-      <Typography variant="h6" sx={{ fontSize: 16, mb: 1 }}>
-        Lịch sử hợp đồng
+    <Box sx={{ minWidth: 0 }}>
+      <Typography variant="h6" sx={{ fontSize: 15, mb: 1 }}>
+        Các kỳ hợp đồng khác
       </Typography>
-      <OwnerFeedback busy={busy} error={error} />
-      {!!error && <Button onClick={retry}>Tải lại hợp đồng</Button>}
-      {Array.isArray(data) &&
-        (data.length ? (
-          data.map((period) => (
-            <Accordion
-              key={period.id}
-              disableGutters
-              elevation={0}
-              variant="outlined"
-              sx={{ '&:before': { display: 'none' } }}
-            >
-              <AccordionSummary expandIcon={<ChevronDown size={18} />}>
-                <Box sx={{ minWidth: 0 }}>
-                  <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                    {period.contractNumber || 'Kỳ hợp đồng'}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {staffDate(period.startDate)} – {staffDate(period.endDate)}
-                  </Typography>
-                </Box>
-              </AccordionSummary>
-              <AccordionDetails>
-                <Stack spacing={1}>
-                  <EmploymentBadge {...period} />
-                  <Typography variant="body2">
-                    {salaryTypeLabel(period.salaryType)}
-                    {period.baseRate != null
-                      ? ` · ${period.baseRate.toLocaleString('vi-VN')} ${salaryRateUnit(period.salaryType)}`
-                      : ''}
-                  </Typography>
-                  {period.history.map((entry, index) => (
-                    <Box key={`${entry.occurredAt}-${index}`}>
-                      <Typography variant="caption" color="text.secondary">
-                        {formatInstant(entry.occurredAt)} ·{' '}
-                        {entry.action === 'Created'
-                          ? 'Tạo hợp đồng'
-                          : entry.action === 'Updated'
-                            ? 'Cập nhật'
-                            : entry.action}
-                      </Typography>
-                      {entry.reason && <Typography variant="body2">{entry.reason}</Typography>}
-                      {entry.before && entry.after && (
-                        <Typography variant="caption" sx={{ display: 'block' }}>
-                          {staffDate(entry.before.startDate)} – {staffDate(entry.before.endDate)} →{' '}
-                          {staffDate(entry.after.startDate)} – {staffDate(entry.after.endDate)}
-                        </Typography>
-                      )}
-                    </Box>
-                  ))}
-                </Stack>
-              </AccordionDetails>
-            </Accordion>
-          ))
+      {Array.isArray(data) ? (
+        previousPeriods.length ? (
+          <Stack spacing={1}>
+            {previousPeriods.map((period) => (
+              <Accordion
+                key={period.id}
+                disableGutters
+                elevation={0}
+                variant="outlined"
+                sx={{ '&:before': { display: 'none' } }}
+              >
+                <AccordionSummary expandIcon={<ChevronDown size={18} />}>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                      {period.contractNumber || 'Kỳ hợp đồng'}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {staffDate(period.startDate)} – {staffDate(period.endDate)}
+                    </Typography>
+                  </Box>
+                </AccordionSummary>
+                <AccordionDetails>
+                  <Stack spacing={1}>
+                    <EmploymentBadge {...period} />
+                    <Typography variant="body2">
+                      {salaryTypeLabel(period.salaryType)}
+                      {period.baseRate != null
+                        ? ` · ${period.baseRate.toLocaleString('vi-VN')} ${salaryRateUnit(period.salaryType)}`
+                        : ''}
+                    </Typography>
+                    <EmploymentDocuments
+                      staffId={staff.userId}
+                      fullName={staffName(staff)}
+                      period={period}
+                    />
+                    <EmploymentHistoryEntries entries={period.history} />
+                  </Stack>
+                </AccordionDetails>
+              </Accordion>
+            ))}
+          </Stack>
         ) : (
           <Typography variant="body2" color="text.secondary">
-            Chưa có kỳ hợp đồng.
+            Chưa có kỳ hợp đồng khác.
           </Typography>
-        ))}
+        )
+      ) : (
+        !busy &&
+        !error && (
+          <Typography variant="body2" color="text.secondary">
+            Chưa có dữ liệu kỳ hợp đồng.
+          </Typography>
+        )
+      )}
     </Box>
+  );
+}
+
+function EmploymentChangeHistory({ period }: { period: EmploymentPeriod }) {
+  return (
+    <Accordion
+      disableGutters
+      elevation={0}
+      variant="outlined"
+      sx={{ mt: 1.5, bgcolor: 'background.paper', '&:before': { display: 'none' } }}
+    >
+      <AccordionSummary expandIcon={<ChevronDown size={18} />}>
+        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+          Lịch sử thay đổi ({period.history.length})
+        </Typography>
+      </AccordionSummary>
+      <AccordionDetails>
+        <EmploymentHistoryEntries entries={period.history} />
+      </AccordionDetails>
+    </Accordion>
+  );
+}
+
+function EmploymentHistoryEntries({ entries }: { entries: EmploymentHistoryEntry[] }) {
+  if (!entries.length)
+    return (
+      <Typography variant="body2" color="text.secondary">
+        Chưa có lịch sử thay đổi.
+      </Typography>
+    );
+  return (
+    <Stack spacing={1} divider={<Divider flexItem />}>
+      {entries.map((entry, index) => (
+        <Box key={`${entry.occurredAt}-${index}`}>
+          <Typography variant="caption" color="text.secondary">
+            {formatInstant(entry.occurredAt)} ·{' '}
+            {entry.action === 'Created'
+              ? 'Tạo hợp đồng'
+              : entry.action === 'Updated'
+                ? 'Cập nhật'
+                : entry.action}
+          </Typography>
+          {entry.reason && <Typography variant="body2">{entry.reason}</Typography>}
+          {entry.before && entry.after && (
+            <Typography variant="caption" sx={{ display: 'block', overflowWrap: 'anywhere' }}>
+              {staffDate(entry.before.startDate)} – {staffDate(entry.before.endDate)} →{' '}
+              {staffDate(entry.after.startDate)} – {staffDate(entry.after.endDate)}
+            </Typography>
+          )}
+        </Box>
+      ))}
+    </Stack>
   );
 }

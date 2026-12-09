@@ -49,6 +49,9 @@ internal static class LegacyPersistenceRegistration
         services.RemoveAll<BHome.Infrastructure.Contracts.ContractTemplateManagementService>();
         services.RemoveAll<BHome.Infrastructure.Contracts.DynamicMainTemplateBinding>();
         services.RemoveAll<BHome.Application.Contracts.IDynamicContractTemplateBinding>();
+        // Financial clause source resolution reads native Compact24 ledgers. The
+        // archived-schema host has neither those tables nor that payment adapter.
+        services.RemoveAll<BHome.Application.Contracts.IMainContractFinancialClauses>();
         services.RemoveAll<IHouseholdProfiles>();
         services.RemoveAll<CompactJobPersistence>(); services.RemoveAll<CompactLocationAssignments>();
         services.RemoveAll<AssignmentReconciliationJob>();
@@ -142,6 +145,9 @@ internal static class LegacyPersistenceRegistration
         foreach (var worker in services.Where(s => s.ServiceType == typeof(IHostedService) &&
             s.ImplementationType == typeof(NotificationAutomationWorker)).ToArray()) services.Remove(worker);
         services.RemoveAll<IOperationsRepository>(); services.RemoveAll<OperationsService>();
+        // Employment document history is stored in the Compact24 staff_employments JSONB projection.
+        // The archived source-schema host deliberately has no Compact24DbContext.
+        services.RemoveAll<EmploymentDocumentService>();
         services.RemoveAll<IResidentAdministrationRepository>(); services.RemoveAll<ResidentAdministrationService>();
         services.RemoveAll<RecurringOperationsJob>();
         // Operational work aggregates incidents, maintenance orders and tasks from

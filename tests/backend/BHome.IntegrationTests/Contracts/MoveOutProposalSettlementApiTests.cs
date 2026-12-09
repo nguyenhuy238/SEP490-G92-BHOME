@@ -87,6 +87,7 @@ public sealed partial class ContractLifecycleApiTests
             // the initial-payment workflow. No paid/active state or allocation
             // is seeded. Signing, QR issuance, payment and activation use APIs.
             if (verifiedInitialRent) contract.InitialPaymentRequired = true;
+            if (verifiedInitialRent) await RefreshUnsignedFinancialFixture(scope.ServiceProvider, contract);
             db.Add(new ReceivingBankAccount
             {
                 LocationId = w.Location,
@@ -162,6 +163,7 @@ public sealed partial class ContractLifecycleApiTests
                 var draftContract = await db.Set<Contract>().SingleAsync(c => c.Id == contractId);
                 draftContract.PaymentMode = "Test";
                 draftContract.InitialPaymentRequired = true;
+                await RefreshUnsignedFinancialFixture(setup.ServiceProvider, draftContract);
                 await db.SaveChangesAsync();
             }
             await Signed(w, contractId);

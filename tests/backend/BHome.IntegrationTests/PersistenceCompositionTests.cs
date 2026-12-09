@@ -47,6 +47,7 @@ public sealed class PersistenceCompositionTests
             typeof(LocationLegalRecordService), typeof(AssetLifecycleService), typeof(EquipmentInspectionScheduler), typeof(EquipmentInspectionService),
             typeof(BHome.Application.Finance.TaxTrackingService), typeof(PersonalDataRequestService), typeof(LifecycleAttentionService),
             typeof(IOperationalWorkRepository), typeof(OperationalWorkService),
+            typeof(BHome.Infrastructure.Modules.Operations.EmploymentDocumentService),
             typeof(BHome.Infrastructure.Contracts.LocationContractTemplateResolver),
             typeof(BHome.Infrastructure.Contracts.ContractTemplateManagementService),
             typeof(BHome.Infrastructure.Contracts.DynamicMainTemplateBinding),

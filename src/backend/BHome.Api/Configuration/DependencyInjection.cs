@@ -199,6 +199,7 @@ public static class DependencyInjection
         services.AddScoped<BHome.Application.Operations.IOperationsFiles,
             BHome.Infrastructure.Modules.Operations.OperationsFiles>();
         services.AddScoped<BHome.Application.Operations.OperationsService>();
+        services.AddScoped<BHome.Infrastructure.Modules.Operations.EmploymentDocumentService>();
         services.AddScoped<BHome.Application.Operations.IResidentAdministrationRepository, BHome.Infrastructure.Modules.Operations.ResidentAdministrationRepository>();
         services.AddOptions<BHome.Application.Operations.IdentityRetentionOptions>().BindConfiguration("IdentityRetention");
         services.AddScoped(sp => sp.GetRequiredService<IOptions<BHome.Application.Operations.IdentityRetentionOptions>>().Value);
@@ -487,6 +488,7 @@ public static class DependencyInjection
         services.AddSingleton<BHome.Application.PaymentsDebt.ITransferQrGenerator, BHome.Infrastructure.PaymentsDebt.VietQrGenerator>();
         services.AddScoped<BHome.Application.PaymentsDebt.TransferInstructionsService>();
         services.AddScoped<BHome.Application.PaymentsDebt.IMainInitialPaymentLedger, BHome.Infrastructure.PaymentsDebt.MainInitialPaymentLedger>();
+        services.AddScoped<BHome.Application.Contracts.IMainContractFinancialClauses, BHome.Infrastructure.PaymentsDebt.MainContractFinancialClauses>();
         services.AddScoped<BHome.Application.PaymentsDebt.IAdvanceRentPayments, BHome.Infrastructure.PaymentsDebt.AdvanceRentPayments>();
         services.AddScoped<IBackgroundJobHandler, BHome.Infrastructure.PaymentsDebt.MainContractActivationJob>();
         services.AddScoped<BHome.Infrastructure.PaymentsDebt.MainContractActivationScheduling>();

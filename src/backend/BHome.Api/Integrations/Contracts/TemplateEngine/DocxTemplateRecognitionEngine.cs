@@ -361,16 +361,17 @@ internal sealed class DocxTemplateRecognitionEngine
         if (Token.IsMatch(text) || part != "word/document.xml") return false;
         var matching = new LogicalDocxParagraph(paragraph).MatchingText();
         var folded = matching.Text;
-        var matches = Regex.Matches(folded, @"(?:dai\s+dien\s+)?ben\s+(?:cho\s+thue|thue|a\b|b\b)", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)).Cast<Match>().ToArray();
+        const string signaturePattern = @"(?:dai\s+dien\s+)?(?:ben\s+(?:cho\s+thue|thue|a\b|b\b)|chu\s+nha|nguoi\s+thue|khach\s+thue)";
+        var matches = Regex.Matches(folded, signaturePattern, RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)).Cast<Match>().ToArray();
         if (matches.Length is < 1 or > 2 ||
-            Regex.Replace(folded, @"(?:dai\s+dien\s+)?ben\s+(?:cho\s+thue|thue|a\b|b\b)", "", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)).Trim().Trim(':').Length != 0) return false;
+            Regex.Replace(folded, signaturePattern, "", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)).Trim().Trim(':').Length != 0) return false;
         // Party definitions are not signature headings.
         if (paragraph.ElementsAfterSelf().FirstOrDefault() is { } next && IsGenericPartyField(DocxTemplateValidator.Text(next))) return false;
         var keys = new List<string>();
         foreach (var match in matches)
         {
             var label = ContractPlaceholderAliases.Normalize(match.Value);
-            string? key = label.EndsWith("cho thue", StringComparison.Ordinal) ? "Signature.Owner" : label.EndsWith("thue", StringComparison.Ordinal) ? "Signature.Tenant" :
+            string? key = label.EndsWith("cho thue", StringComparison.Ordinal) || label.EndsWith("chu nha", StringComparison.Ordinal) ? "Signature.Owner" : label.EndsWith("thue", StringComparison.Ordinal) ? "Signature.Tenant" :
                 label.EndsWith("ben a", StringComparison.Ordinal) ? roles.OwnerIsA == true ? "Signature.Owner" : roles.TenantIsA == true ? "Signature.Tenant" : null :
                 roles.OwnerIsA == false ? "Signature.Owner" : roles.TenantIsA == false ? "Signature.Tenant" : null;
             if (key is null || keys.Contains(key))
@@ -387,6 +388,7 @@ internal sealed class DocxTemplateRecognitionEngine
         for (var i = 0; i < keys.Count; i++)
             anchor.SetAttributeValue(DocumentRecognitionPolicy.Namespace + (keys[i] == "Signature.Owner" ? "ownerHeading" : "tenantHeading"), text[matching.Starts[matches[i].Index]..matching.Ends[matches[i].Index + matches[i].Length - 1]].Trim());
         var properties = paragraph.Element(W + "pPr") is { } sourceProperties ? new XElement(sourceProperties) : new XElement(W + "pPr");
+        properties.Elements(W + "pageBreakBefore").Remove();
         properties.Elements(W + "jc").Remove();
         if (keys.Count == 2)
         {
@@ -401,7 +403,8 @@ internal sealed class DocxTemplateRecognitionEngine
             properties.Add(new XElement(W + "tabs", new XElement(W + "tab", new XAttribute(W + "val", "left"), new XAttribute(W + "pos", midpoint))));
         }
         properties.Elements(W + "spacing").Remove();
-        properties.Add(new XElement(W + "spacing", new XAttribute(W + "after", "2300")));
+        properties.Add(new XElement(W + "spacing", new XAttribute(W + "after", "0")));
+        properties.Elements(W + "keepNext").Remove(); properties.Add(new XElement(W + "keepNext"));
         anchor.Add(properties);
         for (var i = 0; i < keys.Count; i++)
         {
@@ -414,7 +417,12 @@ internal sealed class DocxTemplateRecognitionEngine
         var headingProperties = paragraph.Element(W + "pPr");
         if (headingProperties is null) { headingProperties = new XElement(W + "pPr"); paragraph.AddFirst(headingProperties); }
         if (headingProperties.Element(W + "keepNext") is null) headingProperties.Add(new XElement(W + "keepNext"));
-        paragraph.AddAfterSelf(anchor);
+        // Word may discard paragraph-after spacing at a page boundary. Reserve
+        // real flow height, kept with heading + anchor, rather than relying on it.
+        var reserve = new XElement(W + "p", new XElement(W + "pPr",
+            new XElement(W + "spacing", new XAttribute(W + "before", "0"), new XAttribute(W + "after", "0"), new XAttribute(W + "line", "2200"), new XAttribute(W + "lineRule", "exact"))),
+            new XElement(W + "r", new XElement(W + "t", new XAttribute(XNamespace.Xml + "space", "preserve"), " ")));
+        paragraph.AddAfterSelf(anchor, reserve);
         return true;
     }
 
@@ -582,6 +590,7 @@ internal sealed class DocxTemplateRecognitionEngine
         var tenantA = HasRole("ben a", tenantTerms);
         var ownerB = HasRole("ben b", ownerTerms);
         var tenantB = HasRole("ben b", tenantTerms);
+        if (ownerA && ownerB || tenantA && tenantB || ownerA && tenantA || ownerB && tenantB) return new(null, null);
         bool? ownerIsA = ownerA == ownerB ? null : ownerA;
         bool? tenantIsA = tenantA == tenantB ? null : tenantA;
         if (ownerIsA == tenantIsA) { ownerIsA = null; tenantIsA = null; }

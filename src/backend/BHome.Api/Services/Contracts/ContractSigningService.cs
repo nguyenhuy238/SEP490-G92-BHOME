@@ -31,7 +31,7 @@ public sealed partial class ContractService
         if (x.Placement is { IsValid: false }) throw ContractException.Invalid("signature_placement_invalid");
         await Mutate(id, [Roles.Owner, Roles.Tenant], async c =>
         {
-            RequireSigningMode(c);
+            await RequireSigningMode(c, t);
             if (Actor != c.OwnerSignerId && Actor != c.TenantUserId) throw new ContractException(403, "contract_signer_required");
             if (session && Actor != c.OwnerSignerId) throw new ContractException(403, "owner_session_signing_owner_only");
             if (await Replay(key, "sign", new { id, x }, t) is not null) return true;
@@ -61,7 +61,7 @@ public sealed partial class ContractService
         }, t);
         var signatureId = await Mutate(id, [Roles.Owner, Roles.Tenant], async c =>
         {
-            RequireSigningMode(c);
+            await RequireSigningMode(c, t);
             if (Actor != c.OwnerSignerId && Actor != c.TenantUserId) throw new ContractException(403, "contract_signer_required");
             if (session && Actor != c.OwnerSignerId) throw new ContractException(403, "owner_session_signing_owner_only");
             if (await Replay(key, "sign", new { id, x }, t) is { } prior) return prior;
@@ -146,7 +146,7 @@ public sealed partial class ContractService
         {
             if (Actor != c.OwnerSignerId && Actor != c.TenantUserId) throw new ContractException(403, "contract_signer_required");
             if (c.Status is ContractStatus.Cancelled or ContractStatus.Terminated or ContractStatus.Superseded or ContractStatus.Expired or ContractStatus.Converted or ContractStatus.Applied) return View(c);
-            RequireSigningMode(c);
+            await RequireSigningMode(c, t);
             var s = c.Signatures.Where(s => s.SignerUserId == Actor).OrderBy(s => s.CreatedAt).ThenBy(s => s.Id).LastOrDefault() ?? throw ContractException.Missing();
             if (s.Status != SignatureStatus.Pending) return View(c);
             // Local polling can create a signature rather than retrieve external evidence.
@@ -169,7 +169,7 @@ public sealed partial class ContractService
         var completed = false;
         var view = await Mutate(id, [Roles.Owner, Roles.Tenant], async c =>
         {
-            RequireSigningMode(c);
+            await RequireSigningMode(c, t);
             if (Actor != c.OwnerSignerId && Actor != c.TenantUserId) throw new ContractException(403, "contract_signer_required");
             if (await Replay(key, "sign-confirm", id, t) is not null) return View(c);
             await HoldingConversionRules.RequireSourceAsync(repository, c, clock.BusinessUtcNow(), t);
@@ -188,7 +188,7 @@ public sealed partial class ContractService
     // OTP: a new code after the resend delay. Also recovers a code whose first email could not be sent.
     public Task<SigningOtpView> ResendSigningCodeAsync(Guid id, CancellationToken t) => Mutate(id, [Roles.Owner, Roles.Tenant], async c =>
     {
-        RequireSigningMode(c);
+        await RequireSigningMode(c, t);
         if (Actor != c.OwnerSignerId && Actor != c.TenantUserId) throw new ContractException(403, "contract_signer_required");
         await HoldingConversionRules.RequireSourceAsync(repository, c, clock.BusinessUtcNow(), t);
         var s = PendingOtpSignature(c);
@@ -339,7 +339,7 @@ public sealed partial class ContractService
         Validate(x);
         return Mutate(id, [Roles.Owner, Roles.Tenant], async c =>
         {
-            RequireSigningMode(c);
+            await RequireSigningMode(c, t);
             if (Actor != c.OwnerSignerId && Actor != c.TenantUserId) throw new ContractException(403, "contract_signer_required");
             if (await Replay(key, "sign-recover", new { id, x }, t) is not null) return View(c);
             var s = c.Signatures.SingleOrDefault(s => s.SignerUserId == Actor && s.Status != SignatureStatus.Failed) ?? throw ContractException.Missing();

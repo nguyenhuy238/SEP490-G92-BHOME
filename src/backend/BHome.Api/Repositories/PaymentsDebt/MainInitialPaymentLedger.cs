@@ -16,6 +16,8 @@ internal sealed class MainInitialPaymentLedger(BHomePersistenceContext db, IPaym
 {
     internal const string Kind = "MainInitialPaymentV1";
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    public async Task<(decimal Deposit, decimal Rent)> VerifiedAmountsAsync(Guid contractId, CancellationToken token) =>
+        (await DepositAsync(contractId, token), await RentalAsync(contractId, token));
     public async Task<MainInitialOrder?> ReadAsync(Guid id, CancellationToken token)
     {
         if (db is not Compact24DbContext) return null;

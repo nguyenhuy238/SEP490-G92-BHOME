@@ -158,12 +158,42 @@ public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFi
     }
     private static async Task Deposit(Workspace w, Guid id, decimal amount = 3000000) =>
         await Success<ContractId>(await Post(w.Owner, Path(id, "deposit-verifications"), new DepositInput("SYNTHETIC-" + Guid.NewGuid(), amount, "Verified synthetic bank statement")));
-    private async Task<Guid> Active(Workspace w, DateOnly? endDate = null)
+    private async Task<Guid> Active(Workspace w, DateOnly? endDate = null, bool historicalDocument = false)
     {
         var id = endDate is { } end
             ? (await Success<ContractId>(await Post(w.Staff, "/api/v1/contracts", Input(w) with { EndDate = end }))).Id
             : await Draft(w);
-        await Signed(w, id); await Deposit(w, id); await Success<ContractView>(await Post(w.Owner, Path(id, "activate"))); return id;
+        if (historicalDocument)
+        {
+            // Meter and occupancy isolation also apply to pre-clause contracts. Recreate their unsigned
+            // historical document shape before obtaining any signing evidence.
+            await using var scope = fixture.Factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetFixturePersistence();
+            var c = await db.Set<Contract>().Include(c => c.Residents).SingleAsync(c => c.Id == id);
+            c.AgreedPriceSnapshot = System.Text.Json.JsonSerializer.Serialize(ContractChargeSnapshot.Read(c) with { FinancialClause = null });
+            c.SnapshotHashOrEmpty = ContractDocumentSnapshot.Hash(ContractService.Document(c));
+            if (scope.ServiceProvider.GetService<BHome.Application.PaymentsDebt.IAdvanceRentPayments>() is { } advance)
+                await advance.BindSnapshotAsync(c, default);
+            await db.SaveChangesAsync();
+        }
+        await Signed(w, id); await Deposit(w, id);
+        var readiness = await Success<ActivationReadiness>(await w.Owner.Client.GetAsync(Path(id, "activation-readiness")));
+        Assert.True(readiness.Ready, string.Join(", ", readiness.Blockers));
+        await Success<ContractView>(await Post(w.Owner, Path(id, "activate"))); return id;
+    }
+
+    private static async Task RefreshUnsignedFinancialFixture(IServiceProvider services, Contract contract)
+    {
+        if (services.GetService<IMainContractFinancialClauses>() is not { } financial) return;
+        var db = services.GetFixturePersistence();
+        await db.Entry(contract).Collection(c => c.Residents).LoadAsync();
+        contract.RentAmount = decimal.Truncate(contract.RentAmount);
+        contract.RequiredDeposit = decimal.Truncate(contract.RequiredDeposit);
+        contract.AppliedHoldingDeposit = decimal.Truncate(contract.AppliedHoldingDeposit);
+        ContractChargeSnapshot.StoreFinancial(contract, await financial.CaptureAsync(contract, default));
+        contract.SnapshotHashOrEmpty = ContractDocumentSnapshot.Hash(ContractService.Document(contract));
+        if (services.GetService<BHome.Application.PaymentsDebt.IAdvanceRentPayments>() is { } advance)
+            await advance.BindSnapshotAsync(contract, default);
     }
 
     // Preserve the scenario entry point used by the Compact24 PostgreSQL regression suite.
@@ -585,7 +615,7 @@ public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFi
             await db.SaveChangesAsync();
         }
         var meters = await InstallHandoverMeters(w);
-        var firstId = await Active(w);
+        var firstId = await Active(w, historicalDocument: true);
         var firstTasks = (await Success<MeterTaskSummary[]>(await w.Staff.Client.GetAsync("/api/v1/capture/meter-tasks")))
             .Where(task => task.ContractId == firstId).OrderBy(task => task.UtilityType).ToArray();
         Assert.Equal(2, firstTasks.Length);
@@ -612,7 +642,7 @@ public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFi
             db.Add(resident); await db.SaveChangesAsync(); nextResident = resident.Id;
         }
         var second = w with { Tenant = nextTenant, Resident = nextResident };
-        var secondId = await Active(second);
+        var secondId = await Active(second, historicalDocument: true);
         Assert.NotEqual(firstId, secondId);
         var allTasks = await Success<MeterTaskSummary[]>(await w.Staff.Client.GetAsync("/api/v1/capture/meter-tasks"));
         var secondTasks = allTasks.Where(task => task.ContractId == secondId).OrderBy(task => task.UtilityType).ToArray();

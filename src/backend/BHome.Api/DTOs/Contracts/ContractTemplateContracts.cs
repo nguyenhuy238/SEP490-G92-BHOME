@@ -5,7 +5,17 @@ public sealed record TemplateIssueSource(string OriginalText, int ParagraphIndex
 public sealed record TemplateIssue(string Code, string Message, string? Placeholder, string? Part,
     string? FieldIdentifier = null, string Severity = "Error", bool Blocking = true, TemplateIssueSource? Source = null);
 public sealed record TemplateRecognitionItem(string State, string Name, string Group, string Location, string Explanation, bool Blocking,
-    string Severity = "Passed", string? OriginalText = null, string? Resolution = null);
+    string Severity = "Passed", string? OriginalText = null, string? Resolution = null, TemplateCorrection? Correction = null);
+public sealed record TemplateCorrection(string Type, string Reason, string Instruction, string? Example, string Stage);
+public sealed record TemplateChecklistField(string FieldId, string Name, string Group, string State, bool Required,
+    bool Detected, bool TemplateValidated, bool DataRequiredWhenReferenced, bool DisplayWhenNonempty,
+    IReadOnlyList<TemplateRecognitionItem> Issues, TemplateCorrection Guidance);
+public sealed record TemplateChecklist(string FileName, string ContractType, string Status, bool CanPreview, bool CanConfirm,
+    int RequiredPassed, int RequiredTotal, int ErrorCount, int WarningCount, IReadOnlyList<TemplateChecklistField> Fields,
+    IReadOnlyList<TemplateRecognitionItem> DocumentIssues);
+public sealed record TemplateStandardField(string Name, string Group, bool RequiredInDocument, bool RequiredWhenReferenced,
+    bool DisplayWhenNonempty, string Example, string UnsupportedExample, string Instruction);
+public sealed record TemplateStandard(string ContractType, string Introduction, IReadOnlyList<TemplateStandardField> Fields);
 public sealed record ManagedContractTemplateView(Guid Id, string Name, string ContractType, string Status, DateTimeOffset CreatedAt,
     IReadOnlyList<ContractTemplateVersionView> Versions);
 public sealed record ContractTemplateVersionView(Guid Id, Guid TemplateId, int VersionNumber, string OriginalFileName,
