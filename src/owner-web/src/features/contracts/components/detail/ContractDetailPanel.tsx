@@ -1,3 +1,4 @@
+import { templateOperationMessage } from '../../../contract-templates/ownerTemplateMessages';
 import { ContractTerms } from './ContractTerms';
 import { TextField } from '../../../../components/common/ValidatedForm';
 import { useRef, useState, type ReactNode } from 'react';
@@ -125,7 +126,7 @@ export function ContractDetailPanel({
     try {
       await work();
     } catch (e) {
-      setError(contractError(e));
+      setError(templateOperationMessage(e, 'runtime') ?? contractError(e));
     } finally {
       lock.current = false;
       setBusy(false);

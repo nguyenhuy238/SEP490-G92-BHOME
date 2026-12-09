@@ -451,7 +451,7 @@ public sealed partial class ContractServiceTests
     public async Task NewHoldingPolicyRejectsTamperingAndKeepsAgreedSnapshot()
     {
         var rig = new Rig();
-        var settings = new HoldingSettings(Guid.NewGuid(), 1, 1m, "Synthetic Holding terms", 3, DateTimeOffset.UtcNow, Guid.NewGuid(), 15, 20, 50, 24);
+        var settings = new HoldingSettings(rig.User.UserId!.Value, 1, 1m, "Synthetic Holding terms", 3, DateTimeOffset.UtcNow, Guid.NewGuid(), 15, 20, 50, 24);
         rig.Settings.GetForLocationAsync(rig.Room.LocationId, default).ReturnsForAnyArgs(settings);
         var quote = await rig.Service.HoldingPreparationAsync(rig.Room.Id, default, 15);
         Assert.Equal(750000, quote.HoldingDeposit);
@@ -485,7 +485,7 @@ public sealed partial class ContractServiceTests
             Assert.NotNull(demo.ChangeTime(clock.Now.AddDays(demoShiftDays), 0));
         var rig = new Rig(clock: demo);
         rig.Settings.GetForLocationAsync(rig.Room.LocationId, default).ReturnsForAnyArgs(
-            new HoldingSettings(Guid.NewGuid(), 1, 1m, "Synthetic Holding terms", 3, clock.Now, Guid.NewGuid(), 15, 20, 50, 24));
+            new HoldingSettings(rig.User.UserId!.Value, 1, 1m, "Synthetic Holding terms", 3, clock.Now, Guid.NewGuid(), 15, 20, 50, 24));
         var quote = await rig.Service.HoldingPreparationAsync(rig.Room.Id, default, 1);
         var realTomorrow = DateOnly.FromDateTime(clock.Now.ToOffset(TimeSpan.FromHours(7)).DateTime).AddDays(1);
         Assert.Equal(new DateTimeOffset(realTomorrow.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(7)).ToUniversalTime(), quote.ExpiresAt);
@@ -589,10 +589,38 @@ public sealed partial class ContractServiceTests
         var missing = await Assert.ThrowsAsync<ContractException>(() => rig.Service.CreateHoldingAsync(rig.HoldingDraft, Guid.NewGuid(), default));
         Assert.Equal("holding_settings_required", missing.Code);
         rig.Settings.GetForLocationAsync(rig.Room.LocationId, default).ReturnsForAnyArgs(
-            new HoldingSettings(Guid.NewGuid(), 1, 1m, "Synthetic Holding terms", 3, DateTimeOffset.UtcNow, Guid.NewGuid()));
+            new HoldingSettings(rig.User.UserId!.Value, 1, 1m, "Synthetic Holding terms", 3, DateTimeOffset.UtcNow, Guid.NewGuid()));
         var stale = await Assert.ThrowsAsync<ContractException>(() => rig.Service.CreateHoldingAsync(rig.HoldingDraft with { SettingsVersion = null }, Guid.NewGuid(), default));
         Assert.Equal("holding_configuration_changed_reload", stale.Code);
         Assert.Empty(rig.Contracts);
+    }
+    [Fact]
+    public async Task HoldingCreationRejectsSignerOutsideScopedOwnerConfiguration()
+    {
+        var rig = new Rig();
+        var error = await Assert.ThrowsAsync<ContractException>(() => rig.Service.CreateHoldingAsync(
+            rig.HoldingDraft with { OwnerSignerId = Guid.NewGuid() }, Guid.NewGuid(), default));
+        Assert.Equal("invalid_contract_signers", error.Code);
+        Assert.Empty(rig.Contracts);
+    }
+    [Fact]
+    public async Task DynamicHoldingPreparationAndBindingUseEffectiveSharedLessor()
+    {
+        var binding = Substitute.For<IDynamicContractTemplateBinding>();
+        binding.HoldingEnabled.Returns(true);
+        var parties = Substitute.For<IMainDraftData>();
+        var rig = new Rig(partyData: parties, templateBinding: binding);
+        var owner = rig.User.UserId!.Value;
+        parties.SettingsAsync(owner, Today, default).Returns((MainContractSettings?)null);
+        var missing = await Assert.ThrowsAsync<ContractException>(() => rig.Service.HoldingPreparationAsync(rig.Room.Id, default));
+        Assert.Equal("owner_contract_settings_required", missing.Code);
+        var profile = new LessorProfile("Synthetic Owner", Today.AddYears(-40), "000000000001", Today.AddYears(-1), "Synthetic issuer", "Synthetic address", "0900000000");
+        parties.SettingsAsync(owner, Today, default).Returns(new MainContractSettings(owner, Today, null, "Synthetic payment", "Synthetic main terms", profile, 2));
+        var quote = await rig.Service.HoldingPreparationAsync(rig.Room.Id, default);
+        await rig.Service.CreateHoldingAsync(rig.HoldingDraft, Guid.NewGuid(), default);
+        await binding.Received(1).BindHoldingAsync(Arg.Is<Contract>(c => c.OwnerSignerId == owner && c.Terms == quote.Terms), rig.Room.LocationId, profile,
+            Arg.Any<BHome.Application.Ocr.IdentityConfirmation>(), Arg.Any<string?>(), default);
+        await parties.Received(3).SettingsAsync(owner, Today, default);
     }
     [Fact]
     public async Task HoldingMetadataDoesNotTurnItsDetailIntoMainOnboarding()
@@ -651,7 +679,7 @@ public sealed partial class ContractServiceTests
         public Guid Owner => Contracts[0].OwnerSignerId;
         public Guid Tenant { get; } = Guid.NewGuid();
         public ContractService Service { get; }
-        public Rig(bool withInitialPayments = true, IAnonymousSigningRepository? signingInvitations = null, IInternalAcceptanceRenderer? acceptanceRenderer = null, IContractWorkflowRepository? workflowRepository = null, IHandoverInventory? inventory = null, TimeProvider? clock = null, IContractDocumentRenderer? renderer = null, IHoldingTestScope? testScope = null)
+        public Rig(bool withInitialPayments = true, IAnonymousSigningRepository? signingInvitations = null, IInternalAcceptanceRenderer? acceptanceRenderer = null, IContractWorkflowRepository? workflowRepository = null, IHandoverInventory? inventory = null, TimeProvider? clock = null, IContractDocumentRenderer? renderer = null, IHoldingTestScope? testScope = null, IMainDraftData? partyData = null, IDynamicContractTemplateBinding? templateBinding = null)
         {
             Room.LocationId = Room.Location.Id; Resident.RoomId = Room.Id;
             Repo.RoomAsync(Room.Id, default).ReturnsForAnyArgs(Room);
@@ -673,7 +701,7 @@ public sealed partial class ContractServiceTests
                  new PolicyDto(Guid.NewGuid(), Room.LocationId, Room.Id, ChargeCategory.ServiceFee, "INTERNET", "Internet",
                     ChargingMethod.FixedPerRoomPerMonth, 100000, Today.AddMonths(-1), null, 1)], []));
             Settings.GetForLocationAsync(Room.LocationId, default).ReturnsForAnyArgs(
-                new HoldingSettings(Guid.NewGuid(), 1, 1m, "Synthetic Holding terms", 3, DateTimeOffset.UtcNow, Guid.NewGuid()));
+                new HoldingSettings(User.UserId!.Value, 1, 1m, "Synthetic Holding terms", 3, DateTimeOffset.UtcNow, Guid.NewGuid()));
             Repo.BindingContractsAsync(default, default, default, default, default).ReturnsForAnyArgs(Array.Empty<Contract>());
             Repo.MainForHoldingAsync(default, default).ReturnsForAnyArgs(c => Contracts.SingleOrDefault(x => x.HoldingContractId == c.Arg<Guid>()));
             Repo.OperationAsync(default, default, default!, default).ReturnsForAnyArgs(c => Operations.SingleOrDefault(o => o.ActorId == c.ArgAt<Guid>(0) && o.Key == c.ArgAt<Guid>(1) && o.Operation == c.Arg<string>()));
@@ -698,7 +726,7 @@ public sealed partial class ContractServiceTests
             Positions.ReadAsync(default!, default, default!).ReturnsForAnyArgs(call => (DepositLedgerPosition?)new(Deposits.Where(d => call.Arg<Guid[]>().Contains(d.ContractId)).Sum(d => d.Amount), 0, 0, 0));
             SigningMethodsConfig.IsEnabled(SigningMethods.Otp).Returns(true);
             InventoryGate.IsConfirmedAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(true);
-            Service = new(Repo, User, new ResourceAccess(User, Staff), Signing, Storage, Files, Images, Ledger, Holdings, clock ?? new Clock(), InventoryGate, renderer: renderer, workflowRepository: workflowRepository, handoverRepository: Handovers, handoverInventory: inventory, depositPositions: Positions, holdingSettings: Settings, holdingTestScope: testScope, initialPayments: withInitialPayments ? InitialPayments : null, signingInvitations: signingInvitations, acceptanceRenderer: acceptanceRenderer, signingMethods: SigningMethodsConfig);
+            Service = new(Repo, User, new ResourceAccess(User, Staff), Signing, Storage, Files, Images, Ledger, Holdings, clock ?? new Clock(), InventoryGate, renderer: renderer, workflowRepository: workflowRepository, handoverRepository: Handovers, handoverInventory: inventory, depositPositions: Positions, holdingSettings: Settings, holdingTestScope: testScope, initialPayments: withInitialPayments ? InitialPayments : null, signingInvitations: signingInvitations, acceptanceRenderer: acceptanceRenderer, signingMethods: SigningMethodsConfig, handoverPartyData: partyData, dynamicTemplates: templateBinding);
         }
         public ContractDraftInput Draft => new(Room.Id, User.UserId!.Value, Tenant, Resident.Id, [Resident.Id], Today.AddDays(-10), Today.AddDays(30), 3000000, 3000000, "Synthetic approved terms");
         public HoldingDraftInput HoldingDraft => new(Room.Id, User.UserId!.Value, Tenant, Resident.Id, [Resident.Id],

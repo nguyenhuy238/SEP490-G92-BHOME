@@ -1,9 +1,11 @@
 using System.Text.RegularExpressions;
+using BHome.Application.Contracts;
 using BHome.Domain.TenantContracts;
 
 namespace BHome.Infrastructure.Contracts.TemplateEngine;
 
 internal sealed record DetectedFieldSpan(string Key, string Role, int Start, int End, string RegionType, string Format, string Rule, string Confidence);
+internal sealed record DetectedLabelSpan(string Key, int Start, int End, int ValueEnd);
 
 // Labels are matched at word boundaries; the value is bounded by the next label, never the paragraph.
 internal static class ContextualDocxFields
@@ -19,7 +21,7 @@ internal static class ContextualDocxFields
         new(@"nam\s+sinh", "BirthYear", true),
         new(@"(?:so\s+)?(?:cccd|cmnd|can\s+cuoc\s+cong\s+dan)(?:\s+so)?|so\s+dinh\s+danh\s+ca\s+nhan", "CitizenNumber", true),
         new(@"(?:ngay\s+cap|cap\s+ngay)(?:\s+(?:cccd|cmnd))?", "IdentityIssueDate", true),
-        new(@"noi\s+cap|cap\s+tai|tai", "IdentityIssuePlace", true, true),
+        new(@"(?:noi\s+cap|cap\s+tai)(?:\s+(?:cccd|cmnd))?|tai", "IdentityIssuePlace", true, true),
         new(@"noi\s+dang\s+ky\s+hk(?:\s+thuong\s+tru)?|noi\s+dang\s+ky\s+ho\s+khau|hktt|ho\s+khau\s+thuong\s+tru|dia\s+chi\s+thuong\s+tru|dia\s+chi", "Address", true),
         new(@"so\s+dien\s+thoai|dien\s+thoai|sdt", "Phone", true),
         new(@"(?:so\s+phong|phong\s+so|phong\s+thue)", "Room.Number"),
@@ -39,6 +41,10 @@ internal static class ContextualDocxFields
 
     internal static IReadOnlyList<DetectedFieldSpan> Find(LogicalDocxParagraph paragraph, ContractKind kind, string role,
         out IReadOnlyList<RecognitionIssue> issues)
+        => Find(paragraph, kind, role, out issues, out _);
+
+    internal static IReadOnlyList<DetectedFieldSpan> Find(LogicalDocxParagraph paragraph, ContractKind kind, string role,
+        out IReadOnlyList<RecognitionIssue> issues, out IReadOnlyList<DetectedLabelSpan> semanticLabels)
     {
         var (text, starts, ends) = paragraph.MatchingText();
         var candidates = new List<(int Start, int End, string Key, string Rule)>(); var errors = new List<RecognitionIssue>();
@@ -52,21 +58,35 @@ internal static class ContextualDocxFields
             }
         }
         // Full semantic aliases take precedence over shorter generic labels at the same position.
-        foreach (var field in ContractPlaceholderCatalog.All.Where(f => f.Kinds.Contains(kind) && f.Type != PlaceholderType.Signature))
+        // Keep semantically specific labels even when this kind has no adapter.
+        // Filtering here used to expose the shorter CCCD alias inside "Nơi cấp CCCD".
+        foreach (var field in ContractPlaceholderCatalog.All.Where(f => f.Type != PlaceholderType.Signature))
         {
             var p = ContractPlaceholderAliases.Presentation(field.Key)!;
             foreach (var label in new[] { p.Label }.Concat(p.Aliases))
-                Add(Regex.Escape(LogicalDocxParagraph.Fold(label)).Replace(@"\ ", @"\s+", StringComparison.Ordinal), field.Key, "Nhãn đầy đủ");
+            {
+                var key = kind == ContractKind.Main && field.Key.EndsWith(".BirthYear", StringComparison.Ordinal)
+                    ? field.Key.Replace(".BirthYear", ".DateOfBirth.Year", StringComparison.Ordinal) : field.Key;
+                Add(Regex.Escape(LogicalDocxParagraph.Fold(label)).Replace(@"\ ", @"\s+", StringComparison.Ordinal), key, "Nhãn đầy đủ");
+            }
         }
         var identity = Rx(@"\b(?:cccd|cmnd|can cuoc|dinh danh|ngay cap|cap ngay)\b").IsMatch(text);
         foreach (var label in Generic)
         {
+            if (label.Party && (!label.IdentityOnly || identity))
+                foreach (var party in new[] { ("Owner", @"chu\s+nha|ben\s+cho\s+thue|nguoi\s+cho\s+thue"), ("Tenant", @"nguoi\s+thue|ben\s+thue|khach\s+thue") })
+                {
+                    var explicitKey = party.Item1 + "." + label.Key;
+                    if (kind == ContractKind.Main && label.Key == "BirthYear") explicitKey = party.Item1 + ".DateOfBirth.Year";
+                    if (ContractPlaceholderCatalog.Find(explicitKey) is not null)
+                        Add(@"(?:" + label.Pattern + @")(?:\s+cua)?\s+(?:" + party.Item2 + @")", explicitKey, "Nhãn định danh + vai trò đầy đủ");
+                }
             if (label.Party && role == "None") continue;
             if (label.IdentityOnly && !identity) continue;
             var key = label.Party ? role + "." + label.Key : label.Key;
             if (key == "Contract.SecurityDeposit" && kind == ContractKind.Holding) key = "Holding.DepositAmount";
             if (key.EndsWith(".BirthYear", StringComparison.Ordinal) && kind == ContractKind.Main) key = role + ".DateOfBirth.Year";
-            if (ContractPlaceholderCatalog.Find(key) is not { } f || !f.Kinds.Contains(kind)) continue;
+            if (ContractPlaceholderCatalog.Find(key) is null) continue;
             Add(label.Pattern, key, label.Party ? "Nhãn + ngữ cảnh bên hợp đồng" : "Nhãn nghiệp vụ");
         }
         // 'tại địa chỉ' in a rental sentence identifies premises, not signing venue or permanent address.
@@ -82,6 +102,8 @@ internal static class ContextualDocxFields
             selected.Add(label);
         }
         var spans = new List<DetectedFieldSpan>();
+        semanticLabels = selected.Select((label, index) => new DetectedLabelSpan(label.Key, starts[label.Start], ends[label.End - 1],
+            index + 1 < selected.Count ? starts[selected[index + 1].Start] : paragraph.Text.Length)).ToArray();
         for (var i = 0; i < selected.Count; i++)
         {
             var label = selected[i]; var limit = i + 1 < selected.Count ? selected[i + 1].Start : text.Length;
@@ -89,6 +111,15 @@ internal static class ContextualDocxFields
             while (valueStart < limit && (char.IsWhiteSpace(text[valueStart]) || text[valueStart] is ':' or '：' or '-')) valueStart++;
             var field = ContractPlaceholderCatalog.Find(label.Key)!;
             var rawStart = ends[label.End - 1]; var rawEnd = limit < starts.Length ? starts[limit] : paragraph.Text.Length;
+            if (!field.Kinds.Contains(kind))
+            {
+                var tail = valueStart < limit ? text[valueStart..limit] : "";
+                if (Rx("^" + Blank).IsMatch(tail) || rawEnd > rawStart &&
+                    (paragraph.IsUnderlinedBlank(rawStart, rawEnd) || paragraph.Text[rawStart..rawEnd].Contains('\t')))
+                    errors.Add(new("recognition_data_unavailable", "Nhãn được nhận diện nhưng loại hợp đồng này chưa có nguồn dữ liệu tương thích; không điền bằng thông tin khác.",
+                        Field: field.Key, OriginalText: paragraph.Text, Start: starts[label.Start], End: rawEnd, Section: role, Reason: "UnsupportedContractKindSource"));
+                continue;
+            }
             while (rawStart < rawEnd && paragraph.Text[rawStart] is ':' or '：') rawStart++;
             // A tab blank followed by a known monetary unit is bounded as safely
             // as dotted blanks. Preserve the tab, unit and adjacent field text.

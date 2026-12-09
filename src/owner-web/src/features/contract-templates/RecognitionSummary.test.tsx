@@ -67,4 +67,34 @@ describe('RecognitionSummary', () => {
     expect(screen.getByText('Nội dung cố định được giữ nguyên (1)')).toBeInTheDocument();
     expect(screen.queryByText(/placeholder|Room.Number|database/)).not.toBeInTheDocument();
   });
+  it('keeps explicit informational coverage separate from warnings and errors', () => {
+    render(
+      <RecognitionSummary
+        items={[
+          {
+            state: 'CompositeCoverage',
+            name: 'Số phòng',
+            group: 'Thông tin đã nhận diện',
+            location: '',
+            explanation: 'Đã được thể hiện bằng biến tổng hợp.',
+            blocking: false,
+            severity: 'Information',
+          },
+          {
+            state: 'OptionalMissing',
+            name: 'Ngày sinh',
+            group: 'Không bắt buộc',
+            location: '',
+            explanation: 'Không có vùng hiển thị.',
+            blocking: false,
+            severity: 'Information',
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByText('Thông tin đã nhận diện (1)')).toBeInTheDocument();
+    expect(screen.getByText('Thông tin không bắt buộc (1)')).toBeInTheDocument();
+    expect(screen.getByText('Đã được thể hiện bằng biến tổng hợp.')).toBeInTheDocument();
+    expect(screen.queryByText(/Cảnh báo|Thông tin cần kiểm tra/)).not.toBeInTheDocument();
+  });
 });

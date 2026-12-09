@@ -52,9 +52,16 @@ public sealed class DynamicMainTemplateBinding(BHomePersistenceContext db, IObje
         var kind = contract.Kind; var type = kind.ToString(); var enabled = kind == ContractKind.Main ? Enabled : HoldingEnabled;
         var prior = await ReadAsync(contract.Id, token);
         if (prior is null && (!enabled || !allowNew)) return;
-        if (prior is not null) { await CaptureValuesAsync(contract, supplied, prior, token); return; }
         if (kind is not (ContractKind.Main or ContractKind.Holding) || user.UserId is not { } actor ||
             !await access.CanAccessAsync(new(locationId, null), [Roles.Owner, Roles.Staff], token)) throw ContractException.Missing();
+        if (prior is not null)
+        {
+            if (prior.LocationId != locationId || prior.ContractType != type ||
+                kind != ContractKind.Main || contract.Status != ContractStatus.Draft || contract.Signatures.Count != 0)
+                throw ContractException.Conflict("contract_template_binding_immutable");
+            await CaptureValuesAsync(contract, supplied, prior, token);
+            return;
+        }
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({$"contract-template:{locationId:D}:{type}"},0))", token);
         _ = await services.GetRequiredService<LocationContractTemplateResolver>().ResolveWorkflowAsync(locationId, type, contract.OwnerSignerId, token);
         var assigned = await db.Database.SqlQuery<Candidate>($"""
@@ -67,7 +74,8 @@ public sealed class DynamicMainTemplateBinding(BHomePersistenceContext db, IObje
         var anyAssignment = await db.Database.SqlQuery<bool>($"SELECT EXISTS(SELECT 1 FROM bhome_templates.assignments WHERE location_id={locationId} AND contract_type={type}) AS \"Value\"").SingleAsync(token);
         if (assigned is null && anyAssignment) throw ContractException.Conflict("contract_template_assignment_invalid");
         var bytes = assigned is null ? await DefaultAsync(type, token) : await StoredAsync(assigned.Key, assigned.Size, assigned.Hash, token);
-        if (!new DocxTemplateValidator().Validate(bytes, kind).IsValid) throw ContractException.Conflict("contract_template_assignment_invalid");
+        var validation = new DocxTemplateValidator().Validate(bytes, kind);
+        if (!validation.IsValid) throw ContractException.Conflict("contract_template_" + validation.Errors[0].Code);
         var defaultId = new Guid(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("bhome-default-contract-template:" + type)).AsSpan(0, 16));
         var binding = new Binding(assigned?.TemplateId ?? defaultId, assigned?.VersionId ?? defaultId, assigned?.VersionNumber ?? 1,
             Hash(bytes), 1, 1, assigned is null ? "SystemDefault" : "Custom", locationId, DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(TimeSpan.FromHours(7)).DateTime), type);
@@ -82,17 +90,17 @@ public sealed class DynamicMainTemplateBinding(BHomePersistenceContext db, IObje
         if (contract.HoldingContractId is not null)
         {
             // Same persisted allocation and remaining-security-deposit formula used by ContractService.
-            var extra = ((IReadOnlyList<string>)values["Charges.Additional"]!).ToList();
+            var charges = (ContractChargeRows)values["Charges.Additional"]!;
             var culture = System.Globalization.CultureInfo.GetCultureInfo("vi-VN");
-            extra.Add($"Tiền giữ chỗ đã cấn trừ: {contract.AppliedHoldingDeposit.ToString("#,0", culture)} đ.");
-            extra.Add($"Tiền cọc còn phải thanh toán: {(contract.RequiredDeposit - contract.AppliedHoldingDeposit).ToString("#,0", culture)} đ.");
-            values["Charges.Additional"] = extra;
+            values["Charges.Additional"] = charges.WithSupplementary(
+                $"Tiền giữ chỗ đã cấn trừ: {contract.AppliedHoldingDeposit.ToString("#,0", culture)} đ.",
+                $"Tiền cọc còn phải thanh toán: {(contract.RequiredDeposit - contract.AppliedHoldingDeposit).ToString("#,0", culture)} đ.");
         }
         return values;
     }
     private string Encode(Contract contract, IReadOnlyDictionary<string, object?> values)
     {
-        var plain = JsonSerializer.SerializeToUtf8Bytes(values);
+        var plain = EncodeRenderValues(values);
         try { return JsonSerializer.Serialize(protection.Encrypt(plain, new(contract.OwnerSignerId, contract.Id))); }
         finally { CryptographicOperations.ZeroMemory(plain); }
     }
@@ -101,7 +109,8 @@ public sealed class DynamicMainTemplateBinding(BHomePersistenceContext db, IObje
         var values = new Dictionary<string, object?>(supplied); values["Document.Date"] = binding.DocumentDate;
         ValidatePresentation(await SourceAsync(binding, token), values, contract.Kind);
         var state = Encode(contract, values);
-        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE bhome_templates.main_bindings SET render_state={state} WHERE contract_id={contract.Id}", token);
+        var changed = await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE bhome_templates.main_bindings SET render_state={state} WHERE contract_id={contract.Id} AND owner_id={contract.OwnerSignerId}", token);
+        if (changed != 1) throw ContractException.Conflict("contract_template_binding_immutable");
     }
     private static void ValidatePresentation(byte[] source, IReadOnlyDictionary<string, object?> values, ContractKind kind)
     {
@@ -121,18 +130,40 @@ public sealed class DynamicMainTemplateBinding(BHomePersistenceContext db, IObje
         Dictionary<string, object?> values;
         try
         {
-            var parsed = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(plain)!;
-            values = parsed.ToDictionary(x => x.Key, x => Value(x.Key, x.Value));
+            values = DecodeRenderValues(plain);
         }
         finally { CryptographicOperations.ZeroMemory(plain); }
         if (contract.Kind == ContractKind.Main) values["Document.DraftNotice"] = signingReview ? "" : $"BẢN NHÁP – {contract.Id}";
         try { return new DocxPlaceholderProcessor().Process(await SourceAsync(binding, token), contract.Kind, values); }
         catch (TemplateEngineException error) { throw ContractException.Conflict("contract_template_" + error.Errors[0].Code); }
     }
+    internal static byte[] EncodeRenderValues(IReadOnlyDictionary<string, object?> values) =>
+        JsonSerializer.SerializeToUtf8Bytes(values.ToDictionary(x => x.Key,
+            x => x.Key == "Charges.Additional" && x.Value is ContractChargeRows charges ? (object)charges.Snapshot() : x.Value));
+
+    internal static Dictionary<string, object?> DecodeRenderValues(byte[] plain)
+    {
+        try
+        {
+            var parsed = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(plain) ?? throw new JsonException();
+            return parsed.ToDictionary(x => x.Key, x => Value(x.Key, x.Value));
+        }
+        catch (Exception error) when (error is JsonException or InvalidOperationException or FormatException or ArgumentException)
+        { throw ContractException.Conflict("contract_template_render_state_invalid"); }
+    }
+
     private static object? Value(string key, JsonElement value)
     {
         if (value.ValueKind == JsonValueKind.Null) return null;
-        return ContractPlaceholderCatalog.Find(key)!.Type switch
+        if (key == "Charges.Additional" && value.ValueKind == JsonValueKind.Object)
+        {
+            var snapshot = value.Deserialize<ContractChargeRowsSnapshot>();
+            if (snapshot is not { Version: 1, Rows: not null, SupplementaryLines: not null }) throw new JsonException();
+            var charges = new ContractChargeRows(snapshot.Rows, snapshot.SupplementaryLines);
+            if (!charges.IsValid) throw new JsonException();
+            return charges;
+        }
+        return (ContractPlaceholderCatalog.Find(key) ?? throw new JsonException()).Type switch
         {
             PlaceholderType.Currency => value.GetDecimal(),
             PlaceholderType.Date => key == "Holding.ExpiresAt"

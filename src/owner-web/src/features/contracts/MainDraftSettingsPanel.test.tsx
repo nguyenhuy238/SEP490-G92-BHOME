@@ -79,3 +79,35 @@ it('disables save if initial Owner-wide settings cannot be loaded', async () => 
   expect(screen.getByRole('button', { name: 'Lưu cấu hình' })).toBeDisabled();
   expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
 });
+it('edits the lessor without changing the effective period or Main terms', async () => {
+  render(<MainDraftSettingsPanel section="lessor" />);
+  const name = await screen.findByDisplayValue('Owner tổng hợp');
+  expect(screen.queryByDisplayValue('Chuyển khoản')).not.toBeInTheDocument();
+  fireEvent.change(name, { target: { value: 'Owner cập nhật' } });
+  fireEvent.submit(document.getElementById('main-contract-settings')!);
+  await screen.findByText('Đã lưu cấu hình dùng chung cho tất cả cơ sở.');
+  expect(mocks.setSettings).toHaveBeenCalledWith(
+    expect.objectContaining({
+      expectedVersion: 2,
+      effectiveFrom: settings.effectiveFrom,
+      paymentTerms: settings.paymentTerms,
+      additionalTerms: settings.additionalTerms,
+      owner: expect.objectContaining({ fullName: 'Owner cập nhật' }),
+    }),
+  );
+});
+it('edits Main terms without overwriting the shared lessor', async () => {
+  render(<MainDraftSettingsPanel section="main" />);
+  const terms = await screen.findByDisplayValue('Chuyển khoản');
+  expect(screen.queryByDisplayValue('Owner tổng hợp')).not.toBeInTheDocument();
+  fireEvent.change(terms, { target: { value: 'Chuyển khoản hàng tháng' } });
+  fireEvent.submit(document.getElementById('main-contract-settings')!);
+  await screen.findByText('Đã lưu cấu hình dùng chung cho tất cả cơ sở.');
+  expect(mocks.setSettings).toHaveBeenCalledWith(
+    expect.objectContaining({
+      expectedVersion: 2,
+      owner: settings.owner,
+      paymentTerms: 'Chuyển khoản hàng tháng',
+    }),
+  );
+});

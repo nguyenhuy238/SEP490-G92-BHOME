@@ -77,7 +77,8 @@ try {
   const headers = { Authorization: 'Bearer ' + token };
   await page.waitForURL('**/dashboard');
   stage = 'owner-template-workflow';
-  await page.getByRole('link', { name: 'Mẫu hợp đồng', exact: true }).click();
+  await page.getByRole('link', { name: 'Cấu hình hợp đồng', exact: true }).click();
+  await page.getByRole('tab', { name: 'Mẫu hợp đồng', exact: true }).click();
   const shot = async (name) => {
     await page.waitForFunction(() => !document.querySelector('[role=progressbar]'));
     await page.screenshot({ path: path.join(shots, name), fullPage: true });
@@ -114,19 +115,18 @@ try {
       await loaded();
       await shot('02-template-library-holding.png');
     }
-    await page.getByRole('button', { name: 'Xem PDF mẫu chuẩn' }).click();
+    await page.getByRole('button', { name: 'Xem mẫu', exact: true }).click();
     const dialog = page.getByRole('dialog');
     await dialog.locator('iframe').waitFor();
     await shot('03-default-pdf-preview.png');
-    await dialog.getByRole('button', { name: 'Trang sau', exact: true }).click();
-    await dialog.getByRole('button', { name: 'Phóng to', exact: true }).click();
-    await dialog.getByRole('button', { name: 'Thu nhỏ', exact: true }).click();
+    assert((await dialog.locator('iframe').getAttribute('src')).includes('toolbar=1'));
+    assert.equal(await dialog.getByRole('button', { name: 'Trang sau', exact: true }).count(), 0);
     const pdfDownload = page.waitForEvent('download');
     await dialog.getByRole('button', { name: 'Tải PDF', exact: true }).click();
     const pdfPath = path.join(config.output, `default-${kind}.pdf`);
     await (await pdfDownload).saveAs(pdfPath);
     assert.equal((await fs.readFile(pdfPath)).subarray(0, 5).toString(), '%PDF-');
-    await dialog.getByRole('button', { name: 'Đóng', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Quay lại', exact: true }).click();
     assert.deepEqual(
       await (
         await page.request.get(config.api + '/api/v1/contract-templates?type=' + kind, { headers })
@@ -134,7 +134,7 @@ try {
       [],
     );
     const downloaded = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Tải mẫu chuẩn BHOME' }).click();
+    await page.getByRole('button', { name: 'Tải Word', exact: true }).click();
     const file = await downloaded;
     const original = path.join(config.output, kind + '.docx');
     await file.saveAs(original);
@@ -198,8 +198,10 @@ try {
       const problemCode = recovered.ok() ? undefined : (await recovered.json()).code;
       assert.equal(recovered.status(), 200, problemCode);
     }
-    await dialog.locator('iframe').waitFor();
+    await dialog.getByRole('button', { name: 'Xem trước hợp đồng', exact: true }).waitFor();
     await shot('05-validation-result.png');
+    await dialog.getByRole('button', { name: 'Xem trước hợp đồng', exact: true }).click();
+    await dialog.locator('iframe').waitFor();
     await shot('06-custom-pdf-preview.png');
     // The PDF iframe can exist before onLoad enables this button. Click waits for
     // actionability; pressing Enter could activate the still-focused Close button.
@@ -210,17 +212,26 @@ try {
     );
     await dialog.getByRole('checkbox').nth(0).check();
     await dialog.getByRole('checkbox').nth(1).check();
+    if ((await dialog.getByRole('checkbox', { name: /chấp nhận các cảnh báo/ }).count()) > 0) {
+      assert.equal(
+        await dialog.getByRole('button', { name: 'Xác nhận mẫu', exact: true }).isEnabled(),
+        false,
+      );
+      await dialog.getByRole('checkbox', { name: /chấp nhận các cảnh báo/ }).check();
+    }
     await shot('07-confirm-template.png');
     await dialog.getByRole('button', { name: 'Xác nhận mẫu', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Hoàn tất', exact: true }).click();
     await dialog.waitFor({ state: 'hidden' });
     await page.getByRole('tab', { name: 'Cấu hình theo cơ sở' }).click();
+    await page.getByRole('button', { name: 'Thay đổi mẫu', exact: true }).first().click();
     const select = page.getByRole('combobox').first();
     await select.click();
     await page
       .getByRole('option', { name: 'Mẫu kiểm thử ' + kind + ' · Phiên bản 1', exact: true })
       .click();
     await page.getByRole('button', { name: 'Áp dụng', exact: true }).first().click();
-    await page.getByText('Đã cập nhật cấu hình mẫu cho cơ sở.').waitFor();
+    await page.getByText('Đã cập nhật mẫu hợp đồng cho cơ sở.').waitFor();
     await shot('09-location-assignment.png');
     await page.reload();
     await loaded();
@@ -230,7 +241,9 @@ try {
     }
     await page.getByRole('tab', { name: 'Cấu hình theo cơ sở' }).click();
     await page
-      .getByText('Mẫu kiểm thử ' + kind + ' · Phiên bản 1', { exact: true })
+      .getByRole('row')
+      .filter({ hasText: 'Mẫu kiểm thử ' + kind })
+      .getByText('v1', { exact: true })
       .first()
       .waitFor();
     await page.getByRole('tab', { name: 'Thư viện mẫu' }).click();
@@ -238,23 +251,32 @@ try {
       .getByRole('row')
       .filter({ hasText: 'Mẫu kiểm thử ' + kind })
       .first();
-    await row.getByRole('button', { name: 'Thêm phiên bản' }).click();
+    await row
+      .getByRole('button', { name: 'Thao tác mẫu Mẫu kiểm thử ' + kind, exact: true })
+      .click();
+    await page.getByRole('menuitem', { name: 'Thêm phiên bản', exact: true }).click();
     await dialog.locator('input[type=file]').setInputFiles(source);
     await dialog.getByRole('button', { name: 'Tải lên và kiểm tra' }).click();
+    await dialog.getByRole('button', { name: 'Xem trước hợp đồng', exact: true }).click();
     await dialog.locator('iframe').waitFor();
     await dialog.getByRole('button', { name: 'Tiếp tục xác nhận' }).click();
     await dialog.getByRole('checkbox').nth(0).check();
     await dialog.getByRole('checkbox').nth(1).check();
+    if ((await dialog.getByRole('checkbox', { name: /chấp nhận các cảnh báo/ }).count()) > 0) {
+      await dialog.getByRole('checkbox', { name: /chấp nhận các cảnh báo/ }).check();
+    }
     await dialog.getByRole('button', { name: 'Xác nhận mẫu', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Hoàn tất', exact: true }).click();
     await dialog.waitFor({ state: 'hidden' });
-    await shot('08-version-history.png');
     await page
-      .getByRole('row')
-      .filter({ hasText: 'Phiên bản 1' })
-      .first()
-      .getByRole('button', { name: 'Xem / xác nhận', exact: true })
+      .getByRole('button', { name: 'Thao tác mẫu Mẫu kiểm thử ' + kind, exact: true })
       .click();
+    await page.getByRole('menuitem', { name: 'Lịch sử phiên bản', exact: true }).click();
+    await shot('08-version-history.png');
+    await dialog.getByRole('button', { name: 'Chi tiết', exact: true }).nth(1).click();
+    await dialog.getByRole('button', { name: 'Xem trước hợp đồng', exact: true }).click();
     await dialog.locator('iframe').waitFor();
+    await dialog.getByRole('button', { name: 'Quay lại', exact: true }).click();
     await dialog.getByRole('button', { name: 'Đóng', exact: true }).click();
     const current = await (
       await page.request.get(
@@ -269,6 +291,16 @@ try {
       ).json()
     ).find((x) => x.name === 'Mẫu kiểm thử ' + kind);
     assert.equal(current.templateVersionId, library.versions.find((x) => x.versionNumber === 1).id);
+    await page.getByRole('tab', { name: 'Cấu hình theo cơ sở' }).click();
+    await page.getByRole('button', { name: 'Thay đổi mẫu', exact: true }).first().click();
+    assert.equal(
+      await dialog.getByRole('button', { name: 'Áp dụng', exact: true }).isEnabled(),
+      false,
+    );
+    await page.getByRole('combobox').click();
+    await page
+      .getByRole('option', { name: 'Mẫu kiểm thử ' + kind + ' · Phiên bản 2', exact: true })
+      .click();
     assert.equal(
       (
         await page.request.put(
@@ -284,20 +316,22 @@ try {
       ).ok(),
       true,
     );
-    await page.getByRole('tab', { name: 'Cấu hình theo cơ sở' }).click();
-    await page.getByRole('button', { name: 'Áp dụng', exact: true }).first().click();
-    await page
+    await dialog.getByRole('button', { name: 'Áp dụng', exact: true }).click();
+    await dialog
       .getByText(
         'Cấu hình đã được thay đổi. Dữ liệu mới nhất đã được tải lại; hãy chọn và xác nhận lại.',
       )
       .waitFor();
-    await page.getByRole('tab', { name: 'Cấu hình theo cơ sở' }).click();
-    await page.getByRole('combobox').first().click();
+    assert.equal(
+      await dialog.getByRole('button', { name: 'Áp dụng', exact: true }).isEnabled(),
+      false,
+    );
+    await page.getByRole('combobox').click();
     await page
       .getByRole('option', { name: 'Mẫu kiểm thử ' + kind + ' · Phiên bản 2', exact: true })
       .click();
-    await page.getByRole('button', { name: 'Áp dụng', exact: true }).first().click();
-    await page.waitForFunction(() => !document.querySelector('[role=progressbar]'));
+    await dialog.getByRole('button', { name: 'Áp dụng', exact: true }).click();
+    await dialog.waitFor({ state: 'hidden' });
     assert.equal(
       (
         await (
@@ -309,10 +343,11 @@ try {
       ).templateVersionId,
       library.versions.find((x) => x.versionNumber === 2).id,
     );
-    await page.getByRole('combobox').first().click();
+    await page.getByRole('button', { name: 'Thay đổi mẫu', exact: true }).first().click();
+    await page.getByRole('combobox').click();
     await page.getByRole('option', { name: 'Mẫu mặc định BHOME', exact: true }).click();
-    await page.getByRole('button', { name: 'Áp dụng', exact: true }).first().click();
-    await page.waitForFunction(() => !document.querySelector('[role=progressbar]'));
+    await dialog.getByRole('button', { name: 'Áp dụng', exact: true }).click();
+    await dialog.waitFor({ state: 'hidden' });
     assert.equal(
       (
         await (
@@ -325,6 +360,30 @@ try {
       true,
     );
     await page.getByRole('tab', { name: 'Thư viện mẫu' }).click();
+    await page
+      .getByRole('button', { name: 'Thao tác mẫu Mẫu kiểm thử ' + kind, exact: true })
+      .click();
+    await page.getByRole('menuitem', { name: 'Lưu trữ', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Lưu trữ', exact: true }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    await page
+      .getByRole('row')
+      .filter({ hasText: 'Mẫu kiểm thử ' + kind })
+      .getByText('Đã lưu trữ', { exact: true })
+      .waitFor();
+    await page
+      .getByRole('button', { name: 'Thao tác mẫu Mẫu kiểm thử ' + kind, exact: true })
+      .click();
+    await page.getByRole('menuitem', { name: 'Xóa', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Xóa phiên bản', exact: true }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    const remaining = await (
+      await page.request.get(config.api + '/api/v1/contract-templates?type=' + kind, { headers })
+    ).json();
+    assert.deepEqual(
+      remaining.find((x) => x.id === library.id).versions.map((v) => v.versionNumber),
+      [1],
+    );
   }
   await page.setViewportSize({ width: 1366, height: 768 });
   await shot('11-laptop-layout.png');
@@ -341,16 +400,39 @@ try {
   const bad = path.join(config.output, 'missing.docx');
   execFileSync('python', [
     '-c',
-    "import zipfile,sys,xml.etree.ElementTree as E; z=zipfile.ZipFile(sys.argv[1]); doc=E.fromstring(z.read('word/document.xml')); w='{http://schemas.openxmlformats.org/wordprocessingml/2006/main}'; rows=[p for p in doc.iter(w+'p') if ''.join(p.itertext()).startswith('Số CCCD:')]; assert len(rows)==2; p=rows[1]; [p.remove(n) for n in list(p)]; o=zipfile.ZipFile(sys.argv[2],'w',zipfile.ZIP_DEFLATED); [(o.writestr(i.filename,E.tostring(doc,encoding='utf-8',xml_declaration=True) if i.filename=='word/document.xml' else z.read(i.filename))) for i in z.infolist()]; o.close()",
+    "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); o=zipfile.ZipFile(sys.argv[2],'w',zipfile.ZIP_DEFLATED); xml=b'<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:t>Synthetic invalid document without required information</w:t></w:r></w:p></w:body></w:document>'; [(o.writestr(i.filename,xml if i.filename=='word/document.xml' else z.read(i.filename))) for i in z.infolist()]; o.close()",
     path.join(config.output, 'Holding.docx'),
     bad,
   ]);
   await dialog.locator('input[type=file]').setInputFiles(bad);
   await dialog.getByRole('button', { name: 'Tải lên và kiểm tra' }).click();
-  await dialog.getByText(/[1-9]\d* lỗi cần sửa ·/).waitFor();
+  await dialog.getByText('Mẫu hợp đồng cần chỉnh sửa.', { exact: true }).waitFor();
   await shot('10-validation-error.png');
   assert.equal(await dialog.getByRole('button', { name: 'Tiếp tục xác nhận' }).count(), 0);
-  await dialog.getByRole('button', { name: 'Đóng', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Tải lên mẫu đã sửa', exact: true }).click();
+  assert.equal(
+    await dialog.getByRole('button', { name: 'Tải lên và kiểm tra' }).isEnabled(),
+    false,
+  );
+  await dialog
+    .locator('input[type=file]')
+    .setInputFiles(path.join(config.output, 'Holding-edited.docx'));
+  await dialog.getByRole('button', { name: 'Tải lên và kiểm tra' }).click();
+  await dialog.getByRole('button', { name: 'Xem trước hợp đồng', exact: true }).click();
+  await dialog.locator('iframe').waitFor();
+  await dialog.getByRole('button', { name: 'Tiếp tục xác nhận' }).click();
+  await dialog.getByRole('checkbox').nth(0).check();
+  await dialog.getByRole('checkbox').nth(1).check();
+  await dialog.getByRole('button', { name: 'Xác nhận mẫu', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Hoàn tất', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  const correctedLibrary = (
+    await (
+      await page.request.get(config.api + '/api/v1/contract-templates?type=Holding', { headers })
+    ).json()
+  ).find((item) => item.name === 'Mẫu lỗi');
+  assert.equal(correctedLibrary.versions.find((v) => v.versionNumber === 1).status, 'Draft');
+  assert.equal(correctedLibrary.versions.find((v) => v.versionNumber === 2).status, 'Confirmed');
   for (const email of [config.staffEmail, config.tenantEmail]) {
     stage = email === config.staffEmail ? 'staff-access-denied' : 'tenant-access-denied';
     const context = await browser.newContext();

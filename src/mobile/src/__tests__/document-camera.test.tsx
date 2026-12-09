@@ -1395,9 +1395,15 @@ it('uses the measured live green frame on the prepared JPEG and rejects stale or
   expect(native.files.has(sourceUri)).toBe(false);
   const submit = screen.getByRole('button', { name: 'OCR vùng trong khung' }) as HTMLButtonElement;
   expect(submit.disabled).toBe(true);
-  act(() => native.roiLayout?.({ nativeEvent: { layout: { width: 320, height: 320 } } }));
+  // Native event handlers are installed by passive effects in the RN test adapter.
+  // Wait for registration before dispatching so CI load cannot silently drop an event.
+  await waitFor(() => expect(native.roiLayout).toBeTypeOf('function'));
+  await act(async () =>
+    native.roiLayout!({ nativeEvent: { layout: { width: 320, height: 320 } } }),
+  );
   expect(submit.disabled).toBe(true);
-  act(() => native.roiLoad?.({ nativeEvent: { source: { width: 1200, height: 600 } } }));
+  await waitFor(() => expect(native.roiLoad).toBeTypeOf('function'));
+  await act(async () => native.roiLoad!({ nativeEvent: { source: { width: 1200, height: 600 } } }));
   await waitFor(() => expect(submit.disabled).toBe(false));
   expect(
     screen.queryByRole('button', { name: 'Chọn hai góc vùng chỉ số OCR trên ảnh' }),

@@ -30,6 +30,8 @@ import {
 } from '../../../../../../packages/client-core/src/contracts';
 import { apiBaseUrl, isMockMode } from '../../../services/config';
 import { PageHeader } from '../../../components/common/PortalUI';
+import { templateApi } from '../../contract-templates/templateApi';
+import { ConfiguredTermsVariablePicker } from '../../contract-templates/ConfiguredTermsVariablePicker';
 
 const panelSx = { borderColor: '#E2E8F0', borderRadius: '12px', p: { xs: 2, md: 3 } };
 const policyKeys = [
@@ -52,18 +54,18 @@ function editablePolicy(
   };
 }
 
-export default function HoldingSettingsPage() {
+export default function HoldingSettingsPage({ embedded = false }: { embedded?: boolean } = {}) {
   return isMockMode ? (
     <Stack spacing={3}>
-      <PageHeader title="Chính sách hợp đồng giữ chỗ" />
+      {!embedded && <PageHeader title="Chính sách hợp đồng giữ chỗ" />}
       <Alert severity="info">Chính sách giữ chỗ chỉ hoạt động ở chế độ API.</Alert>
     </Stack>
   ) : (
-    <LiveHoldingSettingsPage />
+    <LiveHoldingSettingsPage embedded={embedded} />
   );
 }
 
-function LiveHoldingSettingsPage() {
+function LiveHoldingSettingsPage({ embedded }: { embedded: boolean }) {
   const { client } = useAuth();
   const request = useMemo(
     () =>
@@ -71,6 +73,8 @@ function LiveHoldingSettingsPage() {
     [client],
   );
   const api = useMemo(() => holdingSettingsClient(request), [request]);
+  const catalog = useMemo(() => templateApi(request), [request]);
+  const termsInput = useRef<HTMLTextAreaElement>(null);
   const [settings, setSettings] = useState<HoldingSettings | null>(null);
   const [terms, setTerms] = useState('');
   const [baseline, setBaseline] = useState('');
@@ -94,8 +98,49 @@ function LiveHoldingSettingsPage() {
     (settings.isLegacyPolicy || policyKeys.some((key) => settings[key] == null));
   const dirty =
     terms !== baseline || JSON.stringify(policy) !== JSON.stringify(baselinePolicy) || legacy;
-  const preview = policy ? simulateHolding(referenceRent, referenceDays, policy) : null;
+  const [quote, setQuote] = useState<{
+    key: string;
+    result: ReturnType<typeof simulateHolding>;
+    error: string;
+  } | null>(null);
+  const [quoteRevision, setQuoteRevision] = useState(0);
   const valid = !!policy && validHoldingPolicy(policy);
+  const quoteKey =
+    policy &&
+    valid &&
+    /^\d{1,18}$/.test(referenceRent) &&
+    BigInt(referenceRent) > 0n &&
+    referenceDays >= 1 &&
+    referenceDays <= policy.maxHoldingDays
+      ? JSON.stringify([referenceRent, referenceDays, policy])
+      : null;
+  const currentQuote = quoteKey !== null && quote?.key === quoteKey ? quote : null;
+  const preview = currentQuote?.result ?? null;
+  const previewError = currentQuote?.error ?? '';
+  const previewBusy = quoteKey !== null && currentQuote === null;
+  useEffect(() => {
+    if (!policy || quoteKey === null) return;
+    const abort = new AbortController();
+    const delay = setTimeout(() => {
+      void api
+        .simulate(referenceRent, referenceDays, policy, abort.signal)
+        .then((result) => {
+          if (!abort.signal.aborted) setQuote({ key: quoteKey, result, error: '' });
+        })
+        .catch(() => {
+          if (!abort.signal.aborted)
+            setQuote({
+              key: quoteKey,
+              result: null,
+              error: 'Không tính được mô phỏng từ Backend.',
+            });
+        });
+    }, 200);
+    return () => {
+      clearTimeout(delay);
+      abort.abort();
+    };
+  }, [api, policy, quoteKey, referenceRent, referenceDays, quoteRevision]);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -161,17 +206,27 @@ function LiveHoldingSettingsPage() {
 
   return (
     <Stack spacing={2.5} sx={{ maxWidth: 1120, mx: 'auto', minWidth: 0 }}>
-      <PageHeader
-        title="Chính sách hợp đồng giữ chỗ"
-        actions={
+      {embedded ? (
+        <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
           <Button variant="outlined" href="/configuration/contract-templates?type=Holding">
             Tải và quản lý mẫu giữ chỗ
           </Button>
-        }
-      />
-      <Alert severity="info" sx={{ borderRadius: 2 }}>
-        Áp dụng thống nhất cho tất cả cơ sở hiện tại và cơ sở tạo mới thuộc Owner này.
-      </Alert>
+        </Box>
+      ) : (
+        <>
+          <PageHeader
+            title="Chính sách hợp đồng giữ chỗ"
+            actions={
+              <Button variant="outlined" href="/configuration/contract-templates?type=Holding">
+                Tải và quản lý mẫu giữ chỗ
+              </Button>
+            }
+          />
+          <Alert severity="info" sx={{ borderRadius: 2 }}>
+            Áp dụng thống nhất cho tất cả cơ sở hiện tại và cơ sở tạo mới thuộc Owner này.
+          </Alert>
+        </>
+      )}
       {legacy && (
         <Alert severity="warning">
           Chính sách hiện tại vẫn giữ một tháng dương lịch và cọc bằng một tháng tiền thuê. Các
@@ -268,7 +323,26 @@ function LiveHoldingSettingsPage() {
                   if (typeof value === 'number') setReferenceDays(value);
                 }}
               />
-              {preview ? (
+              {previewBusy ? (
+                <CircularProgress size={22} aria-label="Đang tính mô phỏng" />
+              ) : previewError ? (
+                <Alert
+                  severity="error"
+                  action={
+                    <Button
+                      size="small"
+                      onClick={() => {
+                        setQuote(null);
+                        setQuoteRevision((value) => value + 1);
+                      }}
+                    >
+                      Thử lại
+                    </Button>
+                  }
+                >
+                  {previewError}
+                </Alert>
+              ) : preview ? (
                 <>
                   {[
                     ['Giá thuê quy đổi/ngày', preview.dailyRent],
@@ -347,6 +421,7 @@ function LiveHoldingSettingsPage() {
           )}
           <TextField
             label="Điều khoản giữ chỗ"
+            inputRef={termsInput}
             multiline
             minRows={7}
             maxRows={18}
@@ -356,6 +431,16 @@ function LiveHoldingSettingsPage() {
             onChange={(e) => setTerms(e.target.value)}
             helperText="Điều khoản áp dụng cho hợp đồng mới theo chính sách toàn hệ thống."
           />
+          <Box>
+            <ConfiguredTermsVariablePicker
+              kind="Holding"
+              load={catalog.catalog}
+              input={termsInput}
+              value={terms}
+              onChange={setTerms}
+              disabled={loading || saving}
+            />
+          </Box>
           <Stack
             direction={{ xs: 'column', sm: 'row' }}
             spacing={1.25}

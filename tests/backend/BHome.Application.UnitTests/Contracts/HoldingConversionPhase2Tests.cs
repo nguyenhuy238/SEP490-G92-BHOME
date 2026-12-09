@@ -8,9 +8,10 @@ namespace BHome.Application.UnitTests.Contracts;
 
 public sealed partial class ContractServiceTests
 {
-    private static async Task<(Rig Rig, Contract Holding)> ConversionFixture(decimal obligation, decimal paid)
+    private static async Task<(Rig Rig, Contract Holding)> ConversionFixture(decimal obligation, decimal paid,
+        IMainDraftData? parties = null, IDynamicContractTemplateBinding? binding = null)
     {
-        var rig = new Rig(withInitialPayments: true);
+        var rig = new Rig(withInitialPayments: true, partyData: parties, templateBinding: binding);
         var id = await rig.Service.CreateHoldingAsync(rig.HoldingDraft, Guid.NewGuid(), default);
         var holding = rig.Contracts.Single(c => c.Id == id.Id);
         holding.RequiredDeposit = obligation;
@@ -23,6 +24,61 @@ public sealed partial class ContractServiceTests
         rig.Holdings.ApplyAsync(default, default, default, default, default, default).ReturnsForAnyArgs(call =>
             new HoldingDepositApplication(holding.Id, holding.RoomId, holding.TenantUserId, paid, "verified-source-allocation"));
         return (rig, holding);
+    }
+
+    [Fact]
+    public void HoldingSimulationUsesSamePolicyCalculatorAndIsOwnerOnly()
+    {
+        var r = new Rig();
+        var policy = HoldingPolicyFields.Defaults;
+        var expected = policy.Calculate(3000000m, 15);
+        var quote = r.Service.SimulateHolding(new(3000000m, 15, policy));
+        Assert.Equal(expected.Minimum, quote.MinDeposit);
+        Assert.Equal(expected.Daily, quote.DepositByDays);
+        Assert.Equal(expected.Deposit, quote.Total);
+        Assert.Equal(750000m, quote.Total);
+        Assert.Throws<ContractException>(() => r.Service.SimulateHolding(new(3000000m, 16, policy)));
+        r.User.Role = BHome.Domain.IdentityAccess.Roles.Staff;
+        Assert.Equal(403, Assert.Throws<ContractException>(() => r.Service.SimulateHolding(new(3000000m, 15, policy))).Status);
+    }
+
+    [Fact]
+    public async Task DynamicConversionUsesEffectiveMainSettingsWithoutChangingHoldingTermsOrCredit()
+    {
+        var parties = Substitute.For<IMainDraftData>();
+        var binding = Substitute.For<IDynamicContractTemplateBinding>();
+        binding.Enabled.Returns(true);
+        var (r, source) = await ConversionFixture(500000, 500000, parties, binding);
+        var before = JsonSerializer.Serialize(source);
+        var start = Today.AddDays(1);
+        var input = new HoldingConversionInput(StartDate: start, EndDate: Today.AddMonths(6));
+        var owner = source.OwnerSignerId;
+        parties.SettingsAsync(owner, start, default).Returns((MainContractSettings?)null);
+        var missing = await Assert.ThrowsAsync<ContractException>(() => r.Service.ConvertHoldingAsync(source.Id, input, Guid.NewGuid(), default));
+        Assert.Equal("owner_contract_settings_required", missing.Code);
+        Assert.Single(r.Contracts);
+        await r.Holdings.DidNotReceiveWithAnyArgs().ApplyAsync(default, default, default, default, default, default);
+
+        var profile = new LessorProfile("Synthetic Owner", Today.AddYears(-40), "000000000001", Today.AddYears(-1), "Synthetic issuer", "Synthetic address", "0900000000");
+        var settings = new MainContractSettings(owner, start, null, "Synthetic Main payment {{Contract.RentPaymentPeriods}}", "Synthetic Main terms {{Contract.SecurityDeposit}}", profile, 4);
+        parties.SettingsAsync(owner, start, default).Returns(settings);
+        var key = Guid.NewGuid();
+        var id = await r.Service.ConvertHoldingAsync(source.Id, input, key, default);
+        var main = r.Contracts.Single(c => c.Id == id.Id);
+        Assert.Equal(string.Join("\n", source.Terms, "Synthetic Main payment 1", "Synthetic Main terms 3.000.000"), main.Terms);
+        Assert.Equal(new ConversionTermsSnapshot(4, "Synthetic Main payment 1", "Synthetic Main terms 3.000.000"), ContractChargeSnapshot.Read(main).ConversionTerms);
+        Assert.Equal(500000, main.AppliedHoldingDeposit);
+        Assert.Equal(3000000, main.RequiredDeposit);
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+        Assert.True(ContractChargeSnapshot.IsIntact(main));
+        await binding.Received(1).BindAsync(main, source.Room.LocationId, Arg.Is<MainDraftRenderData>(d => d.Settings == settings && d.State.SettingsVersion == settings.Version), default);
+        await parties.Received(2).LockConfigurationAsync(owner, default);
+        Assert.Equal(id, await r.Service.ConvertHoldingAsync(source.Id, input, key, default));
+        await parties.Received(2).SettingsAsync(owner, start, default);
+        parties.SettingsAsync(owner, start, default).Returns(settings with { AdditionalTerms = "Changed after conversion", Version = 5 });
+        Assert.DoesNotContain("source_holding_not_convertible", (await r.Service.ReadinessAsync(id.Id, default)).Blockers);
+        main.Terms += "\nUnapproved additional terms";
+        Assert.Contains("source_holding_not_convertible", (await r.Service.ReadinessAsync(id.Id, default)).Blockers);
     }
 
     [Theory]

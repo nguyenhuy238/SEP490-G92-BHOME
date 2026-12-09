@@ -1,4 +1,5 @@
 using System.Text.Json;
+using BHome.Application.Contracts;
 using BHome.Domain.TenantContracts;
 using BHome.Infrastructure.Contracts.TemplateEngine;
 
@@ -15,7 +16,7 @@ public sealed class ContractTemplateAuditTests
         Assert.False(DocumentRecognitionPolicy.HasStaticTerms(ordinaryClause));
         Assert.True(DocumentRecognitionPolicy.IsRequired(ContractPlaceholderCatalog.Find("Contract.Terms")!, ordinaryClause));
         var mismatch = StaticContractFacts.Check("Giá thuê hàng tháng là 9.000.000 đồng.", new Dictionary<string, object?> { ["Contract.MonthlyRent"] = 1000000m });
-        Assert.Empty(mismatch); // Current pattern does not cover this wording.
+        Assert.Single(mismatch);
         var area = ContractPlaceholderCatalog.Find("Room.Area")!;
         Assert.False(area.RequiresData(ContractKind.Main));
         var expiry = ContractPlaceholderCatalog.Find("Holding.ExpiresAt")!;
@@ -27,7 +28,7 @@ public sealed class ContractTemplateAuditTests
         var observations = new
         {
             StaticClauseHeadingNotAccepted = true,
-            FreeSentenceAmountMismatchNotDetected = true,
+            FreeSentenceAmountMismatchNotDetected = false,
             MainAreaRequiredAtRender = area.RequiresData(ContractKind.Main),
             HoldingExpiryRequiredAtRender = expiry.RequiresData(ContractKind.Holding),
             Fields = ContractPlaceholderCatalog.All.Select(field => new

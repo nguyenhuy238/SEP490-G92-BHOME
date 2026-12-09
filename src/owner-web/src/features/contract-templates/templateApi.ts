@@ -4,7 +4,7 @@ export interface Issue {
   code: string;
   message: string;
   placeholder?: string;
-  severity?: 'Error' | 'Warning';
+  severity?: 'Error' | 'Warning' | 'Information';
   blocking?: boolean;
 }
 export interface Version {
@@ -79,20 +79,27 @@ export interface Field {
   key: string;
   meaning: string;
   requiredInTemplate: boolean;
+  classification?: 'Required' | 'Conditional' | 'Optional' | 'Internal';
+  group?: string;
+  example?: string;
+  covers?: string[];
+  requiredCondition?: string;
+  usableInConfiguration?: boolean;
 }
 export interface RecognitionItem {
+  correction?: Correction | null;
   state: string;
   name: string;
   group: string;
   location: string;
   explanation: string;
   blocking: boolean;
-  severity?: 'Error' | 'Warning' | 'Passed';
+  severity?: 'Error' | 'Warning' | 'Passed' | 'Information';
   originalText?: string | null;
   resolution?: string | null;
 }
 export const hasBlockingIssues = (version: Version) =>
-  version.validation.some((issue) => issue.blocking !== false);
+  version.validation.some((issue) => issue.severity === 'Error' || issue.blocking !== false);
 export interface Preview {
   templateHash: string;
   previewHash: string;
@@ -127,11 +134,12 @@ export function templateApi(request: ReturnType<typeof createApiClient>) {
         method: 'POST',
         signal: AbortSignal.timeout(120000),
       }),
-    confirm: (id: string, hashes: Preview) =>
+    confirm: (id: string, hashes: Preview, warningsAccepted = false) =>
       json<Version>(`/versions/${id}/confirm`, 'POST', {
         ...hashes,
         humanReviewed: true,
         termsAccepted: true,
+        warningsAccepted,
       }),
     archive: (id: string) => json<Version>(`/versions/${id}/archive`, 'POST'),
     remove: (id: string) => json<void>(`/versions/${id}`, 'DELETE'),

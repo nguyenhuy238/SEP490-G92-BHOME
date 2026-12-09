@@ -38,8 +38,15 @@ public sealed record MainDraftState(MainDraftInput Input, IReadOnlyList<PolicyDt
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     ContractPaymentSchedule? PaymentSchedule = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    MainContractFinancialClauseSnapshot? FinancialClause = null);
-public sealed record MainDraftView(Guid Id, string Status, int Version, MainDraftInput Input, MainDraftPreparation Preparation, string? ContractCode = null);
+    MainContractFinancialClauseSnapshot? FinancialClause = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? ResolvedPaymentTerms = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<MainDraftAppendix>? Appendices = null);
+public sealed record MainDraftAppendix(Guid FileId, string Name, string SourceHash, string FileHash, int PageCount, long Length);
+public sealed record MainDraftAppendixChange(int Version, IReadOnlyList<MainDraftAppendix> Appendices);
+public sealed record MainDraftView(Guid Id, string Status, int Version, MainDraftInput Input, MainDraftPreparation Preparation, string? ContractCode = null,
+    IReadOnlyList<MainDraftAppendix>? Appendices = null);
 public sealed record MainDraftFiles(ContractDocumentView Docx, ContractDocumentView? Pdf, string? PreviewError);
 public sealed record MainDraftReleaseInput(Guid? TenantUserId, int ExpectedVersion, Guid ReviewedFileId,
     [property: System.Text.Json.Serialization.JsonRequired] bool HumanReviewed, bool EmailSigning = false);
@@ -76,8 +83,20 @@ public interface IMainDraftRenderer
 }
 public sealed record DraftPreviewPage(int Number, float Width, float Height);
 public sealed record DraftPreviewInfo(Guid FileId, IReadOnlyList<DraftPreviewPage> Pages);
+internal static class MainDraftAppendixLimits
+{
+    internal const int MaxUploadBytes = 5 * 1024 * 1024;
+    internal const int MaxFiles = 3;
+    internal const int MaxPages = 5;
+    internal const int MaxTotalPages = 10;
+    internal const int MaxBundleBytes = 10 * 1024 * 1024;
+}
 public interface IMainDraftPreviewRenderer
 {
     IReadOnlyList<DraftPreviewPage> Inspect(byte[] pdf);
     Task<byte[]> PageAsync(byte[] pdf, int page, CancellationToken token);
+    // Called only after the appendix-specific bounded PDF parser validates the source and page.
+    Task<byte[]> AppendixPageAsync(byte[] pdf, int page, CancellationToken token) => PageAsync(pdf, page, token);
+    Task<(byte[] Pdf, int Pages)> NormalizeAppendixAsync(byte[] source, CancellationToken token);
+    byte[] CombineAppendices(byte[] main, IReadOnlyList<byte[]> appendices);
 }

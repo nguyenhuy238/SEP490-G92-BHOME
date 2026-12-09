@@ -731,6 +731,7 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
         await BHome.IntegrationTests.Fixtures.OwnerInventoryTestSetup.ConfirmSampleEmptyRoomAsync(owner, 40);
         ManagedContractTemplateView? holdingLibrary = null;
         ContractTemplateVersionView? holdingVersion = null;
+        ContractTemplateVersionView? structuredMainVersion = null;
         async Task ConfirmHoldingTemplate(ContractTemplateVersionView version)
         {
             var preview = await Result<TemplatePreviewView>(await owner.PostAsync($"/api/v1/contract-templates/versions/{version.Id}/preview", null));
@@ -747,6 +748,18 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
             holdingLibrary = await Result<ManagedContractTemplateView>(await UploadHoldingTemplate("/api/v1/contract-templates/Holding"));
             holdingVersion = Assert.Single(holdingLibrary.Versions); await ConfirmHoldingTemplate(holdingVersion);
             await Result<TemplateAssignmentView>(await owner.PutAsJsonAsync($"/api/v1/contract-templates/locations/{Compact24SampleSeed.Id(10)}/Holding", new TemplateAssignmentInput(holdingVersion.Id, 0)));
+        }
+        if (configuredPolicy && dynamicHolding && dynamicMain)
+        {
+            var source = await owner.GetByteArrayAsync("/api/v1/contract-templates/defaults/Main/file");
+            var bytes = BHome.IntegrationTests.Contracts.DynamicContractTemplatePdfTests.StructuredRowsTemplate(source);
+            using var form = new MultipartFormDataContent();
+            form.Add(new StringContent("Synthetic Main structured fees"), "name");
+            form.Add(new ByteArrayContent(bytes), "file", "main-structured.docx");
+            var library = await Result<ManagedContractTemplateView>(await owner.PostAsync("/api/v1/contract-templates/Main", form));
+            structuredMainVersion = Assert.Single(library.Versions);
+            await ConfirmHoldingTemplate(structuredMainVersion);
+            await Result<TemplateAssignmentView>(await owner.PutAsJsonAsync($"/api/v1/contract-templates/locations/{Compact24SampleSeed.Id(10)}/Main", new TemplateAssignmentInput(structuredMainVersion.Id, 0)));
         }
         var holdingQuote = (await owner.GetFromJsonAsync<HoldingPreparation>($"/api/v1/contracts/holdings/preparation?roomId={Compact24SampleSeed.Id(40)}"))!;
         ContractId? finalRecovered = null;
@@ -1232,7 +1245,14 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
         if (dynamicMain)
         {
             await using var boundScope = host.Services.CreateAsyncScope();
-            var bound = await boundScope.ServiceProvider.GetRequiredService<BHome.Infrastructure.Contracts.DynamicMainTemplateBinding>().ReadAsync(main.Id, default); Assert.NotNull(bound); Assert.Equal("SystemDefault", bound.TemplateSource);
+            var bound = await boundScope.ServiceProvider.GetRequiredService<BHome.Infrastructure.Contracts.DynamicMainTemplateBinding>().ReadAsync(main.Id, default); Assert.NotNull(bound);
+            Assert.Equal(structuredMainVersion is null ? "SystemDefault" : "Custom", bound.TemplateSource);
+            if (structuredMainVersion is not null)
+            {
+                Assert.Equal(structuredMainVersion.Id, bound.TemplateVersionId);
+                Assert.Equal(structuredMainVersion.Sha256, bound.TemplateHash);
+                AssertStructuredConversionPdf(previewPdf);
+            }
             using var pdf = new iText.Kernel.Pdf.PdfDocument(new iText.Kernel.Pdf.PdfReader(new MemoryStream(previewPdf)));
             var text = string.Concat(Enumerable.Range(1, pdf.GetNumberOfPages()).Select(n => iText.Kernel.Pdf.Canvas.Parser.PdfTextExtractor.GetTextFromPage(pdf.GetPage(n))));
             Assert.Contains("Tiền giữ chỗ đã cấn trừ", text); Assert.DoesNotContain("BHOMEANCHOR", text);
@@ -1252,6 +1272,8 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
             Assert.Equal(deliveryEmail[..1] + "***" + deliveryEmail[deliveryEmail.IndexOf('@')..], signing.MaskedEmail);
         }
         await Sign(mainRoot);
+        if (structuredMainVersion is not null)
+            AssertStructuredConversionPdf(await owner.GetByteArrayAsync(mainRoot + "/document"));
         if (deferredContacts)
             Assert.Equal(deliveryEmail, delivery.Messages.Last(m => m.EventType == "CONTRACT_SIGNING_INVITATION").Destination);
         if (qrPreview)
@@ -1380,6 +1402,25 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
         Assert.Equal(1, await context.Set<BHome.Domain.PaymentsDebt.PaymentAllocation>().CountAsync(a => a.SourceDepositContractId == holding.Id));
         Assert.Equal(ContractStatus.Converted, (await context.Set<Contract>().SingleAsync(c => c.Id == holding.Id)).Status);
         Assert.Equal(BHome.Domain.PropertyManagement.RoomStatus.Occupied, (await context.Set<BHome.Domain.PropertyManagement.Room>().SingleAsync(r => r.Id == active.RoomId)).Status);
+    }
+
+    private static void AssertStructuredConversionPdf(byte[] bytes)
+    {
+        using var document = new PdfDocument(new PdfReader(new MemoryStream(bytes)));
+        var text = Regex.Replace(string.Join(" ", Enumerable.Range(1, document.GetNumberOfPages())
+            .Select(page => PdfTextExtractor.GetTextFromPage(document.GetPage(page), new SimpleTextExtractionStrategy()))), @"\s+", " ");
+        Assert.Contains("Synthetic Internet", text);
+        Assert.Contains("50.000", text);
+        Assert.True(text.Contains("Synthetic person fee", StringComparison.Ordinal), "Structured conversion PDF text: " + text);
+        Assert.Contains("10.000", text);
+        Assert.Contains("phòng/tháng", text);
+        Assert.Contains("người/tháng", text);
+        Assert.Contains("Theo sức chứa phòng", text);
+        Assert.Equal(1, text.Split("Tiền giữ chỗ đã cấn trừ:", StringSplitOptions.None).Length - 1);
+        Assert.Equal(1, text.Split("Tiền cọc còn phải thanh toán:", StringSplitOptions.None).Length - 1);
+        Assert.Contains("750.000", text);
+        Assert.Contains("2.250.000", text);
+        Assert.DoesNotContain("{{", text);
     }
 
     private static void AssertBothSignatures(byte[] bytes, string template, bool ownerFirst)

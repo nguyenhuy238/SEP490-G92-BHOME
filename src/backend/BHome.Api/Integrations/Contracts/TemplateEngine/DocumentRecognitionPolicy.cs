@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using BHome.Application.Contracts;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using BHome.Domain.TenantContracts;
@@ -20,7 +21,7 @@ internal static class DocumentRecognitionPolicy
         "Contract.Id" or "Location.Name" => false,
         "Contract.Terms" => !HasStaticTerms(text),
         "Contract.PaymentTerms" => StaticPaymentTerms(text).Count == 0,
-        "Contract.MonthlyRent" or "Contract.SecurityDeposit" or "Holding.DepositAmount" => !StaticContractFacts.HasFixedAmount(text, field.Key),
+        "Contract.MonthlyRent" or "Contract.SecurityDeposit" or "Holding.DepositAmount" or "Utilities.ElectricityRate" or "Utilities.WaterRate" => !StaticContractFacts.HasFixedAmount(text, field.Key),
         _ => true
     };
 

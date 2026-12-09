@@ -78,6 +78,12 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
         new DocxTemplateValidator().Validate(bytes, kind).Errors
             .Select(x => new TemplateIssue(x.Code, x.Message, x.Placeholder, x.Part)).ToArray();
 
+    private static void RequireSafeTemplate(byte[] bytes, ContractKind kind)
+    {
+        var validation = new DocxTemplateValidator().Validate(bytes, kind);
+        if (!validation.IsValid) throw ContractException.Conflict("contract_template_" + validation.Errors[0].Code);
+    }
+
     internal static (byte[] Bytes, IReadOnlyList<TemplateIssue> Issues) PrepareUpload(byte[] source, ContractKind kind)
     {
         // Preserve already-valid templates byte-for-byte (including their integrity hashes).
@@ -213,9 +219,12 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
     public Task<IReadOnlyList<TemplatePlaceholderView>> CatalogAsync(string type, CancellationToken token)
     {
         _ = Actor; var kind = Kind(type); token.ThrowIfCancellationRequested();
-        return Task.FromResult<IReadOnlyList<TemplatePlaceholderView>>(ContractPlaceholderCatalog.All.Where(x => x.Kinds.Contains(kind))
+        return Task.FromResult<IReadOnlyList<TemplatePlaceholderView>>(ContractPlaceholderCatalog.All.Concat(ContractPlaceholderCatalog.RowLists).Where(x => x.Kinds.Contains(kind))
             .Select(x => new TemplatePlaceholderView(x.Key, x.Type.ToString(), x.Meaning, x.Formatter,
-                x.RequiredInTemplate, x.RequiresData(kind), x.RequiredDataCondition, x.EmptyValue)).ToArray());
+                x.RequiredInTemplate, x.RequiresData(kind), x.RequiredDataCondition, x.EmptyValue,
+                ContractPlaceholderCatalog.Classification(x), ContractTemplateGuidance.Group(ContractPlaceholderCatalog.BaseKey(x.Key)),
+                "{{" + x.Key + "}}", ContractPlaceholderCatalog.Components(x.Key),
+                ConfiguredContractTerms.Supports(x.Key, kind))).ToArray());
     }
 
     public async Task<TemplateFileDownload> DefaultAsync(string type, CancellationToken token)
@@ -282,7 +291,12 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
     public async Task<TemplateFileDownload> ValidationAsync(Guid versionId, CancellationToken token)
     {
         var row = await ReadVersionAsync(versionId, Actor, token);
-        return new(JsonSerializer.SerializeToUtf8Bytes(JsonSerializer.Deserialize<TemplateIssue[]>(row.ValidationJson, Json) ?? [], Json),
+        var source = await ReadVerifiedAsync(row.StorageKey, row.FileSize, row.Sha256, token);
+        var currentSemantic = new DocxTemplateValidator().Validate(source, Kind(row.ContractType)).Errors.Where(e => e.Source is not null)
+            .Select(e => new TemplateIssue(e.Code, e.Message, ContractPlaceholderAliases.Presentation(e.Placeholder!)?.Label, e.Part, e.Placeholder));
+        var issues = (JsonSerializer.Deserialize<TemplateIssue[]>(row.ValidationJson, Json) ?? []).Concat(currentSemantic)
+            .DistinctBy(e => (e.Code, e.Message, e.Placeholder, e.Part)).ToArray();
+        return new(JsonSerializer.SerializeToUtf8Bytes(issues, Json),
             "validation.json", "application/json");
     }
 
@@ -292,15 +306,16 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
         await using var tx = await db.Database.BeginTransactionAsync(token);
         var row = await ReadVersionForUpdateAsync(versionId, owner, token);
         if (row.Status != "Validated") throw ContractException.Conflict("contract_template_version_not_validated");
+        var source = await ReadVerifiedAsync(row.StorageKey, row.FileSize, row.Sha256, token);
+        var kind = Kind(row.ContractType);
+        RequireSafeTemplate(source, kind);
         if (row.PreviewHash is not null)
         {
             await tx.CommitAsync(token);
             return new(row.Id, row.Sha256, row.PreviewHash, row.Status);
         }
-        var source = await ReadVerifiedAsync(row.StorageKey, row.FileSize, row.Sha256, token);
-        var kind = Kind(row.ContractType);
         var validation = new DocxTemplateValidator().Validate(source, kind);
-        if (!validation.IsValid) throw ContractException.Conflict("contract_template_validation_changed");
+        if (!validation.IsValid) throw ContractException.Conflict("contract_template_" + validation.Errors[0].Code);
         byte[] pdf;
         try
         {
@@ -368,14 +383,20 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
         var row = await ReadVersionForUpdateAsync(versionId, owner, token);
         if (row.Status != "Validated" || row.PreviewHash is null || row.PreviewViewedBy != owner || row.PreviewViewedAt is null)
             throw ContractException.Conflict("contract_template_preview_review_required");
+        var issues = JsonSerializer.Deserialize<TemplateIssue[]>(row.ValidationJson, Json) ?? throw ContractException.Conflict("contract_template_validation_changed");
+        if (issues.Any(issue => issue.Blocking || issue.Severity == "Error"))
+            throw ContractException.Conflict("contract_template_validation_changed");
+        if (issues.Any(issue => issue.Severity == "Warning") && !input.WarningsAccepted)
+            throw ContractException.Invalid("contract_template_warnings_acknowledgement_required");
         if (!FixedEquals(row.Sha256, input.TemplateHash) || !FixedEquals(row.PreviewHash, input.PreviewHash))
             throw ContractException.Conflict("contract_template_confirmation_hash_mismatch");
-        _ = await ReadVerifiedAsync(row.StorageKey, row.FileSize, row.Sha256, token);
+        var source = await ReadVerifiedAsync(row.StorageKey, row.FileSize, row.Sha256, token);
+        RequireSafeTemplate(source, Kind(row.ContractType));
         _ = await ReadVerifiedAsync(row.PreviewKey, row.PreviewSize ?? 0, row.PreviewHash, token);
         var now = clock.GetUtcNow();
         var changed = await db.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE bhome_templates.versions SET status='Confirmed',confirmed_at={now},confirmed_by={owner},
-              history=history||jsonb_build_array(jsonb_build_object('action','Confirmed','actorId',{owner},'at',{now},'templateHash',{row.Sha256},'previewHash',{row.PreviewHash}))
+              history=history||jsonb_build_array(jsonb_build_object('action','Confirmed','actorId',{owner},'at',{now},'templateHash',{row.Sha256},'previewHash',{row.PreviewHash},'warningsAccepted',{input.WarningsAccepted}))
             WHERE id={versionId} AND status='Validated' AND preview_viewed_by={owner} AND preview_hash={row.PreviewHash} AND sha256={row.Sha256}
             """, token);
         if (changed != 1) throw ContractException.Conflict("contract_template_version_changed");
@@ -439,6 +460,7 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
         await using var tx = await db.Database.BeginTransactionAsync(token); var now = clock.GetUtcNow();
         var version = await ReadVersionForUpdateAsync(input.TemplateVersionId, owner, token);
         if (version.ContractType != type || version.Status != "Confirmed") throw ContractException.Conflict("contract_template_assignment_requires_confirmed_matching_version");
+        RequireSafeTemplate(await ReadVerifiedAsync(version.StorageKey, version.FileSize, version.Sha256, token), Kind(type));
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({$"contract-template:{locationId:D}:{type}"},0))", token);
         var current = await db.Database.SqlQuery<int>($"SELECT COALESCE((SELECT revision FROM bhome_templates.assignments WHERE location_id={locationId} AND contract_type={type} AND owner_id={owner} FOR UPDATE),0) AS \"Value\"").SingleAsync(token);
         if (current != input.ExpectedRevision) throw ContractException.Conflict("contract_template_assignment_revision_changed");
@@ -476,11 +498,15 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
         using var output = new MemoryStream(); await stream.CopyToAsync(output, token); return output.ToArray();
     }
 
-    private static IReadOnlyDictionary<string, object?> SyntheticValues(ContractKind kind, IReadOnlyList<string> placeholders, byte[] source)
+    internal static IReadOnlyDictionary<string, object?> SyntheticValues(ContractKind kind, IReadOnlyList<string> placeholders, byte[] source)
     {
         var values = new Dictionary<string, object?>(StringComparer.Ordinal);
         if (kind == ContractKind.Main) values["Utilities.WaterUnit"] = "metered";
-        foreach (var key in placeholders.Select(ContractPlaceholderCatalog.BaseKey).Distinct(StringComparer.Ordinal))
+        // Composite fields are derived from their component values, including
+        // in the synthetic library preview; never supply a preformatted substitute.
+        foreach (var key in placeholders.Select(ContractPlaceholderCatalog.BaseKey)
+                     .SelectMany(key => ContractPlaceholderCatalog.Components(key) is { Length: > 0 } components ? components : [key])
+                     .Distinct(StringComparer.Ordinal))
         {
             var field = ContractPlaceholderCatalog.Find(key)!;
             if (field.Type == PlaceholderType.Signature) continue;
@@ -489,6 +515,9 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
                 PlaceholderType.Date when key == "Holding.ExpiresAt" => new DateTimeOffset(2026, 12, 31, 17, 0, 0, TimeSpan.Zero),
                 PlaceholderType.Date => new DateOnly(2026, 12, 1),
                 PlaceholderType.Currency => 1234567m,
+                PlaceholderType.List when key == "Charges.Additional" => new ContractChargeRows([
+                    new("Internet (minh họa)", 100000m, BHome.Domain.PropertyManagement.ChargingMethod.FixedPerRoomPerMonth),
+                    new("Vệ sinh (minh họa)", 50000m, BHome.Domain.PropertyManagement.ChargingMethod.FixedPerPersonPerMonth)]),
                 PlaceholderType.List => new[] { "Nguyễn An (dữ liệu minh họa)", "Trần Bình (dữ liệu minh họa)" },
                 PlaceholderType.Multiline => key == "Contract.Terms" ? "ĐIỀU KHOẢN MINH HỌA — KHÔNG ÁP DỤNG THỰC TẾ" : "Dữ liệu minh họa",
                 _ => key switch
@@ -512,8 +541,21 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
                 }
             };
         }
+        var text = DocumentRecognitionPolicy.Text(source);
+        foreach (var key in StaticContractFacts.AmountKeys(kind))
+        {
+            var amounts = StaticContractFacts.FixedAmounts(text, key);
+            if (amounts.Count == 1 && amounts[0] >= 0) values[key] = amounts[0];
+        }
+        if (DocumentRecognitionPolicy.FixedRoom(text) is { } room) values["Room.Number"] = room;
         if (kind == ContractKind.Main)
         {
+            foreach (var key in StaticContractFacts.PaymentNumberKeys)
+            {
+                var numbers = StaticContractFacts.FixedPaymentNumbers(text, key);
+                if (numbers.Count == 1 && StaticContractFacts.ValidPaymentNumber(key, numbers[0]))
+                    values[key] = key == "Contract.PaymentDueDay" ? $"Ngày {numbers[0]:00} hàng tháng" : numbers[0].ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
             // A library preview has no Room or live billing policy. Its synthetic
             // values must follow the template's explicit unit, not invent a conversion.
             using var package = new ZipArchive(new MemoryStream(source));
@@ -521,9 +563,10 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
             var waterUnit = (string?)document.Root?.Attribute(DocumentRecognitionPolicy.Namespace + "waterUnit");
             if (waterUnit is "person" or "room" or "metered" or "fixed") values["Utilities.WaterUnit"] = waterUnit;
             if (placeholders.Contains("Room.Area")) values["Room.Area"] = null;
-            var staticTerms = DocumentRecognitionPolicy.StaticPaymentTerms(DocumentRecognitionPolicy.Text(source));
+            var staticTerms = DocumentRecognitionPolicy.StaticPaymentTerms(text);
             if (staticTerms.Count == 1) values["Contract.PaymentTerms"] = staticTerms[0];
         }
+        StaticContractFacts.ApplySyntheticAmounts(DocumentRecognitionPolicy.Text(source), kind == ContractKind.Holding, values);
         return values;
     }
 

@@ -1,3 +1,4 @@
+import { templateOperationMessage } from '../../../contract-templates/ownerTemplateMessages';
 import { TextField } from '../../../../components/common/ValidatedForm';
 import { useMemo, useRef, useState } from 'react';
 import {
@@ -108,7 +109,7 @@ export function ContractActionDialog({
         ['renewals', 'holding-conversion'].includes(action.operation) ? result.id : undefined,
       );
     } catch (e) {
-      setError(contractError(e));
+      setError(templateOperationMessage(e, 'runtime') ?? contractError(e));
       if (
         (e as { status?: number })?.status === 409 &&
         (action.operation.startsWith('move-out/') ||

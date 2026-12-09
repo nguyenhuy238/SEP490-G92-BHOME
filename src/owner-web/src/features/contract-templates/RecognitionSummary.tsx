@@ -7,28 +7,50 @@ export function RecognitionSummary({ items }: { items: RecognitionItem[] }) {
       items.findIndex(
         (candidate) =>
           candidate.name === item.name &&
+          candidate.group === item.group &&
+          candidate.state === item.state &&
+          candidate.severity === item.severity &&
+          candidate.originalText === item.originalText &&
+          candidate.resolution === item.resolution &&
           candidate.location === item.location &&
           candidate.explanation === item.explanation &&
+          candidate.severity === item.severity &&
           candidate.blocking === item.blocking,
       ) === index,
   );
+  const isError = (item: RecognitionItem) => item.blocking || item.severity === 'Error';
+  const informational = unique.filter((x) => !isError(x) && x.severity !== 'Warning');
   const groups = [
-    { title: 'Thông tin cần kiểm tra', entries: unique.filter((x) => x.blocking) },
-    { title: 'Cảnh báo', entries: unique.filter((x) => !x.blocking && x.severity === 'Warning') },
+    { title: 'Thông tin cần kiểm tra', entries: unique.filter(isError) },
+    { title: 'Cảnh báo', entries: unique.filter((x) => !isError(x) && x.severity === 'Warning') },
     {
       title: 'Thông tin đã nhận diện',
-      entries: unique.filter(
-        (x) => x.state === 'Detected' && !x.blocking && x.severity !== 'Warning',
+      entries: informational.filter(
+        (x) => x.state === 'Detected' || x.state === 'CompositeCoverage',
       ),
     },
     {
       title: 'Nội dung cố định được giữ nguyên',
-      entries: unique.filter((x) => x.state === 'StaticContent'),
+      entries: informational.filter((x) => x.state === 'StaticContent'),
     },
     {
       title: 'Thông tin không bắt buộc',
-      entries: unique.filter((x) =>
+      entries: informational.filter((x) =>
         ['OptionalMissing', 'ConditionalNotApplicable'].includes(x.state),
+      ),
+    },
+    {
+      title: 'Thông tin bổ sung',
+      entries: informational.filter(
+        (x) =>
+          x.severity === 'Information' &&
+          ![
+            'Detected',
+            'CompositeCoverage',
+            'StaticContent',
+            'OptionalMissing',
+            'ConditionalNotApplicable',
+          ].includes(x.state),
       ),
     },
   ];
@@ -39,7 +61,7 @@ export function RecognitionSummary({ items }: { items: RecognitionItem[] }) {
         .map((group) => (
           <Box
             component="details"
-            open={group.entries.some((x) => x.blocking || x.severity === 'Warning')}
+            open={group.entries.some((x) => isError(x) || x.severity === 'Warning')}
             key={group.title}
           >
             <Box component="summary" sx={{ cursor: 'pointer', mb: 1 }}>
@@ -47,13 +69,13 @@ export function RecognitionSummary({ items }: { items: RecognitionItem[] }) {
                 {group.title} ({group.entries.length})
               </Typography>
             </Box>
-            {group.entries.some((x) => x.blocking || x.severity === 'Warning') ? (
-              <Alert severity={group.entries.some((x) => x.blocking) ? 'error' : 'warning'}>
+            {group.entries.some((x) => isError(x) || x.severity === 'Warning') ? (
+              <Alert severity={group.entries.some(isError) ? 'error' : 'warning'}>
                 <Stack component="ul" spacing={1} sx={{ m: 0, pl: 2 }}>
                   {group.entries.map((item, index) => (
                     <Box component="li" key={index}>
                       <Typography sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
-                        {item.name} · {item.blocking ? 'Lỗi' : 'Cảnh báo'}
+                        {item.name} · {isError(item) ? 'Lỗi' : 'Cảnh báo'}
                       </Typography>
                       <Typography variant="body2">
                         {item.location && `${item.location}: `}
@@ -83,6 +105,11 @@ export function RecognitionSummary({ items }: { items: RecognitionItem[] }) {
                       {item.name}
                       {item.location ? ` · ${item.location}` : ''}
                     </Typography>
+                    {item.severity === 'Information' && (
+                      <Typography variant="body2" color="info.main">
+                        {item.explanation}
+                      </Typography>
+                    )}
                   </Box>
                 ))}
               </Stack>

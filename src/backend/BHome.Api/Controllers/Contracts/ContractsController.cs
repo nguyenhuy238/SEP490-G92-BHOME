@@ -47,6 +47,8 @@ public sealed class ContractsController(ContractService service, ContractExpiryS
     public Task<HoldingSettings?> GlobalHoldingSettings(CancellationToken t) => service.GlobalHoldingSettingsAsync(t);
     [HttpGet("holding-settings/defaults"), Authorize(Roles = Roles.Owner)]
     public HoldingPolicyFields GlobalHoldingDefaults() => service.GlobalHoldingDefaults();
+    [HttpPost("holding-settings/simulation"), Authorize(Roles = Roles.Owner)]
+    public HoldingSimulationResult HoldingSimulation(HoldingSimulationInput input) => service.SimulateHolding(input);
     [HttpGet("holding-settings/versions"), Authorize(Roles = Roles.Owner)]
     public Task<IReadOnlyList<HoldingSettings>> GlobalHoldingSettingsHistory(CancellationToken t) => service.GlobalHoldingSettingsHistoryAsync(t);
     [HttpPut("holding-settings"), Authorize(Roles = Roles.Owner)]

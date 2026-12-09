@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using BHome.Application.Contracts;
 using System.Text;
 using System.Xml.Linq;
 using BHome.Domain.TenantContracts;
@@ -79,6 +80,47 @@ public sealed class ContextualRecognitionTests
         var metered = Values(); metered["Utilities.WaterUnit"] = "metered";
         var methodMismatch = Assert.Throws<TemplateEngineException>(() => new DocxPlaceholderProcessor().Process(result.NormalizedDocx, ContractKind.Main, metered));
         Assert.Contains(methodMismatch.Errors, e => e.Code == "water_unit_person_vs_metered" && e.Placeholder == "Utilities.WaterRate");
+    }
+
+    [Theory]
+    [InlineData("Giá điện: 4.000 đồng/kWh", "Utilities.ElectricityRate")]
+    [InlineData("Đơn giá nước: 20.000 đồng/m³", "Utilities.WaterRate")]
+    [InlineData("Đơn giá nước: 100.000 đồng/người/tháng", "Utilities.WaterRate")]
+    public void ExplicitUtilityRateMustMatchActualContract(string text, string key)
+    {
+        var rate = Assert.Single(StaticContractFacts.FixedAmounts(text, key));
+        var values = new Dictionary<string, object?> { [key] = rate };
+        Assert.Empty(StaticContractFacts.Check(text, values));
+        values[key] = rate + 1m;
+        Assert.Contains(StaticContractFacts.Check(text, values), e => e.Code == "document_data_conflict" && e.Placeholder == key);
+        Assert.Empty(StaticContractFacts.FixedAmounts("Tiền điện: 100.000 đồng", key));
+    }
+
+    [Theory]
+    [InlineData("Ngày thanh toán: ngày 05 hàng tháng", "Contract.PaymentDueDay", "Ngày 05 của tháng thuộc kỳ hóa đơn", "Ngày 06 của tháng thuộc kỳ hóa đơn")]
+    [InlineData("Chu kỳ thanh toán tiền thuê: 3 kỳ", "Contract.RentPaymentPeriods", "3", "2")]
+    public void ExplicitPaymentScheduleMustMatchActualContract(string text, string key, string matching, string different)
+    {
+        Assert.Single(StaticContractFacts.FixedPaymentNumbers(text, key));
+        var values = new Dictionary<string, object?> { [key] = matching };
+        Assert.Empty(StaticContractFacts.Check(text, values));
+        values[key] = different;
+        Assert.Contains(StaticContractFacts.Check(text, values), e => e.Code == "document_data_conflict" && e.Placeholder == key);
+    }
+
+    [Fact]
+    public void ExplicitNamedServiceFeeRejectsRateAndUnitConflict()
+    {
+        const string text = "Phí Internet: 100.000 đồng/phòng/tháng";
+        var fees = new Dictionary<string, object?>
+        {
+            ["Charges.Additional"] = new ContractChargeRows([
+            new("Internet", 100000m, BHome.Domain.PropertyManagement.ChargingMethod.FixedPerRoomPerMonth)])
+        };
+        Assert.Empty(StaticContractFacts.Check(text, fees));
+        Assert.Contains(StaticContractFacts.Check("Phí Internet: 120.000 đồng/phòng/tháng", fees), e => e.Code == "document_data_conflict" && e.Placeholder == "Charges.Additional");
+        Assert.Contains(StaticContractFacts.Check("Phí Internet: 100.000 đồng/người/tháng", fees), e => e.Code == "document_data_conflict" && e.Placeholder == "Charges.Additional");
+        Assert.Empty(StaticContractFacts.Check("Phí Internet khác: 100.000 đồng/người/tháng", fees));
     }
 
     [Theory]

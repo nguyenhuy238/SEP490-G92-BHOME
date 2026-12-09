@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text;
 using BHome.Domain.TenantContracts;
 
-namespace BHome.Infrastructure.Contracts.TemplateEngine;
+namespace BHome.Application.Contracts;
 
 internal sealed record PlaceholderPresentation(string Label, string Group, string Explanation, string[] Aliases);
 
@@ -43,6 +43,11 @@ internal static class ContractPlaceholderAliases
     {
         var map = new Dictionary<string, PlaceholderPresentation>(StringComparer.Ordinal)
         {
+            ["Owner.Information"] = P("Thông tin tổng hợp chủ nhà", "Chủ nhà", "Họ tên, CCCD và địa chỉ bên cho thuê.", "owner_information"),
+            ["Tenant.Information"] = P("Thông tin tổng hợp người thuê", "Người thuê", "Họ tên, CCCD và địa chỉ bên thuê.", "tenant_information"),
+            ["Room.Information"] = P("Thông tin tổng hợp phòng", "Cơ sở và phòng", "Số phòng và địa chỉ cơ sở.", "room_information"),
+            ["Contract.RentalPeriod"] = P("Thời hạn thuê tổng hợp", "Thời hạn hợp đồng", "Ngày bắt đầu và kết thúc thuê.", "rental_period"),
+            ["Utilities.ServiceFees"] = P("Biểu phí dịch vụ tổng hợp", "Chi phí", "Đơn giá điện, nước và phí bổ sung từ backend.", "service_fee_table"),
             ["Document.SigningPlace"] = P("Địa điểm lập hợp đồng", "Tài liệu", "Địa chỉ cơ sở tương ứng phòng thuê.", "Địa điểm ký hợp đồng"),
             ["Utilities.WaterUnit"] = P("Đơn vị tính tiền nước", "Chi phí", "Đơn vị theo chính sách tính phí backend."),
             ["Owner.FullName"] = P("Tên chủ nhà", "Chủ nhà", "Họ và tên người cho thuê.", "Họ tên chủ nhà", "Họ và tên chủ nhà", "Người cho thuê", "Bên cho thuê", "Đại diện bên cho thuê"),

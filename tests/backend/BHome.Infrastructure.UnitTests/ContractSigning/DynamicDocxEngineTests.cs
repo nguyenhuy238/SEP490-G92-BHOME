@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using BHome.Application.Contracts;
 using System.Text;
 using System.Xml.Linq;
 using BHome.Domain.TenantContracts;
@@ -75,6 +76,186 @@ public sealed class DynamicDocxEngineTests
     [InlineData("{{Tenant.FullName}", "placeholder_syntax_invalid")]
     [InlineData("{{Tenant.FullName|script}}", "placeholder_syntax_invalid")]
     public void RejectsBadPlaceholders(string text, string code) => Assert.Contains(new DocxTemplateValidator().Validate(Package(b => b.Add(P(text))), ContractKind.Main).Errors, e => e.Code == code);
+    [Theory]
+    [InlineData("Charges.Additional")]
+    [InlineData("Occupants.Names")]
+    public void ExplicitRowListsRepeatOneValidatedWordRow(string key)
+    {
+        var token = "{{" + key + ".Rows}}";
+        var template = Package(b => b.Add(new XElement(W + "tbl", new XElement(W + "tr", new XElement(W + "tc", P(token))))));
+        var values = Values();
+        values[key] = new[] { "Nội dung A", "Nội dung B" };
+        var result = new DocxPlaceholderProcessor().Process(template, ContractKind.Main, values);
+        Assert.Equal(new[] { "Nội dung A", "Nội dung B" }, Xml(result.Bytes).Descendants(W + "tr").Select(DocxTemplateValidator.Text));
+        values[key] = Array.Empty<string>();
+        Assert.Single(Xml(new DocxPlaceholderProcessor().Process(template, ContractKind.Main, values).Bytes).Descendants(W + "tr"));
+        Assert.Contains(new DocxTemplateValidator().Validate(Package(b => b.Add(P(token))), ContractKind.Main).Errors,
+            e => e.Code == "placeholder_list_row_invalid");
+    }
+    [Fact]
+    public void StructuredTablesUseSnapshotColumnsAndPreserveSplitRunsAndCellFormatting()
+    {
+        var template = Package(body =>
+        {
+            XElement Row(params string[] keys) => new(W + "tr", keys.Select(key => new XElement(W + "tc",
+                new XElement(W + "tcPr", new XElement(W + "tcW", new XAttribute(W + "w", "1200"))),
+                new XElement(W + "p", new XElement(W + "r", new XElement(W + "rPr", new XElement(W + "b")), new XElement(W + "t", "{{" + key[..key.LastIndexOf('.')] + ".")),
+                    new XElement(W + "r", new XElement(W + "t", key[(key.LastIndexOf('.') + 1)..] + "}}"))))));
+            body.Add(new XElement(W + "tbl",
+                Row("Charges.Additional.Name", "Charges.Additional.Rate", "Charges.Additional.Unit", "Charges.Additional.Method")),
+                new XElement(W + "tbl", Row("Occupants.Names.Index", "Occupants.Names.Name")));
+        });
+        var recognition = new DocxTemplateRecognitionEngine().Analyze(template, ContractKind.Main);
+        Assert.True(recognition.IsValid, string.Join(",", recognition.Validation.Errors.Select(e => e.Code + ":" + e.Placeholder)));
+        var values = Values();
+        values["Charges.Additional"] = new ContractChargeRows([
+            new("Internet", 100000m, BHome.Domain.PropertyManagement.ChargingMethod.FixedPerRoomPerMonth),
+            new("Vệ sinh", 50000m, BHome.Domain.PropertyManagement.ChargingMethod.FixedPerPersonPerMonth)]);
+        values["Occupants.Names"] = new[] { "Người A", "Người B" };
+        var rendered = new DocxPlaceholderProcessor().Process(recognition.NormalizedDocx, ContractKind.Main, values).Bytes;
+        var tables = Xml(rendered).Descendants(W + "tbl").ToArray();
+        string[][] Rows(XElement table) => table.Elements(W + "tr").Select(row => row.Elements(W + "tc").Select(DocxTemplateValidator.Text).ToArray()).ToArray();
+        Assert.Equal(new[] { "Internet", "100.000", "phòng/tháng", "Cố định" }, Rows(tables[0])[0]);
+        Assert.Equal(new[] { "Vệ sinh", "50.000", "người/tháng", "Theo sức chứa phòng" }, Rows(tables[0])[1]);
+        Assert.Equal(new[] { "1", "Người A" }, Rows(tables[1])[0]);
+        Assert.Equal(new[] { "2", "Người B" }, Rows(tables[1])[1]);
+        Assert.Equal(12, Xml(rendered).Descendants(W + "tcW").Count());
+        Assert.Equal(12, Xml(rendered).Descendants(W + "b").Count());
+        Assert.DoesNotContain("{{", Text(rendered));
+        values["Charges.Additional"] = new ContractChargeRows([]);
+        values["Occupants.Names"] = Array.Empty<string>();
+        Assert.Empty(Xml(new DocxPlaceholderProcessor().Process(template, ContractKind.Main, values).Bytes).Descendants(W + "tbl"));
+        values["Charges.Additional"] = new[] { "Internet: 100.000 đồng" };
+        Assert.Contains(Assert.Throws<TemplateEngineException>(() => new DocxPlaceholderProcessor().Process(template, ContractKind.Main, values)).Errors,
+            e => e.Code == "placeholder_data_type_invalid");
+    }
+
+    [Fact]
+    public void StructuredChargeSnapshotRoundTripsAndKeepsHoldingSettlementInSignedContent()
+    {
+        var values = Values();
+        values["Charges.Additional"] = new ContractChargeRows([
+            new("Internet", 100000m, BHome.Domain.PropertyManagement.ChargingMethod.FixedPerRoomPerMonth)])
+            .WithSupplementary("Tiền giữ chỗ đã cấn trừ: 750.000 đ.", "Tiền cọc còn phải thanh toán: 2.250.000 đ.");
+        var decoded = BHome.Infrastructure.Contracts.DynamicMainTemplateBinding.DecodeRenderValues(
+            BHome.Infrastructure.Contracts.DynamicMainTemplateBinding.EncodeRenderValues(values));
+        var charges = Assert.IsType<ContractChargeRows>(decoded["Charges.Additional"]);
+        Assert.Equal(1, charges.RowCount);
+        Assert.Equal(3, charges.Count);
+        Assert.Equal(100000m, charges.Row(0).Rate);
+        var template = Package(body => body.Add(new XElement(W + "tbl", new XElement(W + "tr",
+            new[] { "Name", "Rate", "Unit", "Method" }.Select(key => new XElement(W + "tc", P("{{Charges.Additional." + key + "}}")))))));
+        var result = new DocxPlaceholderProcessor().Process(template, ContractKind.Main, decoded).Bytes;
+        Assert.Single(Xml(result).Descendants(W + "tr"));
+        var rendered = Text(result);
+        Assert.Contains("Internet100.000phòng/thángCố định", rendered);
+        Assert.Contains("Tiền giữ chỗ đã cấn trừ: 750.000 đ.", rendered);
+        Assert.Contains("Tiền cọc còn phải thanh toán: 2.250.000 đ.", rendered);
+        Assert.True(rendered.IndexOf("Tiền giữ chỗ đã cấn trừ", StringComparison.Ordinal) < rendered.IndexOf(DocxPlaceholderProcessor.OwnerMarker, StringComparison.Ordinal));
+        var legacy = Package(body => body.Add(P("{{Charges.Additional}}")));
+        rendered = Text(new DocxPlaceholderProcessor().Process(legacy, ContractKind.Main, decoded).Bytes);
+        Assert.Equal(1, rendered.Split("Tiền giữ chỗ đã cấn trừ", StringSplitOptions.None).Length - 1);
+        values["Charges.Additional"] = new[] { "Phí cũ đã chốt" };
+        decoded = BHome.Infrastructure.Contracts.DynamicMainTemplateBinding.DecodeRenderValues(
+            BHome.Infrastructure.Contracts.DynamicMainTemplateBinding.EncodeRenderValues(values));
+        Assert.Equal(new[] { "Phí cũ đã chốt" }, Assert.IsType<string[]>(decoded["Charges.Additional"]));
+        Assert.Contains("Phí cũ đã chốt", Text(new DocxPlaceholderProcessor().Process(legacy, ContractKind.Main, decoded).Bytes));
+        Assert.Throws<BHome.Application.Contracts.ContractException>(() =>
+            BHome.Infrastructure.Contracts.DynamicMainTemplateBinding.DecodeRenderValues(
+                Encoding.UTF8.GetBytes("{\"Charges.Additional\":{\"Version\":2,\"Rows\":[],\"SupplementaryLines\":[]}}")));
+    }
+
+    [Fact]
+    public void StructuredRowsRejectPartialMixedOrMergedColumnsAndBoundExpansion()
+    {
+        byte[] Table(params string[] fields) => Package(body => body.Add(new XElement(W + "tbl", new XElement(W + "tr",
+            fields.Select(key => new XElement(W + "tc", P("{{" + key + "}}")))))));
+        foreach (var invalid in new[] { Table("Charges.Additional.Name", "Charges.Additional.Rate"), Table("Occupants.Names.Index", "Charges.Additional.Name"), Table("Occupants.Names.Index"), Table("Occupants.Names.Name", "Occupants.Names.Name") })
+            Assert.Contains(new DocxTemplateValidator().Validate(invalid, ContractKind.Main).Errors, e => e.Code == "placeholder_list_row_invalid");
+        var merged = Package(body => body.Add(new XElement(W + "tbl", new XElement(W + "tr",
+            new XElement(W + "tc", new XElement(W + "tcPr", new XElement(W + "gridSpan", new XAttribute(W + "val", "2"))), P("{{Occupants.Names.Name}}"))))));
+        Assert.Contains(new DocxTemplateValidator().Validate(merged, ContractKind.Main).Errors, e => e.Code == "placeholder_list_row_invalid");
+        var nested = Package(body => body.Add(new XElement(W + "tbl", new XElement(W + "tr", new XElement(W + "tc",
+            P("Danh sách"), new XElement(W + "tbl", new XElement(W + "tr", new XElement(W + "tc", P("{{Occupants.Names.Name}}")))))))));
+        Assert.Contains(new DocxTemplateValidator().Validate(nested, ContractKind.Main).Errors, e => e.Code == "placeholder_list_row_invalid");
+        var template = Table("Occupants.Names.Index", "Occupants.Names.Name");
+        var values = Values();
+        values["Occupants.Names"] = Enumerable.Repeat("Người", 101).ToArray();
+        Assert.Contains(Assert.Throws<TemplateEngineException>(() => new DocxPlaceholderProcessor().Process(template, ContractKind.Main, values)).Errors, e => e.Code == "placeholder_list_row_limit");
+        values["Occupants.Names"] = new[] { new string('x', 2 * 1024 * 1024) };
+        Assert.Contains(Assert.Throws<TemplateEngineException>(() => new DocxPlaceholderProcessor().Process(template, ContractKind.Main, values)).Errors, e => e.Code == "docx_expanded_too_large");
+        values["Occupants.Names"] = new[] { "{{Signature.Owner}}" };
+        Assert.Contains(Assert.Throws<TemplateEngineException>(() => new DocxPlaceholderProcessor().Process(template, ContractKind.Main, values)).Errors, e => e.Code == "placeholder_data_type_invalid");
+        var repeated = Package(body =>
+        {
+            for (var i = 0; i < 3; i++)
+                body.Add(new XElement(W + "tbl", new XElement(W + "tr", new XElement(W + "tc", P("{{Occupants.Names.Name}}")))));
+        });
+        values["Occupants.Names"] = Enumerable.Repeat("Người", 67).ToArray();
+        Assert.Contains(Assert.Throws<TemplateEngineException>(() => new DocxPlaceholderProcessor().Process(repeated, ContractKind.Main, values)).Errors,
+            e => e.Code == "placeholder_list_row_limit");
+    }
+
+    [Fact]
+    public void StructuredRowsCannotExpandInLinkedHeaderOrFooter()
+    {
+        using var buffer = new MemoryStream();
+        buffer.Write(Package(headerFooter: true));
+        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Update, true))
+        {
+            foreach (var path in new[] { "word/header1.xml", "word/footer1.xml" })
+            {
+                var entry = zip.GetEntry(path)!;
+                var xml = DocxTemplateValidator.Read(entry);
+                xml.Root!.Add(new XElement(W + "tbl", new XElement(W + "tr", new XElement(W + "tc", P("{{Occupants.Names.Name}}")))));
+                using var stream = entry.Open();
+                stream.SetLength(0);
+                xml.Save(stream);
+            }
+        }
+        var errors = new DocxTemplateValidator().Validate(buffer.ToArray(), ContractKind.Main).Errors;
+        Assert.Contains(errors, e => e.Code == "placeholder_list_row_invalid" && e.Part == "word/header1.xml");
+        Assert.Contains(errors, e => e.Code == "placeholder_list_row_invalid" && e.Part == "word/footer1.xml");
+    }
+
+    [Fact]
+    public void FixedAmountIsOnlySyntheticInLibraryAndMustMatchActualContract()
+    {
+        var template = Package(b => b.Add(P("Giá thuê hàng tháng là 9.000.000 đồng.")));
+        var validation = new DocxTemplateValidator().Validate(template, ContractKind.Main);
+        Assert.True(validation.IsValid);
+        var synthetic = BHome.Infrastructure.Contracts.ContractTemplateManagementService.SyntheticValues(ContractKind.Main, validation.Placeholders, template);
+        Assert.Equal(9000000m, synthetic["Contract.MonthlyRent"]);
+        new DocxPlaceholderProcessor().Process(template, ContractKind.Main, synthetic);
+        Assert.Contains(Assert.Throws<TemplateEngineException>(() => new DocxPlaceholderProcessor().Process(template, ContractKind.Main, Values())).Errors,
+            e => e.Code == "document_data_conflict");
+    }
+    [Fact]
+    public void LegacyStaticTermsDoNotSuppressCapturedAdditionalTerms()
+    {
+        var template = Package(b =>
+        {
+            b.Parent?.SetAttributeValue(DocumentRecognitionPolicy.Namespace + "policy", "2");
+            b.Elements().Single(p => p.Value == "{{Contract.Terms}}").ReplaceWith(P("Điều khoản và trách nhiệm"), P("Giữ gìn tài sản và vệ sinh chung."));
+        });
+        using var buffer = new MemoryStream();
+        buffer.Write(template);
+        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Update, true))
+        {
+            var entry = zip.GetEntry("word/document.xml")!;
+            var xml = DocxTemplateValidator.Read(entry);
+            DocumentRecognitionPolicy.Mark(xml);
+            using var stream = entry.Open();
+            stream.SetLength(0);
+            xml.Save(stream);
+        }
+        var values = Values();
+        values["Contract.Terms"] = "Điều khoản MAIN đã chốt";
+        var text = Text(new DocxPlaceholderProcessor().Process(buffer.ToArray(), ContractKind.Main, values).Bytes);
+        Assert.Contains("Giữ gìn tài sản và vệ sinh chung.", text);
+        Assert.Contains("Điều khoản MAIN đã chốt", text);
+        Assert.True(text.IndexOf("Điều khoản MAIN đã chốt", StringComparison.Ordinal) < text.IndexOf(DocxPlaceholderProcessor.OwnerMarker, StringComparison.Ordinal));
+    }
     [Fact]
     public void ResolvesVietnameseAndSpacedAliasesToCanonicalCatalogKey()
     {
@@ -84,11 +265,77 @@ public sealed class DynamicDocxEngineTests
     }
     [Theory]
     [InlineData("Owner.FullName", "placeholder_required")]
+    [InlineData("Owner.DateOfBirth", "placeholder_required")]
+    [InlineData("Tenant.DateOfBirth", "placeholder_required")]
+    [InlineData("Owner.IdentityIssueDate", "placeholder_required")]
+    [InlineData("Tenant.IdentityIssueDate", "placeholder_required")]
+    [InlineData("Owner.IdentityIssuePlace", "placeholder_required")]
     [InlineData("Signature.Owner", "placeholder_required")]
     public void ReportsMissingFields(string key, string code)
     {
         var template = Package(b => b.Elements().Single(p => p.Value == "{{" + key + "}}").Remove());
         Assert.Contains(new DocxTemplateValidator().Validate(template, ContractKind.Main).Errors, e => e.Code == code && e.Placeholder == key);
+    }
+    [Theory]
+    [InlineData(ContractKind.Main, 24)]
+    [InlineData(ContractKind.Holding, 22)]
+    public void DevelopIntegrationPreservesApprovedRequiredFieldPolicy(ContractKind kind, int count)
+    {
+        Assert.Equal(count, ContractPlaceholderCatalog.All.Count(field =>
+            field.Kinds.Contains(kind) && DocumentRecognitionPolicy.IsRequired(field, "")));
+    }
+    [Fact]
+    public void MinimalTemplateAllowsOmittingOptionalFieldsButDoesNotRelaxDataRequirements()
+    {
+        var template = Package();
+        var values = Values();
+        foreach (var key in new[] { "Owner.Phone", "Tenant.Phone", "Tenant.IdentityIssuePlace", "Room.Area" })
+        {
+            Assert.False(ContractPlaceholderCatalog.Find(key)!.RequiredInTemplate);
+            Assert.DoesNotContain(key, new DocxTemplateValidator().Validate(template, ContractKind.Main).Placeholders);
+        }
+        Assert.True(new DocxTemplateValidator().Validate(template, ContractKind.Main).IsValid);
+        values["Owner.Phone"] = null;
+        new DocxPlaceholderProcessor().Process(template, ContractKind.Main, values);
+        Assert.Contains(Assert.Throws<TemplateEngineException>(() => new DocxPlaceholderProcessor().Process(
+            Package(b => b.Add(P("{{Owner.Phone}}"))), ContractKind.Main, values)).Errors, e => e.Code == "placeholder_data_required");
+    }
+    [Fact]
+    public void AggregateFieldsCoverOnlyTheirComponentsAndRenderTrustedValues()
+    {
+        var aggregateKeys = new[] { "Owner.Information", "Tenant.Information", "Room.Information", "Contract.RentalPeriod", "Utilities.ServiceFees" };
+        var template = Package(b =>
+        {
+            foreach (var p in b.Elements().Where(p => aggregateKeys.Any(k => ContractPlaceholderCatalog.Components(k).Any(c => p.Value == "{{" + c + "}}"))).ToArray()) p.Remove();
+            foreach (var key in aggregateKeys) b.Add(P("{{" + key + "}}"));
+        });
+        var values = Values(); values["Owner.FullName"] = "Chủ nhà kiểm thử"; values["Owner.Information"] = "GIẢ MẠO";
+        values["Utilities.WaterUnit"] = "metered"; values["Charges.Additional"] = new[] { "Internet: 150.000 đồng/tháng" };
+        var result = new DocxPlaceholderProcessor().Process(template, ContractKind.Main, values);
+        Assert.Contains("Chủ nhà kiểm thử", Text(result.Bytes));
+        Assert.Contains("Internet: 150.000 đồng/tháng", Text(result.Bytes));
+        Assert.DoesNotContain("GIẢ MẠO", Text(result.Bytes));
+        Assert.DoesNotContain("{{", Text(result.Bytes));
+        values["Owner.CitizenNumber"] = null;
+        Assert.Contains(Assert.Throws<TemplateEngineException>(() => new DocxPlaceholderProcessor().Process(template, ContractKind.Main, values)).Errors,
+            e => e.Code == "placeholder_data_required" && e.Placeholder == "Owner.CitizenNumber");
+    }
+    [Fact]
+    public void LibraryPreviewSuppliesComponentsOfAggregateFields()
+    {
+        var aggregateKeys = new[] { "Owner.Information", "Tenant.Information", "Room.Information", "Contract.RentalPeriod", "Utilities.ServiceFees" };
+        var template = Package(b =>
+        {
+            foreach (var p in b.Elements().Where(p => aggregateKeys.Any(k => ContractPlaceholderCatalog.Components(k).Any(c => p.Value == "{{" + c + "}}"))).ToArray()) p.Remove();
+            foreach (var key in aggregateKeys) b.Add(P("{{" + key + "}}"));
+        });
+        var validation = new DocxTemplateValidator().Validate(template, ContractKind.Main);
+        Assert.True(validation.IsValid);
+        var values = BHome.Infrastructure.Contracts.ContractTemplateManagementService.SyntheticValues(ContractKind.Main, validation.Placeholders, template);
+        Assert.Equal("Nguyễn Chủ Nhà (MINH HỌA)", values["Owner.FullName"]);
+        var result = new DocxPlaceholderProcessor().Process(template, ContractKind.Main, values);
+        Assert.Contains("Nguyễn Chủ Nhà (MINH HỌA)", Text(result.Bytes));
+        Assert.DoesNotContain("{{", Text(result.Bytes));
     }
     [Fact]
     public void RejectsDuplicateAndInlineSignatureAnchors()

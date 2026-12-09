@@ -114,6 +114,22 @@ it.each(portalRoutes)(
       if (path === '/debts') {
         expect(document.querySelector('h1')).toHaveTextContent('Công nợ phòng');
       }
+      if (
+        path === '/configuration/holding-contracts' ||
+        path === '/configuration/contract-templates?type=Holding' ||
+        path === '/contracts/settings'
+      ) {
+        const label = path.includes('holding-contracts')
+          ? 'Giữ chỗ'
+          : path.includes('contract-templates')
+            ? 'Mẫu hợp đồng'
+            : 'Bên cho thuê';
+        expect(screen.getByRole('tab', { name: label })).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByRole('tabpanel')).toHaveTextContent(
+          'Cấu hình hợp đồng chỉ hoạt động ở chế độ API.',
+        );
+        expect(screen.getByRole('tab', { name: 'Thuê chính thức' })).toBeVisible();
+      }
       expect(screen.getByRole('navigation', { name: 'Điều hướng chính' })).toBeInTheDocument();
       expect(fetchMock).not.toHaveBeenCalled();
     } finally {

@@ -27,6 +27,15 @@ internal sealed class MainDraftPreviewRenderer(IConfiguration configuration) : I
     public async Task<byte[]> PageAsync(byte[] pdf, int page, CancellationToken token)
     {
         if (page < 1 || page > Inspect(pdf).Count) throw ContractException.Invalid("draft_preview_page_invalid");
+        return await RenderPageAsync(pdf, page, token);
+    }
+    public Task<byte[]> AppendixPageAsync(byte[] pdf, int page, CancellationToken token) => RenderPageAsync(pdf, page, token);
+    public Task<(byte[] Pdf, int Pages)> NormalizeAppendixAsync(byte[] source, CancellationToken token) =>
+        MainDraftAppendixPdf.FlattenAsync(source, this, token);
+    public byte[] CombineAppendices(byte[] main, IReadOnlyList<byte[]> appendices) =>
+        MainDraftAppendixPdf.Combine(main, appendices);
+    private async Task<byte[]> RenderPageAsync(byte[] pdf, int page, CancellationToken token)
+    {
         var bytes = await PrivateContractConversion.RunAsync(configuration, pdf, "draft.pdf", "page.png",
             configuration["MainDraft:PdfToPpmPath"], "pdftoppm",
             ["-f", page.ToString(System.Globalization.CultureInfo.InvariantCulture), "-l", page.ToString(System.Globalization.CultureInfo.InvariantCulture), "-singlefile", "-scale-to", "1800", "-png", "{work}/draft.pdf", "{work}/page"], token);

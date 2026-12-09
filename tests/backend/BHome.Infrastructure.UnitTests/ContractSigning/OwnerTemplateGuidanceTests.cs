@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using BHome.Application.Contracts;
 using System.Text.Json;
 using System.Xml.Linq;
 using BHome.Domain.TenantContracts;
@@ -90,6 +91,34 @@ public sealed class OwnerTemplateGuidanceTests
         var issue = Assert.Single(checklist.DocumentIssues);
         Assert.Equal("UnsupportedScope", issue.Correction!.Type);
         Assert.NotNull(issue.OriginalText);
+    }
+
+    [Fact]
+    public void CompositeAndOmittedOptionalFieldsAreInformationalWithoutBlockingPreview()
+    {
+        var w = DocxTemplateValidator.W;
+        var sourceKeys = ContractPlaceholderCatalog.All.Where(f => f.Kinds.Contains(ContractKind.Main) && f.RequiredInTemplate && !ContractPlaceholderCatalog.Components("Owner.Information").Contains(f.Key)).Select(f => f.Key).Append("Owner.Information");
+        using var buffer = new MemoryStream();
+        using (var archive = new ZipArchive(buffer, ZipArchiveMode.Create, true))
+        {
+            void Add(string path, string content) { using var writer = new StreamWriter(archive.CreateEntry(path).Open()); writer.Write(content); }
+            Add("[Content_Types].xml", "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>");
+            Add("_rels/.rels", "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"r1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
+            Add("word/document.xml", new XElement(w + "document", new XElement(w + "body", sourceKeys.Select(key => new XElement(w + "p", new XElement(w + "r", new XElement(w + "t", "{{" + key + "}}")))))).ToString());
+        }
+        var source = buffer.ToArray();
+        var result = new DocxTemplateRecognitionEngine().Analyze(source, ContractKind.Main);
+        Assert.True(result.IsValid, Errors(result));
+        var checklist = TemplateChecklistBuilder.Build(source, result, ContractKind.Main, "synthetic.docx", "Validated", true);
+        var owner = Assert.Single(checklist.Fields, field => field.FieldId == "Owner.FullName");
+        Assert.True(owner.TemplateValidated);
+        Assert.Contains(owner.Issues, issue => issue.State == "CompositeCoverage" && issue.Severity == "Information" && !issue.Blocking);
+        var phone = Assert.Single(checklist.Fields, field => field.FieldId == "Owner.Phone");
+        Assert.Contains(phone.Issues, issue => issue.State == "OptionalMissing" && issue.Severity == "Information" && !issue.Blocking);
+        Assert.Equal(0, checklist.ErrorCount);
+        Assert.Equal(0, checklist.WarningCount);
+        Assert.True(checklist.CanPreview);
+        Assert.True(checklist.CanConfirm);
     }
 
     [Fact]
