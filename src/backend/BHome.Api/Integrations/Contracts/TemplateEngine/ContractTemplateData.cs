@@ -40,7 +40,7 @@ internal static class ContractTemplateData
         values["Location.Name"] = data.LocationName; values["Location.Address"] = data.Address; values["Room.Number"] = data.RoomNumber;
         values["Document.SigningPlace"] = data.Address;
         values["Contract.SecurityDeposit"] = data.Contract.RequiredDeposit;
-        values["Contract.PaymentTerms"] = data.Settings.PaymentTerms;
+        values["Contract.PaymentTerms"] = data.State.ResolvedPaymentTerms ?? data.Settings.PaymentTerms;
         values["Room.Area"] = null; // No agreed area snapshot in Main; never read mutable public listing data.
         values["Contract.PaymentDueDay"] = PaymentDueDay(data);
         values["Contract.RentPaymentPeriods"] = data.State.Input.RentPaymentPeriods.ToString(CultureInfo.InvariantCulture);
@@ -53,8 +53,8 @@ internal static class ContractTemplateData
             ChargingMethod.FixedPerRoomPerMonth => "room",
             _ => "unknown"
         };
-        values["Charges.Additional"] = data.State.Charges.Where(x => x.ChargeCode is not ("RENT" or "ELECTRICITY" or "WATER"))
-            .Select(x => $"{x.Name}: {x.Rate.ToString("#,0.####", CultureInfo.GetCultureInfo("vi-VN"))} đ/{(x.Method == ChargingMethod.FixedPerPersonPerMonth ? "người/tháng (tính theo sức chứa phòng)" : "phòng/tháng")}.").ToArray();
+        values["Charges.Additional"] = new ContractChargeRows(data.State.Charges.Where(x => x.ChargeCode is not ("RENT" or "ELECTRICITY" or "WATER"))
+            .Select(x => new ContractChargeRow(x.Name, x.Rate, x.Method)).ToArray());
         values["Occupants.Names"] = data.Occupants ?? [];
         values["Contract.Terms"] = Regex.Replace(data.Contract.Terms, @"(?m)^NỘI QUY ĐƯỢC THỎA THUẬN [0-9a-fA-F-]{36} / phiên bản [0-9]+ / SHA256 [a-fA-F0-9]{64}\r?\n", "", RegexOptions.None, TimeSpan.FromSeconds(1));
         values["Document.DraftNotice"] = data.SigningReview ? "" : $"BẢN NHÁP – {ContractDisplayCode.For(data.Contract)}";

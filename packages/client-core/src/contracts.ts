@@ -1544,6 +1544,14 @@ export const labels: Record<string, string> = {
   contract_template_not_configured:
     'Chưa có mẫu PDF hợp đồng được phê duyệt. Liên hệ Owner để hoàn tất cấu hình trước khi ký.',
   contract_template_not_approved: 'Mẫu PDF hợp đồng chưa được phê duyệt cho môi trường này.',
+  contract_configuration_placeholder_invalid:
+    'Điều khoản cấu hình có biến không được hỗ trợ hoặc nội dung vượt giới hạn. Vui lòng kiểm tra lại.',
+  contract_template_document_data_conflict:
+    'Nội dung cố định trong mẫu không khớp dữ liệu hợp đồng. Hãy kiểm tra cấu hình hoặc chọn mẫu phù hợp.',
+  contract_template_binding_immutable: 'Không thể thay đổi dữ liệu mẫu của hợp đồng đã chốt.',
+  contract_template_placeholder_list_row_invalid:
+    'Biến danh sách theo hàng phải nằm riêng trong một hàng Word một ô.',
+  contract_template_placeholder_list_row_limit: 'Danh sách vượt giới hạn số hàng của mẫu hợp đồng.',
   contract_pdf_converter_unavailable: 'Máy chủ chưa cấu hình bộ chuyển hợp đồng sang PDF.',
   holding_contract_document_source_unavailable: 'Máy chủ chưa có nguồn PDF hợp đồng giữ chỗ.',
   owner_contract_settings_required:

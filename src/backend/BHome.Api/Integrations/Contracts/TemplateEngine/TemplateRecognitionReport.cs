@@ -15,11 +15,21 @@ internal static class TemplateRecognitionReport
         if (DocumentRecognitionPolicy.HasStaticTerms(text)) items.Add(new("StaticContent", "Điều khoản và trách nhiệm", "Nội dung cố định", "Nội dung hợp đồng", "Giữ nguyên các điều khoản có sẵn; không yêu cầu vùng điền điều khoản.", false));
         if (kind == ContractKind.Main && DocumentRecognitionPolicy.StaticPaymentTerms(text).Count > 0)
             items.Add(new("StaticContent", "Điều kiện thanh toán", "Nội dung cố định", "Nội dung hợp đồng", "Giữ nguyên điều khoản thanh toán; khi xuất hợp đồng, backend đối chiếu với điều kiện đã chốt.", false));
-        foreach (var key in new[] { "Contract.MonthlyRent", kind == ContractKind.Main ? "Contract.SecurityDeposit" : "Holding.DepositAmount" })
+        foreach (var key in StaticContractFacts.AmountKeys(kind))
             if (StaticContractFacts.HasFixedAmount(text, key)) items.Add(new("StaticContent", ContractPlaceholderAliases.Presentation(key)!.Label, "Nội dung cố định", "Nội dung hợp đồng", "Giữ nguyên số tiền; đối chiếu với dữ liệu hợp đồng trước khi sử dụng.", false));
-        foreach (var field in ContractPlaceholderCatalog.All.Where(f => f.Kinds.Contains(kind) && !DocumentRecognitionPolicy.IsRequired(f, text) &&
-                     !result.RecognizedFields.Any(r => ContractPlaceholderCatalog.BaseKey(r.CanonicalKey) == f.Key)))
-            items.Add(new("OptionalMissing", ContractPlaceholderAliases.Presentation(field.Key)!.Label, "Không bắt buộc", "", "Không có vùng hiển thị; không ảnh hưởng dữ liệu quản lý nội bộ.", false));
+        var recognizedKeys = result.RecognizedFields.Select(r => ContractPlaceholderCatalog.BaseKey(r.CanonicalKey)).ToHashSet(StringComparer.Ordinal);
+        foreach (var field in ContractPlaceholderCatalog.All.Where(f => f.Kinds.Contains(kind)))
+        {
+            var classification = ContractPlaceholderCatalog.Classification(field);
+            if (classification == "Internal") continue;
+            var label = ContractPlaceholderAliases.Presentation(field.Key)!.Label;
+            if (!recognizedKeys.Contains(field.Key) && recognizedKeys.Any(key => ContractPlaceholderCatalog.Components(key).Contains(field.Key, StringComparer.Ordinal)))
+                items.Add(new("CompositeCoverage", label, "Thông tin đã nhận diện", "", "Thông tin đã được thể hiện bằng biến tổng hợp.", false, "Information"));
+            else if ((classification is "Optional" or "Conditional") && !DocumentRecognitionPolicy.IsRequired(field, text) && !ContractPlaceholderCatalog.Covers(recognizedKeys, field.Key))
+                items.Add(new("OptionalMissing", label, "Không bắt buộc", "", classification == "Conditional"
+                    ? "Chưa có vùng hiển thị; khi tạo hợp đồng thật, Backend vẫn kiểm tra nếu có dữ liệu áp dụng."
+                    : "Không có vùng hiển thị; không ảnh hưởng dữ liệu quản lý nội bộ.", false, "Information"));
+        }
         foreach (var error in result.Validation.Errors)
             items.Add(new(error.Code == "placeholder_required" ? "RequiredMissing" : error.Code.Contains("unsupported", StringComparison.Ordinal) ? "UnsupportedStructure" : "Ambiguous",
                 error.Placeholder is null ? "Tài liệu Word" : ContractPlaceholderAliases.Presentation(error.Placeholder)?.Label ?? "Thông tin hợp đồng", "Cần kiểm tra", error.Part ?? "Nội dung hợp đồng",
@@ -39,7 +49,8 @@ internal static class TemplateRecognitionReport
         {
             if (!item.Blocking && item.Severity != "Warning") return item;
             var key = ContractPlaceholderCatalog.All.FirstOrDefault(f => ContractPlaceholderAliases.Presentation(f.Key)?.Label == item.Name)?.Key;
-            var sourceIssue = result.RecognitionIssues.FirstOrDefault(i => i.OriginalText == item.OriginalText && i.Order is not null);
+            var sourceIssue = result.RecognitionIssues.FirstOrDefault(i => i.OriginalText == item.OriginalText && i.Order is not null)
+                ?? result.RecognitionIssues.FirstOrDefault(i => key is not null && i.Field == key && i.Severity == item.Severity);
             var code = sourceIssue?.Code ?? (item.Name.Contains("Chữ ký", StringComparison.OrdinalIgnoreCase) ? "signature_role_ambiguous" : item.State == "UnsupportedStructure" ? "docx_structure_unsupported" : "placeholder_required");
             var correction = ContractTemplateGuidance.For(code, key, item.OriginalText is not null);
             return item with

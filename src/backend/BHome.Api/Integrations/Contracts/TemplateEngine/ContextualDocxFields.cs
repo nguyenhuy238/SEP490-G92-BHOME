@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using BHome.Application.Contracts;
 using BHome.Domain.TenantContracts;
 
 namespace BHome.Infrastructure.Contracts.TemplateEngine;

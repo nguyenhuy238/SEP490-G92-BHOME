@@ -101,6 +101,15 @@ export function holdingSettingsClient(request: ContractRequest) {
       request<HoldingSettings[]>('/api/v1/contracts/holding-settings/versions', { signal }),
     defaults: (signal?: AbortSignal) =>
       request<HoldingPolicyFields>('/api/v1/contracts/holding-settings/defaults', { signal }),
+    simulate: (rent: string, days: number, policy: HoldingPolicyFields, signal?: AbortSignal) =>
+      request<NonNullable<ReturnType<typeof simulateHolding>>>(
+        '/api/v1/contracts/holding-settings/simulation',
+        {
+          method: 'POST',
+          body: JSON.stringify({ rent, days, policy }),
+          signal,
+        },
+      ),
     save: (
       input: Pick<HoldingSettings, 'terms'> & {
         expectedVersion: number;

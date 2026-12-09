@@ -59,4 +59,47 @@ describe('TemplateChecklistView', () => {
     );
     expect(await screen.findByRole('status')).toHaveTextContent('Đã sao chép');
   });
+  it('renders informational issues without making them warnings or blocking preview', () => {
+    render(
+      <TemplateChecklistView
+        value={{
+          ...checklist,
+          canPreview: true,
+          canConfirm: true,
+          status: 'Validated',
+          errorCount: 0,
+          warningCount: 1,
+          fields: [],
+          documentIssues: [
+            {
+              state: 'CompositeCoverage',
+              name: 'Thông tin phòng',
+              group: 'Phòng thuê',
+              location: '',
+              explanation: 'Đã được thể hiện bằng biến tổng hợp.',
+              blocking: false,
+              severity: 'Information',
+            },
+            {
+              state: 'Ambiguous',
+              name: 'Số tiền cố định',
+              group: 'Tài chính',
+              location: '',
+              explanation: 'Cần đối chiếu khi tạo hợp đồng.',
+              blocking: false,
+              severity: 'Warning',
+            },
+          ],
+        }}
+      />,
+    );
+    expect(screen.getByText(/0 lỗi cần sửa · 1 cảnh báo/)).toBeVisible();
+    expect(screen.getByText('Thông tin phòng').closest('[role="alert"]')).toHaveClass(
+      'MuiAlert-colorInfo',
+    );
+    expect(screen.getByText('Số tiền cố định').closest('[role="alert"]')).toHaveClass(
+      'MuiAlert-colorWarning',
+    );
+    expect(screen.getByText(/Đủ điều kiện xem trước/)).toBeVisible();
+  });
 });

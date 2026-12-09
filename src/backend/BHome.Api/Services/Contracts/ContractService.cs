@@ -129,7 +129,9 @@ public sealed partial class ContractService(IContractRepository repository, ICur
         ContractCode = c.ContractCode,
         AgreedCharges = ContractChargeSnapshot.DocumentCharges(c),
         HoldingPolicy = c.Kind == ContractKind.Holding && !string.IsNullOrWhiteSpace(c.AgreedPriceSnapshot) &&
-            c.AgreedPriceSnapshot != "{}" ? ContractChargeSnapshot.Read(c).HoldingPolicy : null
+            c.AgreedPriceSnapshot != "{}" ? ContractChargeSnapshot.Read(c).HoldingPolicy : null,
+        ConversionTerms = c.HoldingContractId is not null && !string.IsNullOrWhiteSpace(c.AgreedPriceSnapshot) &&
+            c.AgreedPriceSnapshot != "{}" ? ContractChargeSnapshot.Read(c).ConversionTerms : null
     };
     private static void Seal(Contract c)
     {

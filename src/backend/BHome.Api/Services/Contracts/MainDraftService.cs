@@ -70,15 +70,23 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
            ContactPhone.Normalize(p.Phone) is null || input.EffectiveFrom == default || input.EffectiveTo < input.EffectiveFrom ||
            string.IsNullOrWhiteSpace(input.PaymentTerms) || input.PaymentTerms.Length > 1000 || input.AdditionalTerms is null || input.AdditionalTerms.Length > 4000)
             throw ContractException.Invalid("invalid_contract_settings");
+        ConfiguredContractTerms.Validate(input.PaymentTerms, ContractKind.Main);
+        ConfiguredContractTerms.Validate(input.AdditionalTerms, ContractKind.Main);
         return data.SetOwnerSettingsAsync(Actor, input with { Owner = p with { Phone = ContactPhone.Normalize(p.Phone)! } }, Actor, t);
     }
     // Compatibility for the former Location-scoped route. The persisted configuration is Owner-wide.
     public async Task<MainContractSettings?> OwnerSettingsAsync(Guid locationId, CancellationToken t)
     {
         if (!user.IsInRole(Roles.Owner)) throw new ContractException(403, "contract_role_forbidden");
-        return await data.OwnerWideSettingsAsync(Actor, t);
+        _ = await prices.GetLocationAsync(locationId, t);
+        return await OwnerSettingsAsync(t);
     }
-    public Task SetSettingsAsync(Guid locationId, MainContractSettingsInput input, CancellationToken t) => SetSettingsAsync(input, t);
+    public async Task SetSettingsAsync(Guid locationId, MainContractSettingsInput input, CancellationToken t)
+    {
+        if (!user.IsInRole(Roles.Owner)) throw new ContractException(403, "contract_role_forbidden");
+        _ = await prices.GetLocationAsync(locationId, t);
+        await SetSettingsAsync(input, t);
+    }
     public async Task<MainDraftPreparation> PrepareAsync(Guid roomId, Guid representative, Guid[] ids, DateOnly on, CancellationToken t,
         DateOnly? endDate = null, int rentPaymentPeriods = 1, Guid? contractId = null)
     {
@@ -108,6 +116,8 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
                 .EligibleCreditAsync(source.Id, roomId, source.TenantUserId, required, t);
             return preparation with
             {
+                PaymentTerms = preparation.PaymentTerms is null ? null : ConfiguredContractTerms.Resolve(preparation.PaymentTerms, ContractKind.Main,
+                    on, endDate.Value, source.RentAmount, required, rentPaymentPeriods),
                 SecurityDeposit = required,
                 Charges = holdingPrices.Charges.Select(p => new PolicyDto(p.PolicyId, p.PolicyLocationId ?? room.LocationId,
                     p.PolicyRoomId, (ChargeCategory)p.Category, p.ChargeCode, p.Name ?? p.ChargeCode, (ChargingMethod)p.Method,
@@ -121,8 +131,15 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
                     required, credit)
             };
         }
+        var monthlyRent = preparation.Charges.SingleOrDefault(p => p.ChargeCode == "RENT")?.Rate;
+        if (preparation.SecurityDeposit is not > 0 || monthlyRent is not > 0) return preparation;
+        if (preparation.PaymentTerms is { } paymentTerms)
+            preparation = preparation with
+            {
+                PaymentTerms = ConfiguredContractTerms.Resolve(paymentTerms, ContractKind.Main,
+                    on, endDate.Value, monthlyRent.Value, preparation.SecurityDeposit.Value, rentPaymentPeriods)
+            };
         if (advanceRent is null) return preparation;
-        if (preparation.SecurityDeposit is not > 0) return preparation;
         MainFinancialSummary? financialSummary = null;
         if (financialClauses is not null && preparation.Blockers.Count == 0)
         {
@@ -133,7 +150,7 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
                 OwnerSignerId = owner,
                 StartDate = on,
                 EndDate = endDate.Value,
-                RentAmount = preparation.SecurityDeposit.Value,
+                RentAmount = monthlyRent.Value,
                 RequiredDeposit = preparation.SecurityDeposit.Value,
                 InitialPaymentRequired = true,
                 PaymentMode = source?.PaymentMode ?? mode,
@@ -146,7 +163,7 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
         {
             InitialFinancialSummary = financialSummary,
             AdvanceRent = await advanceRent.QuoteAsync(roomId, on, endDate.Value,
-            preparation.SecurityDeposit.Value, rentPaymentPeriods, mode ?? "Live", contractId, t)
+            monthlyRent.Value, rentPaymentPeriods, mode ?? "Live", contractId, t)
         };
     }
 
@@ -220,11 +237,13 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
             var settings = (await data.SettingsAsync(representativeRecord.OwnerUserId, x.StartDate, t))!;
             if (!await repository.ActiveUserInRoleAsync(settings.OwnerSignerId, Roles.Owner, t)) throw ContractException.Conflict("owner_contract_settings_required");
             Contract c;
+            IReadOnlyList<MainDraftAppendix>? appendices = null;
             if (id is { } existing)
             {
                 c = await Load(existing, t);
                 if (c.RoomId != x.RoomId || c.Status != ContractStatus.Draft || c.DraftVersion != x.ExpectedVersion || c.Signatures.Count > 0) throw ContractException.Conflict("draft_version_or_status_changed");
                 if (c.RepresentativeResidentId != x.RepresentativeResidentId || !c.Residents.Select(r => r.ResidentId).Order().SequenceEqual(x.ResidentIds.Order())) throw ContractException.Invalid("draft_people_immutable");
+                appendices = data.Unprotect(c).Appendices;
                 c.DraftVersion++;
             }
             else
@@ -252,7 +271,9 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
             foreach (var resident in c.Residents) resident.ResidenceFrom = x.StartDate;
             c.RentAmount = preparation.Charges.Single(p => p.ChargeCode == "RENT").Rate;
             if (c.RentAmount <= 0 || decimal.Truncate(c.RentAmount) != c.RentAmount) throw ContractException.Invalid("invalid_vnd_amount");
-            c.RequiredDeposit = c.RentAmount; c.Terms = settings.AdditionalTerms + "\n" + x.Notes.Trim();
+            c.RequiredDeposit = c.RentAmount;
+            var paymentTerms = ConfiguredContractTerms.ResolveMain(settings.PaymentTerms, c, x.RentPaymentPeriods);
+            c.Terms = ConfiguredContractTerms.ResolveMain(settings.AdditionalTerms, c, x.RentPaymentPeriods) + "\n" + x.Notes.Trim();
             if (advanceRent is not null) await advanceRent.RegisterAsync(c, x.RentPaymentPeriods, t);
             else if (x.RentPaymentPeriods != 1) throw ContractException.Conflict("advance_rent_runtime_unavailable");
             await ContractChargeSnapshot.RejectUtilityProfileAsync(repository, c, t);
@@ -260,7 +281,7 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
             c.OperatingPolicySnapshot = "";
             if (operatingPolicies is not null) await operatingPolicies.BindDraftAsync(c, t);
             var state = new MainDraftState(x, preparation.Charges, settings.Version, Hash(settings), renderer.TemplateHash,
-                await data.PaymentScheduleAsync(room.LocationId, x.StartDate, t));
+                await data.PaymentScheduleAsync(room.LocationId, x.StartDate, t), ResolvedPaymentTerms: paymentTerms, Appendices: appendices);
             if (id is null) await repository.AssignDisplayCodeAsync(c, clock.GetUtcNow(), t);
             if (financialClauses is not null)
             {
@@ -282,10 +303,11 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
             repository.Audit(Actor, id is null ? "MainDraftCreated" : "MainDraftUpdated", c.Id, clock.GetUtcNow());
             return new MainDraftView(c.Id, "Draft", c.DraftVersion, x, preparation with
             {
+                PaymentTerms = paymentTerms,
                 InitialFinancialSummary = MainFinancialSummary.From(state.FinancialClause),
                 AdvanceRent = advanceRent is null ? null :
                 await advanceRent.QuoteAsync(c.RoomId, c.StartDate, c.EndDate, c.RentAmount, x.RentPaymentPeriods, ContractPaymentModes.Of(c), c.Id, t)
-            }, c.ContractCode);
+            }, c.ContractCode, state.Appendices);
         }, t);
     }
     public async Task<MainDraftView> GetAsync(Guid id, CancellationToken t)
@@ -297,11 +319,12 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
             : await advanceRent.ReadAsync(c.Id, user.IsInRole(Roles.Owner), t);
         return new(c.Id, c.Status.ToString(), c.DraftVersion, state.Input, preparation with
         {
+            PaymentTerms = state.ResolvedPaymentTerms ?? preparation.PaymentTerms,
             Charges = state.Charges,
             SecurityDeposit = c.RequiredDeposit,
             AdvanceRent = advance,
             InitialFinancialSummary = MainFinancialSummary.From(state.FinancialClause)
-        }, c.ContractCode);
+        }, c.ContractCode, state.Appendices);
     }
     private static ContractDocumentView FileView(ContractDocumentFile f) => ContractDocumentView.From(f);
     public async Task<MainDraftFiles> GenerateAsync(Guid id, CancellationToken t)
@@ -350,7 +373,7 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
             string? error = null;
             if (pdf is null)
             {
-                try { pdf = await Store(c, await renderer.PdfAsync(bytes, t), "application/pdf", ContractFileKind.DraftPdf, "pdf", t); }
+                try { pdf = await Store(c, await BundlePdfAsync(c, state, await renderer.PdfAsync(bytes, t), t), "application/pdf", ContractFileKind.DraftPdf, "pdf", t); }
                 catch (ContractException ex) when (ex.Status == 503) { error = ex.Code; }
             }
             repository.Audit(Actor, "MainDraftDocumentsGenerated", id, clock.GetUtcNow());
@@ -370,6 +393,141 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
         }
         catch (FileNotFoundException) { return null; }
         finally { CryptographicOperations.ZeroMemory(buffer.GetBuffer().AsSpan(0, (int)buffer.Length)); }
+    }
+    private static IReadOnlyList<MainDraftAppendix> Appendices(MainDraftState state) => state.Appendices ?? [];
+
+    public async Task<MainDraftAppendixChange> AddAppendixAsync(Guid id, int expectedVersion, string name, byte[] source, Guid key, CancellationToken t)
+    {
+        if (key == Guid.Empty) throw ContractException.Invalid("idempotency_key_required");
+        if (source.Length is < 5 or > MainDraftAppendixLimits.MaxUploadBytes)
+            throw ContractException.Invalid("draft_appendix_limit");
+        name = name.Replace('\\', '/').Split('/').Last().Trim();
+        if (name.Length is < 5 or > 150 || name.Any(char.IsControl) || !name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+            throw ContractException.Invalid("draft_appendix_invalid_name");
+        var before = await Load(id, t);
+        var sourceHash = FileHash(source);
+        var fingerprint = Hash(new { id, expectedVersion, name, sourceHash });
+        var initialState = data.Unprotect(before);
+        var completed = await repository.OperationAsync(Actor, key, "main-draft-appendix-add", t);
+        if (completed is not null)
+        {
+            if (completed.Fingerprint != fingerprint) throw ContractException.Conflict("idempotency_key_reused");
+            return new MainDraftAppendixChange(before.DraftVersion, Appendices(initialState));
+        }
+        RequireAppendixEdit(before, initialState, expectedVersion);
+        RequireAppendixCapacity(Appendices(initialState), sourceHash);
+        // Conversion of untrusted uploads must not hold the payment/Room lock.
+        var (pdf, pages) = await preview.NormalizeAppendixAsync(source, t);
+        try
+        {
+            return await repository.InTransactionAsync(before.RoomId, async () =>
+            {
+                var c = await Load(id, t);
+                var state = data.Unprotect(c);
+                var prior = await repository.OperationAsync(Actor, key, "main-draft-appendix-add", t);
+                if (prior is not null)
+                {
+                    if (prior.Fingerprint != fingerprint) throw ContractException.Conflict("idempotency_key_reused");
+                    return new MainDraftAppendixChange(c.DraftVersion, Appendices(state));
+                }
+                RequireAppendixEdit(c, state, expectedVersion);
+                var current = Appendices(state);
+                RequireAppendixCapacity(current, sourceHash);
+                if (current.Sum(a => a.PageCount) + pages > MainDraftAppendixLimits.MaxTotalPages ||
+                    current.Sum(a => a.Length) + pdf.Length > MainDraftAppendixLimits.MaxUploadBytes)
+                    throw ContractException.Invalid("draft_appendix_limit");
+                var file = await Store(c, pdf, "application/pdf", ContractFileKind.DraftAppendix, "pdf", t);
+                var updated = current.Append(new MainDraftAppendix(file.Id, name, sourceHash, file.FileHash, pages, file.Length)).ToArray();
+                UpdateAppendices(c, state, updated);
+                repository.Add(new ContractOperation { ActorId = Actor, Key = key, Operation = "main-draft-appendix-add", Fingerprint = fingerprint, ResultId = id, CreatedAt = clock.GetUtcNow() });
+                repository.Audit(Actor, "MainDraftAppendixAdded", id, clock.GetUtcNow());
+                return new MainDraftAppendixChange(c.DraftVersion, updated);
+            }, t);
+        }
+        finally { CryptographicOperations.ZeroMemory(pdf); }
+    }
+
+    private static void RequireAppendixCapacity(IReadOnlyList<MainDraftAppendix> current, string sourceHash)
+    {
+        if (current.Count >= MainDraftAppendixLimits.MaxFiles) throw ContractException.Invalid("draft_appendix_limit");
+        if (current.Any(a => a.SourceHash == sourceHash)) throw ContractException.Conflict("draft_appendix_duplicate");
+    }
+
+    public async Task<MainDraftAppendixChange> RemoveAppendixAsync(Guid id, Guid fileId, int expectedVersion, Guid key, CancellationToken t)
+    {
+        if (key == Guid.Empty) throw ContractException.Invalid("idempotency_key_required");
+        var before = await Load(id, t);
+        var fingerprint = Hash(new { id, fileId, expectedVersion });
+        return await repository.InTransactionAsync(before.RoomId, async () =>
+        {
+            var c = await Load(id, t);
+            var state = data.Unprotect(c);
+            var prior = await repository.OperationAsync(Actor, key, "main-draft-appendix-remove", t);
+            if (prior is not null)
+            {
+                if (prior.Fingerprint != fingerprint) throw ContractException.Conflict("idempotency_key_reused");
+                return new MainDraftAppendixChange(c.DraftVersion, Appendices(state));
+            }
+            RequireAppendixEdit(c, state, expectedVersion);
+            if (!Appendices(state).Any(a => a.FileId == fileId)) throw ContractException.Missing();
+            var updated = Appendices(state).Where(a => a.FileId != fileId).ToArray();
+            UpdateAppendices(c, state, updated);
+            repository.Add(new ContractOperation { ActorId = Actor, Key = key, Operation = "main-draft-appendix-remove", Fingerprint = fingerprint, ResultId = id, CreatedAt = clock.GetUtcNow() });
+            repository.Audit(Actor, "MainDraftAppendixRemoved", id, clock.GetUtcNow());
+            return new MainDraftAppendixChange(c.DraftVersion, updated);
+        }, t);
+    }
+
+    private static void RequireAppendixEdit(Contract c, MainDraftState state, int expectedVersion)
+    {
+        if (c.Kind != ContractKind.Main || c.Status != ContractStatus.Draft || c.Signatures.Count > 0 || c.DraftVersion != expectedVersion)
+            throw ContractException.Conflict("draft_version_or_status_changed");
+        if (c.SnapshotHashOrEmpty != Snapshot(c, state)) throw ContractException.Conflict("signed_terms_changed");
+    }
+
+    private void UpdateAppendices(Contract c, MainDraftState state, IReadOnlyList<MainDraftAppendix> appendices)
+    {
+        c.DraftVersion++;
+        state = state with { Appendices = appendices.Count == 0 ? null : appendices };
+        c.DraftMetadata = data.Protect(c, state);
+        c.SnapshotHashOrEmpty = Snapshot(c, state);
+    }
+
+    private async Task<byte[]> BundlePdfAsync(Contract c, MainDraftState state, byte[] main, CancellationToken t)
+    {
+        var appendices = new List<byte[]>();
+        try
+        {
+            foreach (var appendix in Appendices(state))
+            {
+                t.ThrowIfCancellationRequested();
+                appendices.Add(await ReadAppendixAsync(c, appendix, t));
+            }
+            return preview.CombineAppendices(main, appendices);
+        }
+        finally { foreach (var bytes in appendices) CryptographicOperations.ZeroMemory(bytes); }
+    }
+    private async Task<byte[]> ReadAppendixAsync(Contract c, MainDraftAppendix appendix, CancellationToken t)
+    {
+        var file = await data.FileAsync(c.Id, appendix.FileId, t);
+        if (file is null || file.Kind != ContractFileKind.DraftAppendix || file.ContractId != c.Id ||
+            file.ContentType != "application/pdf" || file.FileHash != appendix.FileHash || file.Length != appendix.Length)
+            throw ContractException.Conflict("contract_document_integrity_failed");
+        return await ReusableDraftFile(file, t) ?? throw ContractException.Conflict("contract_document_integrity_failed");
+    }
+
+    // A standalone appendix is a normalized draft artifact, not independent signed evidence.
+    // After release the parties retrieve the immutable signed bundle through /contracts/{id}/document.
+    public async Task<string> CopyAppendixAsync(Guid id, Guid fileId, int expectedVersion, Stream output, CancellationToken t)
+    {
+        var c = await Load(id, t);
+        var state = data.Unprotect(c);
+        RequireAppendixEdit(c, state, expectedVersion);
+        var appendix = Appendices(state).SingleOrDefault(a => a.FileId == fileId) ?? throw ContractException.Missing();
+        var bytes = await ReadAppendixAsync(c, appendix, t);
+        try { await output.WriteAsync(bytes, t); }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+        return appendix.Name;
     }
     private async Task<ContractDocumentFile> Store(Contract c, byte[] bytes, string contentType, ContractFileKind kind, string extension, CancellationToken t)
     {
@@ -465,7 +623,7 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
             }
             var docx = await renderer.DocxAsync(new(c, state, settings, await data.IdentityAsync(c.RoomId, c.RepresentativeResidentId, t),
                 c.Room.Location.Name, c.Room.RoomNumber, c.Room.Location.Address, prep.Residents.Where(r => !r.Representative).Select(r => r.FullName).ToArray(), SigningReview: true), t);
-            var file = await Store(c, await renderer.PdfAsync(docx, t), "application/pdf", ContractFileKind.SigningReview, "pdf", t);
+            var file = await Store(c, await BundlePdfAsync(c, state, await renderer.PdfAsync(docx, t), t), "application/pdf", ContractFileKind.SigningReview, "pdf", t);
             file.DevelopmentOnly = developmentOnly;
             repository.Audit(Actor, "MainDraftSigningReviewGenerated", id, clock.GetUtcNow()); return FileView(file);
         }, t);
@@ -510,7 +668,7 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
             if (bytes.Length != review.Length || FileHash(bytes.ToArray()) != review.FileHash) throw ContractException.Conflict("contract_document_integrity_failed");
             c.TenantUserId = tenantUserId;
             c.SigningMode = input.EmailSigning || tenantUserId is null ? ContractSigningModes.Internal : "";
-            c.Terms = string.Join("\n", new[] { settings.PaymentTerms, c.Terms }.Where(term => !string.IsNullOrWhiteSpace(term)));
+            c.Terms = string.Join("\n", new[] { state.ResolvedPaymentTerms ?? settings.PaymentTerms, c.Terms }.Where(term => !string.IsNullOrWhiteSpace(term)));
             // The reviewed draft is the authoritative source. Legacy unsigned drafts
             // are upgraded from the reviewed encrypted state, never live prices.
             ContractChargeSnapshot.Store(c, ContractChargeSnapshot.FromPolicies(c, state.Charges), "MainDraftReleased", clock.GetUtcNow());

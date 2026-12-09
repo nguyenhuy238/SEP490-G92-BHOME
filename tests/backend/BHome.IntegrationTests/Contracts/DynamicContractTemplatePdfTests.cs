@@ -12,6 +12,7 @@ using BHome.Domain.Locations;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Xml.Linq;
 
 namespace BHome.IntegrationTests.Contracts;
 
@@ -100,6 +101,81 @@ public sealed class DynamicContractTemplatePdfTests
                 Skip = "Set BHOME_TEMPLATE_CONVERTER_IMAGE or BHOME_TEMPLATE_LIBREOFFICE_PATH to run real DOCX/PDF proof.";
         }
     }
+    internal static byte[] StructuredRowsTemplate(byte[] source)
+    {
+        var w = DocxTemplateValidator.W;
+        using var stream = new MemoryStream();
+        stream.Write(source);
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Update, true))
+        {
+            var entry = zip.GetEntry("word/document.xml")!;
+            var xml = DocxTemplateValidator.Read(entry);
+            var body = xml.Root!.Element(w + "body")!;
+            foreach (var paragraph in body.Descendants(w + "p").ToArray())
+                foreach (System.Text.RegularExpressions.Match match in DocxTemplateValidator.Token.Matches(DocxTemplateValidator.Text(paragraph)).Cast<System.Text.RegularExpressions.Match>().Reverse())
+                    if (ContractPlaceholderAliases.Resolve(match.Groups[1].Value)?.Key is "Charges.Additional" or "Occupants.Names")
+                        DocxPlaceholderProcessor.Replace(paragraph, match.Index, match.Length, "");
+            var anchor = body.Descendants(w + "p").First(p => DocxTemplateValidator.Text(p).Contains("{{Signature.Owner}}", StringComparison.Ordinal));
+            var block = anchor.AncestorsAndSelf().First(e => e.Parent == body);
+            XElement Row(params string[] texts) => new(w + "tr", texts.Select(text => new XElement(w + "tc",
+                new XElement(w + "tcPr", new XElement(w + "tcW", new XAttribute(w + "w", "1800"), new XAttribute(w + "type", "dxa"))),
+                new XElement(w + "p", new XElement(w + "r", new XElement(w + "t", text))))));
+            block.AddBeforeSelf(new XElement(w + "tbl", Row("Khoản phí", "Đơn giá", "Đơn vị", "Cách tính"),
+                Row("{{Charges.Additional.Name}}", "{{Charges.Additional.Rate}}", "{{Charges.Additional.Unit}}", "{{Charges.Additional.Method}}")),
+                new XElement(w + "tbl", Row("STT", "Người cùng ở"), Row("{{Occupants.Names.Index}}", "{{Occupants.Names.Name}}")));
+            using var target = entry.Open(); target.SetLength(0); xml.Save(target);
+        }
+        return stream.ToArray();
+    }
+
+    [ConverterTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StructuredRowsRenderRealPdfWithAllChargesAndOccupants(bool populated)
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !File.Exists(Path.Combine(root.FullName, "AGENTS.md"))) root = root.Parent;
+        Assert.NotNull(root);
+        var source = await File.ReadAllBytesAsync(Path.Combine(root.FullName, "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/Templates/main-standard-v1.docx"));
+        var template = StructuredRowsTemplate(source);
+        var validation = new DocxTemplateValidator().Validate(template, ContractKind.Main);
+        Assert.True(validation.IsValid, string.Join(",", validation.Errors.Select(e => e.Code + ":" + e.Placeholder)));
+        var values = ContractTemplateManagementService.SyntheticValues(ContractKind.Main, validation.Placeholders, template).ToDictionary(x => x.Key, x => x.Value);
+        values["Charges.Additional"] = new ContractChargeRows(populated ? [
+            new("Internet", 100000m, ChargingMethod.FixedPerRoomPerMonth),
+            new("Vệ sinh", 50000m, ChargingMethod.FixedPerPersonPerMonth)] : []);
+        values["Occupants.Names"] = populated ? new[] { "THÀNH VIÊN KIỂM THỬ A", "THÀNH VIÊN KIỂM THỬ B" } : Array.Empty<string>();
+        var processed = new DocxPlaceholderProcessor().Process(template, ContractKind.Main, values);
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["MainDraft:LibreOfficeContainerImage"] = Environment.GetEnvironmentVariable("BHOME_TEMPLATE_CONVERTER_IMAGE"),
+            ["MainDraft:LibreOfficePath"] = Environment.GetEnvironmentVariable("BHOME_TEMPLATE_LIBREOFFICE_PATH")
+        }).Build();
+        var bytes = await ContractTemplatePdfProof.RenderAsync(config, processed, default);
+        using var pdf = new PdfDocument(new PdfReader(new MemoryStream(bytes)));
+        var text = string.Join("\n", Enumerable.Range(1, pdf.GetNumberOfPages()).Select(p => PdfTextExtractor.GetTextFromPage(pdf.GetPage(p))));
+        Assert.DoesNotContain("{{", text);
+        Assert.NotNull(ContractSignatureSlots.Read(bytes, true));
+        Assert.NotNull(ContractSignatureSlots.Read(bytes, false));
+        if (populated)
+        {
+            Assert.Contains("Internet", text); Assert.Contains("100.000", text);
+            Assert.Contains("Vệ sinh", text); Assert.Contains("50.000", text);
+            Assert.Contains("phòng/tháng", text);
+            Assert.Contains("người/tháng", text);
+            Assert.Contains("Theo sức chứa phòng", System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " "));
+            Assert.Contains("THÀNH VIÊN KIỂM THỬ A", text);
+            Assert.Contains("THÀNH VIÊN KIỂM THỬ B", text);
+        }
+        else
+        {
+            Assert.DoesNotContain("THÀNH VIÊN KIỂM THỬ A", text);
+            Assert.DoesNotContain("THÀNH VIÊN KIỂM THỬ B", text);
+            Assert.DoesNotContain("Internet", text);
+            Assert.DoesNotContain("Vệ sinh", text);
+        }
+    }
+
     [ConverterTheory]
     [InlineData(ContractKind.Main, "main-standard-v1.docx")]
     [InlineData(ContractKind.Holding, "holding-standard-v1.docx")]

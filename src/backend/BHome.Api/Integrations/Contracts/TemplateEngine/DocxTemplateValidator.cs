@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
+using BHome.Application.Contracts;
 using BHome.Domain.TenantContracts;
 
 namespace BHome.Infrastructure.Contracts.TemplateEngine;
@@ -16,11 +17,47 @@ internal sealed class DocxTemplateValidator
 {
     internal static readonly XNamespace W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
     internal static readonly XNamespace R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-    internal static readonly Regex Token = new(@"\{\{([^{}]{1,120})\}\}", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+    internal static readonly Regex Token = ContractPlaceholderSyntax.Token;
     public const int MaxUploadBytes = 5 * 1024 * 1024;
     public const int MaxExpandedBytes = 32 * 1024 * 1024;
     internal static string Text(XElement paragraph) => string.Concat(paragraph.Descendants().Where(n => n.Name == W + "t" || n.Name == W + "br" || n.Name == W + "tab")
         .Select(n => n.Name == W + "t" ? n.Value : n.Name == W + "br" ? "\n" : "\t"));
+    internal static XElement? ListRow(XElement paragraph, Match token)
+    {
+        var cell = paragraph.Parent;
+        var row = cell?.Parent;
+        if (cell?.Name != W + "tc" || row?.Name != W + "tr" || row.Parent?.Name != W + "tbl" ||
+            row.Ancestors(W + "tbl").Count() != 1 || cell.Elements(W + "p").Count() != 1 ||
+            row.Parent.Descendants(W + "vMerge").Any() || row.Parent.Descendants(W + "hMerge").Any() ||
+            Text(paragraph).Trim() != token.Value || row.ToString(SaveOptions.DisableFormatting).Length > 16384 ||
+            row.Descendants().Any(e => e.Name.Namespace != W || e.Name.LocalName is
+                "tbl" or "vMerge" or "hMerge" or "gridSpan" or "tblHeader" or "bookmarkStart" or "bookmarkEnd" or "sectPr" or "permStart" or "permEnd" or "proofErr" or "commentRangeStart" or "commentRangeEnd") ||
+            row.DescendantsAndSelf().Attributes().Any(a => a.Name.LocalName == "id"))
+            return null;
+        var field = ContractPlaceholderAliases.Resolve(token.Groups[1].Value)!;
+        var cells = row.Elements(W + "tc").ToArray();
+        if (!ContractPlaceholderCatalog.IsStructuredColumn(field.Key))
+            return cells.Length == 1 ? row : null;
+        var keys = new List<string>();
+        foreach (var column in cells)
+        {
+            var paragraphs = column.Elements(W + "p").ToArray();
+            if (paragraphs.Length != 1) return null;
+            var text = Text(paragraphs[0]).Trim();
+            var match = Token.Match(text);
+            if (!match.Success || match.Value != text ||
+                ContractPlaceholderAliases.Resolve(match.Groups[1].Value) is not { } columnField ||
+                !ContractPlaceholderCatalog.IsStructuredColumn(columnField.Key) ||
+                ContractPlaceholderCatalog.BaseKey(columnField.Key) != ContractPlaceholderCatalog.BaseKey(field.Key))
+                return null;
+            keys.Add(columnField.Key);
+        }
+        if (keys.Distinct(StringComparer.Ordinal).Count() != keys.Count) return null;
+        if (ContractPlaceholderCatalog.BaseKey(field.Key) == "Charges.Additional")
+            return keys.Count == 4 ? row : null;
+        if (!keys.Contains("Occupants.Names.Name")) return null;
+        return row;
+    }
     internal static XDocument Read(ZipArchiveEntry entry)
     {
         using var stream = entry.Open();
@@ -120,6 +157,9 @@ internal sealed class DocxTemplateValidator
                         if (field is null) Error("placeholder_unsupported", "Trường dữ liệu chưa được hỗ trợ. Hãy dùng một trường trong danh sách BHOME.", part: part);
                         else keys.Add(field.Key);
                         if (field is not null && !field.Kinds.Contains(kind)) Error("placeholder_contract_kind_invalid", "Trường dữ liệu không phù hợp loại hợp đồng này.", field.Key, part);
+                        else if (field is not null && ContractPlaceholderCatalog.IsRowList(field.Key) &&
+                            (part != "word/document.xml" || ListRow(p, match) is null))
+                            Error("placeholder_list_row_invalid", "Hàng động phải dùng đúng các cột cùng nhóm, mỗi ô một biến, không gộp ô hoặc lồng bảng.", field.Key, part);
                         else if (field?.Type == PlaceholderType.Signature && (part != "word/document.xml" ||
                             Token.Replace(text, "").Trim().Length != 0 || Token.Matches(text).Cast<Match>().Any(m => ContractPlaceholderAliases.Resolve(m.Groups[1].Value)?.Type != PlaceholderType.Signature)))
                             Error("signature_anchor_location_invalid", "Vùng chữ ký phải đứng riêng trong một đoạn của nội dung chính.", field.Key, part);
@@ -135,6 +175,7 @@ internal sealed class DocxTemplateValidator
                 (recognizedPolicy ? DocumentRecognitionPolicy.IsRequired(x, documentText) : x.RequiredInTemplate)))
                 {
                     var count = keys.Count(k => k == field.Key);
+                    if (count == 0 && ContractPlaceholderCatalog.Covers(keys, field.Key)) count = 1;
                     if (count == 0 && field.Type == PlaceholderType.Date &&
                         keys.Contains(field.Key + ".Day") && keys.Contains(field.Key + ".Month") &&
                         (keys.Contains(field.Key + ".Year") || keys.Contains(field.Key + ".YearAfter20"))) count = 1;
@@ -149,6 +190,5 @@ internal sealed class DocxTemplateValidator
         return new(errors, keys.Distinct(StringComparer.Ordinal).ToArray());
     }
 
-    private static bool ValidTokenName(string value) => value.Length > 0 && value.Any(char.IsLetterOrDigit) &&
-        value.All(c => char.IsLetterOrDigit(c) || char.IsWhiteSpace(c) || c == '.');
+    internal static bool ValidTokenName(string value) => ContractPlaceholderSyntax.ValidTokenName(value);
 }

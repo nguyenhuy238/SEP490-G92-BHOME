@@ -77,7 +77,8 @@ try {
   const headers = { Authorization: 'Bearer ' + token };
   await page.waitForURL('**/dashboard');
   stage = 'owner-template-workflow';
-  await page.getByRole('link', { name: 'Mẫu hợp đồng', exact: true }).click();
+  await page.getByRole('link', { name: 'Cấu hình hợp đồng', exact: true }).click();
+  await page.getByRole('tab', { name: 'Mẫu hợp đồng', exact: true }).click();
   const shot = async (name) => {
     await page.waitForFunction(() => !document.querySelector('[role=progressbar]'));
     await page.screenshot({ path: path.join(shots, name), fullPage: true });
@@ -210,6 +211,13 @@ try {
     );
     await dialog.getByRole('checkbox').nth(0).check();
     await dialog.getByRole('checkbox').nth(1).check();
+    if ((await dialog.getByRole('checkbox', { name: /chấp nhận các cảnh báo/ }).count()) > 0) {
+      assert.equal(
+        await dialog.getByRole('button', { name: 'Xác nhận mẫu', exact: true }).isEnabled(),
+        false,
+      );
+      await dialog.getByRole('checkbox', { name: /chấp nhận các cảnh báo/ }).check();
+    }
     await shot('07-confirm-template.png');
     await dialog.getByRole('button', { name: 'Xác nhận mẫu', exact: true }).click();
     await dialog.waitFor({ state: 'hidden' });
@@ -245,6 +253,9 @@ try {
     await dialog.getByRole('button', { name: 'Tiếp tục xác nhận' }).click();
     await dialog.getByRole('checkbox').nth(0).check();
     await dialog.getByRole('checkbox').nth(1).check();
+    if ((await dialog.getByRole('checkbox', { name: /chấp nhận các cảnh báo/ }).count()) > 0) {
+      await dialog.getByRole('checkbox', { name: /chấp nhận các cảnh báo/ }).check();
+    }
     await dialog.getByRole('button', { name: 'Xác nhận mẫu', exact: true }).click();
     await dialog.waitFor({ state: 'hidden' });
     await shot('08-version-history.png');

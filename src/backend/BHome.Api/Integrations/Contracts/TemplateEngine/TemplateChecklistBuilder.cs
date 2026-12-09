@@ -36,9 +36,9 @@ internal static class TemplateChecklistBuilder
         foreach (var field in ContractPlaceholderCatalog.All.Where(f => f.Kinds.Contains(kind)))
         {
             var label = ContractPlaceholderAliases.Presentation(field.Key)!.Label;
-            var detected = result.RecognizedFields.Any(r => ContractPlaceholderCatalog.BaseKey(r.CanonicalKey) == field.Key);
+            var detected = ContractPlaceholderCatalog.Covers(result.RecognizedFields.Select(r => ContractPlaceholderCatalog.BaseKey(r.CanonicalKey)), field.Key);
             var errors = result.Validation.Errors.Where(e => e.Placeholder is { } key && ContractPlaceholderCatalog.BaseKey(key) == field.Key).ToArray();
-            var related = reports.Where(r => r.Name == label && (r.Blocking || r.Severity == "Warning")).ToList();
+            var related = reports.Where(r => r.Name == label && (r.Blocking || r.Severity is "Warning" or "Information")).ToList();
             var required = field.RequiredInTemplate && field.Key is not ("Contract.Id" or "Location.Name");
             var isStatic = required && !DocumentRecognitionPolicy.IsRequired(field, text);
             var fixedRoom = field.Key == "Room.Number" && DocumentRecognitionPolicy.FixedRoom(text) is not null;
@@ -52,7 +52,7 @@ internal static class TemplateChecklistBuilder
                 var correction = ContractTemplateGuidance.For("placeholder_required", field.Key, present);
                 related = [new(present ? "Unrecognized" : "RequiredMissing", label, ContractTemplateGuidance.Group(field.Key), quote?.Location ?? "", correction.Reason, true, "Error", quote?.Text, correction.Instruction, correction)];
             }
-            foreach (var item in reports.Where(r => r.Name == label && (r.Blocking || r.Severity == "Warning"))) claimed.Add(item);
+            foreach (var item in reports.Where(r => r.Name == label && (r.Blocking || r.Severity is "Warning" or "Information"))) claimed.Add(item);
             var blocking = related.Any(i => i.Blocking) || errors.Length > 0;
             var valid = !blocking && (detected || isStatic || fixedRoom);
             var state = blocking ? errors.Any(e => e.Code == "placeholder_required") ? present ? "Unrecognized" : "MissingRequired" : "Unrecognized" : related.Any(i => i.Severity == "Warning") ? "Warning" :
@@ -63,7 +63,7 @@ internal static class TemplateChecklistBuilder
                 "BHOME sẽ đối chiếu dữ liệu và đơn vị khi tạo hợp đồng; nội dung cố định được giữ nguyên và phải tương thích backend.", null, "Binding");
             fields.Add(new(field.Key, label, ContractTemplateGuidance.Group(field.Key), state, required, detected, valid, field.RequiresData(kind), field.Type == PlaceholderType.List, related, guidance));
         }
-        var documentIssues = reports.Where(i => (i.Blocking || i.Severity == "Warning") && !claimed.Contains(i)).ToArray();
+        var documentIssues = reports.Where(i => (i.Blocking || i.Severity is "Warning" or "Information") && !claimed.Contains(i)).ToArray();
         var errorCount = fields.Count(f => f.Issues.Any(i => i.Blocking)) + documentIssues.Count(i => i.Blocking);
         var warningCount = fields.Count(f => f.Issues.Any(i => i.Severity == "Warning")) + documentIssues.Count(i => i.Severity == "Warning");
         var canPreview = status is "Validated" or "Confirmed" or "Archived" && result.IsValid;

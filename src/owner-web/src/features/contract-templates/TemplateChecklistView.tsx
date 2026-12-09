@@ -25,9 +25,9 @@ const labels: Record<string, string> = {
 export function TemplateChecklistView({ value }: { value: Checklist }) {
   const [copyNotice, setCopyNotice] = useState('');
   const severity = (field: ChecklistField) =>
-    field.issues.some((i) => i.blocking)
+    field.issues.some((i) => i.blocking || i.severity === 'Error')
       ? 'error'
-      : field.state === 'Warning'
+      : field.state === 'Warning' || field.issues.some((i) => i.severity === 'Warning')
         ? 'warning'
         : undefined;
   async function copy(example: string) {
@@ -63,7 +63,16 @@ export function TemplateChecklistView({ value }: { value: Checklist }) {
         </Typography>
       )}
       {value.documentIssues.map((issue, i) => (
-        <Alert key={i} severity={issue.blocking ? 'error' : 'warning'}>
+        <Alert
+          key={i}
+          severity={
+            issue.blocking || issue.severity === 'Error'
+              ? 'error'
+              : issue.severity === 'Information'
+                ? 'info'
+                : 'warning'
+          }
+        >
           <Typography sx={{ fontWeight: 600 }}>{issue.name}</Typography>
           <Typography variant="body2">{issue.explanation}</Typography>
           {issue.originalText && (
@@ -138,6 +147,13 @@ export function TemplateChecklistView({ value }: { value: Checklist }) {
                       Dữ liệu và đơn vị sẽ được đối chiếu khi tạo hợp đồng cụ thể.
                     </Typography>
                   )}
+                  {field.issues
+                    .filter((issue) => !issue.blocking && issue.severity === 'Information')
+                    .map((issue, index) => (
+                      <Typography key={index} variant="body2" color="info.main">
+                        Thông tin: {issue.explanation}
+                      </Typography>
+                    ))}
                 </Box>
               ))}
             </Stack>
