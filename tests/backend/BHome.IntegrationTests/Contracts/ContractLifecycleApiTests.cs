@@ -165,7 +165,10 @@ public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFi
         contract.InitialPaymentRequired = false;
         contract.AgreedPriceSnapshot = System.Text.Json.JsonSerializer.Serialize(snapshot with
         {
-            RentPeriodVersion = null, RentCycleAnchor = null, RentCycleId = null, FinancialClause = null
+            RentPeriodVersion = null,
+            RentCycleAnchor = null,
+            RentCycleId = null,
+            FinancialClause = null
         });
         await RefreshUnsignedFinancialFixture(scope.ServiceProvider, contract);
         contract.SnapshotHashOrEmpty = ContractDocumentSnapshot.Hash(ContractService.Document(contract));

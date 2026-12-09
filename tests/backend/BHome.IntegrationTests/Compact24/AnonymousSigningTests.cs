@@ -105,10 +105,17 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
         var body = JsonSerializer.Serialize(new
         {
             id = new Guid(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(code))[..16]).ToString(),
-            gateway = "ACB", transactionDate = DateTimeOffset.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
-            accountNumber = "12345678", subAccount = "", code, content = "Synthetic transfer " + code,
-            transferType = "in", transferAmount = quote.OutstandingAmount, referenceCode = "SYN-" + code,
-            description = "Synthetic transfer", accumulated = quote.OutstandingAmount
+            gateway = "ACB",
+            transactionDate = DateTimeOffset.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+            accountNumber = "12345678",
+            subAccount = "",
+            code,
+            content = "Synthetic transfer " + code,
+            transferType = "in",
+            transferAmount = quote.OutstandingAmount,
+            referenceCode = "SYN-" + code,
+            description = "Synthetic transfer",
+            accumulated = quote.OutstandingAmount
         });
         for (var attempt = 0; attempt < 2; attempt++)
         {

@@ -77,12 +77,21 @@ namespace BHome.IntegrationTests.Contracts
                 {
                     var version = new Contract
                     {
-                        RoomId = w.Room, OwnerSignerId = w.Owner.Id, TenantUserId = w.Tenant.Id,
-                        RepresentativeResidentId = w.Resident, Kind = previous is null ? ContractKind.Main : ContractKind.Renewal,
-                        PreviousContractId = previous?.Id, StartDate = start, EndDate = end,
-                        RentAmount = rent, RequiredDeposit = 3000000m, Terms = "Synthetic sealed anniversary pricing",
+                        RoomId = w.Room,
+                        OwnerSignerId = w.Owner.Id,
+                        TenantUserId = w.Tenant.Id,
+                        RepresentativeResidentId = w.Resident,
+                        Kind = previous is null ? ContractKind.Main : ContractKind.Renewal,
+                        PreviousContractId = previous?.Id,
+                        StartDate = start,
+                        EndDate = end,
+                        RentAmount = rent,
+                        RequiredDeposit = 3000000m,
+                        Terms = "Synthetic sealed anniversary pricing",
                         Status = previous is null ? ContractStatus.Superseded : ContractStatus.Active,
-                        ActivatedAt = DateTimeOffset.UtcNow, ActivatedByUserId = w.Owner.Id, PaymentMode = "Test"
+                        ActivatedAt = DateTimeOffset.UtcNow,
+                        ActivatedByUserId = w.Owner.Id,
+                        PaymentMode = "Test"
                     };
                     version.Residents = [new ContractResident
                     {
