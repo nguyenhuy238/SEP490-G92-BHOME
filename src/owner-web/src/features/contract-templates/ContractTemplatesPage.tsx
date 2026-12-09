@@ -51,13 +51,14 @@ import {
 
 import { RecognitionSummary } from './RecognitionSummary';
 import { TemplateChecklistView } from './TemplateChecklistView';
+import { TemplateVariableLibrary } from './TemplateVariableLibrary';
 
 const status = (v: Version) =>
   v.status === 'Archived'
     ? 'Đã lưu trữ'
     : v.status === 'Confirmed'
       ? 'Đã xác nhận'
-      : v.validation.length
+      : hasBlockingIssues(v)
         ? 'Cần chỉnh sửa'
         : 'Chờ xác nhận';
 function download(blob: Blob, name: string) {
@@ -68,7 +69,7 @@ function download(blob: Blob, name: string) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-export default function ContractTemplatesPage() {
+export default function ContractTemplatesPage({ embedded = false }: { embedded?: boolean } = {}) {
   const { client } = useAuth();
   const request = useMemo(
     () =>
@@ -106,6 +107,8 @@ export default function ContractTemplatesPage() {
   const [viewed, setViewed] = useState(false);
   const [reviewed, setReviewed] = useState(false);
   const [accepted, setAccepted] = useState(false);
+  const [warningsAccepted, setWarningsAccepted] = useState(false);
+  const hasWarnings = selected?.validation.some((issue) => issue.severity === 'Warning') ?? false;
   const [pdfPage, setPdfPage] = useState(1);
   const [zoom, setZoom] = useState(100);
   const [archive, setArchive] = useState<Version>();
@@ -179,6 +182,7 @@ export default function ContractTemplatesPage() {
     setViewed(false);
     setReviewed(false);
     setAccepted(false);
+    setWarningsAccepted(false);
     setPdfPage(1);
     setZoom(100);
   }
@@ -228,7 +232,7 @@ export default function ContractTemplatesPage() {
   const enabled = kind === 'Main' ? flags?.mainEnabled : flags?.holdingEnabled;
   return (
     <Stack spacing={2}>
-      <PageHeader title="Mẫu hợp đồng" />
+      {!embedded && <PageHeader title="Mẫu hợp đồng" />}
       <Typography color="text.secondary">
         Thay đổi mẫu chỉ áp dụng cho hợp đồng được tạo sau khi cập nhật. Các hợp đồng đã tạo trước
         đó không bị ảnh hưởng.
@@ -290,6 +294,7 @@ export default function ContractTemplatesPage() {
               Tải mẫu chuẩn BHOME
             </Button>
             <Button onClick={() => setCatalog(true)}>Hướng dẫn tải mẫu</Button>
+            <TemplateVariableLibrary key={kind} kind={kind} load={api.catalog} />
           </Stack>
           <Paper variant="outlined" sx={{ overflowX: 'auto' }}>
             <Table>
@@ -625,6 +630,17 @@ export default function ContractTemplatesPage() {
                   }
                   label="Tôi đồng ý và chịu trách nhiệm về các điều khoản của mẫu hợp đồng này."
                 />
+                {hasWarnings && (
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        checked={warningsAccepted}
+                        onChange={(e) => setWarningsAccepted(e.target.checked)}
+                      />
+                    }
+                    label="Tôi đã đọc và chấp nhận các cảnh báo không chặn; hợp đồng thật vẫn phải kiểm tra dữ liệu."
+                  />
+                )}
               </>
             )}
           </Stack>
@@ -672,10 +688,19 @@ export default function ContractTemplatesPage() {
           {step === 2 && (
             <Button
               variant="contained"
-              disabled={!reviewed || !accepted || !viewed || !hashes || busy}
+              disabled={
+                !reviewed ||
+                !accepted ||
+                !viewed ||
+                !hashes ||
+                !selected ||
+                hasBlockingIssues(selected) ||
+                busy ||
+                (hasWarnings && !warningsAccepted)
+              }
               onClick={() =>
                 void run(async () => {
-                  await api.confirm(selected!.id, hashes!);
+                  await api.confirm(selected!.id, hashes!, warningsAccepted);
                   setOpen(false);
                   setNotice('Đã xác nhận mẫu. Bạn có thể cấu hình mẫu cho cơ sở.');
                   await reload();
