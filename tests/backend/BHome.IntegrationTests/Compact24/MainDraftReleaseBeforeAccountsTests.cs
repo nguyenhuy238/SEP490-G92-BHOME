@@ -142,7 +142,17 @@ public sealed class MainDraftReleaseBeforeAccountsTests
         await using var check = host.Services.CreateAsyncScope(); var savedDb = check.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
         var c = await savedDb.Set<Contract>().Include(c => c.Residents).SingleAsync(c => c.Id == draft.Id);
         Assert.Equal(ContractStatus.PendingSigning, c.Status); Assert.Null(c.TenantUserId); Assert.Equal(ContractSigningModes.Internal, c.SigningMode);
-        var document = new ContractDocument(c.Id, c.RoomId, c.OwnerSignerId, Guid.Empty, c.RepresentativeResidentId, c.Residents.Select(r => r.ResidentId).Order().ToArray(), c.StartDate, c.EndDate, c.RentAmount, c.RequiredDeposit, c.HoldingContractId, c.AppliedHoldingDeposit, c.Terms, "") { IsInternalResidentAcceptance = true, AgreedCharges = ContractChargeSnapshot.Read(c).Charges, ContractCode = c.ContractCode, FinancialClause = ContractChargeSnapshot.Read(c).FinancialClause };
+        var price = ContractChargeSnapshot.Read(c);
+        var document = new ContractDocument(c.Id, c.RoomId, c.OwnerSignerId, Guid.Empty, c.RepresentativeResidentId, c.Residents.Select(r => r.ResidentId).Order().ToArray(), c.StartDate, c.EndDate, c.RentAmount, c.RequiredDeposit, c.HoldingContractId, c.AppliedHoldingDeposit, c.Terms, "")
+        {
+            IsInternalResidentAcceptance = true,
+            AgreedCharges = price.Charges,
+            ContractCode = c.ContractCode,
+            FinancialClause = price.FinancialClause,
+            RentPeriodVersion = price.RentPeriodVersion,
+            RentCycleAnchor = price.RentCycleAnchor,
+            RentCycleId = price.RentCycleId
+        };
         Assert.Equal(ContractDocumentSnapshot.Hash(document), c.SnapshotHashOrEmpty);
         var pdf = await check.ServiceProvider.GetRequiredService<IContractSigningDocumentSource>().ReadAsync(document with { SnapshotHash = c.SnapshotHashOrEmpty }, default);
         Assert.NotNull(pdf); Assert.True(pdf!.AsSpan(0, 5).SequenceEqual("%PDF-"u8)); Assert.Equal(beforeUsers, await savedDb.Users.CountAsync());

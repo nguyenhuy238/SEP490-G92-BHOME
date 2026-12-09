@@ -402,8 +402,12 @@ public sealed partial class ContractService
                 PaymentMode = holding.PaymentMode
             };
             main.OperatingPolicySnapshot = holding.OperatingPolicySnapshot;
+            var rentCycle = advanceRent is null ? null :
+                await advanceRent.ResolveCycleAsync(main.RoomId, start, end, ContractPaymentModes.Of(main), main.Id, token);
+            if (rentCycle?.Version == BHome.Application.PaymentsDebt.AdvanceRentPlan.ContractMonthVersion)
+                main.InitialPaymentRequired = true;
             ContractChargeSnapshot.Store(main, holdingPrices.Charges, HoldingConversionRules.RentalPeriodTrigger, clock.GetUtcNow(),
-                holdingSettingsVersion: holdingPrices.HoldingSettingsVersion, conversionTerms: conversionTerms);
+                holdingSettingsVersion: holdingPrices.HoldingSettingsVersion, conversionTerms: conversionTerms, rentCycle: rentCycle);
             await ContractChargeSnapshot.ValidateBindingAsync(repository, main, token, checkProfile: false);
             // The holding agreement is already binding; no new property lookup on conversion.
             ContractChargeSnapshot.MarkMainBound(main, holding.PriceLockedAt.Value);

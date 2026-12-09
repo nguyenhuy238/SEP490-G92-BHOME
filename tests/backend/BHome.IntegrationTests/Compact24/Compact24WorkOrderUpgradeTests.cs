@@ -137,7 +137,7 @@ public sealed class Compact24WorkOrderUpgradeTests
         {
             await db.Database.MigrateAsync();
             Assert.True(await db.IsSchemaReadyAsync());
-            Assert.Equal(expected.Concat(new[] { "20261201000100_ContractTemplateManagement", "20261202000100_MainTemplateBindings", "20261203000100_AdvanceRentPayment", "20261204000100_DynamicHoldingDates" }), await db.Database.GetAppliedMigrationsAsync());
+            Assert.Equal(expected.Concat(new[] { "20261201000100_ContractTemplateManagement", "20261202000100_MainTemplateBindings", "20261203000100_AdvanceRentPayment", "20261204000100_DynamicHoldingDates", "20261209000100_AdvanceRentAnniversaryPeriods" }), await db.Database.GetAppliedMigrationsAsync());
             Assert.Equal("READY", (await Compact24DevelopmentDatabase.PrepareAsync("Development", fixture.Connection, checkOnly: true)).State);
         }
     }

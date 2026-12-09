@@ -228,6 +228,7 @@ public sealed class Compact24ContractRegressionTests(Compact24WorkflowFixture fi
 [Trait("Category", "CompactPostgres")]
 public sealed class Compact24MainDraftRegressionTests
 {
+    [CompactPostgresFact] public Task AnniversaryPreparationRejectsSeventhPeriodAndPersistsSixMonthTerm() => Run(t => t.AnniversaryPreparationRejectsSeventhPeriodAndPersistsSixMonthTerm());
     private static async Task Run(Func<MainDraftApiTests, Task> scenario)
     {
         var fixture = new Compact24WorkflowFixture(); await fixture.InitializeAsync();

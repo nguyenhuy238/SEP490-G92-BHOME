@@ -128,6 +128,9 @@ public sealed partial class ContractService(IContractRepository repository, ICur
         IsInternalResidentAcceptance = c.SigningMode == ContractSigningModes.Internal,
         ContractCode = c.ContractCode,
         AgreedCharges = ContractChargeSnapshot.DocumentCharges(c),
+        RentPeriodVersion = ContractChargeSnapshot.DocumentRentPeriodVersion(c),
+        RentCycleAnchor = ContractChargeSnapshot.DocumentRentPeriodVersion(c) is not null ? ContractChargeSnapshot.RentCycleOf(c).Anchor : null,
+        RentCycleId = ContractChargeSnapshot.DocumentRentPeriodVersion(c) is not null ? ContractChargeSnapshot.RentCycleOf(c).Id : null,
         HoldingPolicy = c.Kind == ContractKind.Holding && !string.IsNullOrWhiteSpace(c.AgreedPriceSnapshot) &&
             c.AgreedPriceSnapshot != "{}" ? ContractChargeSnapshot.Read(c).HoldingPolicy : null,
         ConversionTerms = c.HoldingContractId is not null && !string.IsNullOrWhiteSpace(c.AgreedPriceSnapshot) &&
@@ -298,8 +301,12 @@ public sealed partial class ContractService(IContractRepository repository, ICur
                 ResidenceFrom = c.StartDate
             }).ToList();
             await ContractChargeSnapshot.RejectUtilityProfileAsync(repository, c, t);
+            var rentCycle = advanceRent is null ? null :
+                await advanceRent.ResolveCycleAsync(c.RoomId, c.StartDate, c.EndDate, ContractPaymentModes.Of(c), c.Id, t);
             ContractChargeSnapshot.Store(c, ContractChargeSnapshot.FromPolicies(c,
-                (await repository.ResolvePricesAsync(c.RoomId, c.StartDate, t)).Charges), "ContractDraft", clock.GetUtcNow());
+                (await repository.ResolvePricesAsync(c.RoomId, c.StartDate, t)).Charges), "ContractDraft", clock.GetUtcNow(), rentCycle: rentCycle);
+            if (rentCycle?.Version == BHome.Application.PaymentsDebt.AdvanceRentPlan.ContractMonthVersion)
+                c.InitialPaymentRequired = true;
             if (operatingPolicies is not null) await operatingPolicies.BindDraftAsync(c, t);
             if (advanceRent is not null) await advanceRent.RegisterAsync(c, x.RentPaymentPeriods, t);
             else if (x.RentPaymentPeriods != 1) throw ContractException.Conflict("advance_rent_runtime_unavailable");
@@ -341,7 +348,8 @@ public sealed partial class ContractService(IContractRepository repository, ICur
             next.Residents = c.Residents.Select(r => new ContractResident { ContractId = next.Id, ResidentId = r.ResidentId, Role = r.Role, ResidenceFrom = next.StartDate }).ToList();
             await ContractChargeSnapshot.RejectUtilityProfileAsync(repository, next, t);
             ContractChargeSnapshot.Store(next, ContractChargeSnapshot.FromPolicies(next,
-                (await repository.ResolvePricesAsync(next.RoomId, next.StartDate, t)).Charges), "ContractRenewalDraft", clock.GetUtcNow());
+                (await repository.ResolvePricesAsync(next.RoomId, next.StartDate, t)).Charges), "ContractRenewalDraft", clock.GetUtcNow(),
+                rentCycle: ContractChargeSnapshot.RentCycleOf(c));
             if (operatingPolicies is not null) await operatingPolicies.BindDraftAsync(next, t);
             await repository.AssignDisplayCodeAsync(next, clock.GetUtcNow(), t);
             if (financialClauses is not null) ContractChargeSnapshot.StoreFinancial(next, await financialClauses.CaptureAsync(next, t));

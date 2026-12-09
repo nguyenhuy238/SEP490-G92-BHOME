@@ -27,7 +27,9 @@ public sealed partial class ContractLifecycleApiTests
         var id = holding
             ? (await Success<ContractId>(await Post(w.Staff, "/api/v1/contracts/holdings", new HoldingDraftInput(w.Room, w.Owner.Id, w.Tenant.Id, w.Resident, [w.Resident], holdingQuote!.StartDate, holdingQuote.EndDate, holdingQuote.ExpiresAt, holdingQuote.HoldingDeposit, holdingQuote.Terms, 1, holdingQuote.SettingsVersion)))).Id
             : (await Success<ContractId>(await Post(w.Staff, "/api/v1/contracts", Input(w)))).Id;
+        // Preserve this historical signing scenario before any signatures are created.
         if (holding) await Success<ContractView>(await Post(w.Owner, Path(id, "holding-approval"), new HoldingDecisionInput("Owner reviewed")));
+        else await RestoreHistoricalDraftAsync(id, Input(w).Terms);
         var email = new CapturedEmail();
         await using var host = fixture.Factory.WithWebHostBuilder(b =>
         {

@@ -92,10 +92,14 @@ internal static class AdvanceRentUsage
             throw ContractException.Conflict("shared_initial_payment_requires_review");
         await InheritMembershipAsync(db, token, contract.Id);
         var mode = ContractPaymentModes.Of(contract);
+        var cycle = ContractChargeSnapshot.RentCycleOf(contract);
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO advance_rent_tenancy_contracts(tenancy_id,contract_id)
             SELECT DISTINCT b.tenancy_id,{contract.Id} FROM advance_rent_batches b
             WHERE b.room_id={contract.RoomId} AND b.payment_mode={mode} AND b.status IN ('REGISTERED','FUNDED','EXHAUSTED')
+              AND CASE WHEN {cycle.Version}=2 THEN bhome24_advance_rent_period_version(b.source_contract_id)=2 AND
+                    bhome24_advance_rent_signed_price(b.source_contract_id)->>'RentCycleId'={cycle.Id.ToString()}
+                  ELSE bhome24_advance_rent_period_version(b.source_contract_id)=1 END
               AND (EXISTS(SELECT 1 FROM advance_rent_tenancy_contracts m JOIN contracts c ON c.id=m.contract_id
                 WHERE m.tenancy_id=b.tenancy_id AND c.room_id=b.room_id AND c.id<>{contract.Id}
                   AND c.activated_at IS NOT NULL AND c.start_date<={contract.StartDate} AND c.actual_end_date IS NULL
@@ -108,18 +112,20 @@ internal static class AdvanceRentUsage
             """, token);
     }
 
-    internal static DateOnly RentPeriod(Invoice invoice, InvoiceItem line)
+    internal static FixedChargeSource? RentSource(InvoiceItem line)
     {
         if (!string.IsNullOrWhiteSpace(line.UtilityCalculationSnapshot))
         {
             using var json = JsonDocument.Parse(line.UtilityCalculationSnapshot);
-            if (json.RootElement.TryGetProperty("kind", out var kind) && kind.GetString() == "FixedChargeCoverage/v1")
-                return json.RootElement.GetProperty("source").Deserialize<FixedChargeSource>(Json)?.BillingPeriod
+            if (json.RootElement.TryGetProperty("kind", out var kind) && kind.GetString() is "FixedChargeCoverage/v1" or "FixedChargeCoverage/v2")
+                return json.RootElement.GetProperty("source").Deserialize<FixedChargeSource>(Json)
                     ?? throw new PaymentException(409, "advance_rent_charge_period_invalid");
         }
         // Historical lines without the period snapshot charged their own month.
-        return invoice.BillingPeriod;
+        return null;
     }
+
+    internal static DateOnly RentPeriod(Invoice invoice, InvoiceItem line) => RentSource(line)?.BillingPeriod ?? invoice.BillingPeriod;
 
     internal static async Task ApplyInvoiceAsync(BHomePersistenceContext db, Guid invoiceId, CancellationToken token)
     {
@@ -131,13 +137,18 @@ internal static class AdvanceRentUsage
         await InheritMembershipAsync(db, token, invoice.RepresentativeContractId);
         var rent = invoice.Lines.SingleOrDefault(l => l.ChargeCode == "RENT" && l.Category == BHome.Domain.PropertyManagement.ChargeCategory.Rent);
         if (rent is null) return;
-        var period = RentPeriod(invoice, rent);
+        var sourceBasis = RentSource(rent);
+        var period = sourceBasis?.BillingPeriod ?? invoice.BillingPeriod;
+        var cycleId = sourceBasis?.RentCycleId?.ToString();
         var candidates = await db.Database.SqlQuery<AdvanceRentPeriodBasis>($"""
             SELECT p.id AS "Id",p.amount AS "Amount",p.state AS "State",b.status AS "BatchStatus"
             FROM advance_rent_periods p JOIN advance_rent_batches b ON b.id=p.batch_id
             JOIN advance_rent_tenancy_contracts m ON m.tenancy_id=b.tenancy_id AND m.contract_id={invoice.RepresentativeContractId}
             WHERE b.room_id={invoice.RoomId} AND p.period_start={period}
               AND b.payment_mode=bhome24_contract_payment_mode({invoice.RepresentativeContractId})
+              AND CASE WHEN {cycleId}::text IS NULL THEN bhome24_advance_rent_period_version(b.source_contract_id)=1
+                ELSE bhome24_advance_rent_period_version(b.source_contract_id)=2 AND
+                    bhome24_advance_rent_signed_price(b.source_contract_id)->>'RentCycleId'={cycleId} END
               AND p.state IN ('AVAILABLE','RELEASED') AND b.status IN ('FUNDED','EXHAUSTED','SETTLED')
             FOR UPDATE OF p,b
             """).ToArrayAsync(token);
@@ -212,6 +223,9 @@ internal static class AdvanceRentUsage
             WHERE b.room_id={charge.RoomId} AND b.status='FUNDED' AND p.state='AVAILABLE'
               AND b.payment_mode=bhome24_contract_payment_mode({charge.ContractId})
               AND p.period_start={rent.BillingPeriod}
+              AND CASE WHEN {rent.RentCycleId?.ToString()}::text IS NULL THEN bhome24_advance_rent_period_version(b.source_contract_id)=1
+                ELSE bhome24_advance_rent_period_version(b.source_contract_id)=2 AND
+                    bhome24_advance_rent_signed_price(b.source_contract_id)->>'RentCycleId'={rent.RentCycleId?.ToString()} END
             FOR UPDATE OF p,b
             """).ToArrayAsync(token);
         if (sources.Length > 1) throw ContractException.Conflict("advance_rent_period_overlap_requires_review");

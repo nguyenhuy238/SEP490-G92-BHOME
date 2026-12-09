@@ -8,6 +8,7 @@ using BHome.Infrastructure.Modules.PropertyManagement.Persistence;
 using Microsoft.EntityFrameworkCore;
 using BHome.Application.IdentityAccess;
 using BHome.Application.PropertyManagement;
+using BHome.Application.PaymentsDebt;
 using BHome.Domain.PropertyManagement;
 
 namespace BHome.Infrastructure.Contracts;
@@ -179,11 +180,19 @@ internal sealed class ContractSigningDocumentSource(BHomePersistenceContext db, 
                 : await db.Set<ContractResident>().Where(r => r.ContractId == c.Id).Select(r => r.ResidentId).ToArrayAsync(t);
             var occupants = new List<string>();
             foreach (var id in ids.Where(id => id != c.RepresentativeResidentId)) occupants.Add((await mainData.IdentityAsync(c.RoomId, id, t)).FullName);
-            var charges = ContractChargeSnapshot.Read(c).Charges.Select(p => new PolicyDto(p.PolicyId, c.Room.LocationId, c.RoomId,
+            var price = ContractChargeSnapshot.Read(c);
+            var charges = price.Charges.Select(p => new PolicyDto(p.PolicyId, c.Room.LocationId, c.RoomId,
                 (ChargeCategory)p.Category, p.ChargeCode, p.Name ?? p.ChargeCode, (ChargingMethod)p.Method, p.Rate, p.EffectiveFrom, p.EffectiveTo, p.Version)).ToArray();
+            var v2 = price.RentPeriodVersion == AdvanceRentPlan.ContractMonthVersion;
+            var requestedPeriods = v2 ? await db.Database.SqlQuery<int>($"""
+                SELECT COALESCE((SELECT requested_periods FROM advance_rent_batches
+                    WHERE source_contract_id={c.Id}),1) AS "Value"
+                """).SingleAsync(t) : 1;
             var input = new MainDraftInput(c.RoomId, c.RepresentativeResidentId, ids, c.StartDate, c.EndDate, "",
-                await mainData.PhoneAsync(c.RoomId, c.RepresentativeResidentId, t), "");
-            var state = new MainDraftState(input, charges, settings.Version, "", mainRenderer.TemplateHash);
+                await mainData.PhoneAsync(c.RoomId, c.RepresentativeResidentId, t), "", RentPaymentPeriods: requestedPeriods);
+            var state = new MainDraftState(input, charges, settings.Version, "", mainRenderer.TemplateHash,
+                ResolvedPaymentTerms: v2 ? price.ConversionTerms?.PaymentTerms : null,
+                RentCycle: v2 ? ContractChargeSnapshot.RentCycleOf(c) : null);
             var docx = await mainRenderer.DocxAsync(new(c, state, settings, tenant, c.Room.Location.Name, c.Room.RoomNumber, c.Room.Location.Address, occupants.ToArray(), SigningReview: true), t);
             var bytes = await mainRenderer.PdfAsync(docx, t);
             var file = new ContractDocumentFile

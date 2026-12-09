@@ -76,21 +76,24 @@ internal static class HoldingConversionRules
         catch (ContractException) { return false; }
         if (configured is not null && !ContractChargeSnapshot.IsIntact(main)) return false;
         var baseTerms = BaseTerms(holding, configured);
-        if (main.Terms == baseTerms) return true;
+        var cycle = ContractChargeSnapshot.RentCycleOf(main);
+        if (main.Terms == baseTerms) return cycle.Version == AdvanceRentPlan.CalendarVersion;
         var prefix = baseTerms + "\nThanh toán tiền thuê ";
         if (!main.InitialPaymentRequired || !main.Terms.StartsWith(prefix, StringComparison.Ordinal) ||
             !ContractChargeSnapshot.IsIntact(main)) return false;
         var suffix = main.Terms.AsSpan(prefix.Length);
         var separator = suffix.IndexOf(' ');
         if (separator <= 0 || !int.TryParse(suffix[..separator], NumberStyles.None, CultureInfo.InvariantCulture, out var count) ||
-            count < 2 || count > AdvanceRentPlan.Maximum(main.StartDate, main.EndDate)) return false;
+            count < (cycle.Version == AdvanceRentPlan.ContractMonthVersion ? 1 : 2) ||
+            count > AdvanceRentPlan.MaximumForCycle(main.StartDate, main.EndDate, cycle)) return false;
         try
         {
-            var periods = AdvanceRentPlan.Create(main.StartDate, main.EndDate, main.RentAmount, count);
+            var periods = AdvanceRentPlan.CreateForCycle(main.StartDate, main.EndDate, main.RentAmount, count, cycle);
             var mandatory = main.RentAmount + Math.Max(0, main.RequiredDeposit - main.AppliedHoldingDeposit);
             var optional = periods.Skip(1).Sum(p => p.Amount);
             var plan = new AdvanceRentSummary(count, 0, true, count, mandatory, optional, mandatory + optional,
-                0, 0, "REGISTERED", periods);
+                0, 0, "REGISTERED", periods)
+            { RentPeriodVersion = cycle.Version == AdvanceRentPlan.ContractMonthVersion ? cycle.Version : null };
             return main.Terms == string.Join("\n", baseTerms, AdvanceRentPlan.Terms(plan));
         }
         catch (ContractException) { return false; }

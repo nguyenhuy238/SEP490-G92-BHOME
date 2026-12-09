@@ -26,6 +26,7 @@ internal sealed class MainInitialRoomOrderResolver(BHomePersistenceContext db,
         var id = c.Id;
         var locationId = c.Room?.LocationId ?? await db.Database.SqlQuery<Guid>($"SELECT location_id AS \"Value\" FROM rooms WHERE id={c.RoomId}").SingleAsync(token);
         var period = new DateOnly(c.StartDate.Year, c.StartDate.Month, 1);
+        var cycle = ContractChargeSnapshot.RentCycleOf(c);
         var candidates = (await PaymentObligationQueries.Contracts(db)
             .Where(other => other.RoomId == c.RoomId && other.Id != id && (other.ContractType == ContractKind.Main || other.ContractType == ContractKind.Renewal) &&
                 (other.Status == ContractStatus.Active || other.Status == ContractStatus.PendingActivation || other.Status == ContractStatus.Expired ||
@@ -36,6 +37,11 @@ internal sealed class MainInitialRoomOrderResolver(BHomePersistenceContext db,
         Guid? invoiceSource = null;
         foreach (var candidate in candidates)
         {
+            // A new physical V2 tenancy cannot reuse a terminated tenancy's
+            // calendar-month receipt or invoice, even in the same room/month.
+            if (cycle.Version == AdvanceRentPlan.ContractMonthVersion &&
+                (candidate.Status == ContractStatus.Terminated || ContractChargeSnapshot.RentCycleOf(candidate) != cycle))
+                continue;
             var root = candidate;
             var ancestry = new HashSet<Guid> { root.Id };
             while (root.PreviousContractId is { } previous)
@@ -72,7 +78,9 @@ internal sealed class MainInitialRoomOrderResolver(BHomePersistenceContext db,
             if (candidate.Status != ContractStatus.Terminated && previousOrder.RequiredDeposit > 0 &&
                 previousOrder.SharedDepositContractId != id)
                 depositSource ??= previousOrder.SharedDepositContractId ?? root.Id;
-            if (root.StartDate >= period && root.StartDate < period.AddMonths(1) && rentSource is null && invoiceSource is null)
+            if ((cycle.Version == AdvanceRentPlan.ContractMonthVersion
+                    ? ContractChargeSnapshot.RentCycleOf(root) == cycle
+                    : root.StartDate >= period && root.StartDate < period.AddMonths(1)) && rentSource is null && invoiceSource is null)
             {
                 if (candidate.Status == ContractStatus.Terminated && (await orders.OutstandingAsync(previousOrder, token)).RentAndFees != 0)
                     continue;
@@ -87,7 +95,7 @@ internal sealed class MainInitialRoomOrderResolver(BHomePersistenceContext db,
                                   invoice.Status == BHome.Domain.Billing.InvoiceStatus.Final &&
                                   db.Set<BHome.Domain.Billing.InvoiceItem>().Any(line => line.InvoiceId == invoice.Id && line.ChargeCode == "RENT")
                               select new { invoice.Id, Representative = representative }).ToArrayAsync(token);
-        var invoiceId = rentSource is null
+        var invoiceId = rentSource is null && cycle.Version == AdvanceRentPlan.CalendarVersion
             ? invoiceSource ?? invoices.Where(invoice => ContractPaymentModes.Of(NativeContractSnapshot.Read(invoice.Representative)) == roomScopeMode)
                 .Select(invoice => (Guid?)invoice.Id).SingleOrDefault()
             : null;

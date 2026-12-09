@@ -148,6 +148,7 @@ it('uploads only validated images and confirms deletion using stable server indi
   });
   expect(mocks.request.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Xác nhận' }));
+  await waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeInTheDocument());
   await screen.findByRole('button', { name: 'Xóa ảnh 9' });
   fireEvent.click(screen.getByRole('button', { name: 'Xóa ảnh 9' }));
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Xác nhận' }));

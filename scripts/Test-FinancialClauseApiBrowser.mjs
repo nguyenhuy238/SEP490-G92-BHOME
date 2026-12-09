@@ -62,13 +62,21 @@ try {
         status: r.status(),
       });
   });
+  page.on('requestfailed', (request) => {
+    const pathname = new URL(request.url()).pathname;
+    if (/\.(?:[cm]?js|tsx?)$/.test(pathname))
+      assetFailures.push({ error: request.failure()?.errorText, pathname });
+  });
   await page.goto(config.web + '/login');
   await page.locator('#login-identifier').fill(config.email);
   await page.locator('#login-password').fill(config.password);
   await page.locator('button[type=submit]').click();
   await page.waitForURL('**/dashboard');
+  await page.getByRole('heading', { name: 'Tổng quan BHOME', exact: true }).waitFor();
   stage = 'creation-preparation';
-  await page.goto(config.web + '/contracts');
+  // Keep the authenticated app mounted while its lazy routes finish loading.
+  await page.getByRole('link', { name: 'Hợp đồng', exact: true }).click();
+  await page.waitForURL('**/contracts');
   // Exercise creation preparation against the actual API; saving the onboarding draft
   // is the API fixture step, since this wizard currently writes the direct Main flow.
   await page.getByRole('button', { name: 'Tạo hợp đồng thuê', exact: true }).click();

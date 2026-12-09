@@ -24,6 +24,11 @@ export interface AdvanceRentSummary {
   holdingCredit?: string | null;
   outstandingDeposit?: string | null;
   initialRent?: string | null;
+  /** Missing on signed V1 snapshots; only explicit 2 enables anniversary labels. */
+  rentPeriodVersion?: number | null;
+  /** Backend-calculated legal term and rent total, not the initial payment amount. */
+  contractMonths?: number | null;
+  totalBaseRent?: string | null;
   /** Returned only to an authorized Owner. */
   sourcePaymentId?: string | null;
   allocations?: {
@@ -37,7 +42,10 @@ export interface AdvanceRentSummary {
 
 export function conversionPaymentRows(summary: AdvanceRentSummary): [string, string][] {
   const fields: [string, string | null | undefined][] = [
-    ['Giá thuê tháng', summary.monthlyRent],
+    [
+      summary.rentPeriodVersion === 2 ? 'Đơn giá thuê mỗi kỳ' : 'Giá thuê tháng',
+      summary.monthlyRent,
+    ],
     ['Tiền cọc chính thức', summary.requiredDeposit],
     ['Đã thanh toán giữ chỗ', summary.holdingCredit],
     ['Tiền cọc còn thiếu', summary.outstandingDeposit],
@@ -53,6 +61,47 @@ export const advanceRentTerms =
   'Chỉ quyết toán các kỳ chưa sử dụng khi đợt thuê của cả phòng kết thúc; Owner xác minh người có quyền nhận hoàn từ giao dịch nguồn. ' +
   'Điện, nước và dịch vụ vẫn thanh toán hàng tháng. Các kỳ bổ sung là tự nguyện, không phải điều kiện kích hoạt hợp đồng.';
 
+export function rentPeriodTitle(summary: AdvanceRentSummary): string {
+  return summary.rentPeriodVersion === 2
+    ? 'Các kỳ tiền thuê theo chu kỳ phòng (ngày kết thúc được tính)'
+    : 'Chi tiết các kỳ tiền thuê';
+}
+
+export function advanceRentAgreement(summary: AdvanceRentSummary): string {
+  return summary.rentPeriodVersion === 2
+    ? advanceRentTerms +
+        ' Kỳ tiền thuê theo ngày kỷ niệm chu kỳ phòng, không theo ngày đầu tháng. Ngày kết thúc kỳ đã được tính trong thời gian thuê.'
+    : advanceRentTerms;
+}
+
+export function rentPeriodMetadata(summary: AdvanceRentSummary): [string, string][] {
+  if (summary.rentPeriodVersion !== 2) return [];
+  return [
+    ...(summary.contractMonths != null
+      ? [['Thời hạn hợp đồng', `${summary.contractMonths} tháng`] as [string, string]]
+      : []),
+    ...(summary.totalBaseRent != null
+      ? [['Tổng tiền thuê toàn thời hạn', summary.totalBaseRent] as [string, string]]
+      : []),
+  ];
+}
+
+/** Monthly rent-cycle labels apply only to an explicit V2 quote; preserve signed V1 UI. */
+export function rentPaymentPeriodOptionLabel(
+  count: number,
+  summary?: Pick<AdvanceRentSummary, 'rentPeriodVersion'> | null,
+): string {
+  return `${count} ${summary?.rentPeriodVersion === 2 ? 'tháng' : 'kỳ'}`;
+}
+
+export function rentPaymentPeriodFieldLabel(
+  summary?: Pick<AdvanceRentSummary, 'rentPeriodVersion'> | null,
+): string {
+  return summary?.rentPeriodVersion === 2
+    ? 'Số tháng tiền thuê thanh toán'
+    : 'Số kỳ tiền thuê thanh toán';
+}
+
 export function advanceRentStatus(status: string): string {
   return (
     {
@@ -63,6 +112,7 @@ export function advanceRentStatus(status: string): string {
       EXHAUSTED: 'Đã sử dụng hết',
       INITIAL: 'Đã thanh toán kỳ đầu',
       COVERED: 'Đã thanh toán theo nghĩa vụ chung',
+      SHARED: 'Đã được bao phủ theo nghĩa vụ chung',
       AVAILABLE: 'Chưa sử dụng',
       UNUSED: 'Chưa sử dụng',
       USED: 'Đã sử dụng',

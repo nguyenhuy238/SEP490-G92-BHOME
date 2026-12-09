@@ -45,6 +45,10 @@ public sealed record HoldingPriceSnapshot(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public HoldingPolicySnapshot? HoldingPolicy { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public MainContractFinancialClauseSnapshot? FinancialClause { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ConversionTermsSnapshot? ConversionTerms { get; init; }
+    // Omitted on historical contracts to preserve the original signed format.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? RentPeriodVersion { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public DateOnly? RentCycleAnchor { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Guid? RentCycleId { get; init; }
 }
 // Capture only the effective Main policy used during conversion. Historical
 // documents omit this property and retain their existing hash representation.
@@ -195,6 +199,9 @@ public sealed record ContractDocument(Guid ContractId, Guid RoomId, Guid OwnerSi
     public IReadOnlyList<HoldingPriceCharge>? AgreedCharges { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public HoldingPolicySnapshot? HoldingPolicy { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ConversionTermsSnapshot? ConversionTerms { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? RentPeriodVersion { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public DateOnly? RentCycleAnchor { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Guid? RentCycleId { get; init; }
 }
 public sealed record SigningPreparation(byte[] SourcePdf, byte[] PreparedPdf, string FieldName, string DocumentDigest,
     string DataToSignDigest, string CertificateChain, string ProviderUserId, string CredentialId);

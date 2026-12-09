@@ -7,11 +7,12 @@ namespace BHome.Infrastructure.Persistence.Compact24;
 
 public static class Compact24Schema
 {
-    public const string Version = "compact24-2026-12-04-dynamic-holding-dates";
+    public const string Version = "compact24-2026-12-09-advance-rent-anniversary";
     private static readonly string Script = ReadScript() + Environment.NewLine + ReadScript("BHome.Compact24.DynamicHoldingDateConstraint.sql");
     private static readonly string SettlementSePayCodesScript = ReadScript("BHome.Compact24.SettlementSePayCodes.sql");
     private static readonly string MainInitialPaymentNoFeesScript = ReadScript("BHome.Compact24.MainInitialPaymentNoFees.sql");
     private static readonly string AdvanceRentPaymentScript = ReadScript("BHome.Compact24.AdvanceRentPayment.sql");
+    private static readonly string AdvanceRentAnniversaryScript = ReadScript("BHome.Compact24.AdvanceRentAnniversaryPeriods.sql");
     private static readonly string SePayPaymentModesScript = ReadScript("BHome.Compact24.SePayPaymentModes.sql");
     private static readonly string SePayOwnerConnectionsScript = ReadScript("BHome.Compact24.SePayOwnerConnections.sql");
     private static readonly string DirectWorkOrderExecutionScript = ReadScript("BHome.Compact24.DirectWorkOrderExecution.sql");
@@ -131,6 +132,8 @@ public static class Compact24Schema
                 functionReference += "\n" + PreviousWorkOrderGuardScript;
             if (!previousWorkOrderGuard && !beforeAdvanceRent && applied.Contains("20261203000100_AdvanceRentPayment"))
                 functionReference += "\n" + AdvanceRentPaymentScript;
+            if (!previousWorkOrderGuard && !beforeAdvanceRent && applied.Contains("20261209000100_AdvanceRentAnniversaryPeriods"))
+                functionReference += "\n" + AdvanceRentAnniversaryScript;
         }
         // Verify the original append-only/invoice/payment/refresh protections, including their bodies.
         var functions = Regex.Matches(functionReference, @"CREATE(?: OR REPLACE)? FUNCTION ([a-z0-9_]+)\([^$]+?AS \$fn\$([\s\S]*?)\$fn\$;")

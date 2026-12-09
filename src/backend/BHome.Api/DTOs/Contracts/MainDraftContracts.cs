@@ -42,7 +42,9 @@ public sealed record MainDraftState(MainDraftInput Input, IReadOnlyList<PolicyDt
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     string? ResolvedPaymentTerms = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<MainDraftAppendix>? Appendices = null);
+    IReadOnlyList<MainDraftAppendix>? Appendices = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    BHome.Application.PaymentsDebt.RentCycle? RentCycle = null);
 public sealed record MainDraftAppendix(Guid FileId, string Name, string SourceHash, string FileHash, int PageCount, long Length);
 public sealed record MainDraftAppendixChange(int Version, IReadOnlyList<MainDraftAppendix> Appendices);
 public sealed record MainDraftView(Guid Id, string Status, int Version, MainDraftInput Input, MainDraftPreparation Preparation, string? ContractCode = null,

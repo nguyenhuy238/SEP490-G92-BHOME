@@ -4,7 +4,9 @@ import { Link, Stack, Typography } from '@mui/material';
 import {
   advanceRentStatus,
   conversionPaymentRows,
-  advanceRentTerms,
+  advanceRentAgreement,
+  rentPeriodTitle,
+  rentPeriodMetadata,
   type AdvanceRentSummary,
 } from '../../../../../../../packages/client-core/src/advanceRent';
 import {
@@ -23,6 +25,10 @@ export function AdvanceRentOverview({
 }) {
   const values = [
     ...conversionPaymentRows(summary).map(([label, value]) => [label, formatContractMoney(value)]),
+    ...rentPeriodMetadata(summary).map(([label, value]) => [
+      label,
+      label === 'Tổng tiền thuê toàn thời hạn' ? formatContractMoney(value) : value,
+    ]),
     ['Số kỳ đăng ký / đã thanh toán đủ', `${summary.requestedPeriods} / ${summary.paidPeriods} kỳ`],
     ['Khoản thanh toán bắt buộc', formatContractMoney(summary.mandatoryAmount)],
     ['Tiền thuê bổ sung tự nguyện', formatContractMoney(summary.optionalAmount)],
@@ -47,11 +53,15 @@ export function AdvanceRentOverview({
           total={label === 'Tổng thanh toán đăng ký'}
         />
       ))}
-      <RentPeriodList periods={summary.periods} />
+      <RentPeriodList title={rentPeriodTitle(summary)} periods={summary.periods} />
       {!!summary.roomPaidPeriods?.length && (
         <Stack spacing={1}>
           <RentPeriodList
-            title="Các kỳ đã thanh toán chung của phòng"
+            title={
+              summary.rentPeriodVersion === 2
+                ? 'Các kỳ theo chu kỳ phòng đã thanh toán chung'
+                : 'Các kỳ đã thanh toán chung của phòng'
+            }
             periods={summary.roomPaidPeriods}
           />
           <Typography variant="body2" color="text.secondary">
@@ -96,7 +106,7 @@ export function AdvanceRentOverview({
       )}
       {agreement && (
         <Typography variant="body2" color="text.secondary">
-          {advanceRentTerms}
+          {advanceRentAgreement(summary)}
         </Typography>
       )}
     </Stack>
