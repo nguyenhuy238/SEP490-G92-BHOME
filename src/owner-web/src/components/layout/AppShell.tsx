@@ -99,8 +99,6 @@ const navGroups = [
       'configuration/room-types',
       'configuration/pricing-fees',
       'configuration/policies',
-      'configuration/holding-contracts',
-      'configuration/contract-templates',
     ],
   ],
   ['Nhân sự & Vận hành', ['staff', 'staff-assignments', 'operational-tasks']],

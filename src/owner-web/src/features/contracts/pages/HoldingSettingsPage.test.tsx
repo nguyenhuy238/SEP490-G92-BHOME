@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../../../../packages/client-core/src/api';
 import HoldingSettingsPage from './HoldingSettingsPage';
@@ -96,6 +96,15 @@ it('shows one global policy and simulates the authoritative formula for referenc
       };
     if (path.endsWith('/defaults')) return policy;
     if (path.endsWith('/versions')) return [];
+    if (path.endsWith('/simulation'))
+      return {
+        dailyRent: '100000',
+        dailyDeposit: '50000',
+        minDeposit: '600000',
+        depositByDays: '750000',
+        total: '750000',
+        threshold: 12,
+      };
     return undefined;
   });
   render(<HoldingSettingsPage />);
@@ -107,13 +116,70 @@ it('shows one global policy and simulates the authoritative formula for referenc
   expect(
     await screen.findByRole('slider', { name: 'Thời gian giữ chỗ tối đa' }),
   ).toBeInTheDocument();
-  expect(screen.getByText('Tiền cọc bắt đầu tăng từ ngày 13.')).toBeInTheDocument();
+  expect(await screen.findByText('Tiền cọc bắt đầu tăng từ ngày 13.')).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: /750\.000/ })).toBeInTheDocument();
   expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
   expect(state.request).toHaveBeenCalledWith(
     '/api/v1/contracts/holding-settings',
     expect.anything(),
   );
+  expect(state.request).toHaveBeenCalledWith(
+    '/api/v1/contracts/holding-settings/simulation',
+    expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ rent: '3000000', days: 15, policy }),
+    }),
+  );
+});
+
+it('ignores late quotes after input changes and retries a failed quote without saving settings', async () => {
+  const pending: {
+    rent: string;
+    signal?: AbortSignal | null;
+    resolve: (result: unknown) => void;
+    reject: (error: Error) => void;
+  }[] = [];
+  const response = (total: string) => ({
+    dailyRent: '100000',
+    dailyDeposit: '50000',
+    minDeposit: '600000',
+    depositByDays: total,
+    total,
+    threshold: 12,
+  });
+  state.request.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path.endsWith('/defaults')) return policy;
+    if (path.endsWith('/simulation')) {
+      const { rent } = JSON.parse(String(init?.body));
+      return new Promise((resolve, reject) =>
+        pending.push({ rent, signal: init?.signal, resolve, reject }),
+      );
+    }
+    if (path === '/api/v1/contracts/holding-settings')
+      return { ownerUserId: 'owner', terms: 'Điều khoản', ...policy, version: 2 };
+    return [];
+  });
+  render(<HoldingSettingsPage />);
+  const rent = await screen.findByRole('textbox', { name: 'Giá thuê tháng tham khảo (VNĐ)' });
+  await waitFor(() => expect(pending).toHaveLength(1));
+  fireEvent.change(rent, { target: { value: '4000000' } });
+  expect(pending[0].signal?.aborted).toBe(true);
+  await waitFor(() => expect(pending).toHaveLength(2));
+  expect(pending[1].rent).toBe('4000000');
+  await act(async () => pending[1].resolve(response('980000')));
+  expect(await screen.findByRole('heading', { name: /980\.000/ })).toBeVisible();
+  await act(async () => pending[0].resolve(response('750000')));
+  expect(screen.queryByRole('heading', { name: /750\.000/ })).not.toBeInTheDocument();
+  fireEvent.change(rent, { target: { value: '5000000' } });
+  expect(screen.queryByRole('heading', { name: /980\.000/ })).not.toBeInTheDocument();
+  await waitFor(() => expect(pending).toHaveLength(3));
+  await act(async () => pending[2].reject(new Error('Network unavailable')));
+  fireEvent.click(await screen.findByRole('button', { name: 'Thử lại' }));
+  await waitFor(() => expect(pending).toHaveLength(4));
+  expect(pending[3].rent).toBe('5000000');
+  await act(async () => pending[3].resolve(response('1250000')));
+  expect(await screen.findByRole('heading', { name: /1\.250\.000/ })).toBeVisible();
+  expect(state.request.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
 });
 
 it('requires confirmation and saves all four policy fields to the global endpoint', async () => {
