@@ -293,17 +293,17 @@ export default function ContractTemplatesPage({ embedded = false }: { embedded?:
           </Box>
         )
       ) : (
-      <PageHeader
-        title="Mẫu hợp đồng"
-        subtitle="Quản lý mẫu hợp đồng sử dụng tại các cơ sở của bạn."
-        actions={
-          area === 0 ? (
-            <Button variant="contained" disabled={busy || loading} onClick={() => start()}>
-              Thêm mẫu
-            </Button>
-          ) : undefined
-        }
-      />
+        <PageHeader
+          title="Mẫu hợp đồng"
+          subtitle="Quản lý mẫu hợp đồng sử dụng tại các cơ sở của bạn."
+          actions={
+            area === 0 ? (
+              <Button variant="contained" disabled={busy || loading} onClick={() => start()}>
+                Thêm mẫu
+              </Button>
+            ) : undefined
+          }
+        />
       )}
 
       {error && (

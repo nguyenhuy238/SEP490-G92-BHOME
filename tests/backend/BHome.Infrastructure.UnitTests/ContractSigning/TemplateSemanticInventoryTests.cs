@@ -45,8 +45,17 @@ public sealed class TemplateSemanticInventoryTests
                     Assert.Equal(entry.NormalizedSha256.ToUpperInvariant(), Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(normalizedPath))));
                 }
             }
-            results.Add(new { entry.VersionId, entry.Kind, entry.Status, entry.AssignmentCount, entry.BindingCount, classification,
-                codes = codes.Distinct(), scope = "Only supported deterministic label/context associations; unlabelled/free-form text is not semantically certified" });
+            results.Add(new
+            {
+                entry.VersionId,
+                entry.Kind,
+                entry.Status,
+                entry.AssignmentCount,
+                entry.BindingCount,
+                classification,
+                codes = codes.Distinct(),
+                scope = "Only supported deterministic label/context associations; unlabelled/free-form text is not semantically certified"
+            });
         }
         File.WriteAllText(output!, JsonSerializer.Serialize(results, new JsonSerializerOptions { WriteIndented = true }));
     }

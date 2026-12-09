@@ -16,11 +16,13 @@ import {
 
 export function TemplateChecklistView({ value }: { value: Checklist; compact?: boolean }) {
   const model = validationResultModel(value);
-  const information = Array.from(new Map(
-    [...value.documentIssues, ...value.fields.flatMap((field) => field.issues)]
-      .filter((issue) => !issue.blocking && issue.severity === 'Information')
-      .map((issue) => [JSON.stringify([issue.name, issue.location, issue.explanation]), issue]),
-  ).values());
+  const information = Array.from(
+    new Map(
+      [...value.documentIssues, ...value.fields.flatMap((field) => field.issues)]
+        .filter((issue) => !issue.blocking && issue.severity === 'Information')
+        .map((issue) => [JSON.stringify([issue.name, issue.location, issue.explanation]), issue]),
+    ).values(),
+  );
   const prefix = useId();
   const [expandedGroup, setExpandedGroup] = useState<string>();
   const [copyNotice, setCopyNotice] = useState('');
@@ -192,8 +194,12 @@ export function TemplateChecklistView({ value }: { value: Checklist; compact?: b
         <Stack spacing={0}>
           {information.map((issue, index) => (
             <Box role="note" aria-label={`Thông tin ${issue.name}`} key={index} sx={{ py: 1 }}>
-              <Typography variant="body2" sx={{ fontWeight: 600 }}>{issue.name}</Typography>
-              <Typography variant="body2" color="text.secondary">{issue.explanation}</Typography>
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                {issue.name}
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                {issue.explanation}
+              </Typography>
             </Box>
           ))}
           {model.groups.map((group, index) => (

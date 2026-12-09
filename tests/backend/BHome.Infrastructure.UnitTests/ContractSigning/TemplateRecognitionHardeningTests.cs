@@ -29,10 +29,10 @@ public sealed class TemplateRecognitionHardeningTests
     public static IEnumerable<object[]> IdentityMatrix()
     {
         foreach (var kind in new[] { ContractKind.Main, ContractKind.Holding })
-        foreach (var role in new[] { "Owner", "Tenant" })
-        foreach (var layout in new[] { "paragraph", "table", "inline" })
-        foreach (var (label, suffix) in new[] { ("CCCD", "CitizenNumber"), ("Số CCCD", "CitizenNumber"), ("CCCD số", "CitizenNumber"), ("Ngày cấp CCCD", "IdentityIssueDate"), ("Nơi cấp CCCD", "IdentityIssuePlace"), ("Số giấy tờ tùy thân", "Unknown") })
-            yield return [kind, role, layout, label, suffix];
+            foreach (var role in new[] { "Owner", "Tenant" })
+                foreach (var layout in new[] { "paragraph", "table", "inline" })
+                    foreach (var (label, suffix) in new[] { ("CCCD", "CitizenNumber"), ("Số CCCD", "CitizenNumber"), ("CCCD số", "CitizenNumber"), ("Ngày cấp CCCD", "IdentityIssueDate"), ("Nơi cấp CCCD", "IdentityIssuePlace"), ("Số giấy tờ tùy thân", "Unknown") })
+                        yield return [kind, role, layout, label, suffix];
     }
 
     [Theory]

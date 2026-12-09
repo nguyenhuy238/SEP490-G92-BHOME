@@ -20,6 +20,9 @@ ARG APP=owner-web
 COPY tsconfig.base.json ./
 COPY packages/client-core/ packages/client-core/
 COPY src/${APP}/ src/${APP}/
+# Owner typecheck includes regression tests importing this canonical fixture.
+# Keep the Docker build context consistent with a clean source checkout.
+COPY tests/fixtures/contract-template-guidance/backend-cases.json tests/fixtures/contract-template-guidance/backend-cases.json
 COPY scripts/Verify-WebArtifact.cjs scripts/Verify-WebArtifact.cjs
 ARG VITE_API_BASE_URL
 ARG VITE_DEPLOYMENT_ENVIRONMENT

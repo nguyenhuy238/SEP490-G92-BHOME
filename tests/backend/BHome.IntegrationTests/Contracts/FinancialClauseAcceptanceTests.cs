@@ -44,9 +44,12 @@ public sealed partial class MainDraftApiTests
         await using var host = ReleaseHost(w.Location).WithWebHostBuilder(b =>
         {
             b.ConfigureAppConfiguration((_, c) => c.AddInMemoryCollection(new Dictionary<string, string?> { ["ContractPdf:TemplateId"] = "main-contract-development-v1", ["Cors:AllowedOrigins:0"] = $"http://127.0.0.1:{webPort}", ["AuthWeb:AllowedOrigins:0"] = $"http://127.0.0.1:{webPort}" }));
-            if (ownerTemplatePath is not null) b.ConfigureAppConfiguration((_, c) => c.AddInMemoryCollection(new Dictionary<string, string?> {
-                ["MainDraft:DynamicTemplates:Enabled"] = "true", ["MainDraft:DynamicTemplates:OwnerLegalContentApproved"] = "true",
-                ["MainDraft:LibreOfficeContainerImage"] = "bhome/contract-converter:local" }));
+            if (ownerTemplatePath is not null) b.ConfigureAppConfiguration((_, c) => c.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["MainDraft:DynamicTemplates:Enabled"] = "true",
+                ["MainDraft:DynamicTemplates:OwnerLegalContentApproved"] = "true",
+                ["MainDraft:LibreOfficeContainerImage"] = "bhome/contract-converter:local"
+            }));
             if (departure == "during-provider") b.ConfigureTestServices(services => services.AddScoped<IContractSigningProvider>(sp => new AcceptanceProvider((IContractSigningProvider)ActivatorUtilities.CreateInstance(sp, typeof(ContractSigningRouter).Assembly.GetType("BHome.Infrastructure.Contracts.DevelopmentContractSigningAdapter", true)!), providerGate)));
         });
         using var owner = InHost(host, w.Owner); using var staff = InHost(host, w.Staff);
@@ -88,10 +91,11 @@ public sealed partial class MainDraftApiTests
                 await stateDb.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO bhome_templates.main_bindings(contract_id,owner_id,binding,render_state,recorded_by) VALUES({missingDraft.Id},{w.OwnerId},CAST({bindingJson} AS jsonb),{encoded},{w.OwnerId})");
             }
             var rootDirectory = new DirectoryInfo(AppContext.BaseDirectory); while (rootDirectory is not null && !File.Exists(Path.Combine(rootDirectory.FullName, "AGENTS.md"))) rootDirectory = rootDirectory.Parent;
-            var output = Path.Combine(Environment.GetEnvironmentVariable("BHOME_FINANCIAL_ACCEPTANCE_OUTPUT")!, "missing-calendar-ui"); Directory.CreateDirectory(output);
+            var output = Path.Combine(Environment.GetEnvironmentVariable("BHOME_FINANCIAL_ACCEPTANCE_OUTPUT") ?? Path.Combine(Path.GetTempPath(), "bhome-financial-acceptance", missingDraft.Id.ToString("N")), "missing-calendar-ui"); Directory.CreateDirectory(output);
             await using var bridge = new BHome.IntegrationTests.Compact24.LoopbackBrowserApiBridge(host.CreateClient(), apiPort);
             await using var scope = host.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetFixturePersistence();
-            var config = Path.Combine(rootDirectory!.FullName, ".tools/task5-runtime-private.json");
+            var config = Path.Combine(rootDirectory!.FullName, ".tools", "task5-runtime-" + missingDraft.Id.ToString("N") + ".json");
+            Directory.CreateDirectory(Path.GetDirectoryName(config)!);
             await File.WriteAllTextAsync(config, JsonSerializer.Serialize(new { root = rootDirectory.FullName, output, api = $"http://127.0.0.1:{apiPort}", web = $"http://127.0.0.1:{webPort}", email = await db.Users.Where(u => u.Id == w.OwnerId).Select(u => u.Email).SingleAsync(), password = BHome.IntegrationTests.Compact24.WorkflowTestUsers.Password, id = missingDraft.Id, location = w.Location, room = w.Room, resident = w.Resident, start = Today.ToString("yyyy-MM-dd"), end = Today.AddYears(1).ToString("yyyy-MM-dd") }));
             var start = new System.Diagnostics.ProcessStartInfo("node") { WorkingDirectory = rootDirectory.FullName, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
             start.ArgumentList.Add(Path.Combine(rootDirectory.FullName, "scripts/Test-Task5RuntimeGuidance.mjs")); start.ArgumentList.Add(config);

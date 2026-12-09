@@ -21,7 +21,8 @@ public sealed class ContractTemplateFieldAuditTests
         var source = (byte[])typeof(DocxTemplateRecognitionTests).GetMethod("BuildSample", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, [kind, "paragraphs", omit])!;
         // Test fixture only: give each signer a separate page so field probes are
         // not masked by the intentionally compact unit fixture's overlapping slots.
-        return Change(source, body => {
+        return Change(source, body =>
+        {
             foreach (var p in body.Elements().Where(p => DocxTemplateValidator.Text(p).StartsWith("Chữ ký ", StringComparison.Ordinal)).ToArray())
                 p.AddFirst(new XElement(DocxTemplateValidator.W + "pPr", new XElement(DocxTemplateValidator.W + "pageBreakBefore")));
         });
@@ -49,17 +50,24 @@ public sealed class ContractTemplateFieldAuditTests
     {
         Directory.CreateDirectory(Output); var results = new List<object>();
         foreach (var f in ContractPlaceholderCatalog.All)
-        foreach (var kind in f.Kinds)
-        {
-            var label = ContractPlaceholderAliases.Presentation(f.Key)!.Label;
-            var source = Sample(kind);
-            if (!f.RequiredInTemplate) source = Change(source, b => b.Add(P(label + ": ................")));
-            var analysis = new DocxTemplateRecognitionEngine().Analyze(source, kind);
-            results.Add(new { fieldId = f.Key, kind = kind.ToString(), example = label + ": ................",
-                recognized = analysis.RecognizedFields.Any(x => ContractPlaceholderCatalog.BaseKey(x.CanonicalKey) == f.Key),
-                templateAccepted = analysis.IsValid, issues = analysis.RecognitionIssues, errors = analysis.Validation.Errors,
-                scope = "friendly label with dotted blank, required baseline; other aliases not individually exercised" });
-        }
+            foreach (var kind in f.Kinds)
+            {
+                var label = ContractPlaceholderAliases.Presentation(f.Key)!.Label;
+                var source = Sample(kind);
+                if (!f.RequiredInTemplate) source = Change(source, b => b.Add(P(label + ": ................")));
+                var analysis = new DocxTemplateRecognitionEngine().Analyze(source, kind);
+                results.Add(new
+                {
+                    fieldId = f.Key,
+                    kind = kind.ToString(),
+                    example = label + ": ................",
+                    recognized = analysis.RecognizedFields.Any(x => ContractPlaceholderCatalog.BaseKey(x.CanonicalKey) == f.Key),
+                    templateAccepted = analysis.IsValid,
+                    issues = analysis.RecognitionIssues,
+                    errors = analysis.Validation.Errors,
+                    scope = "friendly label with dotted blank, required baseline; other aliases not individually exercised"
+                });
+            }
         File.WriteAllText(Path.Combine(Output, "label-probes.json"), JsonSerializer.Serialize(results, Json));
         Assert.Equal(ContractPlaceholderCatalog.All.Sum(x => x.Kinds.Length), results.Count);
     }
@@ -68,14 +76,24 @@ public sealed class ContractTemplateFieldAuditTests
     public void ExportsCatalogAndTwentyRuntimeProbesWithoutChangingRules()
     {
         Directory.CreateDirectory(Output);
-        var catalog = ContractPlaceholderCatalog.All.Select(f => new {
-            fieldId = f.Key, displayName = ContractPlaceholderAliases.Presentation(f.Key)!.Label,
-            group = ContractTemplateGuidance.Group(f.Key), aliasGroup = ContractPlaceholderAliases.Presentation(f.Key)!.Group,
-            kinds = f.Kinds.Select(k => k.ToString()).ToArray(), type = f.Type.ToString(), f.Meaning,
-            f.RequiredInTemplate, mainRequired = f.Kinds.Contains(ContractKind.Main) && f.RequiredInTemplate && f.Key is not ("Contract.Id" or "Location.Name"),
+        var catalog = ContractPlaceholderCatalog.All.Select(f => new
+        {
+            fieldId = f.Key,
+            displayName = ContractPlaceholderAliases.Presentation(f.Key)!.Label,
+            group = ContractTemplateGuidance.Group(f.Key),
+            aliasGroup = ContractPlaceholderAliases.Presentation(f.Key)!.Group,
+            kinds = f.Kinds.Select(k => k.ToString()).ToArray(),
+            type = f.Type.ToString(),
+            f.Meaning,
+            f.RequiredInTemplate,
+            mainRequired = f.Kinds.Contains(ContractKind.Main) && f.RequiredInTemplate && f.Key is not ("Contract.Id" or "Location.Name"),
             holdingRequired = f.Kinds.Contains(ContractKind.Holding) && f.RequiredInTemplate && f.Key is not ("Contract.Id" or "Location.Name"),
-            mainRequiresData = f.RequiresData(ContractKind.Main), holdingRequiresData = f.RequiresData(ContractKind.Holding),
-            f.RequiredDataCondition, f.EmptyValue, f.Source, f.Formatter,
+            mainRequiresData = f.RequiresData(ContractKind.Main),
+            holdingRequiresData = f.RequiresData(ContractKind.Holding),
+            f.RequiredDataCondition,
+            f.EmptyValue,
+            f.Source,
+            f.Formatter,
             labels = new[] { ContractPlaceholderAliases.Presentation(f.Key)!.Label }.Concat(ContractPlaceholderAliases.Presentation(f.Key)!.Aliases),
             example = ContractTemplateGuidance.Example(f.Key),
             standard = f.Kinds.Select(k => new { kind = k.ToString(), field = ContractTemplateGuidance.Standard(k).Fields.First(x => x.Name == ContractPlaceholderAliases.Presentation(f.Key)!.Label) }).ToArray()
@@ -121,20 +139,26 @@ public sealed class ContractTemplateFieldAuditTests
             var validation = new DocxTemplateValidator().Validate(prepared.Bytes, test.Kind);
             var ready = prepared.Issues.All(i => !i.Blocking);
             Dictionary<string, object?> values = ContractPlaceholderCatalog.All.Where(f => f.Kinds.Contains(test.Kind) && f.Type != PlaceholderType.Signature)
-                .ToDictionary(f => f.Key, f => f.Type switch {
-                    PlaceholderType.Date => f.Key == "Holding.ExpiresAt" ? (object?)new DateTimeOffset(2026,12,31,17,0,0,TimeSpan.Zero) : new DateOnly(2026,12,1),
-                    PlaceholderType.Currency => 2300000m, PlaceholderType.List => Array.Empty<string>(), _ => "Dữ liệu tổng hợp" });
+                .ToDictionary(f => f.Key, f => f.Type switch
+                {
+                    PlaceholderType.Date => f.Key == "Holding.ExpiresAt" ? (object?)new DateTimeOffset(2026, 12, 31, 17, 0, 0, TimeSpan.Zero) : new DateOnly(2026, 12, 1),
+                    PlaceholderType.Currency => 2300000m,
+                    PlaceholderType.List => Array.Empty<string>(),
+                    _ => "Dữ liệu tổng hợp"
+                });
             values["Utilities.WaterUnit"] = test.Kind == ContractKind.Main ? "metered" : null;
             if (test.Kind == ContractKind.Holding) values.Remove("Utilities.WaterUnit");
             var syntheticMethod = typeof(ContractTemplateManagementService).GetMethod("SyntheticValues", BindingFlags.NonPublic | BindingFlags.Static)!;
             string previewProcess = "BLOCKED", runtime = "BLOCKED"; TemplateError[] runtimeErrors = []; string? renderedText = null;
             if (ready)
             {
-                try {
+                try
+                {
                     var synthetic = (IReadOnlyDictionary<string, object?>)syntheticMethod.Invoke(null, [test.Kind, validation.Placeholders, prepared.Bytes])!;
                     var processed = new DocxPlaceholderProcessor().Process(prepared.Bytes, test.Kind, synthetic);
                     File.WriteAllBytes(Path.Combine(Output, test.Id + "-preview.docx"), processed.Bytes); previewProcess = "PASS";
-                } catch (Exception ex) { previewProcess = ex is TargetInvocationException tie ? tie.InnerException!.Message : ex.Message; }
+                }
+                catch (Exception ex) { previewProcess = ex is TargetInvocationException tie ? tie.InnerException!.Message : ex.Message; }
                 test.Runtime?.Invoke(values);
                 try { var processed = new DocxPlaceholderProcessor().Process(prepared.Bytes, test.Kind, values); runtime = "PASS"; renderedText = DocumentRecognitionPolicy.Text(processed.Bytes); File.WriteAllBytes(Path.Combine(Output, test.Id + "-runtime.docx"), processed.Bytes); }
                 catch (TemplateEngineException ex) { runtime = "FAIL"; runtimeErrors = ex.Errors.ToArray(); }
@@ -142,12 +166,28 @@ public sealed class ContractTemplateFieldAuditTests
             var matches = ready == test.ExpectedTemplate && (runtime == "PASS") == test.ExpectedRuntime;
             if (!matches) mismatches.Add(test.Id);
             File.WriteAllBytes(Path.Combine(Output, test.Id + "-source.docx"), source);
-            results.Add(new { test.Id, kind = test.Kind.ToString(), expectedTemplate = test.ExpectedTemplate, expectedRuntime = test.ExpectedRuntime,
-                assertion = matches ? "PASS" : "FAIL", templateAccepted = ready, rawValidatorValid = validation.IsValid,
-                recognition = result.RecognizedFields, recognitionIssues = result.RecognitionIssues, issues = prepared.Issues,
-                previewProcess, pdfPreview = "NOT RUN", confirmation = "NOT RUN", runtime, runtimeErrors, renderedText,
-                runtimeScope = "processor with synthetic typed values; not database adapter", originalHash,
-                sourceUnchanged = originalHash == Convert.ToHexString(SHA256.HashData(source)) });
+            results.Add(new
+            {
+                test.Id,
+                kind = test.Kind.ToString(),
+                expectedTemplate = test.ExpectedTemplate,
+                expectedRuntime = test.ExpectedRuntime,
+                assertion = matches ? "PASS" : "FAIL",
+                templateAccepted = ready,
+                rawValidatorValid = validation.IsValid,
+                recognition = result.RecognizedFields,
+                recognitionIssues = result.RecognitionIssues,
+                issues = prepared.Issues,
+                previewProcess,
+                pdfPreview = "NOT RUN",
+                confirmation = "NOT RUN",
+                runtime,
+                runtimeErrors,
+                renderedText,
+                runtimeScope = "processor with synthetic typed values; not database adapter",
+                originalHash,
+                sourceUnchanged = originalHash == Convert.ToHexString(SHA256.HashData(source))
+            });
         }
         File.WriteAllText(Path.Combine(Output, "probe-results.json"), JsonSerializer.Serialize(results, Json));
         // Task 2 fixes TC-26. Preserve Task 1 evidence; current runs must meet

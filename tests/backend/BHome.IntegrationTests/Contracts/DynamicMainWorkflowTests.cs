@@ -134,7 +134,7 @@ public sealed partial class MainDraftApiTests
             var documentError = await documents.Content.ReadAsStringAsync();
             Assert.True(documentError.Contains("placeholder_semantic_mismatch", StringComparison.Ordinal), documentError);
             Assert.Equal(binding, await adapter.ReadAsync(legacy.Id, default));
-            var report = Path.Combine(Environment.GetEnvironmentVariable("BHOME_CONTRACT_QA_DIR")!, "pinned-legacy-semantic.json");
+            var report = Path.Combine(Environment.GetEnvironmentVariable("BHOME_CONTRACT_QA_DIR") ?? Path.Combine(Path.GetTempPath(), "bhome-contract-qa", legacy.Id.ToString("N")), "pinned-legacy-semantic.json");
             Directory.CreateDirectory(Path.GetDirectoryName(report)!);
             await File.WriteAllTextAsync(report, System.Text.Json.JsonSerializer.Serialize(new { syntheticHistoricalFixture = true, status = "Archived", runtimeBlocked = true, documentsHttp = (int)documents.StatusCode, hashUnchanged = true, bindingUnchanged = true }));
             return;

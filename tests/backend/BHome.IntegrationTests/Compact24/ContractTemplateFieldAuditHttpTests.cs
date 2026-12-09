@@ -29,7 +29,7 @@ public sealed partial class Compact24OwnerSetupTests
         }
         var workspace = await Seed(); var storage = new FaultFiles();
         using var host = Host().WithWebHostBuilder(builder => builder.ConfigureServices(services => services.AddSingleton<IObjectStorage>(storage))
-            .ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string,string?> { ["MainDraft:LibreOfficeContainerImage"] = "bhome/contract-converter:local" })));
+            .ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?> { ["MainDraft:LibreOfficeContainerImage"] = "bhome/contract-converter:local" })));
         using var owner = await Client(workspace.Owner, host);
         var results = new List<object>(); const string api = "/api/v1/contract-templates";
         foreach (var probe in probes.EnumerateArray())
@@ -54,9 +54,20 @@ public sealed partial class Compact24OwnerSetupTests
                 confirmCode = (int)confirmation.StatusCode; if (!confirmation.IsSuccessStatusCode) confirmError = await confirmation.Content.ReadAsStringAsync();
             }
             else previewError = await preview.Content.ReadAsStringAsync();
-            results.Add(new { id, kind, upload = (int)upload.StatusCode, version.Status, issues = version.Validation,
-                preview = (int)preview.StatusCode, previewError, pdf = pdfCode, confirm = confirmCode, confirmError,
-                scope = "real API + disposable PostgreSQL + in-memory private object storage + real Docker converter; not live tenant data" });
+            results.Add(new
+            {
+                id,
+                kind,
+                upload = (int)upload.StatusCode,
+                version.Status,
+                issues = version.Validation,
+                preview = (int)preview.StatusCode,
+                previewError,
+                pdf = pdfCode,
+                confirm = confirmCode,
+                confirmError,
+                scope = "real API + disposable PostgreSQL + in-memory private object storage + real Docker converter; not live tenant data"
+            });
         }
         await File.WriteAllTextAsync(Path.Combine(output, "http-results.json"), JsonSerializer.Serialize(results, new JsonSerializerOptions { WriteIndented = true }));
         Assert.Equal(probes.GetArrayLength(), results.Count);

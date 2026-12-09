@@ -76,7 +76,6 @@ Unit **222/222**, UI **105/105** (102 + 3 khác nhau), Owner typecheck/Vite buil
 
 Giữ nguyên hash 2.273 file trong src/packages thuộc snapshot bảo vệ (loại node_modules, bin/obj/dist và test filenames), 30 DOCX originals, templates và Git index. Không mất trước/sau file nào; `INTEGRITY.json` ghi rõ bốn file sẵn có đổi nội dung có chủ đích, không có production file. Nhóm 10 Word changes vẫn chờ quyết định riêng; nội dung thay đổi đã xác định, ý định loại macro chưa được chủ thay đổi xác nhận.
 
-
 ## FINAL — Repository Cleanup Closure (09/12/2026)
 
 Đã chấp nhận mức 201 Git Changes, không tinh giản/refactor thêm source, test hoặc fixture. **Git Changes cuối: 201; staged: 0; tracked deleted: 0.** 10 tracked Word files được người dùng xác nhận **giữ nguyên để quyết định sau**. Không restore/untrack; cả 10 hash hiện tại giữ nguyên và có bản sao chính xác đã đọc/kiểm SHA256 trong archive gốc. TRACKED_WORD_REVIEW.json ghi quyết định mới; không suy ra việc loại macro được duyệt để commit.
@@ -116,7 +115,6 @@ Các thư mục còn lại chỉ báo cáo, **không xóa**: bin/obj/dist khác,
 
 **191 file thuộc đề xuất commit; 10 Word files có nhóm HOLD, chưa đưa vào đề xuất commit.** Đây là cách gom để review, không tự tạo commit hoặc tuyên bố các nhóm hoàn toàn độc lập; cần kiểm dependency giữa DTO/API/UI và review thay đổi có từ trước khi thực sự chia commit. Hồ sơ cleanup được cập nhật ngay trong các file hiện có, không tăng số file Git Changes. Không commit, merge hoặc push.
 
-
 ## Develop integration — 09/12/2026 (sau closure)
 
 Theo yêu cầu Owner: fetch và fast-forward `member/Long` từ `2ccd1449` lên `origin/develop` **6e4fd58d**; giữ thay đổi local chưa commit. Tập 201 file trước merge được lưu ZIP ngoài repository có manifest/SHA256, kiểm đọc từng entry; stash trước merge cũng được giữ, không pop/drop. Backup: `C:\FPT\Test\BHOME-merge-backups\develop-20261209T115626Z\before-develop-merge.zip`, SHA256 `2aea1059f19453e080cd9fee8bcf1c9a2d675aa70915d2962824923d2f8031c7`.
@@ -130,3 +128,13 @@ Test sau merge: **419 unit backend**, **169 UI** (92 template + 77 settings/rout
 Lượt đầu có compile errors vì namespace catalog đổi; đã bổ sung using. Lượt tests trước xác nhận policy có failures do develop optional policy và test hardening cũ; đã giữ policy Owner duyệt. Lỗi pinned fixture do structured fee seed mới làm configuration đổi sau khi save legacy draft; đã tách dữ liệu này khỏi fixture semantic lịch sử, vẫn yêu cầu đúng HTTP409/semantic mismatch và giữ hash/binding. Một assertion UI chờ quá sớm trước tải dữ liệu xong đã đổi sang waitFor; logic production loading giữ nguyên. Các log/TRX trung gian và cuối ở thư mục backup ngoài repo, RESULT.json ghi kết quả.
 
 Tất cả 201 path trước merge vẫn tồn tại; 175 giữ nguyên nội dung (cho phép đổi CRLF/LF), 26 được ghép với develop hoặc bổ sung tests. Cả 10 Word files vẫn giữ đúng SHA trước merge; chúng hết hiện Modified vì develop đã commit đúng nội dung bỏ VBA đó (`0221279c`), không phải bị restore/discard. Số Git Changes sau merge: **192**; khác số 201 là do một số local changes đã có trong develop và thêm các file hòa giải/policy tests. Báo cáo closure/count cũ ở trên là snapshot trước merge, không sử dụng làm inventory hiện tại. Chi tiết preservation/RESULT trong thư mục backup. Không sửa hoặc xóa originals/fixtures/evidence để giải conflict.
+
+## PR #233 — CI follow-up (09/12/2026)
+
+CI run 48302603526 on 63145356 exposed gaps beyond the selected local tests reported above: Web.Dockerfile did not copy the JSON imported by an Owner test during typecheck; new browser scripts lacked Node/browser lint globals and had unused bindings; new C# source/tests and retained JSON/Markdown had not passed repository format gates. This was an incomplete pre-push gate check, not evidence that selected PASS counts represented all CI jobs.
+
+Fixes retain all gates, tests, template details and the approved Main24/Holding22 policy. Docker now copies only the canonical guidance JSON needed by Owner typecheck. ESLint recognizes the existing Node/Chromium script environment; unused imports/bindings are removed. Prettier and dotnet format change layout only; JSON deep equality and 30 original SHA256 checks are preserved.
+
+The original four integration-shard artifacts were inspected. Legacy Task4 fixtures are updated for the approved Single-Owner model (Staff, Tenant and anonymous cannot read/assign a confirmed template; no unauthorized assignment row), calendar setup and explicit converter configuration. Task5 diagnostic paths get per-contract temp defaults when local output env variables are absent. Browser harnesses use installed Chromium on Linux, explicit preview navigation and current warning labels. The static amount API case explicitly accepts non-blocking warnings while still asserting mismatching runtime data is rejected. No production validation, permission or signing/payment gate is relaxed.
+
+Evidence for this follow-up is outside the repository at `C:/FPT/Test/BHOME-ci233/`. Earlier failed log/TRX files remain available. Local deployment tests on Windows cannot import fcntl; the Python Linux container run lacks Docker CLI for the Compose-required case. These environment limitations are not recorded as PASS; the Linux GitHub frontend-quality job remains authoritative for deployment gates. Final pushed SHA and remote job outcomes are reported in chat after CI completes.

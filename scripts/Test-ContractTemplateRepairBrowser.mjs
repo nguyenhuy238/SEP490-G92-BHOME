@@ -69,8 +69,15 @@ try {
   stage = 'template-warning';
   const dialog = page.getByRole('dialog');
   await dialog.getByText('Xem chi tiết kiểm tra', { exact: true }).waitFor();
-  await dialog.getByText('Diện tích phòng · Cảnh báo', { exact: true }).first().waitFor();
-  await dialog.getByText('Diện tích (m²)', { exact: true }).first().waitFor();
+  await dialog
+    .getByRole('region', { name: 'Cảnh báo', exact: true })
+    .getByText('Diện tích phòng — Lưu ý', { exact: true })
+    .waitFor();
+  await dialog
+    .getByRole('region', { name: 'Cảnh báo', exact: true })
+    .getByText(/Diện tích \(m²\)/)
+    .first()
+    .waitFor();
   assert.match(await dialog.innerText(), /Điều 1.*Bảng/s);
   for (const [name, width] of [
     ['desktop', 1440],

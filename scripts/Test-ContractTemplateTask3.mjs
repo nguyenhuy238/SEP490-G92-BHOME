@@ -20,7 +20,10 @@ const { default: react } = await import(
 );
 const evidence = path.join(root, 'docs/contract-template-task2/evidence');
 const { probes, checklists, catalog } = JSON.parse(
-  await fs.readFile(path.join(root, 'tests/fixtures/contract-template-guidance/backend-cases.json'), 'utf8'),
+  await fs.readFile(
+    path.join(root, 'tests/fixtures/contract-template-guidance/backend-cases.json'),
+    'utf8',
+  ),
 );
 const standards = Object.fromEntries(
   ['Main', 'Holding'].map((kind) => [

@@ -5,10 +5,7 @@
       "displayName": "Tên chủ nhà",
       "group": "Bên cho thuê",
       "aliasGroup": "Chủ nhà",
-      "kinds": [
-        "Main",
-        "Holding"
-      ],
+      "kinds": ["Main", "Holding"],
       "type": "Text",
       "Meaning": "Họ tên",
       "RequiredInTemplate": true,
@@ -63,9 +60,7 @@
       "displayName": "Ngày sinh chủ nhà",
       "group": "Bên cho thuê",
       "aliasGroup": "Chủ nhà",
-      "kinds": [
-        "Main"
-      ],
+      "kinds": ["Main"],
       "type": "Date",
       "Meaning": "Ngày sinh",
       "RequiredInTemplate": true,
@@ -77,9 +72,7 @@
       "EmptyValue": "",
       "Source": "MainContractSettings.Owner.DateOfBirth",
       "Formatter": "dd/MM/yyyy",
-      "labels": [
-        "Ngày sinh chủ nhà"
-      ],
+      "labels": ["Ngày sinh chủ nhà"],
       "example": "Ngày sinh: ................................",
       "standard": [
         {
@@ -102,9 +95,7 @@
       "displayName": "Năm sinh chủ nhà",
       "group": "Bên cho thuê",
       "aliasGroup": "Chủ nhà",
-      "kinds": [
-        "Holding"
-      ],
+      "kinds": ["Holding"],
       "type": "Text",
       "Meaning": "Năm sinh",
       "RequiredInTemplate": true,
@@ -116,9 +107,7 @@
       "EmptyValue": "",
       "Source": "MainContractSettings.Owner.DateOfBirth.Year",
       "Formatter": "Plain text; giữ xuống dòng",
-      "labels": [
-        "Năm sinh chủ nhà"
-      ],
+      "labels": ["Năm sinh chủ nhà"],
       "example": "Năm sinh: ................................",
       "standard": [
         {
@@ -141,10 +130,7 @@
       "displayName": "CCCD chủ nhà",
       "group": "Bên cho thuê",
       "aliasGroup": "Chủ nhà",
-      "kinds": [
-        "Main",
-        "Holding"
-      ],
+      "kinds": ["Main", "Holding"],
       "type": "Text",
       "Meaning": "Số CCCD",
       "RequiredInTemplate": true,
@@ -199,10 +185,7 @@
       "displayName": "Ngày cấp CCCD chủ nhà",
       "group": "Bên cho thuê",
       "aliasGroup": "Chủ nhà",
-      "kinds": [
-        "Main",
-        "Holding"
-      ],
+      "kinds": ["Main", "Holding"],
       "type": "Date",
       "Meaning": "Ngày cấp CCCD",
       "RequiredInTemplate": true,
@@ -214,9 +197,7 @@
       "EmptyValue": "Chưa cung cấp",
       "Source": "MainContractSettings.Owner.DateOfIssue",
       "Formatter": "dd/MM/yyyy",
-      "labels": [
-        "Ngày cấp CCCD chủ nhà"
-      ],
+      "labels": ["Ngày cấp CCCD chủ nhà"],
       "example": "Ngày cấp: ................................",
       "standard": [
         {
@@ -252,10 +233,7 @@
       "displayName": "Địa chỉ thường trú chủ nhà",
       "group": "Bên cho thuê",
       "aliasGroup": "Chủ nhà",
-      "kinds": [
-        "Main",
-        "Holding"
-      ],
+      "kinds": ["Main", "Holding"],
       "type": "Text",
       "Meaning": "Địa chỉ thường trú",
       "RequiredInTemplate": true,
@@ -267,9 +245,7 @@
       "EmptyValue": "Chưa cung cấp",
       "Source": "MainContractSettings.Owner.Address",
       "Formatter": "Plain text; giữ xuống dòng",
-      "labels": [
-        "Địa chỉ thường trú chủ nhà"
-      ],
+      "labels": ["Địa chỉ thường trú chủ nhà"],
       "example": "Địa chỉ thường trú: ................................",
       "standard": [
         {
@@ -305,10 +281,7 @@
       "displayName": "Số điện thoại chủ nhà",
       "group": "Bên cho thuê",
       "aliasGroup": "Chủ nhà",
-      "kinds": [
-        "Main",
-        "Holding"
-      ],
+      "kinds": ["Main", "Holding"],
       "type": "Text",
       "Meaning": "Điện thoại",
       "RequiredInTemplate": false,
@@ -320,9 +293,7 @@
       "EmptyValue": "Chưa cung cấp",
       "Source": "MainContractSettings.Owner.Phone",
       "Formatter": "Plain text; giữ xuống dòng",
-      "labels": [
-        "Số điện thoại chủ nhà"
-      ],
+      "labels": ["Số điện thoại chủ nhà"],
       "example": "Số điện thoại: ................................",
       "standard": [
         {
@@ -358,10 +329,7 @@
       "displayName": "Tên người thuê",
       "group": "Bên thuê",
       "aliasGroup": "Người thuê",
-      "kinds": [
-        "Main",
-        "Holding"
-      ],
+      "kinds": ["Main", "Holding"],
       "type": "Text",
       "Meaning": "Họ tên",
       "RequiredInTemplate": true,
@@ -417,9 +385,7 @@
       "displayName": "Ngày sinh người thuê",
       "group": "Bên thuê",
       "aliasGroup": "Người thuê",
-      "kinds": [
-        "Main"
-      ],
+      "kinds": ["Main"],
       "type": "Date",
       "Meaning": "Ngày sinh",
       "RequiredInTemplate": true,
@@ -431,9 +397,7 @@
       "EmptyValue": "",
       "Source": "IdentityConfirmation.DateOfBirth",
       "Formatter": "dd/MM/yyyy",
-      "labels": [
-        "Ngày sinh người thuê"
-      ],
+      "labels": ["Ngày sinh người thuê"],
       "example": "Ngày sinh: ................................",
       "standard": [
         {
@@ -456,9 +420,7 @@
       "displayName": "Năm sinh người thuê",
       "group": "Bên thuê",
       "aliasGroup": "Người thuê",
-      "kinds": [
-        "Holding"
-      ],
+      "kinds": ["Holding"],
       "type": "Text",
       "Meaning": "Năm sinh",
       "RequiredInTemplate": true,
@@ -470,9 +432,7 @@
       "EmptyValue": "",
       "Source": "IdentityConfirmation.DateOfBirth.Year",
       "Formatter": "Plain text; giữ xuống dòng",
-      "labels": [
-        "Năm sinh người thuê"
-      ],
+      "labels": ["Năm sinh người thuê"],
       "example": "Năm sinh: ................................",
       "standard": [
         {
@@ -495,10 +455,7 @@
       "displayName": "CCCD người thuê",
       "group": "Bên thuê",
       "aliasGroup": "Người thuê",
-      "kinds": [
-        "Main",
-        "Holding"
-      ],
+      "kinds": ["Main", "Holding"],
       "type": "Text",
       "Meaning": "Số CCCD",
       "RequiredInTemplate": true,
@@ -553,10 +510,7 @@
       "displayName": "Ngày cấp CCCD người thuê",
       "group": "Bên thuê",
       "aliasGroup": "Người thuê",
-      "kinds": [
-        "Main",
-        "Holding"
-      ],
+      "kinds": ["Main", "Holding"],
       "type": "Date",
       "Meaning": "Ngày cấp CCCD",
       "RequiredInTemplate": true,
@@ -568,9 +522,7 @@
       "EmptyValue": "Chưa cung cấp",
       "Source": "IdentityConfirmation.DateOfIssue",
       "Formatter": "dd/MM/yyyy",
-      "labels": [
-        "Ngày cấp CCCD người thuê"
-      ],
+      "labels": ["Ngày cấp CCCD người thuê"],
       "example": "Ngày cấp: ................................",
       "standard": [
         {
@@ -606,10 +558,7 @@
       "displayName": "Địa chỉ thường trú người thuê",
       "group": "Bên thuê",
       "aliasGroup": "Người thuê",
-      "kinds": [
-        "Main",
-        "Holding"
-      ],
+      "kinds": ["Main", "Holding"],
       "type": "Text",
       "Meaning": "Địa chỉ thường trú",
       "RequiredInTemplate": true,
@@ -621,9 +570,7 @@
       "EmptyValue": "Chưa cung cấp",
       "Source": "IdentityConfirmation.ResidentialAddress",
       "Formatter": "Plain text; giữ xuống dòng",
-      "labels": [
-        "Địa chỉ thường trú người thuê"
-      ],
+      "labels": ["Địa chỉ thường trú người thuê"],
       "example": "Địa chỉ thường trú: ................................",
       "standard": [
         {
@@ -659,10 +606,7 @@
       "displayName": "Số điện thoại người thuê",
       "group": "Bên thuê",
       "aliasGroup": "Người thuê",
-      "kinds": [
-        "Main",
-        "Holding"
-      ],
+      "kinds": ["Main", "Holding"],
       "type": "Text",
       "Meaning": "Điện thoại",
       "RequiredInTemplate": false,
@@ -674,9 +618,7 @@
       "EmptyValue": "Chưa cung cấp",
       "Source": "MainDraftState.Input.TenantPhone / IMainDraftData.PhoneAsync",
       "Formatter": "Plain text; giữ xuống dòng",
-      "labels": [
-        "Số điện thoại người thuê"
-      ],
+      "labels": ["Số điện thoại người thuê"],
       "example": "Số điện thoại: ................................",
       "standard": [
         {
@@ -712,10 +654,7 @@
       "displayName": "Nơi cấp CCCD chủ nhà",
       "group": "Bên cho thuê",
       "aliasGroup": "Chủ nhà",
-      "kinds": [
-        "Main",
-        "Holding"
-      ],
+      "kinds": ["Main", "Holding"],
       "type": "Text",
       "Meaning": "Nơi cấp CCCD Owner",
       "RequiredInTemplate": true,
@@ -727,9 +666,7 @@
       "EmptyValue": "",
       "Source": "LessorProfile.PlaceOfIssue",
       "Formatter": "Plain text; giữ xuống dòng",
-      "labels": [
-        "Nơi cấp CCCD chủ nhà"
-      ],
+      "labels": ["Nơi cấp CCCD chủ nhà"],
       "example": "Nơi cấp: ................................",
       "standard": [
         {
@@ -765,9 +702,7 @@
       "displayName": "Nơi cấp CCCD người thuê",
       "group": "Bên thuê",
       "aliasGroup": "Người thuê",
-      "kinds": [
-        "Main"
-      ],
+      "kinds": ["Main"],
       "type": "Text",
       "Meaning": "Nơi cấp CCCD Tenant",
       "RequiredInTemplate": false,
@@ -779,9 +714,7 @@
       "EmptyValue": "",
       "Source": "MainDraftInput.TenantPlaceOfIssue",
       "Formatter": "Plain text; giữ xuống dòng",
-      "labels": [
-        "Nơi cấp CCCD người thuê"
-      ],
+      "labels": ["Nơi cấp CCCD người thuê"],
       "example": "Nơi cấp: ................................",
       "standard": [
         {
@@ -804,10 +737,7 @@
       "displayName": "Mã hợp đồng",
       "group": "Thông tin bổ sung",
       "aliasGroup": "Hợp đồng",
-      "kinds": [
-        "Main",
-        "Holding"
-      ],
+      "kinds": ["Main", "Holding"],
       "type": "Text",
       "Meaning": "Mã hợp đồng",
       "RequiredInTemplate": true,
@@ -819,10 +749,7 @@
       "EmptyValue": "",
       "Source": "Contract.Id",
       "Formatter": "Plain text; giữ xuống dòng",
-      "labels": [
-        "Mã hợp đồng",
-        "Số hợp đồng"
-      ],
+      "labels": ["Mã hợp đồng", "Số hợp đồng"],
       "example": "Mã hợp đồng: ................................",
       "standard": [
         {
@@ -858,10 +785,7 @@
       "displayName": "Ngày lập hợp đồng",
       "group": "Thời gian hợp đồng",
       "aliasGroup": "Hợp đồng",
-      "kinds": [
-        "Main",
-        "Holding"
-      ],
+      "kinds": ["Main", "Holding"],
       "type": "Date",
       "Meaning": "Ngày ghi trên tài liệu",
       "RequiredInTemplate": true,
@@ -873,10 +797,7 @@
       "EmptyValue": "",
       "Source": "Main: ngày render UTC+07; Holding: Contract.CreatedAt UTC+07",
       "Formatter": "dd/MM/yyyy",
-      "labels": [
-        "Ngày lập hợp đồng",
-        "Ngày lập"
-      ],
+      "labels": ["Ngày lập hợp đồng", "Ngày lập"],
       "example": "Ngày lập hợp đồng: ................................",
       "standard": [
         {
@@ -912,10 +833,7 @@
       "displayName": "Số phòng",
       "group": "Phòng thuê",
       "aliasGroup": "Cơ sở và phòng",
-      "kinds": [
-        "Main",
-        "Holding"
-      ],
+      "kinds": ["Main", "Holding"],
       "type": "Text",
       "Meaning": "Số phòng",
       "RequiredInTemplate": true,
@@ -927,11 +845,7 @@
       "EmptyValue": "",
       "Source": "MainDraftRenderData.RoomNumber / Contract.Room.RoomNumber",
       "Formatter": "Plain text; giữ xuống dòng",
-      "labels": [
-        "Số phòng",
-        "Phòng số",
-        "Số hiệu phòng"
-      ],
+      "labels": ["Số phòng", "Phòng số", "Số hiệu phòng"],
       "example": "Số phòng: ................................",
       "standard": [
         {
@@ -967,10 +881,7 @@
       "displayName": "Tên cơ sở",
       "group": "Phòng thuê",
       "aliasGroup": "Cơ sở và phòng",
-      "kinds": [
-        "Main",
-        "Holding"
-      ],
+      "kinds": ["Main", "Holding"],
       "type": "Text",
       "Meaning": "Tên cơ sở",
       "RequiredInTemplate": true,
@@ -982,9 +893,7 @@
       "EmptyValue": "",
       "Source": "MainDraftRenderData.LocationName / Contract.Room.Location.Name",
       "Formatter": "Plain text; giữ xuống dòng",
-      "labels": [
-        "Tên cơ sở"
-      ],
+      "labels": ["Tên cơ sở"],
       "example": "Tên cơ sở: ................................",
       "standard": [
         {
@@ -1020,10 +929,7 @@
       "displayName": "Địa chỉ cơ sở",
       "group": "Phòng thuê",
       "aliasGroup": "Cơ sở và phòng",
-      "kinds": [
-        "Main",
-        "Holding"
-      ],
+      "kinds": ["Main", "Holding"],
       "type": "Text",
       "Meaning": "Địa chỉ cơ sở",
       "RequiredInTemplate": true,
@@ -1035,10 +941,7 @@
       "EmptyValue": "",
       "Source": "MainDraftRenderData.Address / Contract.Room.Location.Address",
       "Formatter": "Plain text; giữ xuống dòng",
-      "labels": [
-        "Địa chỉ cơ sở",
-        "Địa chỉ phòng thuê"
-      ],
+      "labels": ["Địa chỉ cơ sở", "Địa chỉ phòng thuê"],
       "example": "Địa chỉ phòng thuê: ................................",
       "standard": [
         {
@@ -1074,10 +977,7 @@
       "displayName": "Địa điểm lập hợp đồng",
       "group": "Thông tin bổ sung",
       "aliasGroup": "Tài liệu",
-      "kinds": [
-        "Main",
-        "Holding"
-      ],
+      "kinds": ["Main", "Holding"],
       "type": "Text",
       "Meaning": "Địa điểm lập hợp đồng",
       "RequiredInTemplate": false,
@@ -1089,10 +989,7 @@
       "EmptyValue": "",
       "Source": "Địa chỉ Location tương ứng với phòng; quyết định Owner 03/12/2026",
       "Formatter": "Plain text; giữ xuống dòng",
-      "labels": [
-        "Địa điểm lập hợp đồng",
-        "Địa điểm ký hợp đồng"
-      ],
+      "labels": ["Địa điểm lập hợp đồng", "Địa điểm ký hợp đồng"],
       "example": "Địa điểm lập hợp đồng: ................................",
       "standard": [
         {
@@ -1128,10 +1025,7 @@
       "displayName": "Diện tích phòng",
       "group": "Phòng thuê",
       "aliasGroup": "Cơ sở và phòng",
-      "kinds": [
-        "Main",
-        "Holding"
-      ],
+      "kinds": ["Main", "Holding"],
       "type": "Text",
       "Meaning": "Diện tích phòng (m²)",
       "RequiredInTemplate": false,
@@ -1186,10 +1080,7 @@
       "displayName": "Ngày bắt đầu thuê",
       "group": "Thời gian hợp đồng",
       "aliasGroup": "Thời hạn hợp đồng",
-      "kinds": [
-        "Main",
-        "Holding"
-      ],
+      "kinds": ["Main", "Holding"],
       "type": "Date",
       "Meaning": "Ngày bắt đầu thuê",
       "RequiredInTemplate": true,
@@ -1201,10 +1092,7 @@
       "EmptyValue": "",
       "Source": "Contract.StartDate",
       "Formatter": "dd/MM/yyyy",
-      "labels": [
-        "Ngày bắt đầu thuê",
-        "Ngày bắt đầu hợp đồng"
-      ],
+      "labels": ["Ngày bắt đầu thuê", "Ngày bắt đầu hợp đồng"],
       "example": "Ngày bắt đầu thuê: ................................",
       "standard": [
         {
@@ -1240,10 +1128,7 @@
       "displayName": "Ngày kết thúc thuê",
       "group": "Thời gian hợp đồng",
       "aliasGroup": "Thời hạn hợp đồng",
-      "kinds": [
-        "Main",
-        "Holding"
-      ],
+      "kinds": ["Main", "Holding"],
       "type": "Date",
       "Meaning": "Ngày kết thúc thuê",
       "RequiredInTemplate": true,
@@ -1255,10 +1140,7 @@
       "EmptyValue": "",
       "Source": "Contract.EndDate",
       "Formatter": "dd/MM/yyyy",
-      "labels": [
-        "Ngày kết thúc thuê",
-        "Ngày kết thúc hợp đồng"
-      ],
+      "labels": ["Ngày kết thúc thuê", "Ngày kết thúc hợp đồng"],
       "example": "Ngày kết thúc thuê: ................................",
       "standard": [
         {
@@ -1294,10 +1176,7 @@
       "displayName": "Giá thuê",
       "group": "Tài chính",
       "aliasGroup": "Tiền thuê và thanh toán",
-      "kinds": [
-        "Main",
-        "Holding"
-      ],
+      "kinds": ["Main", "Holding"],
       "type": "Currency",
       "Meaning": "Giá thuê tháng",
       "RequiredInTemplate": true,
@@ -1352,9 +1231,7 @@
       "displayName": "Tiền đặt cọc thuê",
       "group": "Tài chính",
       "aliasGroup": "Tiền thuê và thanh toán",
-      "kinds": [
-        "Main"
-      ],
+      "kinds": ["Main"],
       "type": "Currency",
       "Meaning": "Tiền cọc thuê",
       "RequiredInTemplate": true,
@@ -1366,11 +1243,7 @@
       "EmptyValue": "",
       "Source": "Contract.RequiredDeposit",
       "Formatter": "#,0.#### (vi-VN); đơn vị ghi trong mẫu",
-      "labels": [
-        "Tiền đặt cọc thuê",
-        "Tiền cọc thuê",
-        "Tiền bảo đảm thuê"
-      ],
+      "labels": ["Tiền đặt cọc thuê", "Tiền cọc thuê", "Tiền bảo đảm thuê"],
       "example": "Tiền đặt cọc: ................ đồng",
       "standard": [
         {
@@ -1393,9 +1266,7 @@
       "displayName": "Tiền giữ chỗ",
       "group": "Tài chính",
       "aliasGroup": "Tiền thuê và thanh toán",
-      "kinds": [
-        "Holding"
-      ],
+      "kinds": ["Holding"],
       "type": "Currency",
       "Meaning": "Tiền giữ chỗ",
       "RequiredInTemplate": true,
@@ -1407,11 +1278,7 @@
       "EmptyValue": "",
       "Source": "Contract.RequiredDeposit (Holding)",
       "Formatter": "#,0.#### (vi-VN); đơn vị ghi trong mẫu",
-      "labels": [
-        "Tiền giữ chỗ",
-        "Tiền đặt cọc giữ chỗ",
-        "Tiền cọc giữ chỗ"
-      ],
+      "labels": ["Tiền giữ chỗ", "Tiền đặt cọc giữ chỗ", "Tiền cọc giữ chỗ"],
       "example": "Tiền giữ chỗ: ................ đồng",
       "standard": [
         {
@@ -1434,9 +1301,7 @@
       "displayName": "Hạn giữ chỗ",
       "group": "Thời gian hợp đồng",
       "aliasGroup": "Thời hạn hợp đồng",
-      "kinds": [
-        "Holding"
-      ],
+      "kinds": ["Holding"],
       "type": "Date",
       "Meaning": "Hạn giữ chỗ",
       "RequiredInTemplate": true,
@@ -1448,10 +1313,7 @@
       "EmptyValue": "",
       "Source": "Contract.HoldingExpiryAt",
       "Formatter": "HH:mm dd/MM/yyyy (UTC+07)",
-      "labels": [
-        "Hạn giữ chỗ",
-        "Ngày hết hạn giữ chỗ"
-      ],
+      "labels": ["Hạn giữ chỗ", "Ngày hết hạn giữ chỗ"],
       "example": "Hạn giữ chỗ: ................................",
       "standard": [
         {
@@ -1474,9 +1336,7 @@
       "displayName": "Điều kiện thanh toán",
       "group": "Tài chính",
       "aliasGroup": "Tiền thuê và thanh toán",
-      "kinds": [
-        "Main"
-      ],
+      "kinds": ["Main"],
       "type": "Multiline",
       "Meaning": "Điều kiện thanh toán",
       "RequiredInTemplate": true,
@@ -1516,9 +1376,7 @@
       "displayName": "Ngày đến hạn thanh toán định kỳ",
       "group": "Tài chính",
       "aliasGroup": "Tiền thuê và thanh toán",
-      "kinds": [
-        "Main"
-      ],
+      "kinds": ["Main"],
       "type": "Text",
       "Meaning": "Ngày đến hạn thanh toán định kỳ",
       "RequiredInTemplate": false,
@@ -1558,9 +1416,7 @@
       "displayName": "Chu kỳ thanh toán tiền thuê",
       "group": "Tài chính",
       "aliasGroup": "Tiền thuê và thanh toán",
-      "kinds": [
-        "Main"
-      ],
+      "kinds": ["Main"],
       "type": "Text",
       "Meaning": "Chu kỳ thanh toán tiền thuê",
       "RequiredInTemplate": false,
@@ -1572,11 +1428,7 @@
       "EmptyValue": "",
       "Source": "MainDraftState.Input.RentPaymentPeriods",
       "Formatter": "Plain text; giữ xuống dòng",
-      "labels": [
-        "Chu kỳ thanh toán tiền thuê",
-        "Kỳ thanh toán",
-        "Chu kỳ thanh toán"
-      ],
+      "labels": ["Chu kỳ thanh toán tiền thuê", "Kỳ thanh toán", "Chu kỳ thanh toán"],
       "example": "Chu kỳ thanh toán: ................................",
       "standard": [
         {
@@ -1599,9 +1451,7 @@
       "displayName": "Đơn giá điện",
       "group": "Tài chính",
       "aliasGroup": "Tiền thuê và thanh toán",
-      "kinds": [
-        "Main"
-      ],
+      "kinds": ["Main"],
       "type": "Currency",
       "Meaning": "Đơn giá điện",
       "RequiredInTemplate": true,
@@ -1613,11 +1463,7 @@
       "EmptyValue": "",
       "Source": "MainDraftState.Charges[ELECTRICITY].Rate",
       "Formatter": "#,0.#### (vi-VN); đơn vị ghi trong mẫu",
-      "labels": [
-        "Đơn giá điện",
-        "Tiền điện",
-        "Giá điện"
-      ],
+      "labels": ["Đơn giá điện", "Tiền điện", "Giá điện"],
       "example": "Tiền điện: ................ đồng/kWh",
       "standard": [
         {
@@ -1640,9 +1486,7 @@
       "displayName": "Đơn giá nước",
       "group": "Tài chính",
       "aliasGroup": "Tiền thuê và thanh toán",
-      "kinds": [
-        "Main"
-      ],
+      "kinds": ["Main"],
       "type": "Currency",
       "Meaning": "Đơn giá nước",
       "RequiredInTemplate": true,
@@ -1654,11 +1498,7 @@
       "EmptyValue": "",
       "Source": "MainDraftState.Charges[WATER].Rate",
       "Formatter": "#,0.#### (vi-VN); đơn vị ghi trong mẫu",
-      "labels": [
-        "Đơn giá nước",
-        "Tiền nước",
-        "Giá nước"
-      ],
+      "labels": ["Đơn giá nước", "Tiền nước", "Giá nước"],
       "example": "Tiền nước: ................ đồng/m³",
       "standard": [
         {
@@ -1681,9 +1521,7 @@
       "displayName": "Đơn vị tính tiền nước",
       "group": "Tài chính",
       "aliasGroup": "Chi phí",
-      "kinds": [
-        "Main"
-      ],
+      "kinds": ["Main"],
       "type": "Text",
       "Meaning": "Đơn vị tính tiền nước",
       "RequiredInTemplate": false,
@@ -1695,9 +1533,7 @@
       "EmptyValue": "",
       "Source": "MainDraftState.Charges[WATER].Method",
       "Formatter": "Plain text; giữ xuống dòng",
-      "labels": [
-        "Đơn vị tính tiền nước"
-      ],
+      "labels": ["Đơn vị tính tiền nước"],
       "example": "Đơn vị tính tiền nước: ................................",
       "standard": [
         {
@@ -1720,9 +1556,7 @@
       "displayName": "Các khoản phí bổ sung",
       "group": "Tài chính",
       "aliasGroup": "Tiền thuê và thanh toán",
-      "kinds": [
-        "Main"
-      ],
+      "kinds": ["Main"],
       "type": "List",
       "Meaning": "Phí bổ sung đã định dạng bởi backend",
       "RequiredInTemplate": false,
@@ -1734,9 +1568,7 @@
       "EmptyValue": "",
       "Source": "MainDraftState.Charges ngoài RENT/ELECTRICITY/WATER",
       "Formatter": "Mỗi phần tử một dòng",
-      "labels": [
-        "Các khoản phí bổ sung"
-      ],
+      "labels": ["Các khoản phí bổ sung"],
       "example": "Các khoản phí bổ sung: ................................",
       "standard": [
         {
@@ -1759,9 +1591,7 @@
       "displayName": "Danh sách người cùng ở",
       "group": "Thông tin bổ sung",
       "aliasGroup": "Người thuê",
-      "kinds": [
-        "Main"
-      ],
+      "kinds": ["Main"],
       "type": "List",
       "Meaning": "Người cùng ở",
       "RequiredInTemplate": false,
@@ -1773,10 +1603,7 @@
       "EmptyValue": "",
       "Source": "MainDraftRenderData.Occupants",
       "Formatter": "Mỗi phần tử một dòng",
-      "labels": [
-        "Danh sách người cùng ở",
-        "Người cùng ở"
-      ],
+      "labels": ["Danh sách người cùng ở", "Người cùng ở"],
       "example": "Danh sách người cùng ở: ................................",
       "standard": [
         {
@@ -1799,10 +1626,7 @@
       "displayName": "Điều khoản hợp đồng",
       "group": "Điều khoản",
       "aliasGroup": "Hợp đồng",
-      "kinds": [
-        "Main",
-        "Holding"
-      ],
+      "kinds": ["Main", "Holding"],
       "type": "Multiline",
       "Meaning": "Điều khoản/nội quy đã tổng hợp",
       "RequiredInTemplate": true,
@@ -1814,11 +1638,7 @@
       "EmptyValue": "",
       "Source": "Contract.Terms",
       "Formatter": "Plain text; giữ xuống dòng",
-      "labels": [
-        "Điều khoản hợp đồng",
-        "Điều khoản bổ sung",
-        "Nội quy đã thỏa thuận"
-      ],
+      "labels": ["Điều khoản hợp đồng", "Điều khoản bổ sung", "Nội quy đã thỏa thuận"],
       "example": "Điều khoản hợp đồng: ................................",
       "standard": [
         {
@@ -1854,9 +1674,7 @@
       "displayName": "Nhãn bản nháp",
       "group": "Thông tin bổ sung",
       "aliasGroup": "Hợp đồng",
-      "kinds": [
-        "Main"
-      ],
+      "kinds": ["Main"],
       "type": "Text",
       "Meaning": "Nhãn bản nháp do backend kiểm soát",
       "RequiredInTemplate": false,
@@ -1868,9 +1686,7 @@
       "EmptyValue": "",
       "Source": "MainDraftRenderData.SigningReview / Contract.Id",
       "Formatter": "Plain text; giữ xuống dòng",
-      "labels": [
-        "Nhãn bản nháp"
-      ],
+      "labels": ["Nhãn bản nháp"],
       "example": "Nhãn bản nháp: ................................",
       "standard": [
         {
@@ -1893,10 +1709,7 @@
       "displayName": "Chữ ký chủ nhà",
       "group": "Chữ ký",
       "aliasGroup": "Chữ ký",
-      "kinds": [
-        "Main",
-        "Holding"
-      ],
+      "kinds": ["Main", "Holding"],
       "type": "Signature",
       "Meaning": "Vùng ký Owner",
       "RequiredInTemplate": true,
@@ -1908,12 +1721,7 @@
       "EmptyValue": "",
       "Source": "PDF signature slot; chưa ký",
       "Formatter": "Reserved anchor; không phải bằng chứng đã ký",
-      "labels": [
-        "Chữ ký chủ nhà",
-        "Chữ ký bên cho thuê",
-        "Đại diện bên cho thuê ký",
-        "Chủ nhà ký"
-      ],
+      "labels": ["Chữ ký chủ nhà", "Chữ ký bên cho thuê", "Đại diện bên cho thuê ký", "Chủ nhà ký"],
       "example": "ĐẠI DIỆN BÊN CHO THUÊ",
       "standard": [
         {
@@ -1949,10 +1757,7 @@
       "displayName": "Chữ ký người thuê",
       "group": "Chữ ký",
       "aliasGroup": "Chữ ký",
-      "kinds": [
-        "Main",
-        "Holding"
-      ],
+      "kinds": ["Main", "Holding"],
       "type": "Signature",
       "Meaning": "Vùng ký Tenant",
       "RequiredInTemplate": true,
@@ -1964,12 +1769,7 @@
       "EmptyValue": "",
       "Source": "PDF signature slot; chưa ký",
       "Formatter": "Reserved anchor; không phải bằng chứng đã ký",
-      "labels": [
-        "Chữ ký người thuê",
-        "Chữ ký bên thuê",
-        "Đại diện bên thuê ký",
-        "Người thuê ký"
-      ],
+      "labels": ["Chữ ký người thuê", "Chữ ký bên thuê", "Đại diện bên thuê ký", "Người thuê ký"],
       "example": "ĐẠI DIỆN BÊN THUÊ",
       "standard": [
         {

@@ -15,7 +15,7 @@ public sealed class Task4OwnerRepairedMainWorkflowTests(PropertyContractDockerFi
     }
 
     [Fact]
-    public Task OtherOwnersConfirmedTemplateCannotBeReadOrAssigned() => new MainDraftApiTests(fixture.Contracts).Task4CrossOwnerTemplateAccessIsRejected();
+    public Task SingleOwnerConfirmedTemplateRejectsStaffTenantAndAnonymousAccess() => new MainDraftApiTests(fixture.Contracts).Task4CrossOwnerTemplateAccessIsRejected();
 
     [Fact]
     public Task OwnerRepairedMainWithConfiguredCalendar()
@@ -34,6 +34,6 @@ public sealed class Task4OwnerRepairedMainWorkflowTests(PropertyContractDockerFi
         while (root is not null && !File.Exists(Path.Combine(root.FullName, "AGENTS.md"))) root = root.Parent;
         Assert.NotNull(root);
         return new MainDraftApiTests(fixture.Contracts).DynamicMainDraftPinsCustomVersionAndUsesRealPdf(templatePath:
-            Path.Combine(root.FullName, "docs/contract-template-final-acceptance/evidence/followup-retry/01-guided-copy.docx"));
+            Path.Combine(root.FullName, "docs/contract-template-final-acceptance/evidence/followup-retry/01-guided-copy.docx"), configureCalendar: true);
     }
 }

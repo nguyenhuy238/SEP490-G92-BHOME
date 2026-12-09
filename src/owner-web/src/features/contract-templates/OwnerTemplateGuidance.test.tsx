@@ -186,12 +186,24 @@ it('uses the existing error presentation for semantic mismatches and preserves t
   const data = fixture('TC-21');
   data.canPreview = false;
   data.canConfirm = false;
-  data.documentIssues = [{
-    state: 'SemanticMismatch', name: 'Ngày cấp CCCD người thuê', group: 'Cần kiểm tra',
-    location: 'Nội dung hợp đồng · đoạn văn 2', blocking: true, severity: 'Error',
-    explanation: 'Mẫu đang sử dụng số CCCD tại vị trí yêu cầu ngày cấp.',
-    correction: { type: 'SemanticMismatch', reason: 'Thông tin không phù hợp', instruction: 'Chỉnh vùng điền đúng với nhãn rồi tải thành phiên bản mới.', stage: 'Upload', example: null },
-  }];
+  data.documentIssues = [
+    {
+      state: 'SemanticMismatch',
+      name: 'Ngày cấp CCCD người thuê',
+      group: 'Cần kiểm tra',
+      location: 'Nội dung hợp đồng · đoạn văn 2',
+      blocking: true,
+      severity: 'Error',
+      explanation: 'Mẫu đang sử dụng số CCCD tại vị trí yêu cầu ngày cấp.',
+      correction: {
+        type: 'SemanticMismatch',
+        reason: 'Thông tin không phù hợp',
+        instruction: 'Chỉnh vùng điền đúng với nhãn rồi tải thành phiên bản mới.',
+        stage: 'Upload',
+        example: null,
+      },
+    },
+  ];
   const issue = validationResultModel(data).errors[0];
   expect(issue.category).toBe('Thông tin không phù hợp');
   expect(issue.name).toBe('Ngày cấp CCCD người thuê');

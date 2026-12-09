@@ -70,13 +70,13 @@ export function validationResultModel(value: Checklist) {
           ? 'Cần chỉnh sửa'
           : type === 'SemanticMismatch'
             ? 'Thông tin không phù hợp'
-          : type === 'FixedDataConflict'
-            ? 'Nội dung cố định cần kiểm tra'
-            : type === 'RequiredData'
-              ? 'Thiếu dữ liệu hợp đồng'
-              : issue.blocking
-                ? 'Cần kiểm tra'
-                : 'Lưu ý',
+            : type === 'FixedDataConflict'
+              ? 'Nội dung cố định cần kiểm tra'
+              : type === 'RequiredData'
+                ? 'Thiếu dữ liệu hợp đồng'
+                : issue.blocking
+                  ? 'Cần kiểm tra'
+                  : 'Lưu ý',
       key,
       fieldId: field?.fieldId,
       name: field?.name ?? issue.name,

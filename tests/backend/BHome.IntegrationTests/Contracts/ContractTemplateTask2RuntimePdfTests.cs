@@ -12,7 +12,7 @@ public sealed class ContractTemplateTask2RuntimePdfTests
         var root = Directory.GetCurrentDirectory(); while (!File.Exists(Path.Combine(root, "AGENTS.md"))) root = Directory.GetParent(root)!.FullName;
         var output = Path.Combine(root, "docs", "contract-template-task2", "evidence");
         var probes = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "probe-results.json"))).RootElement;
-        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?> { ["MainDraft:LibreOfficeContainerImage"] = "bhome/contract-converter:local" }).Build();
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["MainDraft:LibreOfficeContainerImage"] = "bhome/contract-converter:local" }).Build();
         var results = new List<object>(); var failures = new List<string>();
         foreach (var probe in probes.EnumerateArray().Where(p => p.GetProperty("runtime").GetString() == "PASS"))
         {

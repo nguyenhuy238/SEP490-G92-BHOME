@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import process from 'node:process';
-import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -42,28 +41,65 @@ try {
   await page.locator('button[type=submit]').click();
   await page.waitForURL('**/dashboard');
   await page.goto(config.web + '/contracts');
-  const row = page.getByRole('row').filter({hasText:'NGƯỜI KIỂM THỬ'});
-  await row.getByRole('button',{name:'Chi tiết',exact:true}).click();
-  await page.getByRole('button',{name:'Xem trước hợp đồng',exact:true}).waitFor();
-  const failure = page.waitForResponse(r => ['POST','PUT'].includes(r.request().method()) && r.status() === 409);
-  await page.getByRole('button',{name:'Xem trước hợp đồng',exact:true}).click();
+  const row = page.getByRole('row').filter({ hasText: 'NGƯỜI KIỂM THỬ' });
+  await row.getByRole('button', { name: 'Chi tiết', exact: true }).click();
+  await page.getByRole('button', { name: 'Xem trước hợp đồng', exact: true }).waitFor();
+  const failure = page.waitForResponse(
+    (r) => ['POST', 'PUT'].includes(r.request().method()) && r.status() === 409,
+  );
+  await page.getByRole('button', { name: 'Xem trước hợp đồng', exact: true }).click();
   const rejected = await failure;
   const problem = await rejected.json();
   assert.equal(problem.code, 'contract_template_placeholder_data_required');
   await page.getByText(/Mẫu yêu cầu thông tin mà hợp đồng này chưa có dữ liệu đã chốt/).waitFor();
-  assert.equal(await page.getByLabel('Ngày bắt đầu', {exact:true}).inputValue(),config.start);
-  assert.equal(await page.getByLabel('Ngày kết thúc', {exact:true}).inputValue(),config.end);
-  await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Lưu nháp'&&!b.disabled));
-  await page.screenshot({ path: path.join(config.output, 'runtime-preserved-fields.png'), fullPage: true });
-  await page.getByText(/Mẫu yêu cầu thông tin mà hợp đồng này chưa có dữ liệu đã chốt/).scrollIntoViewIfNeeded();
-  await page.screenshot({ path: path.join(config.output, 'runtime-missing-calendar.png'), fullPage: true });
+  assert.equal(await page.getByLabel('Ngày bắt đầu', { exact: true }).inputValue(), config.start);
+  assert.equal(await page.getByLabel('Ngày kết thúc', { exact: true }).inputValue(), config.end);
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll('button')].some(
+      (b) => b.textContent.trim() === 'Lưu nháp' && !b.disabled,
+    ),
+  );
+  await page.screenshot({
+    path: path.join(config.output, 'runtime-preserved-fields.png'),
+    fullPage: true,
+  });
+  await page
+    .getByText(/Mẫu yêu cầu thông tin mà hợp đồng này chưa có dữ liệu đã chốt/)
+    .scrollIntoViewIfNeeded();
+  await page.screenshot({
+    path: path.join(config.output, 'runtime-missing-calendar.png'),
+    fullPage: true,
+  });
   for (const width of [768]) {
-    await page.setViewportSize({width,height:1000});
-    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-    await page.screenshot({path:path.join(config.output,`runtime-missing-calendar-${width}.png`),fullPage:true});
+    await page.setViewportSize({ width, height: 1000 });
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
+      false,
+    );
+    await page.screenshot({
+      path: path.join(config.output, `runtime-missing-calendar-${width}.png`),
+      fullPage: true,
+    });
   }
   assert.deepEqual(errors, []);
-  await fs.writeFile(path.join(config.output,'api-evidence.json'),JSON.stringify({passed:true,realApi:true,copy:'01',missingCapturedCalendar:true,syntheticHistoricalSnapshot:true,code:problem.code,formPreserved:true,errors,requests:evidence},null,2));
+  await fs.writeFile(
+    path.join(config.output, 'api-evidence.json'),
+    JSON.stringify(
+      {
+        passed: true,
+        realApi: true,
+        copy: '01',
+        missingCapturedCalendar: true,
+        syntheticHistoricalSnapshot: true,
+        code: problem.code,
+        formPreserved: true,
+        errors,
+        requests: evidence,
+      },
+      null,
+      2,
+    ),
+  );
 } catch (e) {
   if (browser) {
     const pages = browser.contexts().flatMap((c) => c.pages());

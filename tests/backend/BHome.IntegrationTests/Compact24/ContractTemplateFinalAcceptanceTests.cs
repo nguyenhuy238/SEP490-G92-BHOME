@@ -91,12 +91,13 @@ public sealed partial class Compact24OwnerSetupTests
         using var owner = await Client(workspace.Owner, host);
 
         var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(root, "docs/contract-template-final-acceptance/evidence/original-manifest.json"))).RootElement;
-        var sources = manifest.EnumerateArray().Select(c => (Id: c.GetProperty("id").GetString()!, Name: c.GetProperty("file").GetString()!, Kind: Enum.Parse<ContractKind>(c.GetProperty("kind").GetString()!), Expected: c.GetProperty("baselineSha256").GetString()!, Path: Path.Combine(root,"tests/fixtures/contract-template-phase1/originals",c.GetProperty("file").GetString()!))).ToList();
+        var sources = manifest.EnumerateArray().Select(c => (Id: c.GetProperty("id").GetString()!, Name: c.GetProperty("file").GetString()!, Kind: Enum.Parse<ContractKind>(c.GetProperty("kind").GetString()!), Expected: c.GetProperty("baselineSha256").GetString()!, Path: Path.Combine(root, "tests/fixtures/contract-template-phase1/originals", c.GetProperty("file").GetString()!))).ToList();
         if (supplement) sources = sources.Where(s => s.Id == "01").ToList();
-        foreach (var kind in new[] { ContractKind.Main, ContractKind.Holding }) {
+        foreach (var kind in new[] { ContractKind.Main, ContractKind.Holding })
+        {
             var name = kind == ContractKind.Main ? "main-standard-v1.docx" : "holding-standard-v1.docx";
-            var path = Path.Combine(root,"src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/Templates",name);
-            sources.Add(("CONTROL-"+kind,name,kind,Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(path))),path));
+            var path = Path.Combine(root, "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/Templates", name);
+            sources.Add(("CONTROL-" + kind, name, kind, Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(path))), path));
         }
         if (supplement)
         {
@@ -137,54 +138,61 @@ public sealed partial class Compact24OwnerSetupTests
             var bytes = await File.ReadAllBytesAsync(source.Path);
             Assert.Equal(source.Expected.ToUpperInvariant(), Convert.ToHexString(SHA256.HashData(bytes)));
             var analysis = new DocxTemplateRecognitionEngine().Analyze(bytes, source.Kind);
-            await File.WriteAllTextAsync(Path.Combine(directory,"recognition.json"),JsonSerializer.Serialize(analysis,json));
-            using var form = new MultipartFormDataContent(); form.Add(new StringContent("Task4 synthetic "+source.Id),"name"); form.Add(new ByteArrayContent(bytes),"file",source.Name);
-            using var uploaded = await owner.PostAsync("/api/v1/contract-templates/"+source.Kind,form);
-            var uploadText = await uploaded.Content.ReadAsStringAsync(); await File.WriteAllTextAsync(Path.Combine(directory,"upload.json"),uploadText);
-            int? previewHttp=null, viewHttp=null, confirmHttp=null, assignmentHttp=null;
-            string runtime="BLOCKED", error="", previewError=""; object? checklistData=null; Guid? versionId=null;
-            if (uploaded.IsSuccessStatusCode) {
-                var library = JsonSerializer.Deserialize<ManagedContractTemplateView>(uploadText,new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-                var version = Assert.Single(library.Versions); versionId=version.Id;
-                var checklistResponse=await owner.GetAsync($"/api/v1/contract-templates/versions/{version.Id}/checklist");
-                var checklistText=await checklistResponse.Content.ReadAsStringAsync(); await File.WriteAllTextAsync(Path.Combine(directory,"checklist.json"),checklistText);
-                var checklist=JsonSerializer.Deserialize<TemplateChecklist>(checklistText,new JsonSerializerOptions(JsonSerializerDefaults.Web))!; checklistData=checklist;
-                var original=await owner.GetByteArrayAsync($"/api/v1/contract-templates/versions/{version.Id}/original"); Assert.Equal(bytes,original);
-                if (checklist.CanPreview) {
-                    using var preview=await owner.PostAsync($"/api/v1/contract-templates/versions/{version.Id}/preview",null); previewHttp=(int)preview.StatusCode;
-                    previewError=await preview.Content.ReadAsStringAsync();
-                    await File.WriteAllTextAsync(Path.Combine(directory,"preview-response.json"),previewError);
-                    if(preview.IsSuccessStatusCode) {
-                        var hashes=(await preview.Content.ReadFromJsonAsync<TemplatePreviewView>())!;
-                        var viewed=await owner.GetAsync($"/api/v1/contract-templates/versions/{version.Id}/preview"); viewHttp=(int)viewed.StatusCode;
-                        await File.WriteAllBytesAsync(Path.Combine(directory,"preview.pdf"),await viewed.Content.ReadAsByteArrayAsync());
-                        var confirmed=await owner.PostAsJsonAsync($"/api/v1/contract-templates/versions/{version.Id}/confirm",new TemplateConfirmation(hashes.TemplateHash,hashes.PreviewHash,true,true)); confirmHttp=(int)confirmed.StatusCode;
-                        await File.WriteAllTextAsync(Path.Combine(directory,"confirm-response.json"),await confirmed.Content.ReadAsStringAsync());
-                        if(confirmed.IsSuccessStatusCode) {
-                            var assignment=(await owner.GetFromJsonAsync<TemplateAssignmentView>($"/api/v1/contract-templates/locations/{workspace.Location}/{source.Kind}"))!;
-                            var assigned=await owner.PutAsJsonAsync($"/api/v1/contract-templates/locations/{workspace.Location}/{source.Kind}",new TemplateAssignmentInput(version.Id,assignment.Revision)); assignmentHttp=(int)assigned.StatusCode;
-                            if(assigned.IsSuccessStatusCode) {
-                                try {
-                                    var normalized=await owner.GetByteArrayAsync($"/api/v1/contract-templates/versions/{version.Id}/file");
-                                    var values=Phase1Values(source.Kind);
+            await File.WriteAllTextAsync(Path.Combine(directory, "recognition.json"), JsonSerializer.Serialize(analysis, json));
+            using var form = new MultipartFormDataContent(); form.Add(new StringContent("Task4 synthetic " + source.Id), "name"); form.Add(new ByteArrayContent(bytes), "file", source.Name);
+            using var uploaded = await owner.PostAsync("/api/v1/contract-templates/" + source.Kind, form);
+            var uploadText = await uploaded.Content.ReadAsStringAsync(); await File.WriteAllTextAsync(Path.Combine(directory, "upload.json"), uploadText);
+            int? previewHttp = null, viewHttp = null, confirmHttp = null, assignmentHttp = null;
+            string runtime = "BLOCKED", error = "", previewError = ""; object? checklistData = null; Guid? versionId = null;
+            if (uploaded.IsSuccessStatusCode)
+            {
+                var library = JsonSerializer.Deserialize<ManagedContractTemplateView>(uploadText, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+                var version = Assert.Single(library.Versions); versionId = version.Id;
+                var checklistResponse = await owner.GetAsync($"/api/v1/contract-templates/versions/{version.Id}/checklist");
+                var checklistText = await checklistResponse.Content.ReadAsStringAsync(); await File.WriteAllTextAsync(Path.Combine(directory, "checklist.json"), checklistText);
+                var checklist = JsonSerializer.Deserialize<TemplateChecklist>(checklistText, new JsonSerializerOptions(JsonSerializerDefaults.Web))!; checklistData = checklist;
+                var original = await owner.GetByteArrayAsync($"/api/v1/contract-templates/versions/{version.Id}/original"); Assert.Equal(bytes, original);
+                if (checklist.CanPreview)
+                {
+                    using var preview = await owner.PostAsync($"/api/v1/contract-templates/versions/{version.Id}/preview", null); previewHttp = (int)preview.StatusCode;
+                    previewError = await preview.Content.ReadAsStringAsync();
+                    await File.WriteAllTextAsync(Path.Combine(directory, "preview-response.json"), previewError);
+                    if (preview.IsSuccessStatusCode)
+                    {
+                        var hashes = (await preview.Content.ReadFromJsonAsync<TemplatePreviewView>())!;
+                        var viewed = await owner.GetAsync($"/api/v1/contract-templates/versions/{version.Id}/preview"); viewHttp = (int)viewed.StatusCode;
+                        await File.WriteAllBytesAsync(Path.Combine(directory, "preview.pdf"), await viewed.Content.ReadAsByteArrayAsync());
+                        var confirmed = await owner.PostAsJsonAsync($"/api/v1/contract-templates/versions/{version.Id}/confirm", new TemplateConfirmation(hashes.TemplateHash, hashes.PreviewHash, true, true, version.Validation.Any(issue => issue.Severity == "Warning"))); confirmHttp = (int)confirmed.StatusCode;
+                        await File.WriteAllTextAsync(Path.Combine(directory, "confirm-response.json"), await confirmed.Content.ReadAsStringAsync());
+                        if (confirmed.IsSuccessStatusCode)
+                        {
+                            var assignment = (await owner.GetFromJsonAsync<TemplateAssignmentView>($"/api/v1/contract-templates/locations/{workspace.Location}/{source.Kind}"))!;
+                            var assigned = await owner.PutAsJsonAsync($"/api/v1/contract-templates/locations/{workspace.Location}/{source.Kind}", new TemplateAssignmentInput(version.Id, assignment.Revision)); assignmentHttp = (int)assigned.StatusCode;
+                            if (assigned.IsSuccessStatusCode)
+                            {
+                                try
+                                {
+                                    var normalized = await owner.GetByteArrayAsync($"/api/v1/contract-templates/versions/{version.Id}/file");
+                                    var values = Phase1Values(source.Kind);
                                     if (source.Id == "STATIC-MATCH") values["Contract.MonthlyRent"] = 9900000m;
-                                    await File.WriteAllTextAsync(Path.Combine(directory,"runtime-input.json"),JsonSerializer.Serialize(values,json));
-                                    var processed=new DocxPlaceholderProcessor().Process(normalized,source.Kind,values);
-                                    var pdf=await ContractTemplatePdfProof.RenderAsync(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>{["MainDraft:LibreOfficeContainerImage"]="bhome/contract-converter:local"}).Build(),processed,default);
-                                    await File.WriteAllBytesAsync(Path.Combine(directory,"runtime.docx"),processed.Bytes); await File.WriteAllBytesAsync(Path.Combine(directory,"runtime.pdf"),pdf);
-                                    using var document=new PdfDocument(new PdfReader(new MemoryStream(pdf)));
-                                    var text=string.Join('\n',Enumerable.Range(1,document.GetNumberOfPages()).Select(p=>PdfTextExtractor.GetTextFromPage(document.GetPage(p))));
-                                    await File.WriteAllTextAsync(Path.Combine(directory,"runtime-pdf-text.txt"),text);
-                                    var checks=new[]{"Owner.FullName","Tenant.FullName","Owner.CitizenNumber","Tenant.CitizenNumber"}.ToDictionary(k=>k,k=>text.Contains(values[k]!.ToString()!,StringComparison.Ordinal));
-                                    await File.WriteAllTextAsync(Path.Combine(directory,"runtime-comparison.json"),JsonSerializer.Serialize(new{checks,scope="Typed predeclared data after confirmed assignment; full database lifecycle measured separately"},json));
-                                    runtime=checks.Values.All(v=>v)?"PASS":"FAIL_DATA_COMPARISON";
-                                } catch(Exception e) { runtime="FAIL";error=e is TemplateEngineException te?JsonSerializer.Serialize(te.Errors):e.GetType().Name; }
+                                    await File.WriteAllTextAsync(Path.Combine(directory, "runtime-input.json"), JsonSerializer.Serialize(values, json));
+                                    var processed = new DocxPlaceholderProcessor().Process(normalized, source.Kind, values);
+                                    var pdf = await ContractTemplatePdfProof.RenderAsync(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["MainDraft:LibreOfficeContainerImage"] = "bhome/contract-converter:local" }).Build(), processed, default);
+                                    await File.WriteAllBytesAsync(Path.Combine(directory, "runtime.docx"), processed.Bytes); await File.WriteAllBytesAsync(Path.Combine(directory, "runtime.pdf"), pdf);
+                                    using var document = new PdfDocument(new PdfReader(new MemoryStream(pdf)));
+                                    var text = string.Join('\n', Enumerable.Range(1, document.GetNumberOfPages()).Select(p => PdfTextExtractor.GetTextFromPage(document.GetPage(p))));
+                                    await File.WriteAllTextAsync(Path.Combine(directory, "runtime-pdf-text.txt"), text);
+                                    var checks = new[] { "Owner.FullName", "Tenant.FullName", "Owner.CitizenNumber", "Tenant.CitizenNumber" }.ToDictionary(k => k, k => text.Contains(values[k]!.ToString()!, StringComparison.Ordinal));
+                                    await File.WriteAllTextAsync(Path.Combine(directory, "runtime-comparison.json"), JsonSerializer.Serialize(new { checks, scope = "Typed predeclared data after confirmed assignment; full database lifecycle measured separately" }, json));
+                                    runtime = checks.Values.All(v => v) ? "PASS" : "FAIL_DATA_COMPARISON";
+                                }
+                                catch (Exception e) { runtime = "FAIL"; error = e is TemplateEngineException te ? JsonSerializer.Serialize(te.Errors) : e.GetType().Name; }
                             }
                         }
                     }
                 }
             }
-            await File.WriteAllTextAsync(Path.Combine(directory,"execution.json"),JsonSerializer.Serialize(new{source.Id,source.Name,kind=source.Kind.ToString(),sha256=source.Expected,uploadHttp=(int)uploaded.StatusCode,versionId,previewHttp,viewHttp,confirmHttp,assignmentHttp,runtime,error,previewError,checklistData,sourceUnchanged=source.Expected.Equals(Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(source.Path))),StringComparison.OrdinalIgnoreCase)},json));
+            await File.WriteAllTextAsync(Path.Combine(directory, "execution.json"), JsonSerializer.Serialize(new { source.Id, source.Name, kind = source.Kind.ToString(), sha256 = source.Expected, uploadHttp = (int)uploaded.StatusCode, versionId, previewHttp, viewHttp, confirmHttp, assignmentHttp, runtime, error, previewError, checklistData, sourceUnchanged = source.Expected.Equals(Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(source.Path))), StringComparison.OrdinalIgnoreCase) }, json));
             if (source.Id == "NEGATIVE-HOLDING-SEMANTIC" && Environment.GetEnvironmentVariable("BHOME_TASK5_VERIFY_BOUNDARIES") == "1")
             {
                 Assert.Equal(200, (int)uploaded.StatusCode); Assert.Null(confirmHttp); Assert.Null(assignmentHttp);
@@ -246,13 +254,13 @@ public sealed partial class Compact24OwnerSetupTests
             }
         }
         if (financialOnly || Environment.GetEnvironmentVariable("BHOME_FINAL_ACCEPTANCE_SKIP_BROWSER") == "1") return;
-        await using var bridge=new LoopbackBrowserApiBridge(host.CreateClient(),port);
-        var privateDir=Path.Combine(root,".tools/task4");Directory.CreateDirectory(privateDir);var browserConfig=Path.Combine(privateDir,"browser-fixture.json");
-        await File.WriteAllTextAsync(browserConfig,JsonSerializer.Serialize(new{root,output,task5=Environment.GetEnvironmentVariable("BHOME_FINAL_ACCEPTANCE_OUTPUT") is not null,api=$"http://127.0.0.1:{port}",web=$"http://127.0.0.1:{webPort}",email=workspace.Owner.Email,password=Password}));
-        var start=new System.Diagnostics.ProcessStartInfo("node"){WorkingDirectory=root,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};start.ArgumentList.Add(Path.Combine(root,Environment.GetEnvironmentVariable("BHOME_FINAL_ACCEPTANCE_BROWSER_SCRIPT") ?? "scripts/Test-ContractTemplateFinalAcceptanceBrowser.mjs"));start.ArgumentList.Add(browserConfig);
-        using var process=System.Diagnostics.Process.Start(start)!;var stdout=process.StandardOutput.ReadToEndAsync();var stderr=process.StandardError.ReadToEndAsync();using var timeout=new CancellationTokenSource(TimeSpan.FromMinutes(12));
-        try{await process.WaitForExitAsync(timeout.Token);}finally{if(!process.HasExited)process.Kill(true);}
-        await File.WriteAllTextAsync(Path.Combine(output,"browser.log"),await stdout+"\n"+await stderr);
-        Assert.True(process.ExitCode==0,"Inspect Task4 browser.log.");
+        await using var bridge = new LoopbackBrowserApiBridge(host.CreateClient(), port);
+        var privateDir = Path.Combine(root, ".tools/task4"); Directory.CreateDirectory(privateDir); var browserConfig = Path.Combine(privateDir, "browser-fixture.json");
+        await File.WriteAllTextAsync(browserConfig, JsonSerializer.Serialize(new { root, output, task5 = Environment.GetEnvironmentVariable("BHOME_FINAL_ACCEPTANCE_OUTPUT") is not null, api = $"http://127.0.0.1:{port}", web = $"http://127.0.0.1:{webPort}", email = workspace.Owner.Email, password = Password }));
+        var start = new System.Diagnostics.ProcessStartInfo("node") { WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true }; start.ArgumentList.Add(Path.Combine(root, Environment.GetEnvironmentVariable("BHOME_FINAL_ACCEPTANCE_BROWSER_SCRIPT") ?? "scripts/Test-ContractTemplateFinalAcceptanceBrowser.mjs")); start.ArgumentList.Add(browserConfig);
+        using var process = System.Diagnostics.Process.Start(start)!; var stdout = process.StandardOutput.ReadToEndAsync(); var stderr = process.StandardError.ReadToEndAsync(); using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(12));
+        try { await process.WaitForExitAsync(timeout.Token); } finally { if (!process.HasExited) process.Kill(true); }
+        await File.WriteAllTextAsync(Path.Combine(output, "browser.log"), await stdout + "\n" + await stderr);
+        Assert.True(process.ExitCode == 0, "Inspect Task4 browser.log.");
     }
 }
