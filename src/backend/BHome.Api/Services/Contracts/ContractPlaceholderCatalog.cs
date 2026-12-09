@@ -1,7 +1,7 @@
 using System.Globalization;
 using BHome.Domain.TenantContracts;
 
-namespace BHome.Infrastructure.Contracts.TemplateEngine;
+namespace BHome.Application.Contracts;
 
 internal enum PlaceholderType { Text, Multiline, Date, Currency, List, Signature }
 internal sealed record PlaceholderDefinition(string Key, ContractKind[] Kinds, string Meaning,
@@ -14,6 +14,7 @@ internal sealed record PlaceholderDefinition(string Key, ContractKind[] Kinds, s
     {
         PlaceholderType.Date => Key == "Holding.ExpiresAt" ? "HH:mm dd/MM/yyyy (UTC+07)" : "dd/MM/yyyy",
         PlaceholderType.Currency => "#,0.#### (vi-VN); đơn vị ghi trong mẫu",
+        PlaceholderType.List when ContractPlaceholderCatalog.IsRowList(Key) => "Mỗi mục một hàng Word",
         PlaceholderType.List => "Mỗi phần tử một dòng",
         PlaceholderType.Signature => "Reserved anchor; không phải bằng chứng đã ký",
         _ => "Plain text; giữ xuống dòng"
@@ -25,8 +26,41 @@ internal static class ContractPlaceholderCatalog
 {
     private static readonly ContractKind[] Both = [ContractKind.Main, ContractKind.Holding];
     public static IReadOnlyList<PlaceholderDefinition> All { get; } = Build();
+    // A composite covers only the fields actually rendered from authoritative data.
+    internal static string[] Components(string key) => key switch
+    {
+        "Owner.Information" => ["Owner.FullName", "Owner.CitizenNumber", "Owner.Address"],
+        "Tenant.Information" => ["Tenant.FullName", "Tenant.CitizenNumber", "Tenant.Address"],
+        "Room.Information" => ["Room.Number", "Location.Address"],
+        "Contract.RentalPeriod" => ["Contract.StartDate", "Contract.EndDate"],
+        "Utilities.ServiceFees" => ["Utilities.ElectricityRate", "Utilities.WaterRate", "Utilities.WaterUnit", "Charges.Additional"],
+        _ => []
+    };
+    internal static bool Covers(IEnumerable<string> keys, string key) =>
+        keys.Any(k => k == key || IsRowList(k) && BaseKey(k) == key || Components(k).Contains(key, StringComparer.Ordinal));
+    internal static bool IsStructuredColumn(string key) => key is "Charges.Additional.Name" or "Charges.Additional.Rate" or "Charges.Additional.Unit" or "Charges.Additional.Method" or "Occupants.Names.Index" or "Occupants.Names.Name";
+    internal static bool IsRowList(string key) => key is "Charges.Additional.Rows" or "Occupants.Names.Rows" || IsStructuredColumn(key);
+    internal static IEnumerable<PlaceholderDefinition> RowLists => new[] { "Charges.Additional.Rows", "Occupants.Names.Rows", "Charges.Additional.Name", "Charges.Additional.Rate", "Charges.Additional.Unit", "Charges.Additional.Method", "Occupants.Names.Index", "Occupants.Names.Name" }.Select(key => Find(key)!);
+    internal static string Classification(PlaceholderDefinition field) =>
+        field.Key == "Document.DraftNotice" ? "Internal" :
+        field.RequiredInTemplate || Components(field.Key).Length > 0 ? "Required" :
+        field.Type == PlaceholderType.List ? "Conditional" : "Optional";
     public static PlaceholderDefinition? Find(string key)
     {
+        if (IsRowList(key))
+        {
+            var source = All.Single(x => x.Key == key[..key.LastIndexOf('.')]);
+            var meaning = key[(key.LastIndexOf('.') + 1)..] switch
+            {
+                "Name" => "Tên mục",
+                "Rate" => "Đơn giá (đồng)",
+                "Unit" => "Đơn vị tính",
+                "Method" => "Cách tính",
+                "Index" => "Số thứ tự",
+                _ => source.Meaning
+            };
+            return source with { Key = key, Meaning = meaning + (IsStructuredColumn(key) ? " (cột hàng Word động)" : " (mỗi mục một hàng Word)") };
+        }
         var exact = All.SingleOrDefault(x => x.Key == key);
         if (exact is not null) return exact;
         var split = key.LastIndexOf('.');
@@ -45,22 +79,22 @@ internal static class ContractPlaceholderCatalog
         {
             var source = party == "Owner" ? "MainContractSettings.Owner" : "IdentityConfirmation";
             Add(party + ".FullName", "Họ tên", PlaceholderType.Text, true, source + ".FullName");
-            Add(party + ".DateOfBirth", "Ngày sinh", PlaceholderType.Date, true, source + ".DateOfBirth", kinds: [ContractKind.Main]);
-            Add(party + ".BirthYear", "Năm sinh", PlaceholderType.Text, true, source + ".DateOfBirth.Year", kinds: [ContractKind.Holding]);
+            Add(party + ".DateOfBirth", "Ngày sinh", PlaceholderType.Date, false, source + ".DateOfBirth", kinds: [ContractKind.Main], requiredData: true);
+            Add(party + ".BirthYear", "Năm sinh", PlaceholderType.Text, false, source + ".DateOfBirth.Year", kinds: [ContractKind.Holding], requiredData: true);
             Add(party + ".CitizenNumber", "Số CCCD", PlaceholderType.Text, true, source + (party == "Owner" ? ".CitizenNumber" : ".CitizenIdentityNumber"));
-            Add(party + ".IdentityIssueDate", "Ngày cấp CCCD", PlaceholderType.Date, true, source + ".DateOfIssue",
-                party == "Tenant" ? "Bắt buộc với Main; Holding có thể thiếu" : "Bắt buộc", "Chưa cung cấp");
+            Add(party + ".IdentityIssueDate", "Ngày cấp CCCD", PlaceholderType.Date, false, source + ".DateOfIssue",
+                party == "Tenant" ? "Bắt buộc với Main khi dùng biến; Holding có thể thiếu" : "Bắt buộc khi dùng biến", "Chưa cung cấp", requiredData: true);
             Add(party + ".Address", "Địa chỉ thường trú", PlaceholderType.Text, true, source + (party == "Owner" ? ".Address" : ".ResidentialAddress"),
                 party == "Tenant" ? "Bắt buộc với Main; Holding có thể thiếu" : "Bắt buộc", "Chưa cung cấp");
             Add(party + ".Phone", "Điện thoại", PlaceholderType.Text, false,
                 party == "Owner" ? source + ".Phone" : "MainDraftState.Input.TenantPhone / IMainDraftData.PhoneAsync", party == "Owner" ? "Cấu hình Owner yêu cầu số hợp lệ; không bắt buộc xuất hiện trong mẫu" : "Tùy chọn", "Chưa cung cấp", requiredData: party == "Owner");
         }
-        Add("Owner.IdentityIssuePlace", "Nơi cấp CCCD Owner", PlaceholderType.Text, true, "LessorProfile.PlaceOfIssue");
+        Add("Owner.IdentityIssuePlace", "Nơi cấp CCCD Owner", PlaceholderType.Text, false, "LessorProfile.PlaceOfIssue", requiredData: true);
         Add("Tenant.IdentityIssuePlace", "Nơi cấp CCCD Tenant", PlaceholderType.Text, false, "MainDraftInput.TenantPlaceOfIssue", "Tùy chọn", kinds: [ContractKind.Main]);
-        Add("Contract.Id", "Mã hợp đồng", PlaceholderType.Text, true, "Contract.Id");
+        Add("Contract.Id", "Mã hợp đồng", PlaceholderType.Text, false, "Mã hiển thị hợp đồng", requiredData: true);
         Add("Document.Date", "Ngày ghi trên tài liệu", PlaceholderType.Date, true, "Main: ngày render UTC+07; Holding: Contract.CreatedAt UTC+07");
         Add("Room.Number", "Số phòng", PlaceholderType.Text, true, "MainDraftRenderData.RoomNumber / Contract.Room.RoomNumber");
-        Add("Location.Name", "Tên cơ sở", PlaceholderType.Text, true, "MainDraftRenderData.LocationName / Contract.Room.Location.Name");
+        Add("Location.Name", "Tên cơ sở", PlaceholderType.Text, false, "MainDraftRenderData.LocationName / Contract.Room.Location.Name", requiredData: true);
         Add("Location.Address", "Địa chỉ cơ sở", PlaceholderType.Text, true, "MainDraftRenderData.Address / Contract.Room.Location.Address");
         Add("Document.SigningPlace", "Địa điểm lập hợp đồng", PlaceholderType.Text, false, "Địa chỉ Location tương ứng với phòng; quyết định Owner 03/12/2026", requiredData: true);
         Add("Room.Area", "Diện tích phòng (m²)", PlaceholderType.Text, false, "Holding: Contract.Room.RoomType.AreaM2; Main: chưa có trong snapshot", "Tùy chọn");
@@ -82,6 +116,11 @@ internal static class ContractPlaceholderCatalog
         Add("Document.DraftNotice", "Nhãn bản nháp do backend kiểm soát", PlaceholderType.Text, false, "MainDraftRenderData.SigningReview / Contract.Id", "Tùy chọn", kinds: [ContractKind.Main]);
         Add("Signature.Owner", "Vùng ký Owner", PlaceholderType.Signature, true, "PDF signature slot; chưa ký");
         Add("Signature.Tenant", "Vùng ký Tenant", PlaceholderType.Signature, true, "PDF signature slot; chưa ký");
+        Add("Owner.Information", "Thông tin bên cho thuê (tổng hợp)", PlaceholderType.Multiline, false, "Owner.FullName / CitizenNumber / Address");
+        Add("Tenant.Information", "Thông tin bên thuê (tổng hợp)", PlaceholderType.Multiline, false, "Tenant.FullName / CitizenNumber / Address");
+        Add("Room.Information", "Thông tin phòng (tổng hợp)", PlaceholderType.Multiline, false, "Room.Number / Location.Address");
+        Add("Contract.RentalPeriod", "Thời hạn thuê (tổng hợp)", PlaceholderType.Multiline, false, "Contract.StartDate / EndDate");
+        Add("Utilities.ServiceFees", "Biểu phí dịch vụ (tổng hợp)", PlaceholderType.Multiline, false, "Đơn giá điện, nước, đơn vị nước và phí bổ sung", kinds: [ContractKind.Main]);
         return fields.ToArray();
     }
 

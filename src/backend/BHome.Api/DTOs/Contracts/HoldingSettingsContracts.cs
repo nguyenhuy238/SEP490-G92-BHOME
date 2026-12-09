@@ -24,6 +24,15 @@ public sealed record HoldingPolicyFields(int MaxHoldingDays, int MinDepositPerce
     }
     private static decimal Round(decimal value) => decimal.Round(value, 0, MidpointRounding.AwayFromZero);
 }
+public sealed record HoldingSimulationInput(
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal Rent, int Days, HoldingPolicyFields Policy);
+public sealed record HoldingSimulationResult(
+    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString)] decimal DailyRent,
+    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString)] decimal DailyDeposit,
+    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString)] decimal MinDeposit,
+    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString)] decimal DepositByDays,
+    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString)] decimal Total,
+    int? Threshold);
 public sealed record HoldingSettings(Guid OwnerUserId, int HoldingMonths,
     [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal DepositRentMonths,
     string Terms, int Version, DateTimeOffset UpdatedAt, Guid UpdatedByUserId,

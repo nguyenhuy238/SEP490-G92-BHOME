@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using BHome.Application.Contracts;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using BHome.Domain.TenantContracts;
@@ -138,6 +139,31 @@ internal sealed class DocxTemplateRecognitionEngine
 
         var normalized = output.ToArray();
         var validation = new DocxTemplateValidator().Validate(normalized, kind);
+        if (validation.IsValid)
+        {
+            var text = DocumentRecognitionPolicy.Text(normalized);
+            foreach (var key in StaticContractFacts.AmountKeys(kind))
+            {
+                var amounts = StaticContractFacts.FixedAmounts(text, key);
+                if (amounts.Count > 1 || amounts.Any(amount => amount < 0))
+                    issues.Add(new("document_fixed_amount_conflict", "Mẫu có số tiền cố định mâu thuẫn hoặc không hợp lệ.", Field: key));
+                else if (amounts.Count == 1)
+                    issues.Add(new("document_fixed_amount", "Số tiền cố định chỉ được dùng khi khớp dữ liệu hợp đồng thật.", Field: key, Severity: "Warning", Blocking: false));
+            }
+            if (kind == ContractKind.Main)
+            {
+                foreach (var key in StaticContractFacts.PaymentNumberKeys)
+                {
+                    var numbers = StaticContractFacts.FixedPaymentNumbers(text, key);
+                    if (numbers.Count > 1 || numbers.Any(number => !StaticContractFacts.ValidPaymentNumber(key, number)))
+                        issues.Add(new("document_fixed_schedule_conflict", "Mẫu có kỳ hoặc ngày thanh toán cố định mâu thuẫn hoặc không hợp lệ.", Field: key));
+                    else if (numbers.Count == 1)
+                        issues.Add(new("document_fixed_schedule", "Kỳ hoặc ngày thanh toán cố định phải khớp dữ liệu hợp đồng thật.", Field: key, Severity: "Warning", Blocking: false));
+                }
+                if (StaticContractFacts.FixedServiceFees(text).Count > 0)
+                    issues.Add(new("document_fixed_fee", "Mẫu có phí dịch vụ cố định; cần đối chiếu tên, đơn giá và đơn vị với biểu phí đã chốt.", Field: "Charges.Additional", Severity: "Warning", Blocking: false));
+            }
+        }
         return new(normalized, recognized.DistinctBy(x => (x.CanonicalKey, x.Part, x.Order)).ToArray(), issues, validation);
     }
 

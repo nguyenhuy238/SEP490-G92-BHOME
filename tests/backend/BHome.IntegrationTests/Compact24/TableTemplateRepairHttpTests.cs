@@ -45,7 +45,7 @@ public sealed partial class Compact24OwnerSetupTests
             Assert.Equal("Validated", version.Status);
             var preview = await Read<TemplatePreviewView>(await owner.PostAsync($"{api}/versions/{version.Id}/preview", null));
             Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync($"{api}/versions/{version.Id}/preview")).StatusCode);
-            var confirmed = await Read<ContractTemplateVersionView>(await owner.PostAsJsonAsync($"{api}/versions/{version.Id}/confirm", new TemplateConfirmation(preview.TemplateHash, preview.PreviewHash, true, true)));
+            var confirmed = await Read<ContractTemplateVersionView>(await owner.PostAsJsonAsync($"{api}/versions/{version.Id}/confirm", new TemplateConfirmation(preview.TemplateHash, preview.PreviewHash, true, true, WarningsAccepted: true)));
             Assert.Equal("Confirmed", confirmed.Status);
             Assert.Equal(source, await owner.GetByteArrayAsync($"{api}/versions/{version.Id}/original"));
             Assert.Equal(source, await File.ReadAllBytesAsync(file));
@@ -82,7 +82,8 @@ public sealed partial class Compact24OwnerSetupTests
         Assert.Contains(version.Validation, issue => issue.Severity == "Warning" && issue.FieldIdentifier == "Room.Area");
         var preview = await Read<TemplatePreviewView>(await owner.PostAsync($"{api}/versions/{version.Id}/preview", null));
         Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync($"{api}/versions/{version.Id}/preview")).StatusCode);
-        var confirmed = await Read<ContractTemplateVersionView>(await owner.PostAsJsonAsync($"{api}/versions/{version.Id}/confirm", new TemplateConfirmation(preview.TemplateHash, preview.PreviewHash, true, true)));
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PostAsJsonAsync($"{api}/versions/{version.Id}/confirm", new TemplateConfirmation(preview.TemplateHash, preview.PreviewHash, true, true))).StatusCode);
+        var confirmed = await Read<ContractTemplateVersionView>(await owner.PostAsJsonAsync($"{api}/versions/{version.Id}/confirm", new TemplateConfirmation(preview.TemplateHash, preview.PreviewHash, true, true, WarningsAccepted: true)));
         Assert.Equal("Confirmed", confirmed.Status);
         Assert.Equal(source, await owner.GetByteArrayAsync($"{api}/versions/{version.Id}/original"));
         using var staff = await Client(workspace.Staff, host);
@@ -94,7 +95,20 @@ public sealed partial class Compact24OwnerSetupTests
         foreach (var type in new[] { "Main", "Holding" })
         {
             var standard = await owner.GetFromJsonAsync<TemplateStandard>($"{api}/standards/{type}");
-            Assert.NotEmpty(standard!.Fields); Assert.All(standard.Fields, f => Assert.DoesNotContain("{{", f.Example));
+            Assert.NotEmpty(standard!.Fields);
+            var compositeKeys = new List<string> { "Owner.Information", "Tenant.Information", "Room.Information", "Contract.RentalPeriod" };
+            if (type == "Main") compositeKeys.Add("Utilities.ServiceFees");
+            var compositeExamples = compositeKeys.Select(key => "{{" + key + "}}").Order().ToArray();
+            Assert.Equal(compositeExamples, standard.Fields.Where(f => f.Example.Contains("{{")).Select(f => f.Example).Order().ToArray());
+            Assert.Contains(standard.Fields, f => f.Example == "Giá thuê: ................ đồng/tháng");
+            Assert.Contains(standard.Fields, f => f.Example == "Họ và tên: ................................");
+            var catalog = await owner.GetFromJsonAsync<TemplatePlaceholderView[]>($"{api}/catalog/{type}");
+            foreach (var key in compositeKeys)
+            {
+                var field = Assert.Single(catalog!, f => f.Key == key);
+                Assert.Equal("{{" + key + "}}", field.Example);
+                Assert.NotEmpty(field.Covers!);
+            }
             var word = await owner.GetByteArrayAsync($"{api}/standards/{type}/file");
             Assert.Equal(await File.ReadAllBytesAsync(Path.Combine(root.FullName, "src/backend/BHome.Api/Integrations/Contracts/TemplateEngine/OwnerSamples", type.ToLowerInvariant() + "-owner.docx")), word);
         }

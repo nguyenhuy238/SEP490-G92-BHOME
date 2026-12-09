@@ -71,7 +71,11 @@ public sealed class LocationContractTemplateResolver(Compact24DbContext db, IObj
             throw ContractException.Conflict("contract_template_assignment_invalid");
         var storedIssues = System.Text.Json.JsonSerializer.Deserialize<TemplateIssue[]>(version.ValidationJson,
             new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)) ?? [];
-        if (storedIssues.Length != 0) throw ContractException.Conflict("contract_template_assignment_invalid");
+        // Confirmation already requires acknowledgement of every warning and
+        // binds it to the source/preview hashes. Retain the blocking-issue guard;
+        // actual contract data is checked separately by the binding renderer.
+        if (storedIssues.Any(issue => issue.Blocking || issue.Severity == "Error"))
+            throw ContractException.Conflict("contract_template_assignment_invalid");
         var bytesStored = await ReadVerifiedAsync(version.StorageKey, version.FileSize, version.Sha256, token);
         var currentIssues = new DocxTemplateValidator().Validate(bytesStored, kind);
         if (!currentIssues.IsValid) throw ContractException.Conflict("contract_template_assignment_invalid");

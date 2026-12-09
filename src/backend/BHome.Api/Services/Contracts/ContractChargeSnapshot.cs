@@ -47,6 +47,11 @@ public static class ContractChargeSnapshot
                 amounts.Deposit != contract.RequiredDeposit || amounts.Deposit > policy.ExpectedSecurityDeposit)
                 throw ContractException.Conflict("contract_price_snapshot_invalid");
         }
+        if (snapshot.ConversionTerms is { } terms &&
+            (contract.Kind != ContractKind.Main || contract.HoldingContractId is null ||
+             snapshot.Trigger != HoldingConversionRules.RentalPeriodTrigger ||
+             terms.SettingsVersion < 1 || string.IsNullOrWhiteSpace(terms.PaymentTerms) || terms.AdditionalTerms is null))
+            throw ContractException.Conflict("contract_price_snapshot_invalid");
         return snapshot;
     }
 
@@ -104,7 +109,7 @@ public static class ContractChargeSnapshot
                 : pair.First == pair.Second);
 
     internal static void Store(Contract contract, IReadOnlyList<HoldingPriceCharge> charges, string trigger, DateTimeOffset at,
-        int? holdingSettingsVersion = null, HoldingPolicySnapshot? holdingPolicy = null)
+        int? holdingSettingsVersion = null, HoldingPolicySnapshot? holdingPolicy = null, ConversionTermsSnapshot? conversionTerms = null)
     {
         if (contract.Kind == ContractKind.Holding && !string.IsNullOrWhiteSpace(contract.AgreedPriceSnapshot) && contract.AgreedPriceSnapshot != "{}")
         {
@@ -123,12 +128,16 @@ public static class ContractChargeSnapshot
         MainContractFinancialClauseSnapshot? financial = null;
         if (!string.IsNullOrWhiteSpace(contract.AgreedPriceSnapshot) && contract.AgreedPriceSnapshot != "{}")
         {
-            financial = Read(contract).FinancialClause;
+            var prior = Read(contract);
+            financial = prior.FinancialClause;
+            if (prior.ConversionTerms is not null && conversionTerms is not null && prior.ConversionTerms != conversionTerms)
+                throw ContractException.Conflict("contract_conversion_terms_immutable");
+            conversionTerms ??= prior.ConversionTerms;
         }
         contract.AgreedPriceSnapshot = JsonSerializer.Serialize(new HoldingPriceSnapshot(contract.RentAmount,
             contract.RequiredDeposit, contract.StartDate, contract.EndDate, contract.HoldingExpiryAt ?? default,
             trigger, at.ToUniversalTime(), charges)
-        { SnapshotVersion = 1, HoldingSettingsVersion = holdingSettingsVersion, HoldingPolicy = holdingPolicy, FinancialClause = financial });
+        { SnapshotVersion = 1, HoldingSettingsVersion = holdingSettingsVersion, HoldingPolicy = holdingPolicy, FinancialClause = financial, ConversionTerms = conversionTerms });
         _ = Read(contract);
     }
 

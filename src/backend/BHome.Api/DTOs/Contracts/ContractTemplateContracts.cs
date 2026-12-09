@@ -21,13 +21,15 @@ public sealed record ManagedContractTemplateView(Guid Id, string Name, string Co
 public sealed record ContractTemplateVersionView(Guid Id, Guid TemplateId, int VersionNumber, string OriginalFileName,
     long FileSize, string Sha256, string Status, IReadOnlyList<TemplateIssue> Validation, string? PreviewHash,
     DateTimeOffset CreatedAt, DateTimeOffset? ConfirmedAt);
-public sealed record TemplateConfirmation(string TemplateHash, string PreviewHash, bool HumanReviewed, bool TermsAccepted);
+public sealed record TemplateConfirmation(string TemplateHash, string PreviewHash, bool HumanReviewed, bool TermsAccepted, bool WarningsAccepted = false);
 public sealed record TemplateAssignmentInput(Guid TemplateVersionId, int ExpectedRevision);
 public sealed record TemplateAssignmentView(Guid LocationId, string ContractType, Guid TemplateVersionId, string TemplateHash, bool IsDefault, int Revision);
 // Reserved for Phase 4 metadata binding. Not written to Contracts in Phase 3.
 public sealed record ContractTemplateBinding(Guid TemplateVersionId, string TemplateHash, int CatalogVersion, int RendererVersion);
 public sealed record TemplatePlaceholderView(string Key, string Type, string Meaning, string Formatter, bool RequiredInTemplate,
-    bool RequiredData, string RequiredCondition, string EmptyValue);
+    bool RequiredData, string RequiredCondition, string EmptyValue, string Classification = "Optional",
+    string? Group = null, string? Example = null, IReadOnlyList<string>? Covers = null,
+    bool UsableInConfiguration = false);
 public sealed record TemplatePreviewView(Guid VersionId, string TemplateHash, string PreviewHash, string Status);
 public sealed record ContractTemplateCreateInput(string Name);
 public sealed record TemplateResolveView(Guid LocationId, string ContractType, Guid TemplateVersionId,

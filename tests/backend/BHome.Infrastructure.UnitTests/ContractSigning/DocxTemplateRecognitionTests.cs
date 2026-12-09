@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using BHome.Application.Contracts;
 using System.Globalization;
 using System.Text;
 using System.Xml.Linq;
@@ -144,7 +145,7 @@ public sealed class DocxTemplateRecognitionTests
     }
 
     [Theory]
-    [InlineData(ContractKind.Main, "paragraphs", "Owner.IdentityIssuePlace")]
+    [InlineData(ContractKind.Main, "paragraphs", "Owner.CitizenNumber")]
     [InlineData(ContractKind.Holding, "table", "Tenant.Address")]
     public void MissingRequiredOrdinaryFieldIsRejected(ContractKind kind, string shape, string key)
     {

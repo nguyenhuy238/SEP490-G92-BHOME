@@ -61,14 +61,23 @@ internal static class HoldingConversionRules
         catch (ContractException) { return false; }
     }
 
-    // Conversion copies the Holding terms verbatim, then RegisterAsync may
+    internal static string BaseTerms(Contract holding, ConversionTermsSnapshot? configured) =>
+        configured is null ? holding.Terms : string.Join("\n", new[] { holding.Terms, configured.PaymentTerms, configured.AdditionalTerms }
+            .Where(term => !string.IsNullOrWhiteSpace(term)));
+
+    // Conversion copies the Holding terms verbatim plus the captured Main policy, then RegisterAsync may
     // append the server-generated advance-rent clause before sealing Main.
     // Reconstruct the entire clause from the sealed dates and financial values;
     // a matching prefix alone must never authorize arbitrary additional terms.
     internal static bool SameTerms(Contract main, Contract holding)
     {
-        if (main.Terms == holding.Terms) return true;
-        var prefix = holding.Terms + "\nThanh toán tiền thuê ";
+        ConversionTermsSnapshot? configured;
+        try { configured = ContractChargeSnapshot.Read(main).ConversionTerms; }
+        catch (ContractException) { return false; }
+        if (configured is not null && !ContractChargeSnapshot.IsIntact(main)) return false;
+        var baseTerms = BaseTerms(holding, configured);
+        if (main.Terms == baseTerms) return true;
+        var prefix = baseTerms + "\nThanh toán tiền thuê ";
         if (!main.InitialPaymentRequired || !main.Terms.StartsWith(prefix, StringComparison.Ordinal) ||
             !ContractChargeSnapshot.IsIntact(main)) return false;
         var suffix = main.Terms.AsSpan(prefix.Length);
@@ -82,7 +91,7 @@ internal static class HoldingConversionRules
             var optional = periods.Skip(1).Sum(p => p.Amount);
             var plan = new AdvanceRentSummary(count, 0, true, count, mandatory, optional, mandatory + optional,
                 0, 0, "REGISTERED", periods);
-            return main.Terms == string.Join("\n", holding.Terms, AdvanceRentPlan.Terms(plan));
+            return main.Terms == string.Join("\n", baseTerms, AdvanceRentPlan.Terms(plan));
         }
         catch (ContractException) { return false; }
         catch (OverflowException) { return false; }
