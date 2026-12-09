@@ -82,7 +82,7 @@ namespace BHome.IntegrationTests.Contracts
                         PreviousContractId = previous?.Id, StartDate = start, EndDate = end,
                         RentAmount = rent, RequiredDeposit = 3000000m, Terms = "Synthetic sealed anniversary pricing",
                         Status = previous is null ? ContractStatus.Superseded : ContractStatus.Active,
-                        ActivatedAt = DateTimeOffset.UtcNow, PaymentMode = "Test"
+                        ActivatedAt = DateTimeOffset.UtcNow, ActivatedByUserId = w.Owner.Id, PaymentMode = "Test"
                     };
                     version.Residents = [new ContractResident
                     {

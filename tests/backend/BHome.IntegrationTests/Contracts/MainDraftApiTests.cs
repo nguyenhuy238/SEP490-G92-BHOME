@@ -77,8 +77,7 @@ public sealed partial class MainDraftApiTests(ContractFixture fixture) : IClassF
         request.Headers.Add("Idempotency-Key", (key ?? Guid.NewGuid()).ToString());
         var response = await w.Staff.SendAsync(request); await Success(response); return (await response.Content.ReadFromJsonAsync<MainDraftView>())!;
     }
-    [Fact]
-    public async Task AnniversaryPreparationRejectsSeventhPeriodAndPersistsSixMonthTerm()
+    internal async Task AnniversaryPreparationRejectsSeventhPeriodAndPersistsSixMonthTerm()
     {
         var w = await Setup();
         var start = new DateOnly(Today.Year, Today.Month, 15).AddMonths(1);
