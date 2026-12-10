@@ -1,4 +1,5 @@
 {
+  "rent_periods_save_again": "Kỳ tiền thuê đã được tính lại theo thời hạn thuê. Lưu lại bản nháp và tạo lại tài liệu trước khi ký.",
   "financial_clause_source_changed": "Căn cứ thanh toán ban đầu đã thay đổi. Chưa thể phát hành, ký hoặc kích hoạt theo điều khoản cũ. Lưu lại bản nháp và xem lại tài liệu nếu chưa phát hành; với hợp đồng đã phát hành, xử lý hủy/tạo lại theo luồng hiện có. PDF đã ký được giữ nguyên.",
   "financial_clause_evidence_required": "Chưa đủ căn cứ tài chính để lập điều khoản thanh toán ban đầu. Đối chiếu nguồn cọc, tiền thuê và hóa đơn liên quan; hệ thống chưa thể xác nhận miễn thanh toán bổ sung.",
   "financial_clause_save_again": "Bản nháp chưa có điều khoản tài chính mới. Lưu lại bản nháp rồi tạo lại tài liệu và xem trước khi phát hành để ký.",

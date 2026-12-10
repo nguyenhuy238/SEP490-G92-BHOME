@@ -233,7 +233,7 @@ export function MainDraftScreen({
               draft.preparation.residents.find((r) => r.representative)?.email ??
               '',
           );
-          dirty.current = false;
+          dirty.current = draft.preparation.blockers.includes('rent_periods_save_again');
         } else {
           const today = businessToday();
           const result = await client!.prepare(
@@ -702,6 +702,14 @@ export function MainDraftScreen({
     setDocuments(null);
   };
   const representative = preparation?.residents.find((r) => r.representative);
+  const preparationBlockers = Array.from(
+    new Set([
+      ...(preparation?.blockers ?? []),
+      ...(saved?.preparation.blockers.includes('rent_periods_save_again')
+        ? ['rent_periods_save_again']
+        : []),
+    ]),
+  );
   const rent = preparation?.charges.find((charge) => charge.chargeCode === 'RENT');
   const title =
     mode === 'preview'
@@ -828,10 +836,14 @@ export function MainDraftScreen({
               end={end}
             />
           )}
-          {!!preparation.blockers.length && (
+          {!!preparationBlockers.length && (
             <View style={styles.notice} accessibilityRole="alert">
-              <Text style={styles.noticeTitle}>Thiếu cấu hình hợp đồng</Text>
-              {preparation.blockers.map((code) => (
+              <Text style={styles.noticeTitle}>
+                {preparationBlockers.includes('rent_periods_save_again')
+                  ? 'Cần lưu lại hợp đồng'
+                  : 'Thiếu cấu hình hợp đồng'}
+              </Text>
+              {preparationBlockers.map((code) => (
                 <Text key={code} style={styles.support}>
                   {mainDraftMessages[code] ??
                     'Cần Owner kiểm tra điều kiện hợp đồng trên hệ thống.'}

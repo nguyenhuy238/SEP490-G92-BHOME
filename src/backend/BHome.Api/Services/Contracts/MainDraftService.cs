@@ -30,6 +30,16 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
             ? ContractChargeSnapshot.RentCycleOf(c) : null))
             throw ContractException.Conflict("signed_terms_changed");
     }
+    private async Task<RentCycle> ResolveDraftCycleAsync(Contract c, DateOnly start, DateOnly end, CancellationToken t) =>
+        advanceRent is null || c.Status != ContractStatus.Draft || c.Signatures.Count > 0
+            ? ContractChargeSnapshot.RentCycleOf(c)
+            : await advanceRent.ResolveCycleAsync(c.RoomId, start, end, ContractPaymentModes.Of(c), c.Id, t);
+
+    private async Task RequireCurrentDraftCycleAsync(Contract c, CancellationToken t)
+    {
+        if (await ResolveDraftCycleAsync(c, c.StartDate, c.EndDate, t) != ContractChargeSnapshot.RentCycleOf(c))
+            throw ContractException.Conflict("rent_periods_save_again");
+    }
     public static string Snapshot(Contract c, MainDraftState state) => Hash(new
     {
         c.Id,
@@ -149,9 +159,9 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
                     on, endDate.Value, monthlyRent.Value, preparation.SecurityDeposit.Value, rentPaymentPeriods)
             };
         if (advanceRent is null) return preparation;
-        var cycle = source is not null && ContractChargeSnapshot.RentPeriodVersion(source) == AdvanceRentPlan.CalendarVersion
-            ? RentCycle.Legacy(on)
-            : await advanceRent.ResolveCycleAsync(roomId, on, endDate.Value, source is null ? mode ?? "Live" : ContractPaymentModes.Of(source), contractId, t);
+        var cycle = source is not null
+            ? await ResolveDraftCycleAsync(source, on, endDate.Value, t)
+            : await advanceRent.ResolveCycleAsync(roomId, on, endDate.Value, mode ?? "Live", contractId, t);
         MainFinancialSummary? financialSummary = null;
         if (financialClauses is not null && preparation.Blockers.Count == 0)
         {
@@ -281,10 +291,7 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
             if ((await repository.RoomsAwaitingMainOwnerSignatureAsync([x.RoomId], c.Id, t)).Count != 0)
                 throw ContractException.Conflict("room_waiting_for_owner_signature");
             if (await data.DuplicateAsync(x.RoomId, c.Id, x.ResidentIds, x.StartDate, x.EndDate, t) || await repository.ConflictsAsync(x.RoomId, c.Id, x.StartDate, x.EndDate, x.ResidentIds, t)) throw ContractException.Conflict("room_contract_conflict");
-            var rentCycle = advanceRent is null ? null :
-                id is not null && ContractChargeSnapshot.RentPeriodVersion(c) == AdvanceRentPlan.CalendarVersion
-                    ? RentCycle.Legacy(x.StartDate)
-                    : await advanceRent.ResolveCycleAsync(c.RoomId, x.StartDate, x.EndDate, ContractPaymentModes.Of(c), c.Id, t);
+            var rentCycle = advanceRent is null ? null : await ResolveDraftCycleAsync(c, x.StartDate, x.EndDate, t);
             c.StartDate = x.StartDate; c.EndDate = x.EndDate; c.OwnerSignerId = settings.OwnerSignerId;
             foreach (var resident in c.Residents) resident.ResidenceFrom = x.StartDate;
             c.RentAmount = preparation.Charges.Single(p => p.ChargeCode == "RENT").Rate;
@@ -333,16 +340,25 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
     {
         var c = await Load(id, t); var state = data.Unprotect(c);
         var preparation = await PrepareCoreAsync(c.RoomId, c.RepresentativeResidentId, c.Residents.Select(r => r.ResidentId).ToArray(), c.StartDate, requireInventory: false, t);
-        var advance = advanceRent is null ? null : c.Status == ContractStatus.Draft
-            ? await advanceRent.QuoteAsync(c.RoomId, c.StartDate, c.EndDate, c.RentAmount, state.Input.RentPaymentPeriods, ContractPaymentModes.Of(c), c.Id, t, cycle: ContractChargeSnapshot.RentCycleOf(c))
-            : await advanceRent.ReadAsync(c.Id, user.IsInRole(Roles.Owner), t);
-        return new(c.Id, c.Status.ToString(), c.DraftVersion, state.Input, preparation with
+        var cycle = await ResolveDraftCycleAsync(c, c.StartDate, c.EndDate, t);
+        var cycleChanged = cycle != ContractChargeSnapshot.RentCycleOf(c);
+        // Preview the proposed unsigned terms without mutating a GET. A fresh save
+        // rebinds the financial snapshot and retires the old reviewed documents.
+        var input = cycleChanged ? state.Input with
         {
+            RentPaymentPeriods = Math.Min(state.Input.RentPaymentPeriods, AdvanceRentPlan.MaximumForCycle(c.StartDate, c.EndDate, cycle))
+        } : state.Input;
+        var advance = advanceRent is null ? null : c.Status == ContractStatus.Draft
+            ? await advanceRent.QuoteAsync(c.RoomId, c.StartDate, c.EndDate, c.RentAmount, input.RentPaymentPeriods, ContractPaymentModes.Of(c), c.Id, t, cycle: cycle)
+            : await advanceRent.ReadAsync(c.Id, user.IsInRole(Roles.Owner), t);
+        return new(c.Id, c.Status.ToString(), c.DraftVersion, input, preparation with
+        {
+            Blockers = cycleChanged ? preparation.Blockers.Append("rent_periods_save_again").ToArray() : preparation.Blockers,
             PaymentTerms = state.ResolvedPaymentTerms ?? preparation.PaymentTerms,
             Charges = state.Charges,
             SecurityDeposit = c.RequiredDeposit,
             AdvanceRent = advance,
-            InitialFinancialSummary = MainFinancialSummary.From(state.FinancialClause)
+            InitialFinancialSummary = cycleChanged ? null : MainFinancialSummary.From(state.FinancialClause)
         }, c.ContractCode, state.Appendices);
     }
     private static ContractDocumentView FileView(ContractDocumentFile f) => ContractDocumentView.From(f);
@@ -355,6 +371,7 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
             if (c.Status != ContractStatus.Draft || c.Signatures.Count > 0) throw ContractException.Conflict("draft_version_or_status_changed");
             var state = data.Unprotect(c); var settings = await data.SettingsAsync(c.OwnerSignerId, c.StartDate, t) ?? throw ContractException.Conflict("owner_contract_settings_required");
             RequireDraftRentCycle(c, state);
+            await RequireCurrentDraftCycleAsync(c, t);
             if (financialClauses is not null)
             {
                 if (state.FinancialClause is null) throw ContractException.Conflict("financial_clause_save_again");
@@ -615,6 +632,7 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
         await data.LockConfigurationAsync(c.OwnerSignerId, t);
         var state = data.Unprotect(c);
         RequireDraftRentCycle(c, state);
+        await RequireCurrentDraftCycleAsync(c, t);
         if (financialClauses is not null)
         {
             if (state.FinancialClause is null) throw ContractException.Conflict("financial_clause_save_again");

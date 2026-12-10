@@ -263,6 +263,8 @@ export const mainDraftMessages: Record<string, string> = {
     'Bản nháp đã thay đổi hoặc không còn ở trạng thái Draft. Hãy tải lại.',
   draft_configuration_changed_save_again:
     'Cấu hình đã thay đổi. Tải lại giá và lưu nháp trước khi tạo tài liệu.',
+  rent_periods_save_again:
+    'Kỳ tiền thuê đã được tính lại theo thời hạn thuê. Lưu lại bản nháp và tạo lại tài liệu trước khi ký.',
   contract_pdf_converter_unavailable:
     'Máy chủ chưa cấu hình LibreOffice để tạo PDF. Bản nháp đã được giữ lại.',
   contract_pdf_conversion_failed:

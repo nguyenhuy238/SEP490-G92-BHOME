@@ -228,6 +228,8 @@ public sealed class Compact24ContractRegressionTests(Compact24WorkflowFixture fi
 [Trait("Category", "CompactPostgres")]
 public sealed class Compact24MainDraftRegressionTests
 {
+    [CompactPostgresFact] public Task LegacyUnsignedDraftPreviewsSixMonthsAndRequiresSaveBeforeSigning() => Run(t => t.LegacyUnsignedDraftPreviewsSixMonthsAndRequiresSaveBeforeSigning());
+    [CompactPostgresFact] public Task ReleasedLegacyDraftRetainsItsOriginalRentCycle() => Run(t => t.ReleasedLegacyDraftRetainsItsOriginalRentCycle());
     [CompactPostgresFact] public Task AnniversaryPreparationRejectsSeventhPeriodAndPersistsSixMonthTerm() => Run(t => t.AnniversaryPreparationRejectsSeventhPeriodAndPersistsSixMonthTerm());
     private static async Task Run(Func<MainDraftApiTests, Task> scenario)
     {

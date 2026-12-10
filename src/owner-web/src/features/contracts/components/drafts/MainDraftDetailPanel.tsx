@@ -81,7 +81,7 @@ export function MainDraftDetailPanel({
       .then((v) => {
         if (!c.signal.aborted) {
           setDraft(v);
-          setDirty(false);
+          setDirty(v.preparation.blockers.includes('rent_periods_save_again'));
           setAppendixUpload(null);
         }
       })
@@ -225,6 +225,9 @@ export function MainDraftDetailPanel({
             </Typography>
           )}
           <Typography>Trạng thái: {draft.status}</Typography>
+          {draft.preparation.blockers.includes('rent_periods_save_again') && (
+            <Alert severity="warning">{mainDraftMessages.rent_periods_save_again}</Alert>
+          )}
           {draft.preparation.initialFinancialSummary && (
             <MainInitialFinancialOverview
               value={draft.preparation.initialFinancialSummary}
