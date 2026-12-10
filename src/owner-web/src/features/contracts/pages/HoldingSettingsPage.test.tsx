@@ -62,8 +62,8 @@ it.each([undefined, null])(
     expect(screen.getByRole('button', { name: 'Lưu chính sách' })).toBeDisabled();
     expect(state.request.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
 
-    fireEvent.change(screen.getByRole('textbox', { name: 'Điều khoản giữ chỗ' }), {
-      target: { value: 'Điều khoản đầu tiên' },
+    fireEvent.input(screen.getByRole('textbox', { name: 'Điều khoản giữ chỗ' }), {
+      target: { textContent: 'Điều khoản đầu tiên' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Lưu chính sách' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận lưu' }));
@@ -207,7 +207,7 @@ it('requires confirmation and saves all four policy fields to the global endpoin
   });
   render(<HoldingSettingsPage />);
   const field = await screen.findByRole('textbox', { name: 'Điều khoản giữ chỗ' });
-  fireEvent.change(field, { target: { value: 'Điều khoản mới' } });
+  fireEvent.input(field, { target: { textContent: 'Điều khoản mới' } });
   fireEvent.change(await screen.findByRole('spinbutton', { name: 'Hạn thanh toán (giờ)' }), {
     target: { value: '48' },
   });
@@ -268,7 +268,7 @@ it('keeps the legacy policy until explicit save, rejects invalid inputs and relo
   fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận lưu' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Tải lại chính sách' }));
   await waitFor(() =>
-    expect(screen.getByRole('textbox', { name: 'Điều khoản giữ chỗ' })).toHaveValue(
+    expect(screen.getByRole('textbox', { name: 'Điều khoản giữ chỗ' })).toHaveTextContent(
       'Phiên bản mới',
     ),
   );
