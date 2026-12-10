@@ -309,6 +309,60 @@ function fill() {
     fireEvent.click(screen.getByRole('button', { name: '1 năm' }));
   }
 }
+it('reopens a legacy draft with six proposed months and saves before Owner preview', async () => {
+  state.roles = ['Owner'];
+  const original = state.request.getMockImplementation()!;
+  const advanceRent = {
+    requestedPeriods: 6,
+    paidPeriods: 0,
+    registrationAllowed: true,
+    maxPeriods: 6,
+    mandatoryAmount: '6200000',
+    optionalAmount: '15500000',
+    totalAmount: '21700000',
+    receivedAmount: '0',
+    unusedAmount: '0',
+    status: 'REGISTERED',
+    periods: [],
+    rentPeriodVersion: 2,
+  };
+  state.request.mockImplementation(async (path: string, init?: RequestInit) => {
+    const result = await original(path, init);
+    if (path.endsWith('/documents')) return result;
+    if (path.includes('/preparation?')) return { ...preparation, advanceRent };
+    return {
+      ...result,
+      input: {
+        ...result.input,
+        startDate: '2026-12-10',
+        endDate: '2027-06-09',
+        rentPaymentPeriods: 6,
+      },
+      preparation: {
+        ...preparation,
+        advanceRent,
+        blockers: init?.method ? [] : ['rent_periods_save_again'],
+      },
+    };
+  });
+  setup('draft-id');
+  const selector = await screen.findByLabelText('Số tháng tiền thuê thanh toán');
+  expect(selector).toHaveProperty('value', '6');
+  expect(screen.getAllByRole('option')).toHaveLength(6);
+  expect(screen.queryByRole('option', { name: '7 tháng' })).toBeNull();
+  await waitFor(() => expect(saveContractAction()).toHaveProperty('disabled', false));
+  fireEvent.click(saveContractAction());
+  await waitFor(() =>
+    expect(
+      state.request.mock.calls.some(
+        ([path, init]) =>
+          path === '/api/v1/contracts/main-drafts/draft-id' &&
+          init?.method === 'PUT' &&
+          JSON.parse(init.body).rentPaymentPeriods === 6,
+      ),
+    ).toBe(true),
+  );
+});
 it('selects only server eligible advance periods and sends the choice in the signed draft input', async () => {
   const original = state.request.getMockImplementation()!;
   state.request.mockImplementation(async (path: string, init?: RequestInit) => {

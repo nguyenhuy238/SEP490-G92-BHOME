@@ -27,6 +27,7 @@ export function requiresNewDocument(error: unknown) {
     'draft_document_outdated',
     'draft_version_or_status_changed',
     'draft_configuration_changed_save_again',
+    'rent_periods_save_again',
     'draft_template_changed_save_again',
     'contract_document_integrity_failed',
     'draft_document_missing',
