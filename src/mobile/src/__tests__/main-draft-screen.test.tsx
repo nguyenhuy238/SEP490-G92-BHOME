@@ -357,6 +357,39 @@ it('selects only server eligible advance periods and sends the choice in the sig
     ).toBe(true),
   );
 });
+it('shows V2 month choices after the server confirms the matching draft period', async () => {
+  const original = state.request.getMockImplementation()!;
+  state.request.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path.includes('/preparation?')) {
+      const query = new URL(path, 'https://example.invalid').searchParams;
+      return {
+        ...preparation,
+        advanceRent: {
+          requestedPeriods: Number(query.get('rentPaymentPeriods') ?? 1),
+          paidPeriods: 0,
+          registrationAllowed: true,
+          maxPeriods: 3,
+          mandatoryAmount: '6200000',
+          optionalAmount: '0',
+          totalAmount: '6200000',
+          receivedAmount: '0',
+          unusedAmount: '0',
+          status: 'REGISTERED',
+          periods: [],
+          rentPeriodVersion: 2,
+        },
+      };
+    }
+    return original(path, init);
+  });
+  setup();
+  const choice = await screen.findByLabelText('Số tháng tiền thuê thanh toán');
+  await waitFor(() => expect(screen.getByRole('option', { name: '3 tháng' })).toBeTruthy());
+  expect(screen.queryByRole('option', { name: '3 kỳ' })).toBeNull();
+  fireEvent.change(choice, { target: { value: '3' } });
+  await waitFor(() => expect(screen.getByRole('option', { name: '3 tháng' })).toBeTruthy());
+  expect((choice as HTMLSelectElement).value).toBe('3');
+});
 it('shows existing shared paid dates and their count during MAIN creation without treating them as the new plan', async () => {
   const original = state.request.getMockImplementation()!;
   state.request.mockImplementation(async (path: string, init?: RequestInit) => {

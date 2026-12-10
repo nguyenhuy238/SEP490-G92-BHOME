@@ -62,7 +62,7 @@ public sealed class Compact24MigrationBaselineTests
         var snapshot = db.GetService<IMigrationsAssembly>().ModelSnapshot!.Model;
         Assert.Equal(24, snapshot.GetEntityTypes().Count());
         Assert.All(snapshot.GetEntityTypes(), entity => Assert.Null(entity.GetSqlQuery()));
-        Assert.Equal([Compact24Baseline.Id, "20261110000100_LifecycleAlignment", "20261111000100_PhysicalResidenceClosure", "20261111035703_SettlementReceivableLedger", "20261111050000_SettlementBankAllocations", "20261111060000_ReceiptExcessDisposition", "20261111070000_ExternalPaymentPayer", "20261111080000_DepositReceiptAllocation", "20261112000100_SePayIntegration", "20261113000100_PersonMonthlyServiceFees", "20261114000100_MainInitialPayment", "20261114130731_OwnerTaskTargetProjection", "20261115000100_ProactiveMaintenance", "20261115000200_MaintenanceCompensation", "20261115000300_MaintenanceExecutionProjection", "20261115000400_TenantRefundPetitions", "20261115181024_AssetHandoverInventoryProjection", "20261120000100_SharedMainInitialPayment", "20261122000100_PublicContentSnapshots", "20261122000100_SettlementSePayCodes", "20261126000100_SharedInvoiceDepositOffsets", "20261126000200_MainInitialPaymentNoFees", "20261126000200_SePayPaymentModes", "20261126000300_SePayOwnerConnections", "20261129000100_DirectWorkOrderExecution", "20261201000100_ContractTemplateManagement", "20261202000100_MainTemplateBindings", "20261203000100_AdvanceRentPayment", "20261204000100_DynamicHoldingDates"], db.Database.GetMigrations());
+        Assert.Equal([Compact24Baseline.Id, "20261110000100_LifecycleAlignment", "20261111000100_PhysicalResidenceClosure", "20261111035703_SettlementReceivableLedger", "20261111050000_SettlementBankAllocations", "20261111060000_ReceiptExcessDisposition", "20261111070000_ExternalPaymentPayer", "20261111080000_DepositReceiptAllocation", "20261112000100_SePayIntegration", "20261113000100_PersonMonthlyServiceFees", "20261114000100_MainInitialPayment", "20261114130731_OwnerTaskTargetProjection", "20261115000100_ProactiveMaintenance", "20261115000200_MaintenanceCompensation", "20261115000300_MaintenanceExecutionProjection", "20261115000400_TenantRefundPetitions", "20261115181024_AssetHandoverInventoryProjection", "20261120000100_SharedMainInitialPayment", "20261122000100_PublicContentSnapshots", "20261122000100_SettlementSePayCodes", "20261126000100_SharedInvoiceDepositOffsets", "20261126000200_MainInitialPaymentNoFees", "20261126000200_SePayPaymentModes", "20261126000300_SePayOwnerConnections", "20261129000100_DirectWorkOrderExecution", "20261201000100_ContractTemplateManagement", "20261202000100_MainTemplateBindings", "20261203000100_AdvanceRentPayment", "20261204000100_DynamicHoldingDates", "20261209000100_AdvanceRentAnniversaryPeriods"], db.Database.GetMigrations());
         Assert.Contains("CREATE TABLE users", Compact24Baseline.MigrationSql);
         Assert.DoesNotContain("\nCOMMIT;", Compact24Baseline.MigrationSql);
     }
@@ -109,7 +109,7 @@ public sealed class Compact24MigrationBaselineTests
         var current = await Functions();
         Assert.NotEqual(after, current);
         Assert.True(await db.IsSchemaReadyAsync());
-        Assert.Equal("20261204000100_DynamicHoldingDates", (await db.Database.GetAppliedMigrationsAsync()).Last());
+        Assert.Equal("20261209000100_AdvanceRentAnniversaryPeriods", (await db.Database.GetAppliedMigrationsAsync()).Last());
         await db.Database.MigrateAsync();
         Assert.Equal(current, await Functions());
         Assert.Equal(db.Database.GetMigrations(), await db.Database.GetAppliedMigrationsAsync());
@@ -178,6 +178,6 @@ public sealed class Compact24MigrationBaselineTests
             """));
         await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlInterpolatedAsync($"UPDATE bhome_templates.versions SET sha256={new string('D', 64)} WHERE id={Guid.Parse(confirmed)}"));
         await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlInterpolatedAsync($"UPDATE bhome_templates.versions SET status='Archived' WHERE id={Guid.Parse(confirmed)}"));
-        Assert.Equal("20261204000100_DynamicHoldingDates", (await db.Database.GetAppliedMigrationsAsync()).Last());
+        Assert.Equal("20261209000100_AdvanceRentAnniversaryPeriods", (await db.Database.GetAppliedMigrationsAsync()).Last());
     }
 }

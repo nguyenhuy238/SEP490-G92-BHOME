@@ -3,8 +3,10 @@ import { View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { formatContractMoney } from '../../../../../../packages/client-core/src/contracts';
 import {
-  advanceRentTerms,
+  advanceRentAgreement,
   conversionPaymentRows,
+  rentPeriodMetadata,
+  rentPeriodTitle,
   type AdvanceRentSummary,
 } from '../../../../../../packages/client-core/src/advanceRent';
 import {
@@ -25,6 +27,13 @@ export function AdvanceRentDetails({
       {conversionPaymentRows(summary).map(([label, value]) => (
         <ContractPaymentRow key={label} label={label} value={formatContractMoney(value)} />
       ))}
+      {rentPeriodMetadata(summary).map(([label, value]) => (
+        <ContractPaymentRow
+          key={label}
+          label={label}
+          value={label === 'Tổng tiền thuê toàn thời hạn' ? formatContractMoney(value) : value}
+        />
+      ))}
       <ContractPaymentRow label="Số kỳ đăng ký" value={`${summary.requestedPeriods} kỳ`} />
       <ContractPaymentRow label="Số kỳ đã thanh toán đủ" value={`${summary.paidPeriods} kỳ`} />
       <ContractPaymentRow
@@ -40,11 +49,15 @@ export function AdvanceRentDetails({
         value={formatContractMoney(summary.totalAmount)}
         total
       />
-      <RentPeriodList periods={summary.periods} />
+      <RentPeriodList title={rentPeriodTitle(summary)} periods={summary.periods} />
       {!!summary.roomPaidPeriods?.length && (
         <View style={styles.content}>
           <RentPeriodList
-            title="Các kỳ đã thanh toán chung của phòng"
+            title={
+              summary.rentPeriodVersion === 2
+                ? 'Các kỳ theo chu kỳ phòng đã thanh toán chung'
+                : 'Các kỳ đã thanh toán chung của phòng'
+            }
             periods={summary.roomPaidPeriods}
           />
           <Text style={styles.note}>
@@ -52,7 +65,7 @@ export function AdvanceRentDetails({
           </Text>
         </View>
       )}
-      {agreement && <Text style={styles.note}>{advanceRentTerms}</Text>}
+      {agreement && <Text style={styles.note}>{advanceRentAgreement(summary)}</Text>}
     </View>
   );
 }

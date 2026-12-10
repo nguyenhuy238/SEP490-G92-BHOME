@@ -47,6 +47,10 @@ import { ownerContractSteps } from '../../owner/ownerContractSteps';
 import { AdvanceRentDetails } from './AdvanceRentDetails';
 import { RentalTermField } from './RentalTermField';
 import { ChoiceField } from '../../../components/WorkflowControls';
+import {
+  rentPaymentPeriodFieldLabel,
+  rentPaymentPeriodOptionLabel,
+} from '../../../../../../packages/client-core/src/advanceRent';
 
 function message(error: unknown) {
   const code = previewErrorCode(error);
@@ -104,6 +108,14 @@ export function MainDraftScreen({
     staff ? displayContractDate(rentalTermEnd(businessToday(), 6)) : '',
   );
   const [rentPeriods, setRentPeriods] = useState('1');
+  // Do not render or submit pricing from a different date/term selection.
+  // Persisted draft dates themselves are never changed by this guard.
+  const [pricedInputKey, setPricedInputKey] = useState('');
+  const currentInputKey = `${start}/${end}/${rentPeriods}`;
+  const quoteStale = pricedInputKey !== currentInputKey;
+  // Historical V1 edits still have the original immediate-save path, which
+  // revalidates on the backend. V2 requires its new month-cycle quote first.
+  const staleV2Quote = quoteStale && preparation?.advanceRent?.rentPeriodVersion === 2;
   const [phone, setPhone] = useState(''),
     [place, setPlace] = useState(''),
     [email, setEmail] = useState(''),
@@ -213,6 +225,9 @@ export function MainDraftScreen({
           setPlace(draft.input.tenantPlaceOfIssue);
           setNotes(draft.input.notes);
           setRentPeriods(String(draft.input.rentPaymentPeriods ?? 1));
+          setPricedInputKey(
+            `${displayContractDate(draft.input.startDate)}/${displayContractDate(draft.input.endDate)}/${draft.input.rentPaymentPeriods ?? 1}`,
+          );
           setEmail(
             draft.input.tenantEmail ??
               draft.preparation.residents.find((r) => r.representative)?.email ??
@@ -235,6 +250,9 @@ export function MainDraftScreen({
             setEnd(staff ? displayContractDate(rentalTermEnd(today, 6)) : '');
             setPreparation(result);
             setRentPeriods('1');
+            setPricedInputKey(
+              `${displayContractDate(today)}/${staff ? displayContractDate(rentalTermEnd(today, 6)) : ''}/1`,
+            );
             setPhone(result.residents.find((r) => r.representative)?.phone ?? '');
             setEmail(result.residents.find((r) => r.representative)?.email ?? '');
           }
@@ -298,7 +316,7 @@ export function MainDraftScreen({
     if (
       !Number.isSafeInteger(requested) ||
       requested < 1 ||
-      (preparation?.advanceRent && requested > preparation.advanceRent.maxPeriods)
+      (!quoteStale && preparation?.advanceRent && requested > preparation.advanceRent.maxPeriods)
     )
       errors.rentPeriods = 'Chọn số kỳ nguyên trong giới hạn hợp đồng.';
     if (!staff && !phone.trim()) errors.phone = 'Bổ sung số điện thoại người thuê.';
@@ -325,7 +343,10 @@ export function MainDraftScreen({
     return client!.generate(draftId, signal);
   }
   async function save(preview: boolean) {
-    if (!client || lock.current || readOnly) return;
+    // Save always re-runs authoritative prepare(body) under the same operation
+    // before persistence; it does not trust an older displayed quote. Do not
+    // block the historical V1 save flow while the display debounce is pending.
+    if (!client || lock.current || readOnly || staleV2Quote) return;
     // Reading an unchanged Owner draft must not increment its version and retire the
     // PDF another viewer/reviewer is using. Generation already validates current state.
     if (preview && owner && saved && !dirty.current) {
@@ -344,6 +365,7 @@ export function MainDraftScreen({
       const prep = await client.prepare(body, controller.signal);
       if (!currentOperation(controller)) return;
       setPreparation(prep);
+      setPricedInputKey(currentInputKey);
       if (prep.blockers.length) {
         return;
       }
@@ -364,6 +386,7 @@ export function MainDraftScreen({
       setPhone(result.input.tenantPhone);
       setEmail(result.input.tenantEmail ?? email.trim());
       setPreparation(result.preparation);
+      setPricedInputKey(currentInputKey);
       dirty.current = false;
       if (initialId !== result.id) routePromotion.current = { id: result.id, client };
       onSaved?.(result.id);
@@ -524,6 +547,9 @@ export function MainDraftScreen({
         setEmail(current.input.tenantEmail ?? '');
         setNotes(current.input.notes);
         setRentPeriods(String(current.input.rentPaymentPeriods ?? 1));
+        setPricedInputKey(
+          `${displayContractDate(current.input.startDate)}/${displayContractDate(current.input.endDate)}/${current.input.rentPaymentPeriods ?? 1}`,
+        );
         dirty.current = false;
         if (confirm) throw { code: 'draft_version_or_status_changed' };
       }
@@ -598,7 +624,10 @@ export function MainDraftScreen({
         },
         controller.signal,
       );
-      if (currentOperation(controller)) setPreparation(result);
+      if (currentOperation(controller)) {
+        setPreparation(result);
+        setPricedInputKey(currentInputKey);
+      }
     } catch (e) {
       workflowFailure('main-draft', e);
       if (alive.current && !controller.signal.aborted) setError(message(e));
@@ -639,7 +668,10 @@ export function MainDraftScreen({
           controller.signal,
         )
         .then((result) => {
-          if (!controller.signal.aborted) setPreparation(result);
+          if (!controller.signal.aborted) {
+            setPreparation(result);
+            setPricedInputKey(`${start}/${end}/${rentPeriods}`);
+          }
         })
         .catch((e) => {
           if (!controller.signal.aborted) setError(message(e));
@@ -891,23 +923,36 @@ export function MainDraftScreen({
                 </>
               )}
               <ChoiceField
-                label="Số kỳ tiền thuê thanh toán"
+                label={rentPaymentPeriodFieldLabel(quoteStale ? null : preparation.advanceRent)}
                 value={rentPeriods}
                 options={Array.from(
                   { length: Math.max(1, preparation.advanceRent?.maxPeriods ?? 1) },
-                  (_, index) => ({ id: String(index + 1), label: `${index + 1} kỳ` }),
+                  (_, index) => ({
+                    id: String(index + 1),
+                    label: rentPaymentPeriodOptionLabel(
+                      index + 1,
+                      quoteStale ? null : preparation.advanceRent,
+                    ),
+                  }),
                 )}
                 onChange={edit(setRentPeriods)}
-                disabled={busy || readOnly || !preparation.advanceRent?.registrationAllowed}
+                disabled={
+                  busy || readOnly || quoteStale || !preparation.advanceRent?.registrationAllowed
+                }
                 error={fieldErrors.rentPeriods}
               />
+              {quoteStale && (
+                <Text style={styles.support}>
+                  Đang cập nhật báo giá theo ngày thuê và số tháng vừa chọn…
+                </Text>
+              )}
               {preparation.advanceRent && !preparation.advanceRent.registrationAllowed && (
                 <Text style={styles.support}>
                   Phòng đang có đợt trả trước chưa xử lý xong hoặc chưa có kỳ bổ sung hợp lệ. Không
                   thể đăng ký thêm.
                 </Text>
               )}
-              {preparation.advanceRent && (
+              {!quoteStale && preparation.advanceRent && (
                 <AdvanceRentDetails summary={preparation.advanceRent} agreement />
               )}
               {!staff &&
@@ -1009,7 +1054,12 @@ export function MainDraftScreen({
               style={owner ? styles.ownerAction : styles.secondaryAction}
               loading={saveAction === 'draft'}
               disabled={
-                busy || readOnly || loading || !preparation || !!preparation.blockers.length
+                busy ||
+                readOnly ||
+                loading ||
+                staleV2Quote ||
+                !preparation ||
+                !!preparation.blockers.length
               }
               onPress={() => void save(false)}
             >
@@ -1022,7 +1072,14 @@ export function MainDraftScreen({
             buttonColor={s.blue}
             style={owner ? styles.ownerAction : styles.primaryAction}
             loading={saveAction === 'preview'}
-            disabled={busy || readOnly || loading || !preparation || !!preparation.blockers.length}
+            disabled={
+              busy ||
+              readOnly ||
+              loading ||
+              staleV2Quote ||
+              !preparation ||
+              !!preparation.blockers.length
+            }
             onPress={() => void save(true)}
           >
             {saveAction === 'preview'

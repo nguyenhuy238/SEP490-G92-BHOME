@@ -105,6 +105,22 @@ namespace BHome.IntegrationTests.Compact24
             }
             finally { await runtime.DisposeAsync(); }
         }
+
+        [CompactPostgresFact]
+        public async Task AnniversaryRoomKeepsOriginalPaidRentAcrossCalendarBoundaryAndRenewalsUntilSettlement()
+        {
+            var runtime = new PublicPhotoMinioFixture();
+            try
+            {
+                await runtime.InitializeAsync();
+                await runtime.AssertReadyAsync();
+                await using var fixture = new ContractFixture(runtime.Workflow.Capture, realSettlement: true);
+                await fixture.InitializeAsync();
+                await new ContractLifecycleApiTests(fixture).ExerciseThreeTenantDepositAsync(
+                    renew: true, historicalMissingAccount: false, anniversary: true);
+            }
+            finally { await runtime.DisposeAsync(); }
+        }
     }
 }
 
@@ -114,11 +130,13 @@ namespace BHome.IntegrationTests.Contracts
     {
         // A real Test-mode initial transfer is issued once; every later occupant
         // and renewal must retain the original deposit and reject early closure.
-        internal async Task ExerciseThreeTenantDepositAsync(bool renew, bool historicalMissingAccount)
+        internal async Task ExerciseThreeTenantDepositAsync(bool renew, bool historicalMissingAccount, bool anniversary = false)
         {
             BeginNoticePeriod();
             Assert.True(await UsesCompact24());
-            AdvanceTo(new DateOnly(Today.Year, Today.Month, 2));
+            // The V2 checkout crosses a calendar boundary without reaching the
+            // next anniversary. Legacy scenarios retain their original dates.
+            AdvanceTo(new DateOnly(Today.Year, Today.Month, anniversary ? 20 : 2));
             var start = Today;
             var w = await Setup();
             await ConfigureProperty(w);
@@ -158,6 +176,23 @@ namespace BHome.IntegrationTests.Contracts
                 })));
             using var webhook = sepayHost.CreateClient();
             var occupants = new List<(Workspace Workspace, Guid ContractId, DateOnly End)>();
+            var anniversaryContracts = new List<Guid>();
+            async Task AssertAnniversaryAsync(Guid id, Guid anchor)
+            {
+                await using var scope = fixture.Factory.Services.CreateAsyncScope();
+                var db = scope.ServiceProvider.GetFixturePersistence();
+                var persisted = await db.Set<Contract>().SingleAsync(c => c.Id == id);
+                Assert.Equal(new RentCycle(2, start, anchor), ContractChargeSnapshot.RentCycleOf(persisted));
+                Assert.Equal("Test", ContractPaymentModes.Of(persisted));
+            }
+            async Task AssertSingleInitialReceiptAsync(Guid anchor)
+            {
+                await using var scope = fixture.Factory.Services.CreateAsyncScope();
+                var ledger = scope.ServiceProvider.GetRequiredService<IMainInitialPaymentLedger>();
+                Assert.Equal((3000000m, 3000000m), await ledger.VerifiedAmountsAsync(anchor, default));
+                foreach (var id in anniversaryContracts.Where(id => id != anchor))
+                    Assert.Equal((0m, 0m), await ledger.VerifiedAmountsAsync(id, default));
+            }
             var finalDate = start.AddDays(18);
             // Renew while the verified source is still active; an ended source must not authorize new documents.
             var ends = new[] { start.AddDays(renew ? 16 : 6), start.AddDays(renew ? 17 : 10), renew ? start.AddDays(12) : finalDate };
@@ -181,10 +216,23 @@ namespace BHome.IntegrationTests.Contracts
                     await db.SaveChangesAsync();
                     member = w with { Tenant = actor, Resident = resident.Id };
                 }
-                var id = (await Success<ContractId>(await Post(member.Staff, "/api/v1/contracts",
-                    Input(member) with { StartDate = Today, EndDate = ends[index] }))).Id;
-                await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+                var draftInput = Input(member) with { StartDate = Today, EndDate = ends[index] };
+                using var configuredStaff = sepayHost.CreateClient();
+                configuredStaff.DefaultRequestHeaders.Authorization = member.Staff.Client.DefaultRequestHeaders.Authorization;
+                var draftActor = anniversary ? new Actor(configuredStaff, member.Staff.Id) : member.Staff;
+                var id = (await Success<ContractId>(await Post(draftActor, "/api/v1/contracts", draftInput))).Id;
+                if (anniversary)
                 {
+                    // Freeze the actual configured Test mode and V2 cycle through
+                    // the normal creation endpoint; no fixture rewrites the document.
+                    await AssertAnniversaryAsync(id, index == 0 ? id : occupants[0].ContractId);
+                    Assert.True((await Success<ContractView>(await member.Owner.Client.GetAsync(Path(id)))).InitialPaymentRequired);
+                    anniversaryContracts.Add(id);
+                }
+                else
+                {
+                    await RestoreHistoricalDraftAsync(id, Input(member).Terms);
+                    await using var scope = fixture.Factory.Services.CreateAsyncScope();
                     var db = scope.ServiceProvider.GetFixturePersistence();
                     var draft = await db.Set<Contract>().SingleAsync(c => c.Id == id);
                     draft.PaymentMode = "Test";
@@ -205,6 +253,17 @@ namespace BHome.IntegrationTests.Contracts
                     Assert.True(paid.Paid);
                     Assert.Equal(3000000m, paid.VerifiedDeposit);
                     Assert.Equal(3000000m, paid.VerifiedRentAndFees);
+                    if (anniversary)
+                    {
+                        var advance = Assert.IsType<AdvanceRentSummary>(paid.AdvanceRent);
+                        Assert.Equal(2, advance.RentPeriodVersion);
+                        Assert.Equal(1, advance.PaidPeriods);
+                        var period = Assert.Single(advance.Periods);
+                        Assert.Equal(start, period.StartDate);
+                        Assert.Equal(ends[0], period.EndDate);
+                        Assert.Equal(3000000m, period.Amount);
+                        Assert.Equal("INITIAL", period.Status);
+                    }
                 }
                 else
                 {
@@ -224,6 +283,16 @@ namespace BHome.IntegrationTests.Contracts
                         source = await ledger.ReadAsync(parent, default);
                     }
                     Assert.Contains(occupants[0].ContractId, visited);
+                    if (anniversary)
+                    {
+                        Assert.Equal(0m, order.OutstandingRentAndFees);
+                        var advance = Assert.IsType<AdvanceRentSummary>(order.AdvanceRent);
+                        Assert.Equal(2, advance.RentPeriodVersion);
+                        Assert.Equal(0, advance.PaidPeriods);
+                        var period = Assert.Single(advance.Periods);
+                        Assert.Equal(start, period.StartDate);
+                        Assert.Equal("SHARED", period.Status);
+                    }
                 }
                 await Success<ContractView>(await Post(member.Owner, Path(id, "activate")));
                 if (index == 0)
@@ -239,6 +308,40 @@ namespace BHome.IntegrationTests.Contracts
             var anchor = occupants[0].ContractId;
             var last = occupants[2].Workspace;
             var lastId = occupants[2].ContractId;
+            if (anniversary)
+            {
+                // Calendar usage must still be finalized for the completed
+                // month, even though the first anniversary rent is paid.
+                var calendar = new DateOnly(start.Year, start.Month, 1);
+                AdvanceTo(calendar.AddMonths(1).AddDays(-1));
+                foreach (var meter in meters)
+                {
+                    var periodic = await Success<IdResult>(await Post(w.Owner, "/api/v1/capture/meter-tasks",
+                        new MeterTaskInput(meter.Id, ReadingPurpose.Periodic, Today, calendar)));
+                    Assert.Equal(1m, (await ConfirmInitialTask(w, periodic.Id, 101)).Consumption);
+                }
+                AdvanceTo(calendar.AddMonths(1));
+                using var ownerClient = sepayHost.CreateClient();
+                ownerClient.DefaultRequestHeaders.Authorization = w.Owner.Client.DefaultRequestHeaders.Authorization;
+                var owner = new Actor(ownerClient, w.Owner.Id);
+                var invoice = await Success<InvoiceView>(await Post(owner, "/api/v1/invoices/drafts",
+                    new DraftInvoiceInput(w.Room, calendar, anchor)));
+                Assert.Empty(invoice.MissingInputs);
+                Assert.DoesNotContain(invoice.Lines, line => line.ChargeCode == "RENT");
+                var finalized = await Success<InvoiceView>(await Post(owner, $"/api/v1/invoices/{invoice.Id}/finalize",
+                    new InvoiceFinalizeInput(invoice.Version)));
+                Assert.Equal("Final", finalized.Status);
+                Assert.DoesNotContain(finalized.Lines, line => line.ChargeCode == "RENT");
+                Assert.True(finalized.Total > 0);
+                using var invoiceTenant = sepayHost.CreateClient();
+                invoiceTenant.DefaultRequestHeaders.Authorization = last.Tenant.Client.DefaultRequestHeaders.Authorization;
+                var instructions = await Success<TransferInstructions>(await invoiceTenant.GetAsync(
+                    $"/api/v1/invoices/{invoice.Id}/transfer-instructions"));
+                Assert.Equal(finalized.Total, instructions.OutstandingAmount);
+                await SendVerifiedTestReceipt(webhook, secret, account, instructions.TransferReference!, instructions.OutstandingAmount);
+                Assert.Equal(0m, (await Success<InvoicePaymentView>(await invoiceTenant.GetAsync(
+                    $"/api/v1/invoices/{invoice.Id}/payment"))).OutstandingAmount);
+            }
             if (renew)
             {
                 var firstRenewalEnd = start.AddDays(15);
@@ -253,6 +356,11 @@ namespace BHome.IntegrationTests.Contracts
                     AdvanceTo(previousEnd.AddDays(1));
                     await Success<ContractView>(await Post(last.Owner, Path(lastId, "activate")));
                     Assert.Equal("Superseded", (await Success<ContractView>(await last.Tenant.Client.GetAsync(Path(previousId)))).Status);
+                    if (anniversary)
+                    {
+                        anniversaryContracts.Add(lastId);
+                        await AssertAnniversaryAsync(lastId, anchor);
+                    }
                 }
                 Assert.Equal(3, (await Success<ContractVersionView[]>(await last.Tenant.Client.GetAsync(Path(lastId, "versions")))).Length);
             }
@@ -269,6 +377,17 @@ namespace BHome.IntegrationTests.Contracts
                 Assert.Equal("Active", (await Success<ContractView>(await last.Tenant.Client.GetAsync(Path(lastId)))).Status);
             }
             AdvanceTo(finalDate);
+            if (anniversary)
+            {
+                Assert.NotEqual(start.Month, Today.Month);
+                Assert.True(Today < start.AddMonths(1));
+                await AssertSingleInitialReceiptAsync(anchor);
+                await using var scope = fixture.Factory.Services.CreateAsyncScope();
+                var details = Assert.IsAssignableFrom<IContractSettlementDetails>(
+                    scope.ServiceProvider.GetRequiredService<IContractSettlementLedger>());
+                Assert.True(await details.VerifiedInitialRentCoveredAsync(lastId, start, 3000000m, default));
+                Assert.False(await details.VerifiedInitialRentCoveredAsync(lastId, start.AddMonths(1), 3000000m, default));
+            }
             var ready = await Success<ContractSettlementSummary>(await last.Owner.Client.GetAsync(Path(lastId, "move-out/settlement-summary")));
             Assert.Equal(anchor, ready.DepositContractId);
             Assert.Equal(3000000m, ready.VerifiedSecurityDeposit);
@@ -281,7 +400,7 @@ namespace BHome.IntegrationTests.Contracts
                 var meter = Assert.Single(meters, item => item.UtilityType == type);
                 var task = await Success<IdResult>(await last.Owner.Client.PostAsJsonAsync("/api/v1/capture/meter-tasks",
                     new MeterTaskInput(meter.Id, ReadingPurpose.Final, Today, null, lastId)));
-                var reading = await ConfirmInitialTask(last, task.Id, 120);
+                var reading = await ConfirmInitialTask(last, task.Id, anniversary ? 121 : 120);
                 Assert.Equal(20m, reading.Consumption);
                 return reading.Id;
             }
@@ -300,6 +419,8 @@ namespace BHome.IntegrationTests.Contracts
             Assert.Equal(3000000m, preview.AvailableDeposit);
             var automatic = Assert.IsType<MoveOutAutomaticCharge[]>(preview.AutomaticCharges);
             Assert.All(automatic, row => Assert.Empty(row.MissingInputs));
+            if (anniversary)
+                Assert.DoesNotContain(automatic, row => row.Code == "RENT");
             var fee = (historicalMissingAccount ? 2800000m : 3500000m) - automatic.Sum(row => row.Amount!.Value);
             var proposal = await Success<MoveOutChargeProposal>(await Post(last.Owner, proposalPath,
                 new MoveOutChargeProposalInput(preview.Reference, preview.InspectionId, preview.InspectionVersion,
@@ -421,6 +542,14 @@ namespace BHome.IntegrationTests.Contracts
             Assert.Equal(0m, (await Success<SettlementTransferInstructions>(await lastTenant.GetAsync(qrPath))).OutstandingAmount);
             Assert.Equal("Terminated", (await Success<ContractView>(await lastTenant.GetAsync(Path(lastId)))).Status);
             Assert.Equal(RoomStatus.Available, (await Success<RoomDto>(await w.Owner.Client.GetAsync($"/api/v1/rooms/{w.Room}"))).Status);
+            if (anniversary)
+            {
+                var persisted = await Success<SettlementReceivablesView>(await last.Owner.Client.GetAsync(Path(lastId, "move-out/receivables")));
+                var lines = persisted.Receivables.SelectMany(row => row.Charge.ChargeLines()).ToArray();
+                Assert.NotEmpty(lines);
+                Assert.DoesNotContain(lines, row => row.FixedCharge?.ChargeCode == "RENT");
+                await AssertSingleInitialReceiptAsync(anchor);
+            }
         }
     }
 }

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using BHome.Application.PaymentsDebt;
 using BHome.Application.PropertyManagement;
 using BHome.Domain.PropertyManagement;
 using BHome.Domain.TenantContracts;
@@ -52,7 +53,28 @@ public static class ContractChargeSnapshot
              snapshot.Trigger != HoldingConversionRules.RentalPeriodTrigger ||
              terms.SettingsVersion < 1 || string.IsNullOrWhiteSpace(terms.PaymentTerms) || terms.AdditionalTerms is null))
             throw ContractException.Conflict("contract_price_snapshot_invalid");
+        if (snapshot.RentPeriodVersion is { } version &&
+            (version != AdvanceRentPlan.ContractMonthVersion || contract.Kind is not (ContractKind.Main or ContractKind.Renewal) ||
+             snapshot.RentCycleAnchor is not { } anchor || anchor == default || anchor > snapshot.TenancyFrom ||
+             snapshot.RentCycleId is not { } cycleId || cycleId == Guid.Empty ||
+             contract.Status != ContractStatus.Draft && (snapshot.TenancyFrom != contract.StartDate || snapshot.TenancyTo != contract.EndDate)) ||
+            snapshot.RentPeriodVersion is null && (snapshot.RentCycleAnchor is not null || snapshot.RentCycleId is not null))
+            throw ContractException.Conflict("contract_rent_period_snapshot_invalid");
         return snapshot;
+    }
+
+    public static int RentPeriodVersion(Contract contract) => DocumentRentPeriodVersion(contract) ?? AdvanceRentPlan.CalendarVersion;
+
+    internal static int? DocumentRentPeriodVersion(Contract contract) =>
+        string.IsNullOrWhiteSpace(contract.AgreedPriceSnapshot) || contract.AgreedPriceSnapshot == "{}" ? null : Read(contract).RentPeriodVersion;
+
+    public static RentCycle RentCycleOf(Contract contract)
+    {
+        if (string.IsNullOrWhiteSpace(contract.AgreedPriceSnapshot) || contract.AgreedPriceSnapshot == "{}") return RentCycle.Legacy(contract.StartDate);
+        var snapshot = Read(contract);
+        return snapshot.RentPeriodVersion is { } version
+            ? new(version, snapshot.RentCycleAnchor!.Value, snapshot.RentCycleId)
+            : RentCycle.Legacy(contract.StartDate);
     }
 
     internal static IReadOnlyList<HoldingPriceCharge>? DocumentCharges(Contract contract)
@@ -109,7 +131,8 @@ public static class ContractChargeSnapshot
                 : pair.First == pair.Second);
 
     internal static void Store(Contract contract, IReadOnlyList<HoldingPriceCharge> charges, string trigger, DateTimeOffset at,
-        int? holdingSettingsVersion = null, HoldingPolicySnapshot? holdingPolicy = null, ConversionTermsSnapshot? conversionTerms = null)
+        int? holdingSettingsVersion = null, HoldingPolicySnapshot? holdingPolicy = null, ConversionTermsSnapshot? conversionTerms = null,
+        RentCycle? rentCycle = null)
     {
         if (contract.Kind == ContractKind.Holding && !string.IsNullOrWhiteSpace(contract.AgreedPriceSnapshot) && contract.AgreedPriceSnapshot != "{}")
         {
@@ -130,6 +153,8 @@ public static class ContractChargeSnapshot
         {
             var prior = Read(contract);
             financial = prior.FinancialClause;
+            if (prior.RentPeriodVersion is { } version)
+                rentCycle ??= new(version, prior.RentCycleAnchor!.Value, prior.RentCycleId);
             if (prior.ConversionTerms is not null && conversionTerms is not null && prior.ConversionTerms != conversionTerms)
                 throw ContractException.Conflict("contract_conversion_terms_immutable");
             conversionTerms ??= prior.ConversionTerms;
@@ -137,7 +162,16 @@ public static class ContractChargeSnapshot
         contract.AgreedPriceSnapshot = JsonSerializer.Serialize(new HoldingPriceSnapshot(contract.RentAmount,
             contract.RequiredDeposit, contract.StartDate, contract.EndDate, contract.HoldingExpiryAt ?? default,
             trigger, at.ToUniversalTime(), charges)
-        { SnapshotVersion = 1, HoldingSettingsVersion = holdingSettingsVersion, HoldingPolicy = holdingPolicy, FinancialClause = financial, ConversionTerms = conversionTerms });
+        {
+            SnapshotVersion = 1,
+            HoldingSettingsVersion = holdingSettingsVersion,
+            HoldingPolicy = holdingPolicy,
+            FinancialClause = financial,
+            ConversionTerms = conversionTerms,
+            RentPeriodVersion = rentCycle?.Version == AdvanceRentPlan.ContractMonthVersion ? rentCycle.Version : null,
+            RentCycleAnchor = rentCycle?.Version == AdvanceRentPlan.ContractMonthVersion ? rentCycle.Anchor : null,
+            RentCycleId = rentCycle?.Version == AdvanceRentPlan.ContractMonthVersion ? rentCycle.Id ?? contract.Id : null
+        });
         _ = Read(contract);
     }
 
@@ -166,6 +200,15 @@ public static class ContractChargeSnapshot
         if (overlapping.Any(other => other.Id != contract.HoldingContractId &&
             (!IsIntact(other) || !SameChargeTerms(contract, other))))
             throw ContractException.Conflict("room_contract_price_conflict");
+        if (contract.Kind is ContractKind.Main or ContractKind.Renewal)
+        {
+            var cycle = RentCycleOf(contract);
+            if (overlapping.Any(other => other.Id != contract.HoldingContractId &&
+                other.Kind is ContractKind.Main or ContractKind.Renewal &&
+                (cycle.Version != RentPeriodVersion(other) ||
+                 cycle.Version == AdvanceRentPlan.ContractMonthVersion && cycle != RentCycleOf(other))))
+                throw ContractException.Conflict("room_rent_cycle_conflict");
+        }
     }
 
     internal static void MarkMainBound(Contract contract, DateTimeOffset at)

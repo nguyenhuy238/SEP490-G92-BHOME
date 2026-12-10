@@ -1,3 +1,4 @@
+using System.Text.Json;
 using BHome.Application.Billing;
 using BHome.Application.PropertyManagement;
 using BHome.Domain.Billing;
@@ -84,5 +85,66 @@ public sealed class FixedChargeCalculationTests
         Assert.Null(changed.Amount); Assert.Contains("fixed_charge_policy_changed", changed.MissingInputs);
         var backwards = FixedChargeCalculation.Calculate(Period, Rent, schedule, "hash", 10, [new(Guid.NewGuid(), first.Source)]);
         Assert.Null(backwards.Amount);
+    }
+
+    [Fact]
+    public void ContractCycleRentUsesAnniversarySourceAndSameCycleCannotBeChargedTwice()
+    {
+        var from = new DateOnly(2026, 12, 15);
+        var through = new DateOnly(2027, 1, 14);
+        var cycleId = Guid.NewGuid();
+        var signed = Rent with { Id = Guid.Empty, Version = 0 };
+        var schedule = new BillingSchedule { PartialMonth = PartialMonthRule.FullMonth };
+        var issued = FixedChargeCalculation.CalculateContractRent(from, through, cycleId, signed,
+            schedule, []);
+        Assert.Equal(3000000m, issued.Amount);
+        Assert.Equal(from, issued.Source.BillingPeriod);
+        Assert.Equal(cycleId, issued.Source.RentCycleId);
+        Assert.Equal(31, issued.Source.PeriodDays);
+        Assert.Equal(31, issued.Source.OccupiedDays);
+        Assert.Empty(issued.MissingInputs);
+
+        using var stored = JsonDocument.Parse(JsonSerializer.Serialize(new
+        {
+            kind = "FixedChargeCoverage/v1",
+            source = issued.Source
+        }));
+        Assert.Equal(from.ToString("yyyy-MM-dd"), stored.RootElement.GetProperty("source").GetProperty("BillingPeriod").GetString());
+        Assert.Equal(cycleId.ToString(), stored.RootElement.GetProperty("source").GetProperty("RentCycleId").GetString());
+
+        var covered = FixedChargeCalculation.CalculateContractRent(from, through, cycleId, signed,
+            schedule, [new(Guid.NewGuid(), issued.Source)]);
+        Assert.Equal(0m, covered.Amount);
+        Assert.Equal(issued.Source.PolicyReference, covered.Source.PolicyReference);
+        Assert.Empty(covered.MissingInputs);
+    }
+
+    [Fact]
+    public void ContractCycleRentRejectsForeignCycleAndKeepsSignedFullPeriodPrice()
+    {
+        var from = new DateOnly(2028, 2, 29);
+        var through = new DateOnly(2028, 3, 30);
+        var cycle = Guid.NewGuid();
+        var signed = Rent with { Id = Guid.Empty, Version = 0 };
+        var schedule = new BillingSchedule { PartialMonth = PartialMonthRule.OccupiedCalendarDays };
+        var original = FixedChargeCalculation.CalculateContractRent(from, through, cycle, signed, schedule, []);
+        Assert.Equal(31, original.Source.PeriodDays);
+        Assert.Equal(PartialMonthRule.FullMonth, original.Source.PartialMonth);
+        Assert.Equal(PartialMonthRule.OccupiedCalendarDays, schedule.PartialMonth);
+        var foreign = FixedChargeCalculation.CalculateContractRent(from, through, Guid.NewGuid(), signed,
+            schedule, [new(Guid.NewGuid(), original.Source)]);
+        Assert.Null(foreign.Amount);
+        Assert.Contains("fixed_charge_rent_cycle_conflict", foreign.MissingInputs);
+
+        var early = FixedChargeCalculation.CalculateContractRent(from, through, cycle, signed, schedule,
+            [new(Guid.NewGuid(), original.Source)], occupiedDays: 10);
+        Assert.Equal(0m, early.Amount);
+        Assert.Empty(early.MissingInputs);
+        Assert.Equal(3000000m, early.Source.PolicyCalculatedAmount);
+        Assert.Equal(original.Source.PolicyReference, early.Source.PolicyReference);
+        var approved = FixedChargeCalculation.CalculateContractRent(from, through, cycle, signed, schedule,
+            [new(Guid.NewGuid(), original.Source, 2_100_000m, [Guid.NewGuid()])], occupiedDays: 10);
+        Assert.Equal(0m, approved.Amount);
+        Assert.Empty(approved.MissingInputs);
     }
 }

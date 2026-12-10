@@ -136,6 +136,49 @@ public sealed class AdvanceRentPlanTests
         Assert.Equal(expected, AdvanceRentPlan.Maximum(new(sy, sm, sd), new(ey, em, ed)));
 
     [Theory]
+    [InlineData(2026, 12, 9, 6)]
+    [InlineData(2026, 12, 1, 1)]
+    [InlineData(2026, 11, 30, 3)]
+    [InlineData(2024, 1, 31, 12)]
+    [InlineData(2023, 1, 31, 24)]
+    [InlineData(2024, 2, 29, 1)]
+    [InlineData(2024, 2, 29, 12)]
+    [InlineData(2026, 1, 31, 6)]
+    public void ContractMonthPeriodsAreAnchoredToOriginalStart(int year, int month, int day, int count)
+    {
+        var start = new DateOnly(year, month, day);
+        var end = start.AddMonths(count).AddDays(-1);
+        var version = AdvanceRentPlan.ContractMonthVersion;
+        Assert.Equal(count, AdvanceRentPlan.Maximum(start, end, version));
+        var plan = AdvanceRentPlan.Create(start, end, 3000000, count, version);
+        Assert.Equal(count * 3000000m, plan.Sum(p => p.Amount));
+        for (var index = 0; index < count; index++)
+        {
+            var expectedStart = start.AddMonths(index);
+            var expectedEnd = start.AddMonths(index + 1).AddDays(-1);
+            Assert.Equal(expectedStart, plan[index].StartDate);
+            Assert.Equal(expectedEnd, plan[index].EndDate);
+            Assert.Equal(plan[index], AdvanceRentPlan.ContractMonthStartingIn(start, end, 3000000,
+                new DateOnly(expectedStart.Year, expectedStart.Month, 1)));
+            Assert.Equal(plan[index], AdvanceRentPlan.ContractMonthContaining(start, end, 3000000, expectedEnd));
+        }
+        Assert.Null(AdvanceRentPlan.ContractMonthContaining(start, end, 3000000, end.AddDays(1)));
+        var error = Assert.Throws<ContractException>(() => AdvanceRentPlan.Create(start, end, 3000000, count + 1, version));
+        Assert.Equal("advance_rent_periods_invalid", error.Code);
+    }
+
+    [Fact]
+    public void ContractMonthScheduleDoesNotChangeLegacyCalendarPeriods()
+    {
+        var start = new DateOnly(2026, 12, 9);
+        var end = new DateOnly(2027, 6, 8);
+        Assert.Equal(7, AdvanceRentPlan.Maximum(start, end));
+        Assert.Equal(6, AdvanceRentPlan.Maximum(start, end, AdvanceRentPlan.ContractMonthVersion));
+        Assert.Equal(new DateOnly(2026, 12, 31), AdvanceRentPlan.Create(start, end, 3000000, 1)[0].EndDate);
+        Assert.Equal(new DateOnly(2027, 1, 8), AdvanceRentPlan.Create(start, end, 3000000, 1, AdvanceRentPlan.ContractMonthVersion)[0].EndDate);
+    }
+
+    [Theory]
     [InlineData(0, 3000000)]
     [InlineData(-1, 3000000)]
     [InlineData(4, 3000000)]

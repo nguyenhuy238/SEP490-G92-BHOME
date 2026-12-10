@@ -19,6 +19,10 @@ import {
 import { randomUUID } from '../../../lib/randomUUID';
 import { AdvanceRentText } from '../main/AdvanceRentText';
 import { RentalTermField } from '../main/RentalTermField';
+import {
+  rentPaymentPeriodFieldLabel,
+  rentPaymentPeriodOptionLabel,
+} from '../../../../../../packages/client-core/src/advanceRent';
 
 // Reuse the existing Holding conversion: residents, verified identities, signed prices
 // and deposit allocation remain linked to the original Holding on the server.
@@ -271,11 +275,14 @@ export function HoldingMainStart({
             thiếu ở bước thanh toán.
           </Text>
           <ChoiceField
-            label="Số kỳ tiền thuê thanh toán"
+            label={rentPaymentPeriodFieldLabel(advanceRent)}
             value={rentPeriods}
             options={Array.from(
               { length: Math.max(1, advanceRent?.maxPeriods ?? 1) },
-              (_, index) => ({ id: String(index + 1), label: `${index + 1} kỳ` }),
+              (_, index) => ({
+                id: String(index + 1),
+                label: rentPaymentPeriodOptionLabel(index + 1, advanceRent),
+              }),
             )}
             disabled={busy || quoteLoading || !validPeriod || !advanceRent?.registrationAllowed}
             onChange={(value) => {

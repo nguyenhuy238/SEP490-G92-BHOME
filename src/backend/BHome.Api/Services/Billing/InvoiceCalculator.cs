@@ -1,5 +1,6 @@
 using System.Text.Json;
 using BHome.Application.Contracts;
+using BHome.Application.PaymentsDebt;
 using BHome.Application.PropertyManagement;
 using BHome.Domain.Billing;
 using BHome.Domain.PropertyManagement;
@@ -29,14 +30,110 @@ internal static class InvoiceCalculator
         var missing = new List<string>();
         if (occupants.Any(o => !o.ContactsComplete)) missing.Add("occupant_account_email_required");
         var charges = ContractBillingPrices.Read(representative.Contract, invoice.LocationId, missing);
+        // ContractBillingPrices has already collected any malformed snapshot
+        // as a review input. Avoid changing the legacy error path in that case.
+        var rentCycle = charges.Any(p => p.Category == ChargeCategory.Rent)
+            ? ContractChargeSnapshot.RentCycleOf(representative.Contract) : RentCycle.Legacy(start);
+        var v2Rent = rentCycle.Version == AdvanceRentPlan.ContractMonthVersion;
+        var rentMode = v2Rent ? ContractPaymentModes.Of(representative.Contract) : null;
+        if (v2Rent && (rentCycle.Id is not { } cycleId || cycleId == Guid.Empty ||
+            occupants.Any(o => o.Contract.StartDate <= (representative.Contract.ActualEndDate ?? representative.Contract.EndDate) &&
+                (o.Contract.ActualEndDate ?? o.Contract.EndDate) >= representative.Contract.StartDate &&
+                (ContractChargeSnapshot.RentCycleOf(o.Contract) != rentCycle ||
+                ContractPaymentModes.Of(o.Contract) != rentMode))))
+            missing.Add("room_rent_cycle_conflict");
         foreach (var occupancy in occupants.Where(o => o.Contract.Id != representative.Contract.Id))
         {
             var other = ContractBillingPrices.Read(occupancy.Contract, invoice.LocationId, missing);
-            if (!ContractBillingPrices.Equivalent(charges, other)) missing.Add("room_contract_price_conflict");
+            // Rent V2 is sourced from the actual anniversary occupant, not
+            // from contracts that occupied some other part of calendar N.
+            // Utilities/services retain their ordinary calendar comparison.
+            if (v2Rent
+                ? !ContractBillingPrices.Equivalent(charges.Where(p => p.Category != ChargeCategory.Rent).ToArray(),
+                    other.Where(p => p.Category != ChargeCategory.Rent).ToArray())
+                : !ContractBillingPrices.Equivalent(charges, other))
+                missing.Add("room_contract_price_conflict");
         }
-        foreach (var policy in charges)
+        foreach (var configuredPolicy in charges)
         {
+            var policy = configuredPolicy;
             var chargePeriod = policy.Category == ChargeCategory.Rent ? start.AddMonths(1) : start;
+            AdvanceRentPeriod? rentPeriod = null;
+            var rentOccupiedDays = 0;
+            IReadOnlyList<FixedChargeCoverage>? rentCoverage = null;
+            if (v2Rent && policy.Category == ChargeCategory.Rent)
+            {
+                // An activated renewal can arrive after more than one calendar
+                // invoice was finalized. Start at the first anniversary after
+                // the room checkout period, so an older unissued RENT cannot
+                // disappear merely because the calendar moved on.
+                var earlierUnissued = 0;
+                foreach (var candidate in V2RentCandidates(start, rentCycle, policy.Rate))
+                {
+                    // Once the oldest eligible charge was found, only earlier
+                    // calendar months still need checking for multiple arrears.
+                    if (rentPeriod is not null && candidate.StartDate >= start) break;
+                    var rentOccupants = await repository.OccupanciesAsync(invoice.RoomId,
+                        candidate.StartDate, candidate.EndDate, t);
+                    var starting = V2StartOccupancies(rentOccupants, candidate.StartDate);
+                    // A period without a signed, activated occupant at its
+                    // actual start cannot be charged in an invoice.
+                    if (starting.Length == 0) continue;
+                    var source = starting[0].Contract;
+                    var sourceCharges = ContractBillingPrices.Read(source, invoice.LocationId, missing);
+                    var sourceRent = sourceCharges.SingleOrDefault(p => p.Category == ChargeCategory.Rent);
+                    if (sourceRent is null)
+                    {
+                        missing.Add("rate_Rent");
+                        break;
+                    }
+                    // Compare all tenancies present during the actual period,
+                    // including one that starts after the anniversary: no
+                    // cross-cycle rent or conflicting room price may be billed.
+                    foreach (var occupancy in rentOccupants)
+                    {
+                        if (ContractPaymentModes.Of(occupancy.Contract) != rentMode ||
+                            ContractChargeSnapshot.RentCycleOf(occupancy.Contract) != rentCycle)
+                            missing.Add("room_rent_cycle_conflict");
+                        var other = ContractBillingPrices.Read(occupancy.Contract, invoice.LocationId, missing);
+                        if (other.FirstOrDefault(p => p.Category == ChargeCategory.Rent)?.Rate != sourceRent.Rate)
+                            missing.Add("room_contract_price_conflict");
+                        if (!occupancy.ContactsComplete) missing.Add("occupant_account_email_required");
+                    }
+                    var coverage = fixedCoverage is null ? [] :
+                        await fixedCoverage.ReadAsync(invoice.RoomId, candidate.StartDate, sourceRent.ChargeCode, t, rentCycle.Id);
+                    var days = Enumerable.Range(0, candidate.EndDate.DayNumber - candidate.StartDate.DayNumber + 1)
+                        .Count(day => rentOccupants.Any(o => o.Contract.StartDate <= candidate.StartDate.AddDays(day) &&
+                            (o.Contract.ActualEndDate ?? o.Contract.EndDate) >= candidate.StartDate.AddDays(day)));
+                    FixedChargeResult? check = null;
+                    if (fixedCoverage is not null)
+                        try
+                        {
+                            check = FixedChargeCalculation.CalculateForRentCycle(candidate.StartDate, candidate.EndDate,
+                                rentCycle.Id!.Value, sourceRent, schedule, days, coverage);
+                        }
+                        catch (Exception error) when (error is OverflowException or ArgumentOutOfRangeException)
+                        { throw new InvoiceException(400, "invoice_amount_out_of_range"); }
+                    // A partial or conflicting existing source must remain
+                    // reviewable. No later period may replace the oldest one.
+                    if (V2RentFullyCovered(check))
+                        continue;
+                    if (candidate.StartDate < start && ++earlierUnissued > 1)
+                    {
+                        missing.Add("room_rent_multiple_arrears_requires_review");
+                        break;
+                    }
+                    if (rentPeriod is null)
+                    {
+                        rentPeriod = candidate;
+                        policy = sourceRent;
+                        rentCoverage = coverage;
+                        rentOccupiedDays = days;
+                        chargePeriod = candidate.StartDate;
+                    }
+                }
+                if (rentPeriod is null) continue;
+            }
             BillingReading? reading = null;
             var metered = policy.Method == ChargingMethod.Metered;
             if (metered)
@@ -64,14 +161,24 @@ internal static class InvoiceCalculator
                     missing.Add("utility_increment_policy_changed");
                 utility = new(amount, ContractBillingPrices.FlatSnapshot(policy, schedule, quantity, amount), []);
             }
-            else if (!metered && (fixedCoverage is not null || perPerson))
+            else if (!metered && (fixedCoverage is not null || perPerson || rentPeriod is not null))
             {
-                if (perPerson && fixedCoverage is null) missing.Add("fixed_charge_coverage_unavailable");
-                var prior = fixedCoverage is null ? [] : await fixedCoverage.ReadAsync(invoice.RoomId, chargePeriod, policy.ChargeCode, t);
+                if ((perPerson || rentPeriod is not null) && fixedCoverage is null)
+                    missing.Add("fixed_charge_coverage_unavailable");
+                var prior = fixedCoverage is null ? [] : rentPeriod is not null
+                    ? rentCoverage!
+                    : await fixedCoverage.ReadAsync(invoice.RoomId, chargePeriod, policy.ChargeCode, t);
                 if (prior.Count > 0 || perPerson || policy.Category == ChargeCategory.Rent)
                 {
                     FixedChargeResult fixedResult;
-                    try { fixedResult = FixedChargeCalculation.Calculate(chargePeriod, policy, schedule, representative.Contract.SnapshotHashOrEmpty, DateTime.DaysInMonth(chargePeriod.Year, chargePeriod.Month), prior, people); }
+                    try
+                    {
+                        fixedResult = rentPeriod is not null
+                            ? FixedChargeCalculation.CalculateForRentCycle(rentPeriod.StartDate, rentPeriod.EndDate,
+                                rentCycle.Id!.Value, policy, schedule, rentOccupiedDays, prior)
+                            : FixedChargeCalculation.Calculate(chargePeriod, policy, schedule, representative.Contract.SnapshotHashOrEmpty,
+                                DateTime.DaysInMonth(chargePeriod.Year, chargePeriod.Month), prior, people);
+                    }
                     catch (Exception error) when (error is OverflowException or ArgumentOutOfRangeException) { throw new InvoiceException(400, "invoice_amount_out_of_range"); }
                     missing.AddRange(fixedResult.MissingInputs);
                     amount = fixedResult.Amount ?? 0;
@@ -83,14 +190,16 @@ internal static class InvoiceCalculator
                 InvoiceId = invoice.Id,
                 Category = policy.Category,
                 ChargeCode = policy.ChargeCode,
-                Name = policy.Category == ChargeCategory.Rent ? $"Tiền thuê tháng {chargePeriod:MM/yyyy}" : policy.Name,
+                Name = rentPeriod is not null ? $"Tiền thuê kỳ {rentPeriod.StartDate:dd/MM/yyyy}–{rentPeriod.EndDate:dd/MM/yyyy}" :
+                    policy.Category == ChargeCategory.Rent ? $"Tiền thuê tháng {chargePeriod:MM/yyyy}" : policy.Name,
                 PolicyId = policy.Id == Guid.Empty ? null : policy.Id,
                 PolicyVersion = policy.Id == Guid.Empty ? null : policy.Version,
                 RateDate = policy.EffectiveFrom,
                 Rate = policy.Rate,
                 Quantity = quantity,
-                OccupiedDays = DateTime.DaysInMonth(chargePeriod.Year, chargePeriod.Month),
-                PeriodDays = DateTime.DaysInMonth(chargePeriod.Year, chargePeriod.Month),
+                OccupiedDays = rentPeriod is null ? DateTime.DaysInMonth(chargePeriod.Year, chargePeriod.Month) : rentOccupiedDays,
+                PeriodDays = rentPeriod is null ? DateTime.DaysInMonth(chargePeriod.Year, chargePeriod.Month) :
+                    rentPeriod.EndDate.DayNumber - rentPeriod.StartDate.DayNumber + 1,
                 Amount = amount,
                 UtilityCalculationSnapshot = utility?.Snapshot,
                 MeterReadingId = reading?.FullyCovered == true ? null : reading?.Reading.Id,
@@ -110,4 +219,45 @@ internal static class InvoiceCalculator
         if (invoice.Total >= 1_000_000_000_000_000_000m) throw new InvoiceException(400, "invoice_amount_out_of_range");
         await repository.RecordPolicyUsageAsync(charges.Where(c => c.Id != Guid.Empty).Select(c => c.Id).Distinct().ToArray(), clock.GetUtcNow(), t);
     }
+
+    internal static AdvanceRentPeriod? V2RentStartingInCalendarMonth(DateOnly calendarMonth, RentCycle cycle, decimal rent)
+    {
+        if (cycle.Version != AdvanceRentPlan.ContractMonthVersion || cycle.Id is null || cycle.Id == Guid.Empty)
+            return null;
+        var period = AdvanceRentPlan.ContractMonthStartingIn(cycle.Anchor, DateOnly.MaxValue, rent, calendarMonth);
+        return period is { } candidate && candidate.StartDate != cycle.Anchor &&
+            candidate.StartDate >= calendarMonth && candidate.StartDate < calendarMonth.AddMonths(1)
+            ? candidate : null;
+    }
+
+    internal static AdvanceRentPeriod? V2RentStartingNextCalendarMonth(DateOnly invoiceMonth, RentCycle cycle, decimal rent) =>
+        V2RentStartingInCalendarMonth(invoiceMonth.AddMonths(1), cycle, rent);
+
+    // This is an execution guard, not a restriction on the legal term. A room
+    // with an older unresolved billing history needs review instead of a
+    // guessed charge or an unbounded series of repository queries.
+    internal const int MaxV2RentHistoryPeriods = 120;
+
+    internal static IReadOnlyList<AdvanceRentPeriod> V2RentCandidates(DateOnly invoiceMonth, RentCycle cycle, decimal rent)
+    {
+        if (cycle.Version != AdvanceRentPlan.ContractMonthVersion || cycle.Id is null || cycle.Id == Guid.Empty)
+            return [];
+        var followingMonth = invoiceMonth.AddMonths(1);
+        var periods = (followingMonth.Year - cycle.Anchor.Year) * 12 + followingMonth.Month - cycle.Anchor.Month;
+        if (periods < 1) return [];
+        if (periods > MaxV2RentHistoryPeriods)
+            throw new InvoiceException(409, "room_rent_history_review_required");
+        var anchorMonth = new DateOnly(cycle.Anchor.Year, cycle.Anchor.Month, 1);
+        return Enumerable.Range(1, periods)
+            .Select(index => V2RentStartingInCalendarMonth(anchorMonth.AddMonths(index), cycle, rent))
+            .OfType<AdvanceRentPeriod>().ToArray();
+    }
+
+    internal static BillingOccupancy[] V2StartOccupancies(IEnumerable<BillingOccupancy> periodOccupancies, DateOnly periodStart) =>
+        periodOccupancies.Where(o => o.Contract.StartDate <= periodStart &&
+                (o.Contract.ActualEndDate ?? o.Contract.EndDate) >= periodStart)
+            .OrderBy(o => o.Contract.CreatedAt).ThenBy(o => o.Contract.Id).ToArray();
+
+    internal static bool V2RentFullyCovered(FixedChargeResult? calculation) =>
+        calculation is { Amount: 0, MissingInputs.Count: 0 };
 }

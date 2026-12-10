@@ -31,7 +31,7 @@ public sealed class AdvanceRentMigrationTests
             Assert.False(await db.IsSchemaReadyAsync());
             await db.Database.MigrateAsync();
             Assert.True(await db.IsSchemaReadyAsync());
-            Assert.Equal("20261204000100_DynamicHoldingDates", (await db.Database.GetAppliedMigrationsAsync()).Last());
+            Assert.Equal("20261209000100_AdvanceRentAnniversaryPeriods", (await db.Database.GetAppliedMigrationsAsync()).Last());
             Assert.Equal(before, await db.Database.SqlQuery<string>($"SELECT to_jsonb(l)::text AS \"Value\" FROM locations l WHERE id={location}").SingleAsync());
             var tables = await db.Database.SqlQuery<string>($"SELECT tablename AS \"Value\" FROM pg_tables WHERE schemaname='public' ORDER BY tablename").ToArrayAsync();
             Assert.Equal(AdvanceRentSchemaTables.Names.Order(StringComparer.Ordinal), tables.Except(originalTables).Order(StringComparer.Ordinal));

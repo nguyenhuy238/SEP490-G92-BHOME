@@ -3,6 +3,7 @@ import React from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import type { AdvanceRentSummary } from '../../../../packages/client-core/src/advanceRent';
+import { rentPaymentPeriodOptionLabel } from '../../../../packages/client-core/src/advanceRent';
 import { splitAdvanceRentTerms } from '../../../../packages/client-core/src/advanceRentPresentation';
 
 vi.mock('react-native', () => ({
@@ -17,6 +18,12 @@ import { AdvanceRentText } from '../features/contracts/main/AdvanceRentText';
 import { ContractTerms } from '../features/contracts/main/ContractTerms';
 
 afterEach(cleanup);
+it('uses server version for V2 month options without renaming historical V1 options', () => {
+  expect(rentPaymentPeriodOptionLabel(1, null)).toBe('1 kỳ');
+  expect(rentPaymentPeriodOptionLabel(2, { rentPeriodVersion: 1 })).toBe('2 kỳ');
+  expect(rentPaymentPeriodOptionLabel(1, { rentPeriodVersion: 2 })).toBe('1 tháng');
+  expect(rentPaymentPeriodOptionLabel(2, { rentPeriodVersion: 2 })).toBe('2 tháng');
+});
 const summary: AdvanceRentSummary = {
   requestedPeriods: 2,
   paidPeriods: 0,
@@ -87,4 +94,37 @@ it('does not invent periods for an empty schedule', () => {
   render(<AdvanceRentDetails summary={{ ...summary, periods: [] }} />);
   expect(screen.queryByText('Kỳ 1')).toBeNull();
   expect(screen.queryByText('Chi tiết các kỳ tiền thuê')).toBeNull();
+});
+
+it('renders V2 backend term totals and anniversary labels but keeps historical V1 display', () => {
+  const v2: AdvanceRentSummary = {
+    ...summary,
+    rentPeriodVersion: 2,
+    contractMonths: 6,
+    totalBaseRent: '13800000',
+    monthlyRent: '2300000',
+    requiredDeposit: '2300000',
+    holdingCredit: '0',
+    outstandingDeposit: '2300000',
+    initialRent: '2300000',
+    periods: [
+      { startDate: '2026-12-03', endDate: '2027-01-02', amount: '2300000', status: 'REGISTERED' },
+    ],
+  };
+  const view = render(<AdvanceRentDetails summary={v2} agreement />);
+  expect(
+    screen.getByText('Các kỳ tiền thuê theo chu kỳ phòng (ngày kết thúc được tính)'),
+  ).toBeTruthy();
+  expect(screen.getByText('03/12/2026 – 02/01/2027')).toBeTruthy();
+  expect(screen.getByText('Tổng tiền thuê toàn thời hạn').parentElement?.textContent).toContain(
+    '13.800.000',
+  );
+  expect(screen.getByText('Thời hạn hợp đồng').parentElement?.textContent).toContain('6 tháng');
+  expect(screen.getByText('Đơn giá thuê mỗi kỳ')).toBeTruthy();
+  expect(screen.getByText(/không theo ngày đầu tháng/)).toBeTruthy();
+  view.rerender(<AdvanceRentDetails summary={{ ...v2, rentPeriodVersion: undefined }} agreement />);
+  expect(screen.getByText('Chi tiết các kỳ tiền thuê')).toBeTruthy();
+  expect(screen.getByText('Giá thuê tháng')).toBeTruthy();
+  expect(screen.queryByText('Tổng tiền thuê toàn thời hạn')).toBeNull();
+  expect(screen.queryByText(/không theo ngày đầu tháng/)).toBeNull();
 });
