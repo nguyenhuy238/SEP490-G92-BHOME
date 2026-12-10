@@ -31,7 +31,7 @@ import {
 import { apiBaseUrl, isMockMode } from '../../../services/config';
 import { PageHeader } from '../../../components/common/PortalUI';
 import { templateApi } from '../../contract-templates/templateApi';
-import { ConfiguredTermsVariablePicker } from '../../contract-templates/ConfiguredTermsVariablePicker';
+import { AutomaticTermsEditor } from '../../contract-templates/AutomaticTermsEditor';
 
 const panelSx = { borderColor: '#E2E8F0', borderRadius: '12px', p: { xs: 2, md: 3 } };
 const policyKeys = [
@@ -74,7 +74,7 @@ function LiveHoldingSettingsPage({ embedded }: { embedded: boolean }) {
   );
   const api = useMemo(() => holdingSettingsClient(request), [request]);
   const catalog = useMemo(() => templateApi(request), [request]);
-  const termsInput = useRef<HTMLTextAreaElement>(null);
+
   const [settings, setSettings] = useState<HoldingSettings | null>(null);
   const [terms, setTerms] = useState('');
   const [baseline, setBaseline] = useState('');
@@ -419,28 +419,13 @@ function LiveHoldingSettingsPage({ embedded }: { embedded: boolean }) {
               Chưa có chính sách toàn cục. Nhập điều khoản và lưu để bật tạo hợp đồng giữ chỗ.
             </Alert>
           )}
-          <TextField
-            label="Điều khoản giữ chỗ"
-            inputRef={termsInput}
-            multiline
-            minRows={7}
-            maxRows={18}
-            required
+          <AutomaticTermsEditor
+            kind="Holding"
+            load={catalog.catalog}
             value={terms}
+            onChange={setTerms}
             disabled={loading || saving}
-            onChange={(e) => setTerms(e.target.value)}
-            helperText="Điều khoản áp dụng cho hợp đồng mới theo chính sách toàn hệ thống."
           />
-          <Box>
-            <ConfiguredTermsVariablePicker
-              kind="Holding"
-              load={catalog.catalog}
-              input={termsInput}
-              value={terms}
-              onChange={setTerms}
-              disabled={loading || saving}
-            />
-          </Box>
           <Stack
             direction={{ xs: 'column', sm: 'row' }}
             spacing={1.25}
