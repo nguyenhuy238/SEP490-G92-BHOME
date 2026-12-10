@@ -36,6 +36,9 @@ maximum and returns `rent_periods_save_again` in the existing blockers list.
 The client treats these proposed terms as unsaved. Generating documents or
 releasing for signing requires an explicit save, which refreshes financial
 snapshots, replaces only editable unpaid reservations and invalidates old PDFs.
+Financial-clause source validation runs before checking for a changed room cycle,
+so a departed funding source retains the existing `financial_clause_source_changed`
+error instead of being reported as an ordinary rent-period refresh.
 Existing signature and payment immutability checks still apply. A continuing room
 tenancy with signed V1 occupants retains its signed room cycle; this change does
 not migrate that tenancy or its payments to V2.
