@@ -343,7 +343,7 @@ export function ContractPdfPreview({
         )}
       </View>
       <View style={styles.actions}>
-        {(!hideUnavailableActions || fileId) && (
+        {(!hideUnavailableActions || !!fileId) && (
           <Button
             compact
             contentStyle={{ minHeight: 44 }}
@@ -358,7 +358,7 @@ export function ContractPdfPreview({
             Xem PDF
           </Button>
         )}
-        {onDownloadPdf && (!hideUnavailableActions || fileId) && (
+        {onDownloadPdf && (!hideUnavailableActions || !!fileId) && (
           <Button
             compact
             contentStyle={{ minHeight: 44 }}
