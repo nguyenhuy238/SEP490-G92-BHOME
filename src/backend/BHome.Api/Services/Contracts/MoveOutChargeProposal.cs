@@ -279,8 +279,11 @@ public sealed partial class SettlementReceivablesService
             var source = await ProposalSourceWithChargesAsync(id, token);
             if (source.Forced) throw ContractException.Conflict("forced_move_out_financial_actions_forbidden");
             var context = source.Context;
-            normalized = normalized with { EarlyTerminationDepositReturn = normalized.EarlyTerminationDepositReturn ??
-                (context.TenantEarlyTermination ? context.ApprovedEarlyTerminationDepositReturn : null) };
+            normalized = normalized with
+            {
+                EarlyTerminationDepositReturn = normalized.EarlyTerminationDepositReturn ??
+                (context.TenantEarlyTermination ? context.ApprovedEarlyTerminationDepositReturn : null)
+            };
             // Owner sending priced charges is the financial approval. Staff's
             // completed Final inspection is authoritative physical evidence;
             // the Owner inspection-review action is not a second prerequisite.

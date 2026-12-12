@@ -84,8 +84,14 @@ public sealed partial class ContractServiceTests
     public async Task EarlyDepositApprovalRejectsSpendingTheDepositOfContinuingTenants()
     {
         var (r, c, request) = await DepositApprovalRequest();
-        r.Contracts.Add(new Contract { RoomId = c.RoomId, Kind = ContractKind.Main,
-            Status = ContractStatus.Active, StartDate = c.StartDate, EndDate = c.EndDate });
+        r.Contracts.Add(new Contract
+        {
+            RoomId = c.RoomId,
+            Kind = ContractKind.Main,
+            Status = ContractStatus.Active,
+            StartDate = c.StartDate,
+            EndDate = c.EndDate
+        });
         Assert.False((await r.Service.GetTerminationReviewAsync(c.Id, default)).CanChooseDepositReturn);
         await Assert.ThrowsAsync<ContractException>(() => r.Service.ApproveTerminationAsync(
             c.Id, Guid.NewGuid(), default, request.Version, new(100)));

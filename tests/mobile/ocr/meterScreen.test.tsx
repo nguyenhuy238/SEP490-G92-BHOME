@@ -214,7 +214,9 @@ it('stores only the evidence image and requires Staff to enter and confirm the r
   const field = await screen.findByLabelText(valueLabel);
   expect(field).toHaveValue('');
   expect(mocks.image.mock.calls.map(([path]) => path)).toEqual([evidencePath]);
-  expect(mocks.request.mock.calls.some(([path]) => String(path).includes('/api/v1/ocr/'))).toBe(false);
+  expect(mocks.request.mock.calls.some(([path]) => String(path).includes('/api/v1/ocr/'))).toBe(
+    false,
+  );
   expect(screen.getByText('Chụp ảnh thử')).not.toHaveAttribute('data-meter-profile');
   expect(screen.queryByText(/OCR/i)).toBeNull();
 

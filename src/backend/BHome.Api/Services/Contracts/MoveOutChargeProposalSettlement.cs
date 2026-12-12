@@ -252,7 +252,8 @@ public sealed partial class SettlementReceivablesService
             proposal.EarlyTerminationDepositReturn);
         if (proposal.EarlyTerminationDepositReturn is not null)
             automaticPlans = automaticLines.Select(line => automaticPlans.Single(plan =>
-                plan.Line.Kind == line.Kind && plan.Line.Code == line.Code) with { Line = line }).ToArray();
+                plan.Line.Kind == line.Kind && plan.Line.Code == line.Code) with
+            { Line = line }).ToArray();
         if (proposal.AutomaticCharges is null ||
             ProposalFingerprint(id, proposal.AutomaticCharges) != ProposalFingerprint(id, automaticLines) ||
             automaticLines.Any(row => row.Amount is null || row.MissingInputs.Count > 0))

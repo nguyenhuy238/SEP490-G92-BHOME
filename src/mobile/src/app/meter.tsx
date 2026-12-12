@@ -640,7 +640,9 @@ export function MeterTaskScreen({
             )}
             {step >= 2 && !!evidence && (
               <Box style={{ padding: embedded ? 10 : 14, gap: embedded ? 8 : 10 }}>
-                <Text style={ui.muted}>Ảnh minh chứng đã lưu. Nhập chỉ số thủ công theo ảnh vừa chụp.</Text>
+                <Text style={ui.muted}>
+                  Ảnh minh chứng đã lưu. Nhập chỉ số thủ công theo ảnh vừa chụp.
+                </Text>
                 {!embedded && (
                   <Text>
                     Chỉ số trước:{' '}
