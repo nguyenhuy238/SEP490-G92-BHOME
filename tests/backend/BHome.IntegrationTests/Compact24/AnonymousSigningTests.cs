@@ -764,7 +764,7 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
         owner.DefaultRequestHeaders.Authorization = new("Bearer", login.AccessToken);
         var staffLogin = await Result<LoginResult>(await assignedStaff.PostAsJsonAsync("/api/v1/auth/login", new { email = "staff.sample@example.invalid", password = WorkflowTestUsers.Password }));
         assignedStaff.DefaultRequestHeaders.Authorization = new("Bearer", staffLogin.AccessToken);
-        if (finalFinancialAcceptance)
+        if (finalFinancialAcceptance || dynamicMain)
         {
             // The current default Main template includes the configured due day.
             // Seed that prerequisite through the Owner API, as the dynamic Main tests do.
@@ -1493,7 +1493,7 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
     {
         using var document = new PdfDocument(new PdfReader(new MemoryStream(bytes)));
         var text = Regex.Replace(string.Join(" ", Enumerable.Range(1, document.GetNumberOfPages())
-            .Select(page => PdfTextExtractor.GetTextFromPage(document.GetPage(page), new SimpleTextExtractionStrategy()))), @"\s+", " ");
+            .Select(page => PdfTextExtractor.GetTextFromPage(document.GetPage(page)))), @"\s+", " ");
         Assert.Contains("Synthetic Internet", text);
         Assert.Contains("50.000", text);
         Assert.True(text.Contains("Synthetic person fee", StringComparison.Ordinal), "Structured conversion PDF text: " + text);

@@ -273,7 +273,8 @@ internal sealed class DocxPlaceholderProcessor
         if (block is null) throw new TemplateEngineException([new("signature_anchor_location_invalid", "Không xác định được vùng ký để bổ sung điều khoản.")]);
         // The appendix is part of the same document and its eventual signed PDF.
         // Do not split a heading from the signing block.
-        if (block.PreviousNode is XElement previous && previous.Name == w + "p")
+        // Pretty-printed DOCX XML can put a whitespace text node between them.
+        if (block.ElementsBeforeSelf().LastOrDefault() is { } previous && previous.Name == w + "p")
         {
             var heading = LogicalDocxParagraph.Fold(DocxTemplateValidator.Text(previous));
             if (heading.Contains("chu ky", StringComparison.Ordinal) || heading.Contains("ben cho thue", StringComparison.Ordinal) ||

@@ -12,6 +12,35 @@ namespace BHome.IntegrationTests.Contracts;
 public sealed class TraditionalDefaultTemplateTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SettlementStaysBeforeSignatureHeadingRegardlessOfXmlWhitespace(bool indented)
+    {
+        using var output = new MemoryStream();
+        output.Write(DynamicContractTemplatePdfTests.StructuredRowsTemplate(await SystemContractTemplates.ReadAsync("Main", default)));
+        using (var package = new ZipArchive(output, ZipArchiveMode.Update, true))
+        {
+            var entry = package.GetEntry("word/document.xml")!;
+            XDocument xml;
+            using (var input = entry.Open()) xml = XDocument.Load(input);
+            using var destination = entry.Open(); destination.SetLength(0);
+            xml.Save(destination, indented ? SaveOptions.None : SaveOptions.DisableFormatting);
+        }
+        var template = output.ToArray();
+        var validation = new DocxTemplateValidator().Validate(template, ContractKind.Main);
+        var values = ContractTemplateManagementService.SyntheticValues(ContractKind.Main, validation.Placeholders, template).ToDictionary(x => x.Key, x => x.Value);
+        values["Charges.Additional"] = new ContractChargeRows([], ["Synthetic settlement evidence"]);
+        var processed = new DocxPlaceholderProcessor().Process(template, ContractKind.Main, values);
+        using var zip = new ZipArchive(new MemoryStream(processed.Bytes));
+        var paragraphs = DocxTemplateValidator.Read(zip.GetEntry("word/document.xml")!).Root!.Element(DocxTemplateValidator.W + "body")!.Elements().ToArray();
+        var anchor = Array.FindIndex(paragraphs, p => DocxTemplateValidator.Text(p).Contains(DocxPlaceholderProcessor.OwnerMarker, StringComparison.Ordinal));
+        Assert.True(anchor > 0);
+        Assert.Contains("ĐẠI DIỆN BÊN", DocxTemplateValidator.Text(paragraphs[anchor - 1]));
+        var settlement = Array.FindIndex(paragraphs, p => DocxTemplateValidator.Text(p) == "Synthetic settlement evidence");
+        Assert.InRange(settlement, 0, anchor - 2);
+    }
+
+    [Theory]
     [InlineData("Main", 1)]
     [InlineData("Main", 2)]
     [InlineData("Holding", 1)]
