@@ -26,6 +26,9 @@ import { rentalContractState } from './rentalContractState';
 import { internalSigningClient } from '../../../../../../packages/client-core/src/internalSigning';
 import { MainInitialPaymentCard } from './MainInitialPaymentCard';
 import { ContractSigningStep } from '../signing/ContractSigningStep';
+import { WorkspaceFooter } from '../../../components/WorkspaceFooter';
+import { MainContractProgress } from './MainContractProgress';
+import { PaymentDisclosure } from './InitialPaymentSummary';
 
 export function RentalContractFlow({
   api,
@@ -151,6 +154,9 @@ export function RentalContractFlow({
         : step === 3
           ? ['activate']
           : [];
+  const focusedPayment = step === 2 && !state.active;
+  const SummaryContainer = focusedPayment ? View : Box;
+  const FooterContainer = focusedPayment ? WorkspaceFooter : React.Fragment;
   if (contract.cancellationReason === 'HoldingDeadlineMissed')
     return (
       <Box>
@@ -160,9 +166,21 @@ export function RentalContractFlow({
       </Box>
     );
   return (
-    <View style={[styles.flow, role === 'Staff' && styles.staffFlow]}>
-      <RentalContractStepper current={state.active ? 3 : step} completed={state.completed} />
-      <Box style={role === 'Staff' && styles.staffSummary}>
+    <View
+      style={[
+        styles.flow,
+        role === 'Staff' && styles.staffFlow,
+        focusedPayment && styles.paymentFlow,
+      ]}
+    >
+      {focusedPayment ? (
+        <MainContractProgress current={6} compact />
+      ) : (
+        <RentalContractStepper current={state.active ? 3 : step} completed={state.completed} />
+      )}
+      <SummaryContainer
+        style={focusedPayment ? styles.paymentSummary : role === 'Staff' && styles.staffSummary}
+      >
         <View style={styles.row}>
           <Text style={styles.title}>
             {state.active ? 'Hợp đồng đã được kích hoạt' : `Phòng ${contract.roomNumber ?? '—'}`}
@@ -170,20 +188,39 @@ export function RentalContractFlow({
           <Pill tone={state.active ? 'green' : 'amber'}>{text(contract.status)}</Pill>
         </View>
         <Text style={ui.muted}>{contract.locationName}</Text>
-        {!!contract.contractCode && <Value label="Mã hợp đồng" value={contract.contractCode} />}
         <Value label="Đại diện" value={representative ?? 'Theo hồ sơ hợp đồng'} />
-        <Value
-          label="Thời hạn"
-          value={`${displayContractDate(contract.startDate)} – ${displayContractDate(contract.endDate)}`}
-        />
-        <Value label="Giá thuê" value={`${formatContractMoney(contract.monthlyRent)} / tháng`} />
+        {focusedPayment ? (
+          <PaymentDisclosure title="Chi tiết hợp đồng">
+            {!!contract.contractCode && <Value label="Mã hợp đồng" value={contract.contractCode} />}
+            <Value
+              label="Thời hạn"
+              value={`${displayContractDate(contract.startDate)} – ${displayContractDate(contract.endDate)}`}
+            />
+            <Value
+              label="Giá thuê"
+              value={`${formatContractMoney(contract.monthlyRent)} / tháng`}
+            />
+          </PaymentDisclosure>
+        ) : (
+          <>
+            {!!contract.contractCode && <Value label="Mã hợp đồng" value={contract.contractCode} />}
+            <Value
+              label="Thời hạn"
+              value={`${displayContractDate(contract.startDate)} – ${displayContractDate(contract.endDate)}`}
+            />
+            <Value
+              label="Giá thuê"
+              value={`${formatContractMoney(contract.monthlyRent)} / tháng`}
+            />
+          </>
+        )}
         {state.active && (
           <Text style={styles.success}>Máy chủ đã xác nhận kích hoạt hợp đồng.</Text>
         )}
         {contract.isDevelopmentDemo && (
           <Pill tone="amber">Môi trường thử nghiệm · Chữ ký mô phỏng</Pill>
         )}
-      </Box>
+      </SummaryContainer>
       {state.active ? (
         <>
           <MainInitialPaymentCard
@@ -395,6 +432,7 @@ export function RentalContractFlow({
               api={api}
               contractId={contract.id}
               onPaid={markInitialPaid}
+              focused
             />
           )}
           {step === 2 && !contract.initialPaymentRequired && (
@@ -495,34 +533,40 @@ export function RentalContractFlow({
               }}
             />
           )}
-          <View style={styles.footer}>
-            {step > 0 && (
-              <Button disabled={!!action} onPress={() => navigate(step - 1)}>
-                Quay lại
-              </Button>
-            )}
-            {step < 3 && (step !== 1 || (contract.isDevelopmentDemo && !staffEmailSigning)) && (
-              <Button
-                style={ui.grow}
-                mode="contained"
-                buttonColor={c.blue}
-                disabled={
-                  !!action ||
-                  (step === 1 && !signingFinished) ||
-                  (step === 2 && !!contract.initialPaymentRequired && !initialPaid)
-                }
-                contentStyle={{ minHeight: 48 }}
-                onPress={() => navigate(step + 1)}
-              >
-                {step === 0
-                  ? 'Tiếp tục ký hợp đồng'
-                  : step === 1
-                    ? 'Tiếp tục'
-                    : 'Kiểm tra kích hoạt'}
-              </Button>
-            )}
-            {step === 3 && <Button onPress={onChanged}>Tải lại điều kiện</Button>}
-          </View>
+          <FooterContainer>
+            <View style={[styles.footer, focusedPayment && styles.paymentFooter]}>
+              {step > 0 && (
+                <Button
+                  contentStyle={{ minHeight: 48 }}
+                  disabled={!!action}
+                  onPress={() => navigate(step - 1)}
+                >
+                  Quay lại
+                </Button>
+              )}
+              {step < 3 && (step !== 1 || (contract.isDevelopmentDemo && !staffEmailSigning)) && (
+                <Button
+                  style={ui.grow}
+                  mode="contained"
+                  buttonColor={c.blue}
+                  disabled={
+                    !!action ||
+                    (step === 1 && !signingFinished) ||
+                    (step === 2 && !!contract.initialPaymentRequired && !initialPaid)
+                  }
+                  contentStyle={{ minHeight: 48 }}
+                  onPress={() => navigate(step + 1)}
+                >
+                  {step === 0
+                    ? 'Tiếp tục ký hợp đồng'
+                    : step === 1
+                      ? 'Tiếp tục'
+                      : 'Kiểm tra kích hoạt'}
+                </Button>
+              )}
+              {step === 3 && <Button onPress={onChanged}>Tải lại điều kiện</Button>}
+            </View>
+          </FooterContainer>
         </>
       )}
     </View>
@@ -550,6 +594,15 @@ function Check({ label, done, fallback }: { label: string; done: boolean; fallba
 }
 const styles = StyleSheet.create({
   flow: { gap: 12 },
+  paymentFlow: { backgroundColor: '#FFFFFF', padding: 16, margin: -16 },
+  paymentSummary: { gap: 8, paddingTop: 12 },
+  paymentFooter: {
+    backgroundColor: '#FFFFFF',
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
   staffFlow: { gap: 8 },
   staffSummary: { padding: 12, gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },

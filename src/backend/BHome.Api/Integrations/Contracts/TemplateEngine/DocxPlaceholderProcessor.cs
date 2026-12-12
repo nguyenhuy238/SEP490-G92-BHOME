@@ -155,12 +155,16 @@ internal sealed class DocxPlaceholderProcessor
             { errors.Add(new("placeholder_data_type_invalid", "Điều khoản bổ sung không hợp lệ.", "Contract.Terms")); }
         }
         if (errors.Count > 0) throw new TemplateEngineException(errors);
+        var household = values.GetValueOrDefault("Occupants.Names") as ContractHouseholdRows;
+        if (household is not null && (!household.IsValid || kind != ContractKind.Main))
+            throw new TemplateEngineException([new("placeholder_data_type_invalid", "Dữ liệu hộ gia đình không hợp lệ.", "Occupants.Names")]);
         using var output = new MemoryStream(); output.Write(template);
         using (var zip = new ZipArchive(output, ZipArchiveMode.Update, true))
         {
             var stories = DocxTemplateValidator.Stories(zip);
             foreach (var (part, xml) in stories)
             {
+                if (household is not null && part == "word/document.xml") ContractHouseholdDocx.ApplyTemplate(xml, household);
                 ExpandRows(xml, values, part);
                 long projected = XmlBytes(xml);
                 foreach (var p in xml.Descendants(DocxTemplateValidator.W + "p"))

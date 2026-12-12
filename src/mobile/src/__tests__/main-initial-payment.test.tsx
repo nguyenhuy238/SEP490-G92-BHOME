@@ -10,6 +10,19 @@ import {
   type ContractRequest,
 } from '../../../../packages/client-core/src/contracts';
 vi.mock('react-native', () => ({
+  Pressable: ({
+    children,
+    onPress,
+    accessibilityLabel,
+  }: {
+    children: React.ReactNode;
+    onPress: () => void;
+    accessibilityLabel?: string;
+  }) => (
+    <button onClick={onPress} aria-label={accessibilityLabel}>
+      {children}
+    </button>
+  ),
   StyleSheet: { create: (styles: unknown) => styles },
   View: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   Image: ({ accessibilityLabel }: { accessibilityLabel: string }) => (
@@ -17,6 +30,7 @@ vi.mock('react-native', () => ({
   ),
 }));
 vi.mock('react-native-paper', () => ({
+  Icon: () => null,
   Text: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
   Button: ({
     children,
@@ -66,6 +80,77 @@ beforeEach(() => {
   }));
 });
 afterEach(cleanup);
+it('focuses settled payment on backend state and keeps financial details collapsed', async () => {
+  const original = request.getMockImplementation()!;
+  request.mockImplementation(async (path: string) => ({
+    ...(await original(path)),
+    paid: true,
+    outstandingAmount: '0',
+  }));
+  render(<MainInitialPaymentCard api={api} contractId="main" onPaid={paid} focused />);
+  await screen.findByText('Đã thanh toán đủ');
+  expect(screen.getByText('0 ₫')).toBeTruthy();
+  expect(screen.queryByText('Tiền cọc yêu cầu')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Tạo QR thanh toán' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Xem chi tiết thanh toán' }));
+  expect(screen.getByText('Tiền cọc yêu cầu')).toBeTruthy();
+  expect(screen.getByText('Tiền giữ chỗ chuyển thành tiền cọc')).toBeTruthy();
+  expect(paid).toHaveBeenCalledOnce();
+});
+it('does not infer payment success from a zero balance in the focused view', async () => {
+  const original = request.getMockImplementation()!;
+  request.mockImplementation(async (path: string) => ({
+    ...(await original(path)),
+    paid: false,
+    outstandingAmount: '0',
+  }));
+  render(<MainInitialPaymentCard api={api} contractId="main" onPaid={paid} focused />);
+  await screen.findByText('Chờ xác nhận thanh toán');
+  expect(screen.queryByText('Đã thanh toán đủ')).toBeNull();
+  expect(paid).not.toHaveBeenCalled();
+});
+it('keeps the outstanding amount and transfer action visible for partial payment', async () => {
+  render(<MainInitialPaymentCard api={api} contractId="main" onPaid={paid} focused />);
+  await screen.findByText('Đã thanh toán một phần');
+  expect(screen.getByText('Còn phải thanh toán')).toBeTruthy();
+  expect(screen.getByText('Tiền thuê còn thiếu')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo QR thanh toán' }));
+  await screen.findByText('QR thanh toán ban đầu');
+  expect(paid).not.toHaveBeenCalled();
+});
+it('separates household room prepayments from contract periods and preserves policy details', async () => {
+  const original = request.getMockImplementation()!;
+  request.mockImplementation(async (path: string) => ({
+    ...(await original(path)),
+    paid: true,
+    outstandingAmount: '0',
+    advanceRent: {
+      requestedPeriods: 1,
+      paidPeriods: 1,
+      mandatoryAmount: '6000000',
+      optionalAmount: '0',
+      totalAmount: '6000000',
+      receivedAmount: '6000000',
+      unusedAmount: '0',
+      periods: [
+        { startDate: '2027-01-01', endDate: '2027-01-31', amount: '3000000', status: 'PAID' },
+      ],
+      roomPaidPeriods: [
+        { startDate: '2027-02-01', endDate: '2027-02-28', amount: '3000000', status: 'AVAILABLE' },
+      ],
+    },
+  }));
+  render(<MainInitialPaymentCard api={api} contractId="main" onPaid={paid} focused />);
+  await screen.findByText('1/1 kỳ đã thanh toán');
+  expect(screen.getByText('1 kỳ đã thanh toán · 1 kỳ chưa sử dụng')).toBeTruthy();
+  expect(screen.queryByText('01/02/2027 – 28/02/2027')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Kỳ đã thanh toán chung của phòng' }));
+  expect(screen.getByText('01/02/2027 – 28/02/2027')).toBeTruthy();
+  expect(screen.queryByText('01/01/2027 – 31/01/2027')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Quy định tiền thuê trả trước' }));
+  expect(screen.getByText(/Tiền thuê trả trước dùng chung cho phòng/)).toBeTruthy();
+  expect(request.mock.calls.some(([path]) => path.includes('/transfer-instructions'))).toBe(false);
+});
 it('counts down to an automatic backend status check and clears the countdown after payment', async () => {
   vi.useFakeTimers();
   try {

@@ -103,6 +103,19 @@ vi.mock('../features/contracts/StaffContractsList', () => ({
   ),
 }));
 vi.mock('react-native', () => ({
+  Pressable: ({
+    children,
+    onPress,
+    accessibilityLabel,
+  }: {
+    children: React.ReactNode;
+    onPress: () => void;
+    accessibilityLabel?: string;
+  }) => (
+    <button onClick={onPress} aria-label={accessibilityLabel}>
+      {children}
+    </button>
+  ),
   StyleSheet: { create: (styles: unknown) => styles },
   ScrollView: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   View: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,

@@ -19,6 +19,22 @@ namespace BHome.IntegrationTests.Compact24;
 public sealed partial class Compact24NotificationMvpTests
 {
     [CompactPostgresFact]
+    public async Task SigningEmailCheckRejectsUnlinkedAccountButAllowsApprovedLinkAndUnusedEmail()
+    {
+        var w = await Seed();
+        await using var scope = fixture.Factory!.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
+        var signing = scope.ServiceProvider.GetRequiredService<IAnonymousSigningRepository>();
+        var email = w.Tenants[0].Email!;
+        Assert.False(await signing.IsEmailInUseAsync(w.Contracts[0], w.Residents[0], email, default));
+        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE residents SET user_id=NULL WHERE id={w.Residents[0]}");
+        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE contracts SET tenant_user_id=NULL WHERE id={w.Contracts[0]}");
+        Assert.True(await signing.IsEmailInUseAsync(w.Contracts[0], w.Residents[0], "  " + email.ToUpperInvariant() + "  ", default));
+        Assert.False(await signing.IsEmailInUseAsync(w.Contracts[0], w.Residents[0], $"unused-{Guid.NewGuid():N}@example.test", default));
+        Assert.Null(await db.Set<Resident>().Where(r => r.Id == w.Residents[0]).Select(r => r.UserId).SingleAsync());
+    }
+
+    [CompactPostgresFact]
     public async Task ApprovedExistingTenantLinkIsReusedAndWaitsForSetupWithoutCreatingAnotherIdentity()
     {
         var w = await Seed(); using var previous = await Client(w.Tenants[0]);
