@@ -185,6 +185,7 @@ public sealed class PropertyServiceTests
 
         Assert.Equal(roomType.Id, result.RoomTypeId);
         repository.Received(1).Add(Arg.Is<Room>(room => room.RoomTypeId == roomType.Id));
+        repository.Received(1).StageDefaultRoomMeters(result.Id, Arg.Any<DateOnly>(), Arg.Any<Guid>());
     }
 
     // Retain duplicate-number coverage through the supported configured-room workflow.

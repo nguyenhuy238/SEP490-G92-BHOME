@@ -596,6 +596,37 @@ describe('Tenant Invoice, VietQR Payment & Notification Flow', () => {
     expect(screen.queryByText(/Còn thiếu:/)).toBeNull();
   });
 
+  it('shows the actual rent dates and confirmed prepayment on a draft without enabling payment', async () => {
+    mocks.invoiceId = invoiceId;
+    const draft = {
+      ...baseInvoice,
+      status: 'Draft',
+      prepaidRentAmount: '3500000',
+      draftRemainingAfterPrepaidRent: '790000',
+      lines: sampleLines.map((line) =>
+        line.category === 'Rent'
+          ? { ...line, rentPeriodStart: '2026-11-25', rentPeriodEnd: '2026-12-24' }
+          : line,
+      ),
+    };
+    const fetcher = vi
+      .fn<Transport>()
+      .mockImplementation(async (url) =>
+        json(String(url).endsWith(`/invoices/${invoiceId}`) ? draft : page([])),
+      );
+    setApi(fetcher);
+    render(<TenantInvoicesScreen />);
+    expect(await screen.findByText('Kỳ thuê: 25/11/2026 – 24/12/2026')).toBeTruthy();
+    expect(screen.getByText('Tiền phòng')).toBeTruthy();
+    expect(screen.getByText('Tiền thuê đã trả trước')).toBeTruthy();
+    expect(screen.getByText('−3.500.000 ₫')).toBeTruthy();
+    expect(screen.getByText('Dự kiến còn phải thanh toán')).toBeTruthy();
+    expect(screen.getByText('790.000 ₫')).toBeTruthy();
+    expect(screen.queryByText('Tiền thuê phòng tháng 11')).toBeNull();
+    expect(screen.queryByText('Xem mã QR thanh toán')).toBeNull();
+    expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/payment'))).toBe(false);
+  });
+
   it('opens invoice meter evidence only on demand from authenticated Tenant reading endpoint', async () => {
     mocks.invoiceId = invoiceId;
     const fetcher = vi.fn<Transport>().mockImplementation(async (url) => {
@@ -1234,6 +1265,34 @@ describe('Compact invoice detail navigation and financial safety', () => {
     expect(screen.queryByText('Xem mã QR thanh toán')).toBeNull();
     expect(screen.queryByText('0 ₫')).toBeNull();
     expect(screen.getByRole('button', { name: 'Thử lại' })).toBeTruthy();
+  });
+  it('shows ledger prepayment and rent dates from issued invoice detail even if payment lookup fails', async () => {
+    mocks.invoiceId = invoiceId;
+    setApi(
+      vi.fn<Transport>().mockImplementation(async (url) => {
+        const path = String(url);
+        if (path.endsWith(`/invoices/${invoiceId}`))
+          return json({
+            ...baseInvoice,
+            status: 'Final',
+            prepaidRentAmount: '3500000',
+            lines: sampleLines.map((line) =>
+              line.category === 'Rent'
+                ? { ...line, rentPeriodStart: '2026-12-25', rentPeriodEnd: '2027-01-24' }
+                : line,
+            ),
+          });
+        if (path.endsWith('/payment')) return json({ code: 'forbidden' }, 403);
+        return json(page([]));
+      }),
+    );
+    render(<TenantInvoicesScreen />);
+    await screen.findByRole('alert');
+    expect(screen.getByText('Kỳ thuê: 25/12/2026 – 24/01/2027')).toBeTruthy();
+    expect(screen.getByText('Tiền thuê đã trả trước')).toBeTruthy();
+    expect(screen.getByText('−3.500.000 ₫')).toBeTruthy();
+    expect(screen.queryByText('Xem mã QR thanh toán')).toBeNull();
+    expect(screen.queryByText('Đã thanh toán', { exact: true })).toBeNull();
   });
   it('keeps paid invoices read-only even on the old new-adjustment link', async () => {
     mocks.invoiceId = invoiceId;

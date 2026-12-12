@@ -194,9 +194,11 @@ public sealed partial class SePayIntegrationTests
         // Include a missed anniversary caught up by a later calendar invoice.
         var invoiceMonth = new DateOnly(contract.StartDate.Year, contract.StartDate.Month, 1).AddMonths(calendarInvoiceDelay);
         var rentPeriod = contract.StartDate.AddMonths(1);
+        var rentEnd = contract.StartDate.AddMonths(2).AddDays(-1);
+        var rentDays = rentEnd.DayNumber - rentPeriod.DayNumber + 1;
         var source = new FixedChargeSource(rentPeriod, "RENT", "Rent", null, null, 3_000_000,
             "synthetic-signed", PartialMonthRule.FullMonth, VndRounding.AwayFromZero,
-            30, 30, 3_000_000, 0, RentCycleId: contract.Id);
+            rentDays, rentDays, 3_000_000, 0, RentCycleId: contract.Id);
         var invoice = new Invoice
         {
             LocationId = scenario.Location,
@@ -218,7 +220,7 @@ public sealed partial class SePayIntegrationTests
                 {
                     ChargeCode = "RENT", Category = ChargeCategory.Rent, Name = "SYNTHETIC ANNIVERSARY RENT",
                     Rate = 3_000_000, Quantity = 1, Amount = 3_000_000, RateDate = rentPeriod,
-                    OccupiedDays = 30, PeriodDays = 30,
+                    OccupiedDays = rentDays, PeriodDays = rentDays,
                     // V2 requires signed-cycle PascalCase source fields.
                     UtilityCalculationSnapshot = JsonSerializer.Serialize(new { kind = "FixedChargeCoverage/v2", source })
                 },
@@ -232,6 +234,16 @@ public sealed partial class SePayIntegrationTests
         };
         archive.Add(invoice);
         await archive.SaveChangesAsync();
+        var detailRoute = $"/api/v1/invoices/{invoice.Id}";
+        var draftView = (await tenant.GetFromJsonAsync<InvoiceView>(detailRoute))!;
+        Assert.Equal("Draft", draftView.Status);
+        Assert.Equal(3_500_000m, draftView.Total);
+        Assert.Equal(3_000_000m, draftView.PrepaidRentAmount);
+        Assert.Equal(500_000m, draftView.DraftRemainingAfterPrepaidRent);
+        var draftRent = Assert.Single(draftView.Lines, line => line.ChargeCode == "RENT");
+        Assert.Equal(rentPeriod, draftRent.RentPeriodStart);
+        Assert.Equal(rentEnd, draftRent.RentPeriodEnd);
+        Assert.Equal(3_000_000m, (await advance.ReadAsync(contract.Id, true, default))!.UnusedAmount);
         var invoices = scope.ServiceProvider.GetRequiredService<IInvoiceRepository>();
         async Task FinalizeOnce()
         {
@@ -261,6 +273,14 @@ public sealed partial class SePayIntegrationTests
         var tenantView = (await tenant.GetFromJsonAsync<InvoicePaymentView>($"/api/v1/invoices/{invoice.Id}/payment"))!;
         Assert.Equal(3_000_000m, tenantView.PrepaidRentAmount);
         Assert.Equal(500_000m, tenantView.OutstandingAmount);
+        var finalView = (await tenant.GetFromJsonAsync<InvoiceView>(detailRoute))!;
+        Assert.Equal("Final", finalView.Status);
+        Assert.Equal(3_500_000m, finalView.Total);
+        Assert.Equal(tenantView.PrepaidRentAmount, finalView.PrepaidRentAmount);
+        Assert.Null(finalView.DraftRemainingAfterPrepaidRent);
+        var finalRent = Assert.Single(finalView.Lines, line => line.ChargeCode == "RENT");
+        Assert.Equal(rentPeriod, finalRent.RentPeriodStart);
+        Assert.Equal(rentEnd, finalRent.RentPeriodEnd);
         var runtime = scope.ServiceProvider.GetRequiredService<BHomePersistenceContext>();
         Assert.Equal(1, await runtime.Database.SqlQuery<int>($"""
             SELECT count(*)::integer AS "Value" FROM advance_rent_usages WHERE invoice_id={invoice.Id}
