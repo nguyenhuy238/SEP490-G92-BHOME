@@ -14,7 +14,15 @@ vi.mock('react-native', () => ({
       return { remove: () => native.listeners.delete(cb) };
     },
   },
-  View: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  View: ({ children }: { children?: React.ReactNode }) => {
+    // Match React Native Web: even an empty string is invalid directly inside View.
+    React.Children.toArray(children).forEach((child) => {
+      if (typeof child === 'string') {
+        throw new Error('A text node cannot be a child of a <View>.');
+      }
+    });
+    return <div>{children}</div>;
+  },
   ScrollView: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   Modal: ({ children }: { children?: React.ReactNode }) => (
     <div role="dialog">
@@ -153,6 +161,43 @@ it('loads authenticated page bytes into a real inline preview, opens all pages a
   expect(options.onOpenPdf).toHaveBeenCalledOnce();
   expect(options.onOpenDocx).toHaveBeenCalledOnce();
 });
+it.each([false, true])(
+  'updates PDF actions after generation without raw View text (hideUnavailableActions=%s)',
+  async (hideUnavailableActions) => {
+    const options = props();
+    const download = vi.fn();
+    const view = render(
+      <ContractPdfPreview
+        {...options}
+        document={null}
+        busy
+        hideUnavailableActions={hideUnavailableActions}
+        onDownloadPdf={download}
+      />,
+    );
+    expect(screen.getByText('Đang tạo tài liệu…')).toBeTruthy();
+    expect(request).not.toHaveBeenCalled();
+    for (const name of ['Xem PDF', 'Tải PDF']) {
+      const button = screen.queryByRole('button', { name });
+      if (hideUnavailableActions) expect(button).toBeNull();
+      else expect((button as HTMLButtonElement).disabled).toBe(true);
+    }
+
+    view.rerender(
+      <ContractPdfPreview
+        {...options}
+        hideUnavailableActions={hideUnavailableActions}
+        onDownloadPdf={download}
+      />,
+    );
+    await screen.findByAltText('Trang 1 của hợp đồng PDF');
+    expect((screen.getByRole('button', { name: 'Xem PDF' }) as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Tải PDF' }));
+    expect(download).toHaveBeenCalledOnce();
+  },
+);
 it('downloads the selected PDF without leaving fullscreen or regenerating it', async () => {
   const options = props();
   const download = vi.fn();

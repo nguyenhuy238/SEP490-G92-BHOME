@@ -221,7 +221,7 @@ jobs:
           cache: npm
       - run: npm ci --no-fund --no-audit
       - name: Install Chromium for the contract template browser regression
-        run: npx --no-install playwright-core install --with-deps chromium
+        run: bash scripts/Install-CiChromium.sh
       - name: Run integration shard ${{ matrix.shard }}
         run: python3 scripts/Run-BackendCiTests.py integration "$RUNNER_TEMP/backend-integration/discovery/discovery.json" "$RUNNER_TEMP/backend-integration/trx" --shard ${{ matrix.shard }}
         env:
@@ -339,7 +339,7 @@ jobs:
         run: npm run build --workspace ./src/${{ matrix.workspace }}
       - name: Install Chromium for Public Web regression
         if: matrix.workspace == 'public-web'
-        run: npx --no-install playwright-core install --with-deps chromium
+        run: bash scripts/Install-CiChromium.sh
       - name: Test Public Web browser workflows
         if: matrix.workspace == 'public-web'
         run: npm run test:browser --workspace ./src/public-web -- --reporter=default --reporter=junit --outputFile.junit="$RUNNER_TEMP/browser-tests.xml"

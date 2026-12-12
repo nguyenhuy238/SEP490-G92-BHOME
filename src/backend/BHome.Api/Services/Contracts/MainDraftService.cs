@@ -371,12 +371,12 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
             if (c.Status != ContractStatus.Draft || c.Signatures.Count > 0) throw ContractException.Conflict("draft_version_or_status_changed");
             var state = data.Unprotect(c); var settings = await data.SettingsAsync(c.OwnerSignerId, c.StartDate, t) ?? throw ContractException.Conflict("owner_contract_settings_required");
             RequireDraftRentCycle(c, state);
-            await RequireCurrentDraftCycleAsync(c, t);
             if (financialClauses is not null)
             {
                 if (state.FinancialClause is null) throw ContractException.Conflict("financial_clause_save_again");
                 await financialClauses.ValidateAsync(c, true, t);
             }
+            await RequireCurrentDraftCycleAsync(c, t);
             if (c.SnapshotHashOrEmpty != Snapshot(c, state)) throw ContractException.Conflict("signed_terms_changed");
             if (await LegacyTemplateChanged(c, state, t)) throw ContractException.Conflict("draft_template_changed_save_again");
             if (Hash(settings) != state.SettingsHash) throw ContractException.Conflict("draft_configuration_changed_save_again");
@@ -632,12 +632,12 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
         await data.LockConfigurationAsync(c.OwnerSignerId, t);
         var state = data.Unprotect(c);
         RequireDraftRentCycle(c, state);
-        await RequireCurrentDraftCycleAsync(c, t);
         if (financialClauses is not null)
         {
             if (state.FinancialClause is null) throw ContractException.Conflict("financial_clause_save_again");
             await financialClauses.ValidateAsync(c, true, t);
         }
+        await RequireCurrentDraftCycleAsync(c, t);
         if (c.SnapshotHashOrEmpty != Snapshot(c, state)) throw ContractException.Conflict("signed_terms_changed");
         var settings = await data.SettingsAsync(c.OwnerSignerId, c.StartDate, t) ?? throw ContractException.Conflict("owner_contract_settings_required");
         if (await LegacyTemplateChanged(c, state, t) || Hash(settings) != state.SettingsHash) throw ContractException.Conflict("draft_configuration_changed_save_again");
