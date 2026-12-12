@@ -44,6 +44,11 @@ export function TenantInvoiceSummary({
     state.overdueDays > 0;
   const canPay = state?.paymentStatus === 'Unpaid' && positiveAmount(state.outstandingAmount);
   const settled = state?.paymentStatus === 'Paid' && /^0+(?:\.0+)?$/.test(state.outstandingAmount);
+  const prepaid = state?.prepaidRentAmount ?? invoice.prepaidRentAmount ?? '0';
+  const draftRemaining =
+    invoice.status === 'Draft' && positiveAmount(prepaid)
+      ? invoice.draftRemainingAfterPrepaidRent
+      : null;
   return (
     <View style={invoiceUi.card}>
       <Text style={invoiceUi.heading}>Hóa đơn tháng {period}</Text>
@@ -62,12 +67,16 @@ export function TenantInvoiceSummary({
               ? 'Số tiền đã thanh toán'
               : 'Còn phải thanh toán'
             : invoice.status === 'Draft'
-              ? 'Tổng tạm tính'
+              ? draftRemaining != null
+                ? 'Dự kiến còn phải thanh toán'
+                : 'Tổng tạm tính'
               : 'Tổng hóa đơn'}
         </Text>
         <Text style={invoiceUi.hero}>
           {formatContractMoney(
-            settled ? state.paidAmount : (state?.outstandingAmount ?? invoice.total),
+            settled
+              ? state.paidAmount
+              : (state?.outstandingAmount ?? draftRemaining ?? invoice.total),
           )}
         </Text>
       </View>
@@ -83,11 +92,25 @@ export function TenantInvoiceSummary({
           </Text>
         </View>
       )}
-      {positiveAmount(state?.prepaidRentAmount ?? invoice.prepaidRentAmount ?? '0') && (
-        <InvoiceMoneyRow
-          label="Tiền thuê đã trả trước"
-          value={state?.prepaidRentAmount ?? invoice.prepaidRentAmount ?? '0'}
-        />
+      {positiveAmount(prepaid) && (
+        <>
+          {invoice.status === 'Draft' && (
+            <InvoiceMoneyRow label="Tổng tạm tính trước khấu trừ" value={invoice.total} />
+          )}
+          <View style={invoiceUi.row}>
+            <Text style={[invoiceUi.detailLabel, { color: colors.green }]}>
+              Tiền thuê đã trả trước
+            </Text>
+            <Text style={[invoiceUi.detailValue, { color: colors.green }]}>
+              −{formatContractMoney(prepaid)}
+            </Text>
+          </View>
+          {invoice.status === 'Draft' && (
+            <Text style={invoiceUi.secondary}>
+              Dự kiến khấu trừ khi hóa đơn được phát hành; chưa phải số dư chính thức.
+            </Text>
+          )}
+        </>
       )}
       <Text style={invoiceUi.secondary}>
         Hạn thanh toán: {displayContractDate(state?.dueDate ?? invoice.dueDate)}
@@ -119,15 +142,21 @@ export function InvoiceChargeRow({
   line,
   first,
   missingMessage,
+  prepaidRentAmount,
 }: {
   line: InvoiceLine;
   first: boolean;
   missingMessage?: string;
+  prepaidRentAmount?: string;
 }) {
   const [expanded, setExpanded] = useState(false);
   const utility = line.category === 'Electricity' || line.category === 'Water';
   const covered = utility && hasSettlementUsageCoverage(line);
-  const name = line.name || categoryLabel[line.category];
+  const rentPeriod =
+    line.category === 'Rent' && line.rentPeriodStart && line.rentPeriodEnd
+      ? `${displayContractDate(line.rentPeriodStart)} – ${displayContractDate(line.rentPeriodEnd)}`
+      : null;
+  const name = rentPeriod ? 'Tiền phòng' : line.name || categoryLabel[line.category];
   return (
     <View style={!first && invoiceUi.chargeBorder}>
       <TouchableRipple
@@ -139,6 +168,15 @@ export function InvoiceChargeRow({
         <View style={invoiceUi.charge}>
           <View style={invoiceUi.chargeText}>
             <Text style={invoiceUi.title}>{name}</Text>
+            {rentPeriod && <Text style={invoiceUi.secondary}>Kỳ thuê: {rentPeriod}</Text>}
+            {line.category === 'Rent' &&
+              line.chargeCode === 'RENT' &&
+              prepaidRentAmount &&
+              positiveAmount(prepaidRentAmount) && (
+                <Text style={[invoiceUi.secondary, { color: colors.green }]}>
+                  Đã thanh toán trước: {formatContractMoney(prepaidRentAmount)}
+                </Text>
+              )}
             {utility && !missingMessage && (
               <Text style={invoiceUi.secondary}>
                 {covered
@@ -240,7 +278,13 @@ function InvoiceChargeDetails({ line }: { line: InvoiceLine }) {
     </View>
   );
 }
-export function TenantInvoiceCharges({ invoice }: { invoice: Invoice }) {
+export function TenantInvoiceCharges({
+  invoice,
+  prepaidRentAmount,
+}: {
+  invoice: Invoice;
+  prepaidRentAmount?: string;
+}) {
   const [info, setInfo] = useState(false);
   const utilityLines = invoice.lines.filter(
     (line) => line.category === 'Electricity' || line.category === 'Water',
@@ -314,6 +358,7 @@ export function TenantInvoiceCharges({ invoice }: { invoice: Invoice }) {
                 key={line.id}
                 line={line}
                 first={index === 0 && !utilityLines.length && !missingUtilities.length}
+                prepaidRentAmount={prepaidRentAmount ?? invoice.prepaidRentAmount}
               />
             ))}
           </>

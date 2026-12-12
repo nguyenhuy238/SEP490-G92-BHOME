@@ -27,7 +27,16 @@ public sealed class InvoiceService(IInvoiceRepository repository, ICurrentUser u
     public async Task<BillingSchedule?> ScheduleAsync(Guid locationId, CancellationToken t)
     { RequireOwner(); return await repository.ScheduleAsync(locationId, t); }
 
-    public async Task<InvoiceView> GetAsync(Guid id, CancellationToken t) => View(await repository.FindAsync(id, Scope, t) ?? throw new InvoiceException(404, "invoice_not_found"));
+    public async Task<InvoiceView> GetAsync(Guid id, CancellationToken t) => await PresentAsync(await repository.FindAsync(id, Scope, t) ?? throw new InvoiceException(404, "invoice_not_found"), t);
+    private async Task<InvoiceView> PresentAsync(Invoice invoice, CancellationToken t)
+    {
+        var prepaid = await repository.PrepaidRentAsync(invoice, t);
+        return View(invoice) with
+        {
+            PrepaidRentAmount = prepaid,
+            DraftRemainingAfterPrepaidRent = invoice.Status == InvoiceStatus.Draft ? Math.Max(0, invoice.Total - prepaid) : null
+        };
+    }
     public async Task<PagedResult<InvoiceView>> ListAsync(int page, int pageSize, Guid? roomId, CancellationToken t, InvoiceListFilter? filter = null)
     {
         var scope = Scope;
@@ -38,7 +47,9 @@ public sealed class InvoiceService(IInvoiceRepository repository, ICurrentUser u
             filter.BillingPeriod is { } period && (period.Day != 1 || period.Year is < 2000 or > 9997)))
             throw new InvoiceException(400, "invalid_invoice_filter");
         var result = await repository.ListAsync(scope, page, pageSize, roomId, t, filter);
-        return new(result.Items.Select(View).ToArray(), page, pageSize, result.TotalCount);
+        var views = new List<InvoiceView>(result.Items.Count);
+        foreach (var invoice in result.Items) views.Add(await PresentAsync(invoice, t));
+        return new(views, page, pageSize, result.TotalCount);
     }
     public async Task<TenantInvoicePeriodView> CurrentTenantPeriodAsync(CancellationToken t)
     {
@@ -67,7 +78,7 @@ public sealed class InvoiceService(IInvoiceRepository repository, ICurrentUser u
             var existing = await repository.ForPeriodAsync(x.RoomId, x.BillingPeriod, t);
             if (existing is not null)
             {
-                return View(existing);
+                return await PresentAsync(existing, t);
             }
             var room = await repository.RoomAsync(x.RoomId, t) ?? throw new InvoiceException(404, "room_not_found");
             if (!room.Location.IsActive) throw new InvoiceException(409, "billing_location_inactive");
@@ -98,7 +109,7 @@ public sealed class InvoiceService(IInvoiceRepository repository, ICurrentUser u
                 DueDate = InvoiceMath.CalendarDate(x.BillingPeriod, schedule.DueDay, schedule.DueMonthOffset)
             };
             await InvoiceCalculator.CalculateAsync(repository, fixedCoverage, clock, invoice, schedule, t); repository.Add(invoice);
-            repository.Audit(Actor, "InvoiceDraftGenerated", invoice.Id, clock.GetUtcNow()); return View(invoice);
+            repository.Audit(Actor, "InvoiceDraftGenerated", invoice.Id, clock.GetUtcNow()); return await PresentAsync(invoice, t);
         }, t);
     }
 
@@ -130,20 +141,20 @@ public sealed class InvoiceService(IInvoiceRepository repository, ICurrentUser u
                 var check = new Invoice { RoomId = invoice.RoomId, LocationId = invoice.LocationId, BillingPeriod = invoice.BillingPeriod, RepresentativeContractId = invoice.RepresentativeContractId };
                 await InvoiceCalculator.CalculateAsync(repository, fixedCoverage, clock, check, schedule, t, id);
                 if (check.MissingInputs.Contains("draft_correction_source_changed")) throw new InvoiceException(409, "approved_draft_requires_review");
-                if (invoice.RepresentativeContractId == check.RepresentativeContractId && Charges(invoice).SequenceEqual(Charges(check)) && invoice.MissingInputs.Order().SequenceEqual(check.MissingInputs.Order()) && check.Recipients.All(r => invoice.Recipients.Any(old => old.TenantUserId == r.TenantUserId))) return View(invoice);
+                if (invoice.RepresentativeContractId == check.RepresentativeContractId && Charges(invoice).SequenceEqual(Charges(check)) && invoice.MissingInputs.Order().SequenceEqual(check.MissingInputs.Order()) && check.Recipients.All(r => invoice.Recipients.Any(old => old.TenantUserId == r.TenantUserId))) return await PresentAsync(invoice, t);
                 repository.RemoveLines(invoice);
                 foreach (var line in check.Lines) { line.InvoiceId = id; invoice.Lines.Add(line); repository.Add(line); }
                 foreach (var recipient in check.Recipients.Where(r => invoice.Recipients.All(old => old.TenantUserId != r.TenantUserId))) invoice.Recipients.Add(new() { InvoiceId = id, TenantUserId = recipient.TenantUserId });
                 invoice.RepresentativeContractId = check.RepresentativeContractId;
                 invoice.RepresentativeTenantUserId = check.RepresentativeTenantUserId;
                 invoice.ScheduleSnapshot = JsonSerializer.Serialize(schedule);
-                invoice.Total = check.Total; invoice.MissingInputs = check.MissingInputs; invoice.Version++; repository.Audit(Actor, "InvoiceDraftScheduledRefresh", id, clock.GetUtcNow()); return View(invoice);
+                invoice.Total = check.Total; invoice.MissingInputs = check.MissingInputs; invoice.Version++; repository.Audit(Actor, "InvoiceDraftScheduledRefresh", id, clock.GetUtcNow()); return await PresentAsync(invoice, t);
             }
             repository.RemoveLines(invoice);
             await InvoiceCalculator.CalculateAsync(repository, fixedCoverage, clock, invoice, schedule, t);
             invoice.ScheduleSnapshot = JsonSerializer.Serialize(schedule);
             foreach (var line in invoice.Lines) repository.Add(line);
-            invoice.Version++; repository.Audit(Actor, "InvoiceDraftRefreshed", id, clock.GetUtcNow()); return View(invoice);
+            invoice.Version++; repository.Audit(Actor, "InvoiceDraftRefreshed", id, clock.GetUtcNow()); return await PresentAsync(invoice, t);
         }, t);
     }
 
@@ -152,11 +163,11 @@ public sealed class InvoiceService(IInvoiceRepository repository, ICurrentUser u
         RequireOwner();
         if (version < 1) throw new InvoiceException(400, "invalid_invoice_version");
         var initial = await repository.FindAsync(id, Scope, t) ?? throw new InvoiceException(404, "invoice_not_found");
-        return await repository.WithRoomLockAsync(initial.RoomId, async () =>
+        var finalized = await repository.WithRoomLockAsync(initial.RoomId, async () =>
         {
             var invoice = await repository.FindAsync(id, Scope, t) ?? throw new InvoiceException(404, "invoice_not_found");
             // The Room/period business key and lock make repeated/concurrent finalization a single effect.
-            if (invoice.Status == InvoiceStatus.Final) return View(invoice);
+            if (invoice.Status == InvoiceStatus.Final) return invoice;
             await ScheduledAuthority(invoice, expectedAutomationPlanId, t);
             if (invoice.Version != version) throw new InvoiceException(409, "invoice_changed_or_final");
             if (Today < invoice.ScheduledFinalDate) throw new InvoiceException(409, "finalization_date_not_reached");
@@ -190,13 +201,42 @@ public sealed class InvoiceService(IInvoiceRepository repository, ICurrentUser u
             invoice.FinalizedAt = now.AddTicks(-(now.Ticks % 10)); invoice.FinalizedByUserId = Actor;
             invoice.AutomationFinalizationPlanId = expectedAutomationPlanId;
             repository.Add(new InvoiceIssuedEvent { InvoiceId = id, OwnerUserId = Actor, AutomationPlanId = expectedAutomationPlanId, OccurredAt = invoice.FinalizedAt.Value });
-            repository.Audit(Actor, "InvoiceFinalized", id, clock.GetUtcNow()); return View(invoice);
+            repository.Audit(Actor, "InvoiceFinalized", id, clock.GetUtcNow()); return invoice;
         }, t);
+        // Advance rent usage is recorded by the repository during the commit.
+        return await PresentAsync(finalized, t);
     }
 
     internal static InvoiceView View(Invoice i) => new(i.Id, i.RoomId, i.LocationId, i.RoomNumber, i.LocationName,
         i.BillingPeriod, i.Status.ToString(), i.Version, i.Total, i.MissingInputs, i.ScheduledFinalDate, i.DueDate, i.FinalizedAt,
-        i.RepresentativeTenantUserId, i.Lines.OrderBy(l => l.ChargeCode).Select(l => new InvoiceLineView(l.Id, l.Category.ToString(),
-            l.ChargeCode, l.Name, l.PolicyId, l.PolicyVersion, l.RateDate, l.Rate, l.Quantity, l.OccupiedDays, l.PeriodDays,
-            l.Amount, l.MeterReadingId, l.PreviousReading, l.ConfirmedReading, l.CalculatedAmount, l.CorrectionRequestId, l.UtilityCalculationSnapshot)).ToArray(), i.Type);
+        i.RepresentativeTenantUserId, i.Lines.OrderBy(l => l.ChargeCode).Select(LineView).ToArray(), i.Type);
+
+    private static InvoiceLineView LineView(InvoiceItem line)
+    {
+        DateOnly? start = null, end = null;
+        if (line.Category == BHome.Domain.PropertyManagement.ChargeCategory.Rent && !string.IsNullOrWhiteSpace(line.UtilityCalculationSnapshot))
+        {
+            // Use the immutable charged period, not invoice month, rate date or today's contract.
+            try
+            {
+                using var json = JsonDocument.Parse(line.UtilityCalculationSnapshot);
+                if (json.RootElement.TryGetProperty("kind", out var kind) && kind.GetString() is "FixedChargeCoverage/v1" or "FixedChargeCoverage/v2" &&
+                    json.RootElement.TryGetProperty("source", out var source))
+                {
+                    var basis = source.Deserialize<FixedChargeSource>(new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                    if (basis is { Category: "Rent", ChargeCode: "RENT", PeriodDays: > 0 and <= 31 } && basis.BillingPeriod != default &&
+                        basis.BillingPeriod.DayNumber <= DateOnly.MaxValue.DayNumber - basis.PeriodDays + 1)
+                    {
+                        start = basis.BillingPeriod;
+                        end = basis.BillingPeriod.AddDays(basis.PeriodDays - 1);
+                    }
+                }
+            }
+            catch (JsonException) { /* No reliable dates in the historical snapshot. */ }
+        }
+        return new(line.Id, line.Category.ToString(), line.ChargeCode, line.Name, line.PolicyId, line.PolicyVersion,
+            line.RateDate, line.Rate, line.Quantity, line.OccupiedDays, line.PeriodDays, line.Amount, line.MeterReadingId,
+            line.PreviousReading, line.ConfirmedReading, line.CalculatedAmount, line.CorrectionRequestId,
+            line.UtilityCalculationSnapshot, start, end);
+    }
 }

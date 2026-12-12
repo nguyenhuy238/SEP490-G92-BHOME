@@ -222,7 +222,14 @@ function TenantInvoiceList({ intent }: { intent?: 'adjustment' }) {
                   onPay={() => setPaymentModal(true)}
                 />
                 {detail.data.status === 'Final' && <InvoiceFeedback {...payment} />}
-                <TenantInvoiceCharges invoice={detail.data} />
+                <TenantInvoiceCharges
+                  invoice={detail.data}
+                  prepaidRentAmount={
+                    !payment.error && payment.data?.invoiceId === detail.data.id
+                      ? payment.data.prepaidRentAmount
+                      : undefined
+                  }
+                />
                 {payment.data && !payment.error && (
                   <TenantPaymentDetails key={detail.data.id} state={payment.data} />
                 )}

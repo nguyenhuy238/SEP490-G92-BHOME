@@ -127,6 +127,35 @@ internal static class AdvanceRentUsage
 
     internal static DateOnly RentPeriod(Invoice invoice, InvoiceItem line) => RentSource(line)?.BillingPeriod ?? invoice.BillingPeriod;
 
+    // Read-only projection: drafts preview funded, unused rent; issued invoices
+    // report the net immutable usage ledger, including reversals. Never allocate here.
+    internal static async Task<decimal> ReadInvoiceAmountAsync(BHomePersistenceContext db, Invoice invoice, CancellationToken token)
+    {
+        if (db is not Compact24DbContext { UsesArchiveProjection: false }) return 0;
+        if (invoice.Status == InvoiceStatus.Final)
+            return await InvoicePayments(db).Where(p => p.InvoiceId == invoice.Id).SumAsync(p => (decimal?)p.Amount, token) ?? 0;
+        var rent = invoice.Lines.SingleOrDefault(l => l.ChargeCode == "RENT" && l.Category == BHome.Domain.PropertyManagement.ChargeCategory.Rent);
+        if (rent is null || rent.Amount <= 0) return 0;
+        var source = RentSource(rent);
+        var period = source?.BillingPeriod ?? invoice.BillingPeriod;
+        var cycleId = source?.RentCycleId?.ToString();
+        var candidates = await db.Database.SqlQuery<AdvanceRentPreviewBasis>($"""
+            SELECT p.amount AS "Amount",COALESCE((SELECT sum(u.amount) FROM advance_rent_usages u WHERE u.period_id=p.id),0) AS "Used"
+            FROM advance_rent_periods p JOIN advance_rent_batches b ON b.id=p.batch_id
+            JOIN advance_rent_tenancy_contracts m ON m.tenancy_id=b.tenancy_id AND m.contract_id={invoice.RepresentativeContractId}
+            WHERE b.room_id={invoice.RoomId} AND p.period_start={period}
+              AND b.payment_mode=bhome24_contract_payment_mode({invoice.RepresentativeContractId})
+              AND CASE WHEN {cycleId}::text IS NULL THEN bhome24_advance_rent_period_version(b.source_contract_id)=1
+                ELSE bhome24_advance_rent_period_version(b.source_contract_id)=2 AND
+                    bhome24_advance_rent_signed_price(b.source_contract_id)->>'RentCycleId'={cycleId} END
+              AND p.state='AVAILABLE' AND b.status='FUNDED'
+            """).ToArrayAsync(token);
+        if (candidates.Length != 1) return 0; // ambiguous or unfunded: do not promise a deduction
+        var candidate = candidates[0];
+        if (candidate.Amount <= 0 || candidate.Used < 0 || candidate.Used > candidate.Amount) return 0;
+        return DesiredAmount(candidate.Amount, candidate.Used, rent.Amount, invoice.Total, 0);
+    }
+
     internal static async Task ApplyInvoiceAsync(BHomePersistenceContext db, Guid invoiceId, CancellationToken token)
     {
         if (db is not Compact24DbContext { UsesArchiveProjection: false } compact) return;
@@ -337,6 +366,11 @@ internal sealed class AdvanceRentInvoicePaid
 {
     public Guid InvoiceId { get; set; }
     public decimal Amount { get; set; }
+}
+internal sealed class AdvanceRentPreviewBasis
+{
+    public decimal Amount { get; set; }
+    public decimal Used { get; set; }
 }
 internal sealed class AdvanceRentPeriodBasis
 {
