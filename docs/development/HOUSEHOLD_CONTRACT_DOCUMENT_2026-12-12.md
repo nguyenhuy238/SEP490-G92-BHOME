@@ -76,20 +76,20 @@ từ task trước; không tính chúng là thay đổi mới của task househo
 Test dùng dữ liệu tổng hợp, Docker LibreOffice và PostgreSQL 16 disposable
 trên loopback. Không sử dụng số liệu pass từ tài liệu cũ.
 
-| TC | Kết quả đã thực thi |
-|---|---|
-| 01 | PASS: cá nhân không sinh bảng/điều khoản hộ; mẫu cá nhân thiếu vùng danh sách vẫn render được |
-| 02 | PASS: 1 thành viên, đủ các cột và tổng người |
-| 03 | PASS: nhiều thành viên, đúng số dòng ở template v1/v2 và legacy |
-| 04 | PASS: snapshot chứa đại diện/trùng thành viên bị từ chối, không render trùng |
-| 05 | PASS: thiếu CCCD hiển thị Chưa cung cấp; thiếu DOB bị từ chối |
-| 06 | PASS: tên dài xuống dòng trong ô; không noWrap/chiều cao cố định |
-| 07 | PASS: 49 thành viên, 5 trang, lặp đầu bảng; đã xem từng trang |
-| 08 | PASS: snapshot qua serialize/decode; bảng review/official nhất quán; phát hành dùng PDF review |
-| 09 | PASS: luồng Main household qua thanh toán/kích hoạt, chỉ cấp một tài khoản đại diện; shared ledger regression PASS |
-| 10 | PASS: binding string[] cũ vẫn đọc được; JSON cá nhân không thêm field/hash mới; không sửa tài liệu đã phát hành |
-| 11 | PASS với luồng Holding chuẩn và chuyển Holding sang Dynamic Main qua ký, thanh toán, kích hoạt |
-| 12 | PASS: v1/v2, template tùy chỉnh thiếu vùng hoặc không xác định bên B bị từ chối; giữ markup chữ ký |
+| TC  | Kết quả đã thực thi                                                                                                |
+| --- | ------------------------------------------------------------------------------------------------------------------ |
+| 01  | PASS: cá nhân không sinh bảng/điều khoản hộ; mẫu cá nhân thiếu vùng danh sách vẫn render được                      |
+| 02  | PASS: 1 thành viên, đủ các cột và tổng người                                                                       |
+| 03  | PASS: nhiều thành viên, đúng số dòng ở template v1/v2 và legacy                                                    |
+| 04  | PASS: snapshot chứa đại diện/trùng thành viên bị từ chối, không render trùng                                       |
+| 05  | PASS: thiếu CCCD hiển thị Chưa cung cấp; thiếu DOB bị từ chối                                                      |
+| 06  | PASS: tên dài xuống dòng trong ô; không noWrap/chiều cao cố định                                                   |
+| 07  | PASS: 49 thành viên, 5 trang, lặp đầu bảng; đã xem từng trang                                                      |
+| 08  | PASS: snapshot qua serialize/decode; bảng review/official nhất quán; phát hành dùng PDF review                     |
+| 09  | PASS: luồng Main household qua thanh toán/kích hoạt, chỉ cấp một tài khoản đại diện; shared ledger regression PASS |
+| 10  | PASS: binding string[] cũ vẫn đọc được; JSON cá nhân không thêm field/hash mới; không sửa tài liệu đã phát hành    |
+| 11  | PASS với luồng Holding chuẩn và chuyển Holding sang Dynamic Main qua ký, thanh toán, kích hoạt                     |
+| 12  | PASS: v1/v2, template tùy chỉnh thiếu vùng hoặc không xác định bên B bị từ chối; giữ markup chữ ký                 |
 
 Lượt kiểm tra household: 20 PASS, 0 FAIL, 0 SKIP.
 Lượt hồi quy template/advance-rent/financial acceptance: 18 PASS, 0 FAIL, 0 SKIP.

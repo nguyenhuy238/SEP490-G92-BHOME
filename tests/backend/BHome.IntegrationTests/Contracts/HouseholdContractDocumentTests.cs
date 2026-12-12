@@ -27,12 +27,21 @@ public sealed class HouseholdContractDocumentTests
         var members = Enumerable.Range(1, count).Select(i => new ContractHouseholdMember(Guid.NewGuid(),
             "Thành viên tổng hợp " + i, new(2000, 1, 1), i % 2 == 0 ? null : (900000000000L + i).ToString())).ToArray();
         data.Contract.Residents = new[] { data.Contract.RepresentativeResidentId }.Concat(members.Select(m => m.ResidentId))
-            .Select(id => new ContractResident { ContractId = data.Contract.Id, ResidentId = id,
-                Role = id == data.Contract.RepresentativeResidentId ? ResidentType.Representative : ResidentType.CoOccupant }).ToList();
-        return data with { State = data.State with {
-            Charges = data.State.Charges.Select(p => p.ChargeCode == "WATER" ? p with { Method = ChargingMethod.Metered } : p).ToArray(),
-            Household = new(1, data.Contract.RepresentativeResidentId, members) },
-            Occupants = members.Select(m => m.FullName).ToArray() };
+            .Select(id => new ContractResident
+            {
+                ContractId = data.Contract.Id,
+                ResidentId = id,
+                Role = id == data.Contract.RepresentativeResidentId ? ResidentType.Representative : ResidentType.CoOccupant
+            }).ToList();
+        return data with
+        {
+            State = data.State with
+            {
+                Charges = data.State.Charges.Select(p => p.ChargeCode == "WATER" ? p with { Method = ChargingMethod.Metered } : p).ToArray(),
+                Household = new(1, data.Contract.RepresentativeResidentId, members)
+            },
+            Occupants = members.Select(m => m.FullName).ToArray()
+        };
     }
     private static async Task<byte[]> Dynamic(MainDraftRenderData data, int version = 2, byte[]? template = null) =>
         new DocxPlaceholderProcessor().Process(template ?? await SystemContractTemplates.ReadAsync("Main", default, version), ContractKind.Main,
@@ -106,8 +115,14 @@ public sealed class HouseholdContractDocumentTests
     {
         var data = Data(2);
         Assert.Contains("Chưa cung cấp", Text(MemberTable(Xml(await Dynamic(data)))));
-        var missing = data with { State = data.State with { Household = data.State.Household! with
-            { Members = [data.State.Household!.Members[0] with { DateOfBirth = default }] } } };
+        var missing = data with
+        {
+            State = data.State with
+            {
+                Household = data.State.Household! with
+                { Members = [data.State.Household!.Members[0] with { DateOfBirth = default }] }
+            }
+        };
         await Assert.ThrowsAsync<TemplateEngineException>(() => Dynamic(missing));
     }
 
@@ -115,8 +130,14 @@ public sealed class HouseholdContractDocumentTests
     public async Task TC06_LongNamesStayInFlowingCellsAndSignatureMarkupIsUntouched()
     {
         var data = Data(1);
-        data = data with { State = data.State with { Household = data.State.Household! with
-            { Members = [data.State.Household!.Members[0] with { FullName = string.Join(" ", Enumerable.Repeat("Người tổng hợp &", 8)) }] } } };
+        data = data with
+        {
+            State = data.State with
+            {
+                Household = data.State.Household! with
+                { Members = [data.State.Household!.Members[0] with { FullName = string.Join(" ", Enumerable.Repeat("Người tổng hợp &", 8)) }] }
+            }
+        };
         var bytes = await SystemContractTemplates.ReadAsync("Main", default);
         var individual = data with { State = data.State with { Household = null }, Occupants = [] };
         var before = Xml(await Dynamic(individual, template: bytes));
@@ -192,8 +213,16 @@ public sealed class HouseholdContractDocumentTests
     public async Task TC07_TC08_RealPdfHasAllMembersAndVerifiedSignatureSlots(int count, bool longName)
     {
         var data = Data(count);
-        if (longName) data = data with { State = data.State with { Household = data.State.Household! with {
-            Members = data.State.Household!.Members.Select((m, i) => i == 0 ? m with { FullName = string.Join(" ", Enumerable.Repeat("Người tổng hợp", 9)) } : m).ToArray() } } };
+        if (longName) data = data with
+        {
+            State = data.State with
+            {
+                Household = data.State.Household! with
+                {
+                    Members = data.State.Household!.Members.Select((m, i) => i == 0 ? m with { FullName = string.Join(" ", Enumerable.Repeat("Người tổng hợp", 9)) } : m).ToArray()
+                }
+            }
+        };
         var template = await SystemContractTemplates.ReadAsync("Main", default);
         var processed = new DocxPlaceholderProcessor().Process(template, ContractKind.Main, ContractTemplateData.ForMain(data, new(2026, 12, 12)));
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
