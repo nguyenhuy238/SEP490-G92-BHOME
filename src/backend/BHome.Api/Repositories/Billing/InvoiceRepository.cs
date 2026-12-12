@@ -22,6 +22,8 @@ internal sealed class InvoiceRepository(BHomePersistenceContext db) : IInvoiceRe
     private readonly Dictionary<Guid, (BillingSchedule Schedule, int? Version)> nativeSchedules = [];
     private readonly List<InvoiceIssuedEvent> nativeIssued = [];
     private readonly List<SecurityAuditRecord> nativeAudits = [];
+    public Task<decimal> PrepaidRentAsync(Invoice invoice, CancellationToken t) =>
+        BHome.Infrastructure.PaymentsDebt.AdvanceRentUsage.ReadInvoiceAmountAsync(db, invoice, t);
     public async Task<BillingSchedule?> ScheduleAsync(Guid locationId, CancellationToken t)
     {
         if (db is Compact24DbContext compact)

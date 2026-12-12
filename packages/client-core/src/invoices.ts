@@ -29,6 +29,8 @@ export interface InvoiceLine {
   confirmedReading: string | null;
   calculatedAmount?: string | null;
   correctionRequestId?: string | null;
+  rentPeriodStart?: string | null;
+  rentPeriodEnd?: string | null;
 }
 export function hasSettlementUsageCoverage(line: InvoiceLine): boolean {
   if (!/^0(?:\.0+)?$/.test(line.amount) || !line.utilityCalculationSnapshot) return false;
@@ -42,11 +44,10 @@ export function hasSettlementFixedCoverage(line: InvoiceLine): boolean {
   if (!line.utilityCalculationSnapshot) return false;
   try {
     const snapshot = JSON.parse(line.utilityCalculationSnapshot);
-    if (snapshot?.kind !== 'FixedChargeCoverage/v1') return false;
+    if (!['FixedChargeCoverage/v1', 'FixedChargeCoverage/v2'].includes(snapshot?.kind))
+      return false;
     const source = snapshot.source;
-    if (source && (source.ResidentCount != null || source.residentCount != null))
-      return Number(source.AlreadyPricedAmount ?? source.alreadyPricedAmount ?? 0) > 0;
-    return true;
+    return Number(source?.AlreadyPricedAmount ?? source?.alreadyPricedAmount ?? 0) > 0;
   } catch {
     return false;
   }
@@ -79,6 +80,7 @@ export function invoicePersonMonths(
 }
 export interface Invoice {
   prepaidRentAmount?: string;
+  draftRemainingAfterPrepaidRent?: string | null;
   type?: 'PERIODIC' | 'FINAL' | 'AD_HOC';
   id: string;
   roomId: string;

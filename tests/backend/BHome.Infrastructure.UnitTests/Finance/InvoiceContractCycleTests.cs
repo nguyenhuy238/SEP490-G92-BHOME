@@ -104,6 +104,11 @@ public sealed class InvoiceContractCycleTests
         using var json = System.Text.Json.JsonDocument.Parse(rent.UtilityCalculationSnapshot!);
         Assert.Equal("2026-12-15", json.RootElement.GetProperty("source").GetProperty("BillingPeriod").GetString());
         Assert.Equal(cycle.Id, json.RootElement.GetProperty("source").GetProperty("RentCycleId").GetGuid());
+        var view = InvoiceService.View(invoice);
+        var rentView = Assert.Single(view.Lines, line => line.ChargeCode == "RENT");
+        Assert.Equal(new DateOnly(2026, 12, 15), rentView.RentPeriodStart);
+        Assert.Equal(new DateOnly(2027, 1, 14), rentView.RentPeriodEnd);
+        Assert.Null(Assert.Single(view.Lines, line => line.ChargeCode == "INTERNET").RentPeriodStart);
         Assert.DoesNotContain("room_rent_multiple_arrears_requires_review", invoice.MissingInputs);
         Assert.Equal(150_000m, Assert.Single(invoice.Lines, line => line.ChargeCode == "INTERNET").Amount);
         Assert.Equal(3_150_000m, invoice.Total);
