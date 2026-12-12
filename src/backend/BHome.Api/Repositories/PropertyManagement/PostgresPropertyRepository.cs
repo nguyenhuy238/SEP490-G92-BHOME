@@ -32,7 +32,7 @@ internal sealed class PostgresPropertyRepository(BHomePersistenceContext db) : I
                 Code = $"{roomId:N}-{(type == UtilityType.Electricity ? "DIEN" : "NUOC")}",
                 UtilityType = type,
                 Display = MeterDisplay.Mechanical,
-                DecimalPlaces = 4,
+                DecimalPlaces = 0,
                 InstalledOn = installedOn,
                 IsActive = true
             };
@@ -437,8 +437,15 @@ internal sealed class PostgresPropertyRepository(BHomePersistenceContext db) : I
             // Persist only after the parent room exists, inside the same transaction.
             foreach (var (meter, actorId) in newRoomMeters)
             {
-                var audit = new SecurityAuditRecord { UserId = actorId, Event = "MeterCreated", TargetType = "Meter",
-                    TargetId = meter.Id, Succeeded = true, OccurredAt = DateTimeOffset.UtcNow };
+                var audit = new SecurityAuditRecord
+                {
+                    UserId = actorId,
+                    Event = "MeterCreated",
+                    TargetType = "Meter",
+                    TargetId = meter.Id,
+                    Succeeded = true,
+                    OccurredAt = DateTimeOffset.UtcNow
+                };
                 if (db is Compact24DbContext native)
                 {
                     await NativeCaptureWrites.MeterAsync(native, meter, token);
