@@ -21,6 +21,43 @@ V1 keeps its original calendar-based plan check:
   with the RENT charge period, retaining the existing legacy invoice
   fallback.
 
+## Unsigned onboarding drafts (2026-12-10)
+
+Traceability: reported six-month/seven-period defect -> BF-03/BF-04
+(UC-13..19 contract preparation), BF-06 (UC-22..25 payments), GBR-04/10/18
+-> `MainDraftService`, unsigned reservations and client draft review.
+This correction implements the existing V2 rule without rewriting signed V1 history.
+
+An unsigned Draft resolves the current room cycle when it is prepared or saved;
+the absence of `RentPeriodVersion` on an old draft no longer pins it to V1.
+Reading such a draft previews the resolved cycle without writing to the database.
+If the old selected count exceeds the new maximum, the preview reduces it to that
+maximum and returns `rent_periods_save_again` in the existing blockers list.
+The client treats these proposed terms as unsaved. Generating documents or
+releasing for signing requires an explicit save, which refreshes financial
+snapshots, replaces only editable unpaid reservations and invalidates old PDFs.
+Financial-clause source validation runs before checking for a changed room cycle,
+so a departed funding source retains the existing `financial_clause_source_changed`
+error instead of being reported as an ordinary rent-period refresh.
+Existing signature and payment immutability checks still apply. A continuing room
+tenancy with signed V1 occupants retains its signed room cycle; this change does
+not migrate that tenancy or its payments to V2.
+
+Acceptance: 10/12/2026–09/06/2027 allows six V2 periods and rejects seven,
+including after reopening a legacy unsigned draft. GET leaves stored terms
+unchanged; explicit save persists V2; old documents cannot bypass that save.
+
+Verification on 2026-12-10: `AdvanceRentPlanTests` 39 passed; Mobile draft,
+holding conversion and presentation tests 58 passed; Owner advance-rent tests
+11 passed. The isolated PostgreSQL run of `Compact24MainDraftRegressionTests`
+plus anniversary registration/coexistence scenarios passed 13 of 16 tests.
+All three new/targeted draft scenarios passed. The remaining three failures
+(`ReviewReleaseAndActivation`, `RejectInvalidRelease`, `RealPdfAndPages`) returned
+`contract_pdf_conversion_failed`: their configured Docker LibreOffice converter
+could not run because the local Docker daemon was unavailable. Mobile and Owner
+typechecks, Mobile lint, changed shared/Owner-file ESLint, Prettier and
+`git diff --check` passed. Native iOS and staging deployment were not run.
+
 V2 reuses the room's signed cycle even when a member joins midperiod.
 For each source Main contract, find the index of the cycle beginning at or
 before its `start_date` using **the original `RentCycleAnchor`**. Period

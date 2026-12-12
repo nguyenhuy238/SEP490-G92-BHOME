@@ -137,6 +137,7 @@ public sealed class AdvanceRentPlanTests
 
     [Theory]
     [InlineData(2026, 12, 9, 6)]
+    [InlineData(2026, 12, 10, 6)]
     [InlineData(2026, 12, 1, 1)]
     [InlineData(2026, 11, 30, 3)]
     [InlineData(2024, 1, 31, 12)]

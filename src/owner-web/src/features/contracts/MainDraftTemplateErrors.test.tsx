@@ -28,6 +28,7 @@ beforeEach(() => {
       residents: [],
       charges: [],
       securityDeposit: '3000000',
+      blockers: [],
     },
   });
 });

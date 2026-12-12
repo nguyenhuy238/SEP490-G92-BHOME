@@ -213,6 +213,31 @@ it('shows V2 month choices for a matching server quote in the saved draft editor
   expect(draft.input.endDate).toBe('2027-01-31');
 });
 
+it('treats recalculated legacy draft terms as unsaved and offers no seventh month', async () => {
+  const proposed = {
+    ...draft,
+    input: {
+      ...draft.input,
+      startDate: '2026-12-10',
+      endDate: '2027-06-09',
+      rentPaymentPeriods: 6,
+    },
+    preparation: {
+      ...draft.preparation,
+      blockers: ['rent_periods_save_again'],
+      advanceRent: { ...summary, rentPeriodVersion: 2, requestedPeriods: 6, maxPeriods: 6 },
+    },
+  };
+  api.get.mockResolvedValue(proposed);
+  api.prepare.mockResolvedValue({ ...proposed.preparation, blockers: [] });
+  render(<MainDraftDetailPanel id="draft" onChanged={vi.fn()} />);
+  const selector = await screen.findByRole('combobox', { name: 'Số tháng tiền thuê thanh toán' });
+  expect(await screen.findByText('Lưu nháp trước khi thay đổi phụ lục.')).toBeVisible();
+  fireEvent.mouseDown(selector);
+  expect(screen.getAllByRole('option')).toHaveLength(6);
+  expect(screen.queryByRole('option', { name: '7 tháng' })).toBeNull();
+});
+
 it('shows the actual shared paid dates before signing while preventing another advance batch', async () => {
   api.prepare.mockResolvedValue({
     ...draft.preparation,
