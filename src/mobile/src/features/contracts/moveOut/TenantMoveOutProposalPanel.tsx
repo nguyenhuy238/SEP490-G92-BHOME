@@ -640,6 +640,7 @@ export function TenantMoveOutProposalPanel({
   const automaticCharges = proposal?.automaticCharges ?? [];
   const retained = automaticCharges.find((charge) => charge.kind === 'EarlyTerminationDeposit');
   const retainedAmount = retained?.amount;
+  const ownerReturn = proposal?.earlyTerminationDepositReturn;
   // The quote includes the forfeiture as both deposit and charge. Only show zero
   // when the immutable server quote explicitly confirms the full available deposit is retained.
   const fullForfeiture =
@@ -720,7 +721,8 @@ export function TenantMoveOutProposalPanel({
                         )}
                       {charge.kind === 'EarlyTerminationDeposit' && (
                         <Text style={styles.itemReason}>
-                          Trừ vào cọc; điện, nước và phí khác thanh toán riêng.
+                          Phần cọc bị giữ do trả phòng trước hạn; phần cọc được Owner đồng ý trả lại
+                          sẽ cấn trừ phí.
                         </Text>
                       )}
                       {charge.previousReading != null && charge.confirmedReading != null && (
@@ -773,9 +775,15 @@ export function TenantMoveOutProposalPanel({
             <View style={styles.summary}>
               <MoneyLine
                 label="Cọc còn khả dụng"
-                amount={fullForfeiture ? '0' : proposal.availableDeposit}
+                amount={ownerReturn ?? (fullForfeiture ? '0' : proposal.availableDeposit)}
               />
-              {fullForfeiture && retainedAmount && (
+              {ownerReturn != null && (
+                <Text style={styles.subtle}>
+                  Cọc Owner đồng ý trả lại trước cấn trừ phí: {formatContractMoney(ownerReturn)}. Số
+                  tiền hoàn thực tế là chênh lệch sau quyết toán.
+                </Text>
+              )}
+              {(fullForfeiture || ownerReturn != null) && retainedAmount && (
                 <Text style={styles.subtle}>
                   (Cọc bị trừ do chấm dứt sớm: {formatContractMoney(retainedAmount)})
                 </Text>
@@ -784,7 +792,7 @@ export function TenantMoveOutProposalPanel({
                 label={completed ? 'Phí trả phòng đã chốt' : 'Khoản thu đề xuất'}
                 amount={proposal.totalCharges}
               />
-              {fullForfeiture && (
+              {(fullForfeiture || (ownerReturn != null && !!retainedAmount)) && (
                 <Text style={styles.subtle}>Khoản thu trên đã bao gồm phần cọc bị giữ.</Text>
               )}
               <MoneyLine

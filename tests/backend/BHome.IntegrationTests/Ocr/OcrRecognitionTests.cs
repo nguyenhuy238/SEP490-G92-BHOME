@@ -55,19 +55,6 @@ public sealed class OcrRecognitionTests
     }
 
     [Theory]
-    [InlineData(OcrDocumentKind.MechanicalElectricity, "kWh")]
-    [InlineData(OcrDocumentKind.DigitalElectricity, "kWh")]
-    [InlineData(OcrDocumentKind.MechanicalWater, "m^3")]
-    [InlineData(OcrDocumentKind.DigitalWater, "㎥")]
-    public void AllMeterKindsRefineOnlyTheQuantityBesideItsOwnUnit(OcrDocumentKind kind, string unit)
-    {
-        var quantity = new OcrLine("00123X45", .9f) { Bounds = new(20, 50, 180, 40) };
-        OcrLine[] lines = [quantity, new(unit, .95f) { Bounds = new(150, 20, 45, 20) }];
-        Assert.True(OcrNumericRefinement.HasUnit(quantity, lines, kind));
-        Assert.False(OcrNumericRefinement.HasUnit(new("1600 imp/kWh", .99f), [], kind));
-        Assert.False(OcrNumericRefinement.HasUnit(new("123 m3/h", .99f), [], kind));
-    }
-    [Theory]
     [InlineData(-20)]
     [InlineData(-8)]
     [InlineData(0)]
@@ -113,60 +100,4 @@ public sealed class OcrRecognitionTests
         Assert.Equal(25, a.Height);
     }
 
-    [Theory]
-    [InlineData("03257H", "032514", "032514", false)]
-    [InlineData("00123.45", "0012345", "00123.45", false)]
-    [InlineData("0012345", "00123.45", "00123.45", false)]
-    [InlineData("00123.45", "00124.45", "", true)]
-    [InlineData("00123.45", "0123.45", "", true)]
-    [InlineData("00123.45", "unreadable", "00123.45", false)]
-    public void NumericRefinementNeverChoosesBetweenConflictingValidReadings(string original, string candidate, string expected, bool conflict)
-    {
-        var line = new OcrLine(original, .95f) { Bounds = new(20, 30, 100, 40) };
-        var result = OcrNumericRefinement.Select(line, new(candidate, .99f), OcrDocumentKind.DigitalElectricity);
-        Assert.Equal(expected, result.Line.Text);
-        Assert.Equal(conflict, result.Conflicting);
-        Assert.Equal(line.Bounds, result.Line.Bounds);
-    }
-
-    [Theory]
-    [InlineData("003251.4 kWh", "0032514 kWh", "003251.4 kWh", false)]
-    [InlineData("0032514", "0032514 kWh", "0032514 kWh", false)]
-    [InlineData("0032514 kWh", "0032518 kWh", "", true)]
-    [InlineData("00325.14 kWh", "003251.4 kWh", "", true)]
-    [InlineData("0032514 kWh", "0032518 m3", "0032514 kWh", false)]
-    [InlineData("0032514 m3", "0032514 kWh", "", true)]
-    [InlineData("0032514 V", "0032514 kWh", "", true)]
-    public void MeterRowSplittingCannotOverrideConflictingDigits(string original, string split, string expected, bool conflict)
-    {
-        var result = OcrNumericRefinement.SelectSplit(new(original, .91f), new(split, .99f), OcrDocumentKind.DigitalElectricity);
-        Assert.Equal(expected, result.Line.Text);
-        Assert.Equal(conflict, result.Conflicting);
-        Assert.True(result.Line.Confidence <= .91f);
-    }
-
-    [Fact]
-    public void UnitAndConflictArePreservedThroughRefinementAndParsing()
-    {
-        var result = OcrNumericRefinement.Select(new("03257H kWh", .95f), new("032514", .95f), OcrDocumentKind.DigitalElectricity);
-        Assert.Equal("032514 kWh", result.Line.Text);
-        var proposal = OcrFieldParser.Parse(new([new("123 kWh", .99f)], "synthetic", ["conflicting_reading"]), OcrDocumentKind.DigitalElectricity);
-        Assert.Empty(proposal.ProposedFields);
-        Assert.True(proposal.IsFallback);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void LcdNormalizationPreservesQuantityAndNormalizesPolarity(bool inverted)
-    {
-        using var image = new Mat(70, 350, MatType.CV_8UC3, Scalar.All(inverted ? 50 : 150));
-        Cv2.PutText(image, "03251.4", new Point(10, 48), HersheyFonts.HersheySimplex, 1,
-            Scalar.All(inverted ? 150 : 50), 2);
-        using var binary = OcrNumericRefinement.Binarize(image);
-        Assert.Equal(image.Size(), binary.Size());
-        using var gray = new Mat();
-        Cv2.CvtColor(binary, gray, ColorConversionCodes.BGR2GRAY);
-        Assert.InRange((double)Cv2.CountNonZero(gray) / gray.Total(), .6, .99);
-    }
 }

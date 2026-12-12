@@ -10,6 +10,7 @@ import {
   contractError,
   formatContractMoney,
   mutationKeys,
+  previewEarlyTerminationCharges,
   type ContractClient,
   type FinalInspection,
   type MoveOut,
@@ -22,6 +23,7 @@ import {
   moveOutCompletionReady,
   type ForcedSettlement,
 } from '../../../../../packages/client-core/src/moveOutCompletion';
+import { colors } from '../../theme/theme';
 
 type Source = MoveOutProposalPreview['items'][number] & {
   kind: MoveOutProposalCharge['kind'];
@@ -42,6 +44,7 @@ type Body = {
   inspectionVersion: number;
   items: MoveOutProposalCharge[];
   note: string | null;
+  earlyTerminationDepositReturn?: string;
 };
 const operation = 'move-out/receivables/proposal';
 const statuses: Record<Preview['status'], string> = {
@@ -414,6 +417,14 @@ function ProposalForm({
   const [note, setNote] = useState(
     view.forcedSettlement?.forcedReason ?? view.latestProposal?.note ?? '',
   );
+  const [depositReturn, setDepositReturn] = useState(
+    view.status === 'Outdated'
+      ? '0'
+      : (integer(
+          view.latestProposal?.earlyTerminationDepositReturn ??
+            view.approvedEarlyTerminationDepositReturn,
+        )?.toString() ?? '0'),
+  );
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -429,6 +440,7 @@ function ProposalForm({
   }, []);
   const proposal = view.latestProposal;
   const forced = view.forced === true;
+  const earlyTermination = view.tenantEarlyTermination === true && !forced;
   const forcedSettlement = forced ? view.forcedSettlement : null;
   const mutationOperation = forced ? 'move-out/receivables/forced-close' : operation;
   const settlement = proposal?.issuedSettlement ?? proposal?.tenantFeedback?.settlement;
@@ -469,12 +481,22 @@ function ProposalForm({
   const removed = Object.entries(charges).filter(
     ([key, draft]) => !sourceKeys.has(key) && !!draft.amount && draft.amount !== '0',
   );
-  const automatic = forcedSettlement
+  const rawAutomatic = forcedSettlement
     ? forcedSettlement.forcedAutomaticCharges
     : editable
       ? view.automaticCharges
       : (proposal?.automaticCharges ?? view.automaticCharges);
+  const deposit = integer(
+    editable ? view.availableDeposit : (proposal?.availableDeposit ?? view.availableDeposit),
+  );
+  const returned = integer(depositReturn);
+  const adjusted =
+    earlyTermination && editable && Array.isArray(rawAutomatic)
+      ? previewEarlyTerminationCharges(rawAutomatic, deposit, returned)
+      : rawAutomatic;
+  const automatic = adjusted ?? rawAutomatic;
   const autoReady =
+    adjusted !== null &&
     Array.isArray(automatic) &&
     automatic.every(
       (item) =>
@@ -484,9 +506,6 @@ function ProposalForm({
         Array.isArray(item.missingInputs) &&
         !item.missingInputs.length,
     );
-  const deposit = integer(
-    editable ? view.availableDeposit : (proposal?.availableDeposit ?? view.availableDeposit),
-  );
   const outstanding = integer(
     editable
       ? view.existingOutstanding
@@ -548,6 +567,9 @@ function ProposalForm({
       inspectionVersion: inspection.version,
       items: entries,
       note: note.trim() || null,
+      ...(earlyTermination && returned !== null
+        ? { earlyTerminationDepositReturn: returned.toString() }
+        : {}),
     };
     try {
       await api.mutate(id, mutationOperation, body, keys.get(mutationOperation, body));
@@ -678,6 +700,65 @@ function ProposalForm({
             </Action>
           </Box>
         ))}
+      {earlyTermination && (
+        <Box style={{ backgroundColor: colors.amberSoft, borderColor: colors.amber }}>
+          <Text style={{ color: colors.amber, fontWeight: '700' }}>
+            Hợp đồng chấm dứt trước hạn
+          </Text>
+          <Text>
+            Owner chọn số tiền cọc đồng ý trả lại trước khi cấn trừ phí. Phần còn lại bị giữ do trả
+            phòng trước hạn. Tiền dư được hoàn theo quy trình hiện có.
+          </Text>
+          {editable ? (
+            <>
+              <Input
+                label="Số tiền cọc muốn trả lại (₫)"
+                money
+                value={depositReturn}
+                disabled={busy}
+                onChange={(value) => {
+                  setDepositReturn(value);
+                  setChecked(false);
+                }}
+              />
+              {adjusted === null ? (
+                <Text style={ui.red}>Nhập số tiền từ 0 đến cọc còn khả dụng.</Text>
+              ) : (
+                <Text>
+                  Cọc giữ lại:{' '}
+                  {deposit !== null && returned !== null
+                    ? money((deposit - returned).toString())
+                    : 'Chưa xác minh'}
+                </Text>
+              )}
+              <Action
+                secondary
+                disabled={busy}
+                onPress={() => {
+                  setDepositReturn('0');
+                  setChecked(false);
+                }}
+              >
+                Không trả lại
+              </Action>
+              <Action
+                secondary
+                disabled={busy || deposit === null}
+                onPress={() => {
+                  setDepositReturn(deposit?.toString() ?? '0');
+                  setChecked(false);
+                }}
+              >
+                Trả lại toàn bộ
+              </Action>
+            </>
+          ) : (
+            <Text>
+              Cọc Owner đồng ý trả lại: {money(proposal?.earlyTerminationDepositReturn ?? '0')}
+            </Text>
+          )}
+        </Box>
+      )}
       <Heading title="Khoản phí tự động từ máy chủ" />
       {!Array.isArray(automatic) && <Text style={ui.red}>Chưa có dữ liệu phí tự động.</Text>}
       {automatic?.map((item) => (

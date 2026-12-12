@@ -26,7 +26,7 @@ Database: PostgreSQL.
 - Tenant data must only be visible to authorized users.
 - Do not store national ID document images unless explicitly required by approved specifications.
 - Contract activation must follow backend-confirmed payment rules.
-- Meter OCR results require user confirmation.
+- Electricity/water meter OCR was retired on 2026-12-10. Keep manual entry, evidence photos, and explicit confirmation; do not reintroduce meter OCR. CCCD OCR remains supported.
 - Invoice finalization is an Owner-authorized operation.
 - Invoice adjustments require the specified approval workflow.
 - Temporary residence registration is performed externally via VNeID.
@@ -109,7 +109,7 @@ If a contradiction affects money, authorization, identity, room occupancy, offic
 - Staff: operational access limited to currently assigned Locations, with predefined permissions; tasks, meter capture/confirmation, permitted onboarding verification, Room handover, incident containment/repair, limited debt follow-up. Cannot decide Owner-only actions; cannot browse deep identity data or full business finance; no temporary-residence registration operation under GBR-06.
 - Tenant: own profile, occupancy/contract, confirmed readings, own invoices/payments/debt, requests, incident reports, notifications, and own residence result/evidence. No cross-Tenant access.
 - Guest: anonymous access only to explicitly approved non-sensitive public Location/Room information.
-- External actors: bank/Payment Gateway, Notification Service, Electronic Contract Provider; Time triggers internal jobs. CCCD OCR and meter OCR are internal capabilities, not external business actors.
+- External actors: bank/Payment Gateway, Notification Service, Electronic Contract Provider; Time triggers internal jobs. CCCD OCR is an internal capability, not an external business actor.
 - Channels: Owner Web Portal is the primary configuration/management interface in Report 4; Mobile App serves Owner quick monitoring/actions, Staff operations and Tenant self-service; Guest Public Website is read-only information. Do not assume the same operations are available on every client.
 Authorization implementation: Authenticate first; determine role and current Location/Room ownership using trusted server state; re-check it for every read/write, lookup by ID, export, upload, search, background job, and downloaded private file. Apply least-privilege response DTOs. Do not trust supplied userId, locationId, tenantId, ownerId or role claims alone to bypass object-level checks. Return an appropriate 401/403/404 policy result without leaking resource existence or PII. Verify negative access cases.
 5. Domain rules — non-negotiable invariants
@@ -131,8 +131,8 @@ BF-03 / BF-04 — Tenant onboarding, contracts, Room handover, residence, renewa
 - On tenancy start, track residence status per actual occupant and actual residence start date; Tenant registers officially outside BHOME; Owner may provide/confirm accommodation information; store status/evidence only as necessary (GBR-06). Staff does not submit/approve residence registration. Handle disputed UC-18/JOB-08 steps per section 3.
 - Expiry (JOB-02) initiates renewal or move-out. Renewal/addendum retains history, signed terms and new expiry; Owner confirms applicable decisions. Early termination/move-out requires inspection, final utility readings, outstanding obligations, deposit settlement, relevant payment/refund state and Room release according to approved rules. Do not close/mark Room vacant while mandatory settlement is unresolved, except where an explicitly approved policy says otherwise.
 BF-05 — Meter reading and invoice cycle (UC-20..21; JOB-09..10; GBR-07..09)
-- Only authorized Staff for an assigned Location can capture readings; meter type is electricity or water. Internal OCR is a suggestion, never an authoritative reading; Staff must confirm/correct, and manual entry remains available.
-- Validate meter identity, active/effective meter, initial/previous confirmed reading, monotonicity/replacement exceptions, billing period and evidence. Record OCR proposal separately from confirmed value, confirming Staff and timestamp. Meter photos may be kept as authorized billing evidence; do not confuse with transient CCCD OCR photos.
+- Only authorized Staff for an assigned Location can capture readings; meter type is electricity or water. Staff enters the reading manually, attaches the required evidence, and explicitly confirms/corrects it. No meter OCR inference or proposal is allowed.
+- Validate meter identity, active/effective meter, initial/previous confirmed reading, monotonicity/replacement exceptions, billing period and evidence. Record confirmed value, confirming Staff and timestamp; retain historical OCR audit data without using it for new readings. Meter photos may be kept as authorized billing evidence; do not confuse with transient CCCD OCR photos.
 - JOB-09 creates at most one meter-reading task per Room + utility type + billing period for eligible occupied Rooms; missing meter setup is surfaced to Owner.
 - Tenant can view confirmed readings/usage before draft billing. JOB-10 creates Draft Invoice on configured date from confirmed meter usage + time-effective rent, rates and service fees; Tenant reviews. On configured finalization date revalidate data, finalize, set due date, notify. Missing mandatory data keeps an explicit Draft/Pending state; never silently estimate official consumption.
 - One finalized periodic Invoice per Contract + billing period (DBR-06). Finalized Invoice is immutable to direct edits (DBR-07); post-finalization correction requires a separate approved InvoiceAdjustment and preserved original.
@@ -211,7 +211,7 @@ Open critical security/cross-property isolation defects	0; no open Critical/Majo
 Normal API response	p95 <=2 s for ordinary requests (external provider latency excluded).
 Owner dashboard summary	<=5 s at evaluation scale.
 Concurrent sessions	At least 100 in the evaluation environment.
-Internal OCR proposal or fallback	<=10 s** evaluation target; meter OCR accuracy goal **>=90% on >=50 images (Report 2).
+Internal CCCD OCR proposal or fallback	<=10 s** evaluation target. Meter OCR accuracy target is retired (2026-12-10).
 Bank reconciliation prepared-scenario match rate	>=95% target with manual fallback.
 Data recovery	Daily backup, RPO 24 h / RTO 8 h targets.
 UX conventions	Vietnamese MVP UI, VND (no decimal display), dd/MM/yyyy, Asia/Ho_Chi_Minh.

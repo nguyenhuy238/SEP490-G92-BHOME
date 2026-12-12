@@ -7,8 +7,7 @@ namespace BHome.Infrastructure.Ocr;
 public interface IImagePreprocessor
 {
     PreparedImage Prepare(ReadOnlyMemory<byte> bytes, OcrDocumentKind kind);
-    PreparedImage PrepareFramedMeter(ReadOnlyMemory<byte> bytes, OcrDocumentKind kind, MeterOcrRegion region)
-        => throw new OcrInputException("meter_roi_unsupported");
+    // Used by the identity camera evaluation to compare raw and localized card preprocessing.
     PreparedImage PrepareUnclassified(ReadOnlyMemory<byte> bytes) => throw new InvalidDataException("Neutral preprocessing unavailable.");
 }
 
@@ -23,30 +22,20 @@ public sealed class ImagePreprocessor(OcrOptions options) : IImagePreprocessor
 {
     public PreparedImage Prepare(ReadOnlyMemory<byte> bytes, OcrDocumentKind kind)
     {
-        if (!Enum.IsDefined(kind)) throw new OcrInputException("unsupported_profile");
+        if (kind is not (OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack)) throw new OcrInputException("unsupported_profile");
         return Prepare(bytes, options.Profiles[kind], kind);
     }
 
-    public PreparedImage PrepareUnclassified(ReadOnlyMemory<byte> bytes) => Prepare(bytes, options.AutomaticProfile);
+    public PreparedImage PrepareUnclassified(ReadOnlyMemory<byte> bytes) => Prepare(bytes, new ImageProfile(), null);
 
-    public PreparedImage PrepareFramedMeter(ReadOnlyMemory<byte> bytes, OcrDocumentKind kind, MeterOcrRegion region)
-    {
-        if (kind is not (OcrDocumentKind.MechanicalElectricity or OcrDocumentKind.DigitalElectricity or
-            OcrDocumentKind.MechanicalWater or OcrDocumentKind.DigitalWater)) throw new OcrInputException("unsupported_profile");
-        return Prepare(bytes, options.Profiles[kind], kind, region);
-    }
-
-    private PreparedImage Prepare(ReadOnlyMemory<byte> bytes, ImageProfile profile, OcrDocumentKind? kind = null, MeterOcrRegion? region = null)
+    private PreparedImage Prepare(ReadOnlyMemory<byte> bytes, ImageProfile profile, OcrDocumentKind? kind)
     {
         var identity = kind is OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack;
         ValidateHeader(bytes.Span, options.MaxImageBytes, options.MaxPixels);
         using var source = Cv2.ImDecode(bytes.Span, ImreadModes.Color);
         if (source.Empty()) throw new OcrInputException("corrupted_image");
         if ((long)source.Width * source.Height > options.MaxPixels) throw new OcrInputException("image_dimensions");
-        // Crop before downscaling or applying profile rotation, preserving the actual
-        // pixels selected on the reviewed evidence. Never crop the evidence itself.
-        using var framed = region is null ? null : new Mat(source, RegionRect(source.Size(), region));
-        var selected = framed ?? source;
+        var selected = source;
         var result = new Mat();
         var warnings = new List<string>();
         try
@@ -118,16 +107,6 @@ public sealed class ImagePreprocessor(OcrOptions options) : IImagePreprocessor
             return new PreparedImage(result, warnings);
         }
         catch { result.Dispose(); throw; }
-    }
-
-    internal static Rect RegionRect(Size image, MeterOcrRegion region)
-    {
-        var left = (int)Math.Floor(region.X * image.Width);
-        var top = (int)Math.Floor(region.Y * image.Height);
-        var right = Math.Min(image.Width, (int)Math.Ceiling((region.X + region.Width) * image.Width));
-        var bottom = Math.Min(image.Height, (int)Math.Ceiling((region.Y + region.Height) * image.Height));
-        if (right - left < 32 || bottom - top < 16) throw new OcrInputException("meter_roi_too_small");
-        return new Rect(left, top, right - left, bottom - top);
     }
 
     // Inspect dimensions before native decoding, including JPEG SOF, to bound decompression allocation.

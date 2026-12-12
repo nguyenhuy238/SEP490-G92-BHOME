@@ -482,6 +482,54 @@ it('allows pricing Staff-inspected items and sending fees without a second Owner
   );
 });
 
+it('warns of early termination and submits the exact Owner-selected gross deposit return', async () => {
+  vi.mocked(api.transport).mockResolvedValue({
+    ...review,
+    existingOutstanding: '0',
+    tenantEarlyTermination: true,
+    approvedEarlyTerminationDepositReturn: '600000',
+    automaticCharges: [
+      {
+        kind: 'EarlyTerminationDeposit',
+        code: 'EarlyTerminationDeposit',
+        name: 'Giữ cọc trước hạn',
+        amount: '1000000',
+        reference: 'deposit',
+        missingInputs: [],
+      },
+      {
+        kind: 'FinalUtility',
+        code: 'Electricity',
+        name: 'Điện cuối kỳ',
+        amount: '200000',
+        reference: 'electricity',
+        missingInputs: [],
+      },
+    ],
+  } as never);
+  mount();
+  expect(await screen.findByText('Hợp đồng chấm dứt trước hạn')).toBeInTheDocument();
+  const input = screen.getByRole('textbox', { name: 'Số tiền cọc muốn trả lại (₫)' });
+  expect(input).toHaveValue('600.000');
+  fireEvent.change(input, { target: { value: '1000001' } });
+  expect(screen.getByRole('button', { name: 'Gửi phí quyết toán' })).toBeDisabled();
+  fireEvent.change(input, { target: { value: '600000' } });
+  expect(screen.getByText(/Cọc giữ lại: 400\.000/)).toBeInTheDocument();
+  expect(screen.getByText(/\+400\.000/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi phí quyết toán' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận thực hiện' }));
+  await waitFor(() => expect(mutation).toHaveBeenCalledOnce());
+  expect(mutation).toHaveBeenCalledWith(
+    'contract-1',
+    'move-out/receivables/proposal',
+    expect.objectContaining({
+      earlyTerminationDepositReturn: '600000',
+      expectedReference: review.reference,
+    }),
+    expect.any(String),
+  );
+});
+
 it('shows the Tenant objection on the exact charge and lets Owner revise and resend it', async () => {
   vi.mocked(api.transport).mockResolvedValue({
     ...review,

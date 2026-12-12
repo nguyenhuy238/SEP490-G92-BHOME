@@ -51,6 +51,43 @@ Tất cả dùng xác thực; `NoStore`. Mọi POST cần UUID `Idempotency-Key`
 
 Money JSON là chuỗi thập phân VND. Các trạng thái khoản phải thu được backend suy ra từ ledger: `Unpaid`, `PartiallyPaid`, `Paid`. Không dùng thao tác UI để xác nhận đã thanh toán.
 
+### Quyết định hoàn cọc khi Tenant chủ động chấm dứt trước hạn (10/12/2026)
+
+Cập nhật theo yêu cầu người dùng ngày 12/12/2026 (BF-04 / UC-19, BF-06): Owner
+được nhập số cọc đồng ý trả lại ngay khi duyệt yêu cầu của Tenant cuối cùng.
+GET `contracts/{id}/move-out/review` bổ sung `canChooseDepositReturn`,
+`availableDeposit`, `approvedEarlyTerminationDepositReturn`. POST
+`contracts/{id}/move-out/approve?expectedVersion=...` nhận body tùy chọn
+`{ "earlyTerminationDepositReturn": "1000000" }`; client cũ gửi body rỗng vẫn hợp lệ.
+Web/Mobile mặc định 0 đồng với trả trước hạn. Server kiểm tra Owner, phiên bản,
+Tenant tự yêu cầu, chưa hết hạn, không còn hợp đồng tiếp tục ở và số tiền VND
+nguyên từ 0 đến cọc khả dụng đã xác minh. Không cho sử dụng trường này ở nhánh
+forced, hết hạn hoặc người rời trước.
+
+Lựa chọn được lưu trong snapshot `Approved` của lịch sử trả phòng cùng giao dịch,
+actor và phiên bản, không thêm schema và không tạo khoản chuyển tiền. Idempotency
+bao gồm số tiền. Preview quyết toán trả `approvedEarlyTerminationDepositReturn`
+để Web/Mobile điền lại; khi gửi proposal không có số tiền, server dùng lựa chọn đã
+lưu và kiểm tra lại cọc khả dụng. Owner vẫn có thể điều chỉnh trước khi gửi đề xuất
+theo quy trình đang có. Cấn trừ phí, Tenant xác nhận, duyệt hoàn và xác minh chuyển
+khoản giữ nguyên. Lịch sử cũ không có lựa chọn tiếp tục mặc định giữ cọc.
+
+Kiểm thử: duyệt 0/một phần/toàn bộ cọc, nạp lại sau duyệt, replay và đổi payload,
+vượt cọc/số âm/lẻ đồng, Staff/Tenant bị từ chối, còn người ở tiếp, gửi quyết toán
+không nhập lại số tiền và các kết quả còn phải thu/còn dư/đã đủ tiền.
+
+Kiểm chứng ngày 12/12/2026: 200 unit test backend (ContractServiceTests và
+MoveOutProposalSettlementRulesTests), 26 test Owner Web và 108 test Mobile đạt;
+TypeScript hai client, ESLint các file thay đổi và Prettier đạt. Bảy ca tích hợp
+PostgreSQL/MinIO đã đạt: sáu ca ở lượt chung, ca trả 0 đồng chạy lại riêng và đạt.
+Lượt đầu phát hiện lỗi đọc chuỗi tiền trong DTO review và kỳ vọng số allocation
+của fixture 0 đồng; cả hai đã sửa. Build/test dùng thư mục artifacts riêng vì API
+đang chạy khóa apphost ở thư mục mặc định. Kiểm tra giao diện Web ở 1280px và
+390px bằng dữ liệu tổng hợp, không tràn ngang. Backend local cần khởi động lại để
+nạp hợp đồng API mới; không cần chạy migration.
+
+Thay đổi nghiệp vụ được Owner yêu cầu cho BF-04 / UC-19 và quyết toán BF-06: GET `…/receivables/proposal` trả `tenantEarlyTermination`. POST cùng đường dẫn nhận thêm `earlyTerminationDepositReturn` tùy chọn (VND nguyên, từ 0 đến cọc còn khả dụng đã xác minh), chỉ áp dụng khi Tenant chủ động trả phòng trước hạn được duyệt. Không áp dụng cho Holding, trả đúng hạn hoặc forced close. Nếu thiếu trường và không có lựa chọn lưu lúc duyệt yêu cầu, giữ quy tắc cũ giữ toàn bộ cọc còn khả dụng. Owner Web/Mobile hiển thị cảnh báo vàng và số tiền đồng ý trả lại trước cấn trừ. Đề xuất bất biến lưu lựa chọn; phần không trả lại được ghi khoản `EarlyTerminationDeposit` và cấn trừ trước, phần trả lại được dùng cấn trừ phí quyết toán hiện có. Chỉ số dư dương được hoàn qua yêu cầu Tenant, Owner duyệt, ghi nhận chuyển khoản và minh chứng; số dư âm theo khoản phải thu hiện có. Không thay đổi điều kiện đối chiếu nợ/hóa đơn, xác minh thanh toán, quyền truy cập, bằng chứng, idempotency hoặc điều kiện đóng hợp đồng. Không đổi schema hay lịch sử đề xuất cũ.
+
 ## Nối ngân hàng thủ công
 
 - `GET …/receivables/{chargeId}/transfer-instructions`: Owner/Tenant thuộc khoản phải thu. Trả tài khoản nhận đã cấu hình, nội dung, số dư và QR nội bộ; tài khoản chưa sẵn sàng thì không trả chi tiết nhận tiền. QR không xác nhận thanh toán.

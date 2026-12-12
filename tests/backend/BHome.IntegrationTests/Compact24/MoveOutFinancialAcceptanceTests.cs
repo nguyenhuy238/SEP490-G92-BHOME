@@ -72,6 +72,30 @@ namespace BHome.IntegrationTests.Compact24
             finally { await runtime.DisposeAsync(); }
         }
 
+        [CompactPostgresTheory]
+        [InlineData(1000000, "RefundEligible", 345000)]
+        [InlineData(3000000, "RefundEligible", 2345000)]
+        [InlineData(500000, "Payable", 155000)]
+        [InlineData(655000, "Settled", 0)]
+        [InlineData(0, "Payable", 655000, true)]
+        [InlineData(1000000, "RefundEligible", 345000, true)]
+        [InlineData(3000000, "RefundEligible", 2345000, true)]
+        public async Task EarlyTerminationOwnerReturnUsesOnlyReleasedDepositForFeesAndVerifiedRefund(int returned, string status, int balance, bool depositReturnAtApproval = false)
+        {
+            var runtime = new PublicPhotoMinioFixture();
+            try
+            {
+                await runtime.InitializeAsync();
+                await runtime.AssertReadyAsync();
+                await using var fixture = new ContractFixture(runtime.Workflow.Capture, realSettlement: true);
+                await fixture.InitializeAsync();
+                await new ContractLifecycleApiTests(fixture).ExerciseVerifiedMoveOutQuoteAsync(
+                    655000, status, balance, earlyTermination: true, verifiedInitialRent: true, earlyDepositReturn: returned,
+                    depositReturnAtApproval: depositReturnAtApproval);
+            }
+            finally { await runtime.DisposeAsync(); }
+        }
+
         [CompactPostgresFact]
         public async Task VerifiedMoveOutRecoversAfterBusinessClockResetWithoutAnotherPayment()
         {

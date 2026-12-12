@@ -36,309 +36,6 @@ public sealed class CaptureWorkflowTests : IClassFixture<CaptureFixture>
     private const string Password = "Synthetic-Test-Password!123";
     private readonly string identityNumber = "000" + RandomNumberGenerator.GetInt32(1_000_000_000).ToString("D9");
 
-    [Fact]
-    public async Task MeterOcrUsesPersistedProfilesAndRejectsOtherLocationsBeforeInference()
-    {
-        var w = await Workspace();
-        var engine = new ProfileEngine();
-        using var host = fixture.Factory.WithWebHostBuilder(builder => builder
-            .ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
-                new Dictionary<string, string?> { ["Ocr:MeterRecognitionEnabled"] = "true" }))
-            .ConfigureTestServices(services =>
-            services.AddSingleton<IOcrService>(_ => new LocalOcrService(new OcrOptions { Enabled = true },
-                new Lazy<IOcrEngine>(() => engine), NullLogger<LocalOcrService>.Instance))));
-        using var client = host.CreateClient();
-        await using (var loginScope = host.Services.CreateAsyncScope())
-        {
-            var email = (await loginScope.ServiceProvider.GetFixturePersistence().Users.SingleAsync(u => u.Id == w.StaffId)).Email;
-            var login = await client.PostAsJsonAsync("/api/v1/auth/login", new { email, password = Password });
-            login.EnsureSuccessStatusCode();
-            client.DefaultRequestHeaders.Authorization = new("Bearer", (await login.Content.ReadFromJsonAsync<LoginResult>())!.AccessToken);
-        }
-        var profiles = new[] {
-            (UtilityType.Water, MeterDisplay.Mechanical, OcrDocumentKind.MechanicalWater),
-            (UtilityType.Water, MeterDisplay.Digital, OcrDocumentKind.DigitalWater),
-            (UtilityType.Electricity, MeterDisplay.Mechanical, OcrDocumentKind.MechanicalElectricity),
-            (UtilityType.Electricity, MeterDisplay.Digital, OcrDocumentKind.DigitalElectricity) };
-        foreach (var (utility, display, expected) in profiles)
-        {
-            var room = await CreateRoom(w.Owner, w.Location, "SYN-" + expected);
-            var meter = await Create(w.Owner, "meters", new MeterInput(room, "SYN-" + expected, utility, display, 2, Today.AddDays(-10)));
-            var task = await Create(w.Owner, "meter-tasks", new MeterTaskInput(meter, ReadingPurpose.Initial, Today, null));
-            using var image = new ByteArrayContent(Image()); image.Headers.ContentType = new("image/png");
-            var response = await client.PostAsync($"/api/v1/ocr/meter-tasks/{task}?kind=DigitalElectricity&decimalPlaces=0", image);
-            response.EnsureSuccessStatusCode();
-            var proposal = (await response.Content.ReadFromJsonAsync<OcrProposal>())!;
-            Assert.Equal(expected, engine.Kinds.Last());
-            Assert.Equal("000123.45", proposal.ProposedFields["reading"]);
-            Assert.True(proposal.RequiresConfirmation);
-            await using var scope = fixture.Factory.Services.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetFixturePersistence();
-            Assert.Equal(123.45m, (await db.Set<OperationalTask>().SingleAsync(t => t.Id == task)).OcrProposedValue);
-            Assert.False(await db.Set<MeterReading>().AnyAsync(r => r.TaskId == task));
-        }
-        Assert.Equal(4, engine.Kinds.Count);
-        var foreign = await Workspace();
-        var foreignTask = await Create(foreign.Owner, "meter-tasks", new MeterTaskInput(foreign.Meter, ReadingPurpose.Initial, Today, null));
-        using var rejectedImage = new ByteArrayContent(Image()); rejectedImage.Headers.ContentType = new("image/png");
-        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync($"/api/v1/ocr/meter-tasks/{foreignTask}", rejectedImage)).StatusCode);
-        Assert.Equal(4, engine.Kinds.Count);
-        await using var finalScope = fixture.Factory.Services.CreateAsyncScope();
-        Assert.Null((await finalScope.ServiceProvider.GetFixturePersistence().Set<OperationalTask>().SingleAsync(t => t.Id == foreignTask)).OcrProposedValue);
-        var bad = await w.Owner.PostAsJsonAsync("/api/v1/capture/meters", new MeterInput(w.Room, "SYN-INVALID", UtilityType.Water, (MeterDisplay)99, 2, Today));
-        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
-    }
-
-    private sealed class ProfileEngine : IOcrEngine
-    {
-        public List<OcrDocumentKind> Kinds { get; } = [];
-        public Task<OcrText> RecognizeAsync(ReadOnlyMemory<byte> image, OcrDocumentKind kind, CancellationToken token)
-        {
-            Kinds.Add(kind);
-            var unit = kind is OcrDocumentKind.MechanicalElectricity or OcrDocumentKind.DigitalElectricity ? "kWh" : "m3";
-            return Task.FromResult(new OcrText([new($"00012345 {unit}", .99f)], "synthetic-profile-test", []));
-        }
-    }
-
-    internal async Task AssignedExperimentalModelsUseDatabaseProfileWithoutWritingProposals()
-    {
-        var directory = Environment.GetEnvironmentVariable("BHOME_OCR_LOCAL_EVALUATION_ROOT")!;
-        var w = await Workspace();
-        var meter = await Create(w.Owner, "meters", new MeterInput(w.Room, "SYN-EXPERIMENTAL-ELECTRICITY", UtilityType.Electricity, MeterDisplay.Digital, 2, Today.AddDays(-10)));
-        var task = await Create(w.Owner, "meter-tasks", new MeterTaskInput(meter, ReadingPurpose.Initial, Today, null));
-        using var host = fixture.Factory.WithWebHostBuilder(b => b.UseEnvironment("Development").ConfigureAppConfiguration((_, config) =>
-            config.AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["MobileDevelopment:Enabled"] = "true",
-                ["Ocr:Enabled"] = "true",
-                ["Ocr:MeterRecognitionEnabled"] = "true",
-                ["Ocr:TimeoutMilliseconds"] = "9000",
-                ["Ocr:ModelDirectory"] = Path.Combine(directory, ".tools/ocr-models"),
-                ["Ocr:ExperimentalMeter:Enabled"] = "true",
-                ["Ocr:ExperimentalMeter:ClassifierPath"] = Path.Combine(directory, ".tools/ocr-runtime-focus/classifier-cv2/classifier.onnx"),
-                ["Ocr:ExperimentalMeter:ClassifierSha256"] = "f7277b0570a4d6a959cbba52a6492d304029a63c22a372ca37764787df8921f3",
-                ["Ocr:ExperimentalMeter:EnglishModelDirectory"] = Path.Combine(directory, ".tools/ocr-recovery-english"),
-                ["Ocr:ExperimentalMeter:Categories:0"] = "DigitalElectricity"
-            })));
-        using var client = host.CreateClient();
-        await using (var scope = host.Services.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetFixturePersistence();
-            var email = (await db.Users.SingleAsync(u => u.Id == w.StaffId)).Email;
-            var login = await client.PostAsJsonAsync("/api/v1/auth/login", new { email, password = Password }); login.EnsureSuccessStatusCode();
-            client.DefaultRequestHeaders.Authorization = new("Bearer", (await login.Content.ReadFromJsonAsync<LoginResult>())!.AccessToken);
-            var saved = await db.Set<OperationalTask>().SingleAsync(t => t.Id == task);
-            saved.OcrProposedValue = 17.25m; saved.OcrImageHash = new string('a', 64); saved.OcrEngineVersion = "prior-proposal"; await db.SaveChangesAsync();
-        }
-        var observations = new List<object>();
-        foreach (var (id, path, expected) in new[] {
-            ("105770219",".tools/master-dataset/commons/commons_105770219.jpg",(string?)null),
-            ("54903199",".tools/ocr-continued/commons_54903199.jpg","000501"),
-            ("136480278",".tools/master-dataset/commons/commons_136480278.jpg","74590"),
-            ("151445788",".tools/master-dataset/commons/commons_151445788.jpg",(string?)null),
-            ("136480279",".tools/master-dataset/commons/commons_136480279.jpg",(string?)null) })
-        {
-            using var body = new ByteArrayContent(await File.ReadAllBytesAsync(Path.Combine(directory, path))); body.Headers.ContentType = new("image/jpeg");
-            using var response = await client.PostAsync($"/api/v1/ocr/diagnostics/auto?experimental=true&taskId={task}&kind=DigitalWater&decimalPlaces=0", body);
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-            using var json = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync()); var analysis = json.RootElement.GetProperty("analysis");
-            Assert.Equal(expected, analysis.GetProperty("readingCandidate").GetString());
-            Assert.False(analysis.GetProperty("businessProposalEnabled").GetBoolean());
-            Assert.Contains(analysis.GetProperty("warnings").EnumerateArray(), x => x.GetString() == "trusted_meter_profile");
-            if (id == "105770219")
-            {
-                Assert.Equal("electricity_mechanical", analysis.GetProperty("candidateCategory").GetString());
-                Assert.Equal("numeric_text_present_display_unverified", analysis.GetProperty("displayState").GetString());
-            }
-            observations.Add(new { id, result = json.RootElement.Clone() });
-        }
-        var foreign = await Workspace(); var foreignTask = await Create(foreign.Owner, "meter-tasks", new MeterTaskInput(foreign.Meter, ReadingPurpose.Initial, Today, null));
-        using (var body = new ByteArrayContent([]))
-        {
-            body.Headers.ContentType = new("image/jpeg");
-            Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync($"/api/v1/ocr/diagnostics/auto?experimental=true&taskId={foreignTask}", body)).StatusCode);
-        }
-        await using (var scope = host.Services.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetFixturePersistence(); var saved = await db.Set<OperationalTask>().SingleAsync(t => t.Id == task);
-            Assert.Equal(17.25m, saved.OcrProposedValue); Assert.Equal(new string('a', 64), saved.OcrImageHash); Assert.Equal("prior-proposal", saved.OcrEngineVersion);
-            Assert.NotEqual(MeterTaskStatus.Completed, saved.MeterStatus); Assert.False(await db.Set<MeterReading>().AnyAsync(r => r.TaskId == task));
-            var assignment = await db.Set<StaffLocationAssignment>().SingleAsync(a => a.LocationId == w.Location && a.StaffUserId == w.StaffId);
-            db.Entry(assignment).Property(a => a.EndDate).CurrentValue = Today.AddDays(-1);
-            await db.SaveChangesAsync();
-        }
-        using (var body = new ByteArrayContent([]))
-        {
-            body.Headers.ContentType = new("image/jpeg");
-            Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync($"/api/v1/ocr/diagnostics/auto?experimental=true&taskId={task}", body)).StatusCode);
-        }
-        await File.WriteAllTextAsync(Path.Combine(directory, ".tools/ocr-next-staff/assigned-runtime.json"), System.Text.Json.JsonSerializer.Serialize(observations, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
-    }
-
-    // Invoked only by the explicit local-model + disposable-PostgreSQL test.
-    // Public fixture pixels are real; accounts and configured precision are synthetic.
-    internal async Task RealMeterModelsPersistProposalThenStaffCorrectionAndEvidence()
-    {
-        var root = Environment.GetEnvironmentVariable("BHOME_OCR_LOCAL_EVALUATION_ROOT")!;
-        var source = await File.ReadAllBytesAsync(Path.Combine(root, ".tools/meter-detection-all-test/wm_clean_000058.jpg"));
-        using var manifest = System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(root,
-            "tools/BHome.OcrSmoke/model_tools/evaluation-full-test-manifest.json")));
-        Assert.Equal(manifest.RootElement.GetProperty("wm_clean_000058.jpg").GetString(),
-            Convert.ToHexString(SHA256.HashData(source)).ToLowerInvariant());
-        using var frame = Cv2.ImDecode(source, ImreadModes.Color); using var resized = new Mat();
-        var ratio = Math.Min(1d, 1600d / Math.Max(frame.Width, frame.Height));
-        Cv2.Resize(frame, resized, new((int)(frame.Width * ratio), (int)(frame.Height * ratio)), 0, 0, InterpolationFlags.Area);
-        var bytes = resized.ImEncode(".jpg", new ImageEncodingParam(ImwriteFlags.JpegQuality, 85));
-        var w = await Workspace();
-        var room = await CreateRoom(w.Owner, w.Location, "SYN-REAL-MODEL");
-        var meter = await Create(w.Owner, "meters", new MeterInput(room, "SYN-REAL-WATER", UtilityType.Water, MeterDisplay.Mechanical, 2, Today.AddDays(-10)));
-        var task = await Create(w.Owner, "meter-tasks", new MeterTaskInput(meter, ReadingPurpose.Initial, Today, null));
-        var options = new OcrOptions
-        {
-            Enabled = true,
-            ModelDirectory = Path.Combine(root, ".tools/ocr-models"),
-            MeterDetectionMinConfidence = .7f,
-            MeterDetector = new()
-            {
-                Enabled = true,
-                WaterDigitsEnabled = true,
-                ModelDirectory = Path.Combine(root, ".tools/meter-detection-models")
-            }
-        };
-        using var detector = new YoloMeterSceneDetector(options);
-        using var digits = new YoloWaterDigitRecognizer(options);
-        using var engine = new OnnxOcrEngine(options, new ImagePreprocessor(options), detector, waterDigits: digits);
-        using var host = fixture.Factory.WithWebHostBuilder(builder => builder
-            .ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
-                new Dictionary<string, string?> { ["Ocr:MeterRecognitionEnabled"] = "true" }))
-            .ConfigureTestServices(services =>
-            services.AddSingleton<IOcrService>(_ => new LocalOcrService(options, new Lazy<IOcrEngine>(() => engine), NullLogger<LocalOcrService>.Instance))));
-        using var client = host.CreateClient();
-        // Each test host has its own signing key; authenticate on this host.
-        await using (var loginScope = host.Services.CreateAsyncScope())
-        {
-            var email = (await loginScope.ServiceProvider.GetFixturePersistence().Users.SingleAsync(u => u.Id == w.StaffId)).Email;
-            var login = await client.PostAsJsonAsync("/api/v1/auth/login", new { email, password = Password }); login.EnsureSuccessStatusCode();
-            client.DefaultRequestHeaders.Authorization = new("Bearer", (await login.Content.ReadFromJsonAsync<LoginResult>())!.AccessToken);
-        }
-        using var image = new ByteArrayContent(bytes); image.Headers.ContentType = new("image/jpeg");
-        var response = await client.PostAsync($"/api/v1/ocr/meter-tasks/{task}", image); response.EnsureSuccessStatusCode();
-        var proposal = (await response.Content.ReadFromJsonAsync<OcrProposal>())!;
-        Assert.Equal("004314.69", proposal.ProposedFields["reading"]);
-        Assert.Equal(OnnxOcrEngine.Version, proposal.EngineVersion);
-        Assert.True(proposal.RequiresConfirmation);
-        await using (var scope = host.Services.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetFixturePersistence();
-            Assert.False(await db.Set<MeterReading>().AnyAsync(r => r.TaskId == task));
-            Assert.Equal(4314.69m, (await db.Set<OperationalTask>().SingleAsync(t => t.Id == task)).OcrProposedValue);
-        }
-        using var evidenceBytes = new ByteArrayContent(bytes); evidenceBytes.Headers.ContentType = new("image/jpeg");
-        var upload = await client.PutAsync($"/api/v1/capture/meter-tasks/{task}/evidence", evidenceBytes); upload.EnsureSuccessStatusCode();
-        var evidence = (await upload.Content.ReadFromJsonAsync<IdResult>())!.Id;
-        var confirmation = new MeterConfirmation(true, 4315m, evidence);
-        var confirmed = await client.PostAsJsonAsync($"/api/v1/capture/meter-tasks/{task}/confirm", confirmation); confirmed.EnsureSuccessStatusCode();
-        var result = (await confirmed.Content.ReadFromJsonAsync<ConfirmedReading>())!;
-        var replay = await client.PostAsJsonAsync($"/api/v1/capture/meter-tasks/{task}/confirm", confirmation); replay.EnsureSuccessStatusCode();
-        Assert.Equal(result.Id, (await replay.Content.ReadFromJsonAsync<ConfirmedReading>())!.Id);
-        await using var finalScope = host.Services.CreateAsyncScope();
-        var storedDb = finalScope.ServiceProvider.GetFixturePersistence();
-        var stored = await storedDb.Set<MeterReading>().SingleAsync(r => r.TaskId == task);
-        Assert.Equal(MeterReadingStatus.Corrected, stored.Status);
-        Assert.Equal(4314.69m, stored.OcrProposedValue);
-        Assert.Equal(4315m, stored.ConfirmedValue);
-        Assert.Null(stored.Consumption);
-        var storedEvidence = await storedDb.Set<MeterEvidence>().SingleAsync(e => e.Id == evidence);
-        Assert.True(storedEvidence.IsLinked);
-        using var downloaded = new MemoryStream();
-        await finalScope.ServiceProvider.GetRequiredService<IObjectStorage>().CopyToAsync(storedEvidence.ObjectKey, downloaded, default);
-        Assert.Equal(SHA256.HashData(bytes), SHA256.HashData(downloaded.ToArray()));
-    }
-
-    [Fact]
-    public async Task OcrPersistsOnlyTheProposalUsingDatabaseDisplayPrecision()
-    {
-        var w = await Workspace();
-        var task = await Create(w.Owner, "meter-tasks", new MeterTaskInput(w.Meter, ReadingPurpose.Initial, Today, null));
-        using var host = fixture.Factory.WithWebHostBuilder(builder => builder
-            .ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
-                new Dictionary<string, string?> { ["Ocr:MeterRecognitionEnabled"] = "true" }))
-            .ConfigureTestServices(services =>
-            services.AddSingleton<IOcrService>(_ => new LocalOcrService(new OcrOptions { Enabled = true },
-                new Lazy<IOcrEngine>(() => new DigitsEngine()), NullLogger<LocalOcrService>.Instance))));
-        using var client = host.CreateClient();
-        await using var loginScope = host.Services.CreateAsyncScope();
-        var loginDb = loginScope.ServiceProvider.GetFixturePersistence();
-        var email = (await loginDb.Users.SingleAsync(user => user.Id == w.StaffId)).Email;
-        var login = await client.PostAsJsonAsync("/api/v1/auth/login", new { email, password = Password });
-        login.EnsureSuccessStatusCode();
-        var session = (await login.Content.ReadFromJsonAsync<LoginResult>())!;
-        client.DefaultRequestHeaders.Authorization = new("Bearer", session.AccessToken);
-        using var image = new ByteArrayContent(Image());
-        image.Headers.ContentType = new("image/png");
-        var response = await client.PostAsync($"/api/v1/ocr/meter-tasks/{task}?decimalPlaces=0", image);
-        response.EnsureSuccessStatusCode();
-        var proposal = (await response.Content.ReadFromJsonAsync<OcrProposal>())!;
-        Assert.Equal("000123.45", proposal.ProposedFields["reading"]);
-        Assert.True(proposal.RequiresConfirmation);
-        await using var scope = fixture.Factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetFixturePersistence();
-        var stored = await db.Set<OperationalTask>().SingleAsync(value => value.Id == task);
-        Assert.Equal(123.45m, stored.OcrProposedValue);
-        Assert.False(await db.Set<MeterReading>().AnyAsync(value => value.TaskId == task));
-    }
-
-    private sealed class DigitsEngine : IOcrEngine
-    {
-        public Task<OcrText> RecognizeAsync(ReadOnlyMemory<byte> image, OcrDocumentKind kind, CancellationToken token)
-            => Task.FromResult(new OcrText([new(kind is OcrDocumentKind.MechanicalElectricity or OcrDocumentKind.DigitalElectricity
-                ? "00012345 kWh" : "00012345 m3", .99f)], "synthetic", []));
-    }
-
-    [Fact]
-    public async Task OcrWarnsAgainstTheSameMetersConfirmedBaselineWithoutCompletingTheTask()
-    {
-        var w = await Workspace();
-        var initial = await Create(w.Owner, "meter-tasks", new MeterTaskInput(w.Meter, ReadingPurpose.Initial, Today.AddDays(-10), null));
-        var evidence = await Evidence(w.Staff, initial);
-        var confirmation = await w.Staff.PostAsJsonAsync($"/api/v1/capture/meter-tasks/{initial}/confirm",
-            new MeterConfirmation(true, 200m, evidence));
-        confirmation.EnsureSuccessStatusCode();
-        var task = await Create(w.Owner, "meter-tasks", new MeterTaskInput(w.Meter, ReadingPurpose.Periodic,
-            Today, new DateOnly(Today.Year, Today.Month, 1)));
-        using var host = fixture.Factory.WithWebHostBuilder(builder => builder
-            .ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
-                new Dictionary<string, string?> { ["Ocr:MeterRecognitionEnabled"] = "true" }))
-            .ConfigureTestServices(services =>
-            services.AddSingleton<IOcrService>(_ => new LocalOcrService(new OcrOptions { Enabled = true },
-                new Lazy<IOcrEngine>(() => new DigitsEngine()), NullLogger<LocalOcrService>.Instance))));
-        using var client = host.CreateClient();
-        await using var loginScope = host.Services.CreateAsyncScope();
-        var loginDb = loginScope.ServiceProvider.GetFixturePersistence();
-        var email = (await loginDb.Users.SingleAsync(user => user.Id == w.StaffId)).Email;
-        var login = await client.PostAsJsonAsync("/api/v1/auth/login", new { email, password = Password });
-        login.EnsureSuccessStatusCode();
-        var session = (await login.Content.ReadFromJsonAsync<LoginResult>())!;
-        client.DefaultRequestHeaders.Authorization = new("Bearer", session.AccessToken);
-        using var image = new ByteArrayContent(Image()); image.Headers.ContentType = new("image/png");
-        var response = await client.PostAsync($"/api/v1/ocr/meter-tasks/{task}", image);
-        response.EnsureSuccessStatusCode();
-        var proposal = (await response.Content.ReadFromJsonAsync<OcrProposal>())!;
-        Assert.Equal("000123.45", proposal.ProposedFields["reading"]);
-        Assert.Contains("reading_below_previous", proposal.Warnings);
-        Assert.True(proposal.RequiresConfirmation);
-        var lowerEvidence = await Evidence(w.Staff, task);
-        var lowerConfirmation = await w.Staff.PostAsJsonAsync($"/api/v1/capture/meter-tasks/{task}/confirm",
-            new MeterConfirmation(true, 123m, lowerEvidence));
-        Assert.Equal(HttpStatusCode.Conflict, lowerConfirmation.StatusCode);
-        Assert.Contains("meter_reset_or_rollover_requires_review", await lowerConfirmation.Content.ReadAsStringAsync());
-        await using var scope = fixture.Factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetFixturePersistence();
-        Assert.False(await db.Set<MeterReading>().AnyAsync(reading => reading.TaskId == task));
-        var stored = await db.Set<OperationalTask>().SingleAsync(value => value.Id == task);
-        Assert.Equal(123.45m, stored.OcrProposedValue);
-        Assert.Equal(MeterTaskStatus.Assigned, stored.MeterStatus);
-    }
     private async Task<(HttpClient Client, Guid UserId)> User(string role)
     {
         var name = Guid.NewGuid().ToString(); var id = Guid.NewGuid();
@@ -451,6 +148,9 @@ public sealed class CaptureWorkflowTests : IClassFixture<CaptureFixture>
     internal async Task ConfirmMeterWorkflowAsync(bool verifyMinioObject)
     {
         var w = await Workspace();
+        var invalidDisplay = await w.Owner.PostAsJsonAsync("/api/v1/capture/meters",
+            new MeterInput(w.Room, "SYN-INVALID", UtilityType.Water, (MeterDisplay)99, 2, Today));
+        Assert.Equal(HttpStatusCode.BadRequest, invalidDisplay.StatusCode);
         var initial = await Create(w.Owner, "meter-tasks", new MeterTaskInput(w.Meter, ReadingPurpose.Initial, Today.AddDays(-10), null));
         var initialEvidence = await Evidence(w.Staff, initial);
         var confirmPath = $"/api/v1/capture/meter-tasks/{initial}/confirm";
@@ -465,9 +165,24 @@ public sealed class CaptureWorkflowTests : IClassFixture<CaptureFixture>
         var periodic = await Create(w.Owner, "meter-tasks", new MeterTaskInput(w.Meter, ReadingPurpose.Periodic, Today, period));
         var evidence = await Evidence(w.Staff, periodic);
         var data = new MeterConfirmation(true, 126m, evidence);
+        var outsider = await User(Roles.Staff);
+        using var foreignPhoto = new ByteArrayContent(Image());
+        foreignPhoto.Headers.ContentType = new("image/png");
+        Assert.Equal(HttpStatusCode.NotFound, (await outsider.Client.PutAsync($"/api/v1/capture/meter-tasks/{periodic}/evidence", foreignPhoto)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await outsider.Client.PostAsJsonAsync($"/api/v1/capture/meter-tasks/{periodic}/confirm", data)).StatusCode);
+        await using (var seed = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var seedDb = seed.ServiceProvider.GetFixturePersistence();
+            var task = await seedDb.Set<OperationalTask>().SingleAsync(x => x.Id == periodic);
+            task.OcrProposedValue = 999m;
+            task.OcrImageHash = (await seedDb.Set<MeterEvidence>().SingleAsync(x => x.Id == evidence)).ImageHash;
+            task.OcrEngineVersion = "retired-meter-test";
+            await seedDb.SaveChangesAsync();
+        }
         var replies = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => w.Staff.PostAsJsonAsync($"/api/v1/capture/meter-tasks/{periodic}/confirm", data)));
         Assert.All(replies, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
         var reading = await replies[0].Content.ReadFromJsonAsync<ConfirmedReading>(); Assert.Equal(26m, reading!.Consumption);
+        Assert.Equal(MeterReadingStatus.Confirmed, reading.Status);
         var saved = await w.Owner.GetFromJsonAsync<ConfirmedReading>($"/api/v1/capture/readings/{reading.Id}");
         Assert.Equal(reading, saved);
         var completed = await w.Staff.GetFromJsonAsync<MeterTaskSummary>($"/api/v1/capture/meter-tasks/{periodic}");
@@ -476,7 +191,6 @@ public sealed class CaptureWorkflowTests : IClassFixture<CaptureFixture>
         var allTasks = await w.Owner.GetFromJsonAsync<MeterTaskSummary[]>("/api/v1/capture/meter-tasks");
         Assert.Null(Assert.Single(allTasks!, x => x.Id == initial).PreviousValue);
         Assert.Equal(100m, Assert.Single(allTasks!, x => x.Id == periodic).PreviousValue);
-        var outsider = await User(Roles.Staff);
         Assert.Equal(HttpStatusCode.NotFound, (await outsider.Client.GetAsync($"/api/v1/capture/readings/{reading.Id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await outsider.Client.GetAsync($"/api/v1/capture/meter-tasks/{periodic}")).StatusCode);
         var tenant = await User(Roles.Tenant);
@@ -487,6 +201,7 @@ public sealed class CaptureWorkflowTests : IClassFixture<CaptureFixture>
         var otherOwner = await User(Roles.Owner); Assert.Equal(HttpStatusCode.OK, (await otherOwner.Client.GetAsync($"/api/v1/capture/readings/{reading.Id}/evidence")).StatusCode);
         await using var scope = fixture.Factory.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetFixturePersistence();
         Assert.Equal(1, await db.Set<MeterReading>().CountAsync(r => r.TaskId == periodic));
+        Assert.Null((await db.Set<MeterReading>().SingleAsync(r => r.TaskId == periodic)).OcrProposedValue);
         Assert.Equal(MeterTaskStatus.Completed, (await db.Set<OperationalTask>().SingleAsync(a => a.Id == periodic)).MeterStatus);
         var stored = await db.Set<MeterEvidence>().SingleAsync(a => a.Id == evidence); Assert.True(stored.IsLinked); Assert.DoesNotContain("http", stored.ObjectKey);
         if (verifyMinioObject)

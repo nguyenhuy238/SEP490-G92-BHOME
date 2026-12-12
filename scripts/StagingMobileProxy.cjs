@@ -124,11 +124,15 @@ function localDevelopmentMobileProxy(
         (parts[0] === 192 && parts[1] === 168))
     );
   };
+  const loopbackHost = /^(localhost|127\.0\.0\.1):\d{1,5}$/.test(host ?? '');
+  const loopbackPeer = peer === '127.0.0.1' || peer === '::1';
+  const lanHost =
+    /^\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}$/.test(host ?? '') &&
+    privateIpv4(host.slice(0, host.lastIndexOf(':')));
+  // Browser loopback and native LAN clients share this development relay.
+  // A loopback Host must also come from a loopback socket.
   if (
-    !/^\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}$/.test(host ?? '') ||
-    !peer ||
-    !privateIpv4(host.slice(0, host.lastIndexOf(':'))) ||
-    !(privateIpv4(peer) || peer === '127.0.0.1') ||
+    !(loopbackHost ? loopbackPeer : lanHost && (loopbackPeer || (peer && privateIpv4(peer)))) ||
     (req.headers.origin && req.headers.origin !== `http://${host}`) ||
     ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site']) ||
     req.headers['sec-fetch-mode'] === 'navigate'

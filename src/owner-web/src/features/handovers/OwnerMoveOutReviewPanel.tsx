@@ -21,6 +21,7 @@ import {
   contractError,
   formatContractMoney,
   mutationKeys,
+  previewEarlyTerminationCharges,
   type ContractClient,
   type ContractView,
   type FinalInspection,
@@ -80,6 +81,7 @@ interface FinancialProposal {
   verifiedDeposit: string;
   sentAt: string;
   note?: string | null;
+  earlyTerminationDepositReturn?: string | null;
   issuedSettlement?: MoveOutProposalSettlement | null;
   tenantFeedback?: {
     confirmed: boolean;
@@ -96,10 +98,12 @@ interface FinancialProposal {
   } | null;
 }
 interface ProposalPreview {
+  approvedEarlyTerminationDepositReturn?: string | null;
   contractId: string;
   baselineContractId?: string | null;
   reference: string;
   forced?: boolean;
+  tenantEarlyTermination?: boolean;
   forcedSettlement?: ForcedSettlement | null;
   inspectionId: string;
   inspectionVersion: number;
@@ -902,6 +906,7 @@ export function OwnerMoveOutReviewPanel({
   const [amount, setAmount] = useState('');
   const [chargeReason, setChargeReason] = useState('');
   const [note, setNote] = useState('');
+  const [depositReturn, setDepositReturn] = useState('0');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -910,8 +915,10 @@ export function OwnerMoveOutReviewPanel({
   const [keys] = useState(() => mutationKeys(() => crypto.randomUUID()));
 
   useEffect(() => {
-    if (!data || initializedReference.current === data.reference) return;
-    initializedReference.current = data.reference;
+    if (!data) return;
+    const key = `${data.reference}:${data.latestProposal?.id ?? ''}:${data.status}`;
+    if (initializedReference.current === key) return;
+    initializedReference.current = key;
     setCharges(
       Object.fromEntries(
         (data.forcedSettlement?.forcedItems ?? data.latestProposal?.items ?? []).map((item) => [
@@ -921,6 +928,14 @@ export function OwnerMoveOutReviewPanel({
       ),
     );
     setNote(data.forcedSettlement?.forcedReason ?? data.latestProposal?.note ?? '');
+    setDepositReturn(
+      data.status === 'Outdated'
+        ? '0'
+        : (vndInteger(
+            data.latestProposal?.earlyTerminationDepositReturn ??
+              data.approvedEarlyTerminationDepositReturn,
+          )?.toString() ?? '0'),
+    );
   }, [data]);
 
   const originalRoomKeys = latest?.baseline?.accessItems?.find(
@@ -990,23 +1005,41 @@ export function OwnerMoveOutReviewPanel({
     .map((item) =>
       entryFor(item, charges[sourceKey(item)].amount, charges[sourceKey(item)].reason),
     );
-  const automatic = data?.automaticCharges ?? [];
+  const availableDeposit = vndInteger(data?.availableDeposit);
+  const earlyTermination = data?.tenantEarlyTermination === true && !forced;
+  const returned = vndInteger(depositReturn);
+  const rawAutomatic = data?.automaticCharges ?? [];
+  const adjusted = earlyTermination
+    ? previewEarlyTerminationCharges(rawAutomatic, availableDeposit, returned)
+    : rawAutomatic;
+  const automatic = adjusted ?? rawAutomatic;
   const automaticReady = automatic.every(
     (item) => vndInteger(item.amount) !== null && item.missingInputs.length === 0,
   );
   const amountTotal =
     entries.reduce((sum, entry) => sum + BigInt(entry.amount), 0n) +
     automatic.reduce((sum, item) => sum + (vndInteger(item.amount) ?? 0n), 0n);
-  const availableDeposit = vndInteger(data?.availableDeposit);
   const existingOutstanding = vndInteger(data?.existingOutstanding);
   const projectedBalance =
-    availableDeposit === null || existingOutstanding === null || !automaticReady
+    availableDeposit === null ||
+    existingOutstanding === null ||
+    !automaticReady ||
+    adjusted === null
       ? null
-      : availableDeposit - amountTotal - existingOutstanding;
+      : availableDeposit -
+        amountTotal -
+        existingOutstanding +
+        automatic.reduce(
+          (sum, item) => sum + (vndInteger(item.prepaidRentApplied ?? '0') ?? 0n),
+          0n,
+        );
   const locked =
     completed ||
     !!forcedSettlement ||
-    (!forced && (data?.status === 'Issued' || data?.status === 'Accepted')) ||
+    (!forced &&
+      (data?.status === 'Issued' ||
+        data?.status === 'Accepted' ||
+        (earlyTermination && data?.status === 'PendingTenant'))) ||
     data?.latestProposal?.tenantFeedback?.confirmed === true;
   const forcedAmounts =
     forcedSettlement?.forcedItems && forcedSettlement.forcedAutomaticCharges
@@ -1020,7 +1053,7 @@ export function OwnerMoveOutReviewPanel({
       : null
     : locked
       ? vndInteger(data?.latestProposal?.totalCharges)
-      : automaticReady
+      : automaticReady && adjusted !== null
         ? amountTotal
         : null;
   const shownAutomatic = forcedSettlement
@@ -1050,6 +1083,7 @@ export function OwnerMoveOutReviewPanel({
     availableDeposit !== null &&
     existingOutstanding !== null &&
     automaticReady &&
+    adjusted !== null &&
     !hasUnpricedReason;
   const canComplete =
     !!moveOut.data &&
@@ -1126,6 +1160,9 @@ export function OwnerMoveOutReviewPanel({
       inspectionVersion: latest.version,
       items: entries,
       note: note.trim() || null,
+      ...(earlyTermination && returned !== null
+        ? { earlyTerminationDepositReturn: returned.toString() }
+        : {}),
     };
     try {
       const operation = forced
@@ -1581,6 +1618,64 @@ export function OwnerMoveOutReviewPanel({
                         Tổng kết tiền cọc và khoản thu
                       </Typography>
                     </Stack>
+                    {earlyTermination && (
+                      <Alert severity="warning">
+                        <Typography sx={{ fontWeight: 750 }}>
+                          Hợp đồng chấm dứt trước hạn
+                        </Typography>
+                        Owner quyết định số tiền cọc đồng ý trả lại trước khi cấn trừ các khoản phí.
+                        Phần còn lại bị giữ do trả phòng trước hạn. Tiền dư sau cấn trừ được hoàn
+                        theo quy trình hiện có, không tự động chuyển tiền.
+                        {!locked ? (
+                          <Stack spacing={1} sx={{ mt: 1 }}>
+                            <MoneyField
+                              label="Số tiền cọc muốn trả lại (₫)"
+                              size="small"
+                              value={depositReturn}
+                              onValueChange={setDepositReturn}
+                              disabled={busy || preview.isFetching}
+                              error={adjusted === null}
+                              helperText={
+                                adjusted === null
+                                  ? 'Nhập số tiền từ 0 đến cọc còn khả dụng.'
+                                  : 'Số tiền trước khi cấn trừ phí quyết toán.'
+                              }
+                            />
+                            <Typography>
+                              Cọc giữ lại:{' '}
+                              {adjusted !== null && availableDeposit !== null && returned !== null
+                                ? formatContractMoney((availableDeposit - returned).toString())
+                                : 'Chưa xác minh'}
+                            </Typography>
+                            <Stack direction="row" spacing={1}>
+                              <Button
+                                size="small"
+                                disabled={busy}
+                                onClick={() => setDepositReturn('0')}
+                              >
+                                Không trả lại
+                              </Button>
+                              <Button
+                                size="small"
+                                disabled={busy || availableDeposit === null}
+                                onClick={() =>
+                                  setDepositReturn(availableDeposit?.toString() ?? '0')
+                                }
+                              >
+                                Trả lại toàn bộ
+                              </Button>
+                            </Stack>
+                          </Stack>
+                        ) : (
+                          <Typography sx={{ mt: 1 }}>
+                            Cọc Owner đồng ý trả lại:{' '}
+                            {formatContractMoney(
+                              data.latestProposal?.earlyTerminationDepositReturn ?? '0',
+                            )}
+                          </Typography>
+                        )}
+                      </Alert>
+                    )}
                     {shownAutomatic.map((item) => (
                       <Stack
                         key={item.kind + ':' + item.code}
@@ -1592,7 +1687,8 @@ export function OwnerMoveOutReviewPanel({
                           <Typography>{item.name}</Typography>
                           {item.kind === 'EarlyTerminationDeposit' && (
                             <Typography variant="caption" color="text.secondary">
-                              Cọc bị giữ lại; điện, nước và các khoản phí khác thanh toán riêng.
+                              Phần cọc bị giữ do trả trước hạn; phần cọc đồng ý trả lại được cấn trừ
+                              phí.
                             </Typography>
                           )}
                           {item.previousReading != null && item.confirmedReading != null && (
@@ -1741,7 +1837,13 @@ export function OwnerMoveOutReviewPanel({
                               : 'Phát hành phí quyết toán và các khoản cần thanh toán hoặc hoàn cọc theo kết quả máy chủ. Việc gửi không xác nhận tiền đã thanh toán hoặc hoàn tiền.'
                           }
                           confirmationKey={
-                            data.reference + ':' + JSON.stringify(entries) + ':' + note
+                            data.reference +
+                            ':' +
+                            JSON.stringify(entries) +
+                            ':' +
+                            note +
+                            ':' +
+                            depositReturn
                           }
                           disabled={!canSend}
                           onConfirm={send}

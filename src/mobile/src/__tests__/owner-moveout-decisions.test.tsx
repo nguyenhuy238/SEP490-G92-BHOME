@@ -38,6 +38,7 @@ vi.mock('../components/WorkspaceKit', () => ({
     </button>
   ),
 }));
+vi.mock('../theme/theme', () => ({ colors: { amber: '#92400e', amberSoft: '#fef3c7' } }));
 vi.mock('../components/WorkflowControls', () => ({
   ChoiceField: ({
     label,
@@ -193,6 +194,42 @@ function postCalls() {
 }
 const disabled = () =>
   (screen.getByRole('button', { name: sendLabel }) as HTMLButtonElement).disabled;
+
+it('warns Owner of early termination, validates the return and requires fresh consent after edits', async () => {
+  mount({
+    ...quote,
+    tenantEarlyTermination: true,
+    approvedEarlyTerminationDepositReturn: '200000',
+    existingOutstanding: '0',
+    automaticCharges: [
+      ...quote.automaticCharges,
+      {
+        kind: 'EarlyTerminationDeposit',
+        code: 'EarlyTerminationDeposit',
+        name: 'Giữ cọc trước hạn',
+        amount: '400000',
+        reference: 'deposit',
+        missingInputs: [],
+      },
+    ],
+  });
+  const input = await screen.findByLabelText('Số tiền cọc muốn trả lại (₫)');
+  expect((input as HTMLInputElement).value).toBe('200000');
+  expect(screen.getByText('Hợp đồng chấm dứt trước hạn')).toBeTruthy();
+  fireEvent.change(input, { target: { value: '400001' } });
+  fireEvent.click(screen.getByLabelText(confirmation));
+  expect(disabled()).toBe(true);
+  fireEvent.change(input, { target: { value: '200000' } });
+  expect(disabled()).toBe(true);
+  expect(screen.getByText(/Chênh lệch dự kiến:.*180\.000/)).toBeTruthy();
+  fireEvent.click(screen.getByLabelText(confirmation));
+  fireEvent.click(screen.getByText(sendLabel));
+  await waitFor(() => expect(postCalls()).toHaveLength(1));
+  expect(JSON.parse(postCalls()[0]![1].body)).toMatchObject({
+    earlyTerminationDepositReturn: '200000',
+    expectedReference: 'ref1',
+  });
+});
 async function price() {
   await screen.findByLabelText('Phí · ' + label);
   fireEvent.change(screen.getByLabelText('Phí · ' + label), { target: { value: '20000' } });

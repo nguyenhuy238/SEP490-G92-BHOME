@@ -144,19 +144,11 @@ it('shows both missing-field errors and only clears the corrected error', () => 
   fireEvent.click(screen.getByText('Đăng nhập', { selector: 'button' }));
   expect(document.activeElement).toBe(screen.getByLabelText('Mật khẩu đăng nhập'));
 });
-it('opens the anonymous meter lab from local development login only', () => {
-  const button = 'Thử OCR công tơ (local)';
+it('does not expose the removed meter lab in local development login', () => {
   state.baseUrl = 'https://localhost:7240';
-  const view = render(<LoginScreen />);
-  expect(screen.queryByText(button)).toBeNull();
   vi.stubGlobal('__DEV__', true);
-  view.rerender(<LoginScreen />);
-  fireEvent.click(screen.getByText(button));
-  expect(state.push).toHaveBeenCalledWith('/meter-ocr-test');
-  expect(state.login).not.toHaveBeenCalled();
-  state.baseUrl = 'https://api-staging.103.146.23.157.sslip.io';
-  view.rerender(<LoginScreen />);
-  expect(screen.queryByText(button)).toBeNull();
+  render(<LoginScreen />);
+  expect(screen.queryByText('Thử OCR công tơ (local)')).toBeNull();
 });
 it('accepts phone input for every supported role using the shared login screen', async () => {
   render(<LoginScreen />);

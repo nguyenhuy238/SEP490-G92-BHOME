@@ -1310,6 +1310,7 @@ function LiveContractDetail({
           contract={c}
           keys={keys}
           expectedVersion={review.data?.version}
+          terminationReview={review.data}
           onConflict={() => {
             detail.reload();
             review.reload();

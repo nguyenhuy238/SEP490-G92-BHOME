@@ -11,7 +11,6 @@ import { theme } from '../theme/theme';
 import { ToastProvider } from '../components/ToastHost';
 import { TenantProfileGate } from '../features/profile/TenantProfileGate';
 import { TenantContractAccessGate } from '../features/tenant/room/TenantContractAccessGate';
-import { canUseMeterLab } from '../services/meterLab';
 export default function RootLayout() {
   const [loaded, error] = useFonts({
     'Inter-Regular': require('../../assets/fonts/Inter-Regular.ttf'),
@@ -51,16 +50,13 @@ export default function RootLayout() {
 }
 
 function WorkspaceNavigation() {
-  const { session, baseUrl } = useSession();
+  const { session } = useSession();
   const { role, preview } = useWorkspace();
   // Drop navigation history and mounted tab state at every principal/role change.
   const identity = `${session?.userId ?? (preview ? 'preview' : 'anonymous')}:${role}`;
   return (
     <Stack key={identity} screenOptions={{ headerTitle: 'BHome', headerBackTitle: 'Quay lại' }}>
       <Stack.Screen name="index" options={{ headerShown: false }} />
-      <Stack.Protected guard={!session && canUseMeterLab(__DEV__, baseUrl)}>
-        <Stack.Screen name="meter-ocr-test" options={{ title: 'Thử OCR công tơ' }} />
-      </Stack.Protected>
       <Stack.Screen name="accept-invitation" options={{ title: 'Thiết lập tài khoản' }} />
       <Stack.Screen name="forgot-password" options={{ title: 'Quên mật khẩu' }} />
       <Stack.Screen name="forgot-password-email" options={{ title: 'Khôi phục qua email' }} />

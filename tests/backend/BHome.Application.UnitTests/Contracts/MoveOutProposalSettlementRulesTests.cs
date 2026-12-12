@@ -156,6 +156,27 @@ public sealed class MoveOutProposalSettlementRulesTests
     }
 
     [Fact]
+    public void OwnerEarlyDepositReturnIsBoundedAndLegacyRefundRemainsBlocked()
+    {
+        var (_, _, source) = ApprovedLedger(655000, early: true);
+        var context = source.Context with { View = source.Context.View with { AvailableDeposit = 3_000_000, Receivables = [], Offsets = [] } };
+        Assert.True(MoveOutProposalSettlementRules.ValidDepositReturn(context, null));
+        Assert.True(MoveOutProposalSettlementRules.ValidDepositReturn(context, 0));
+        Assert.True(MoveOutProposalSettlementRules.ValidDepositReturn(context, 1_000_000));
+        Assert.True(MoveOutProposalSettlementRules.ValidDepositReturn(context, 3_000_000));
+        Assert.False(MoveOutProposalSettlementRules.ValidDepositReturn(context, -1));
+        Assert.False(MoveOutProposalSettlementRules.ValidDepositReturn(context, 3_000_001));
+        Assert.False(MoveOutProposalSettlementRules.ValidDepositReturn(context, 1.5m));
+        Assert.False(MoveOutProposalSettlementRules.ValidDepositReturn(context with { TenantEarlyTermination = false }, 0));
+        Assert.False(MoveOutProposalSettlementRules.ValidDepositReturn(source.Context, 0));
+        var residual = context with { View = context.View with { AvailableDeposit = 345_000 } };
+        Assert.False(MoveOutProposalSettlementRules.MatchesCurrentRefundBalance(residual, 345_000));
+        Assert.True(MoveOutProposalSettlementRules.MatchesCurrentRefundBalance(residual, 345_000, 1_000_000));
+        Assert.False(MoveOutProposalSettlementRules.MatchesCurrentRefundBalance(residual, 345_000, 344_999));
+        Assert.False(MoveOutProposalSettlementRules.MatchesCurrentRefundBalance(residual, 345_001, 1_000_000));
+    }
+
+    [Fact]
     public void VerifiedCompletionAcceptsEachQuotedPayableButNeverAnUnrelatedReceivable()
     {
         var electricity = Guid.NewGuid(); var water = Guid.NewGuid(); var covered = Guid.NewGuid();

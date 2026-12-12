@@ -16,32 +16,28 @@ const blank: Proposal = {
   requiresConfirmation: true,
 };
 describe('OCR diagnostic results', () => {
-  it('only applies explicit display precision to meter diagnostics', () => {
-    expect(diagnosticEndpoint('electricity-digital', '1')).toBe(
-      '/api/v1/ocr/diagnostics/electricity-digital?decimalPlaces=1',
-    );
-    expect(diagnosticEndpoint('water-mechanical')).not.toContain('?');
-    expect(diagnosticEndpoint('identity-back', '1')).not.toContain('?');
-    expect(() => diagnosticEndpoint('electricity-digital', '9')).toThrow();
+  it('accepts only the two CCCD profiles', () => {
+    expect(diagnosticEndpoint('identity-front')).toBe('/api/v1/ocr/diagnostics/identity-front');
+    expect(diagnosticEndpoint('identity-back')).toBe('/api/v1/ocr/diagnostics/identity-back');
+    expect(() => diagnosticEndpoint('electricity-digital')).toThrow();
+    expect(() => diagnosticEndpoint('water-mechanical')).toThrow();
     expect(() => diagnosticEndpoint('../identity-front')).toThrow();
   });
   it('does not present HTTP success or fallback as successful recognition', () => {
     expect(diagnosticStatus(blank)).toBe('Chưa trích xuất được trường dữ liệu');
     expect(diagnosticStatus({ ...blank, isFallback: true })).toBe('OCR chưa trả được kết quả');
-    expect(diagnosticStatus({ ...blank, proposedFields: { reading: '123.45' } })).toBe(
+    expect(diagnosticStatus({ ...blank, proposedFields: { fullName: 'TEST' } })).toBe(
       'Đã nhận được dữ liệu OCR',
     );
   });
-  it('keeps diagnostic codes visible and all six profiles distinct', () => {
+  it('keeps diagnostic codes visible and the two identity profiles distinct', () => {
     expect(diagnosticWarning('ocr_unavailable')).toContain('ocr_unavailable');
     expect(diagnosticWarning('unrecognized_warning')).toBe('unrecognized_warning');
-    expect(new Set(ocrProfiles.map((p) => p.id)).size).toBe(6);
+    expect(new Set(ocrProfiles.map((p) => p.id)).size).toBe(2);
   });
-  it('explains document and meter failures in Vietnamese while preserving support codes', () => {
+  it('explains document failures in Vietnamese while preserving support codes', () => {
     for (const code of [
       'unsupported_or_unreadable_layout',
-      'reading_not_recognized',
-      'ambiguous_reading',
       'invalid_dateOfIssue',
       'conflicting_dateOfIssue',
     ]) {
