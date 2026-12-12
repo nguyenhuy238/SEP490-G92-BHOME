@@ -16,6 +16,15 @@ export function mobileRequestUrl(base: string, path: string): string {
       base === process.env.EXPO_PUBLIC_DEV_API_BASE_URL) &&
     (path === '/health/ready' || path.startsWith('/api/v1/'))
   ) {
+    // The workstation browser has its own trusted localhost certificate and
+    // CORS policy. Preserve its selected HTTPS endpoint even when native
+    // development uses a different LAN protocol or address.
+    if (
+      origin &&
+      /^http:\/\/(localhost|127\.0\.0\.1):\d{1,5}$/.test(origin) &&
+      /^https:\/\/(localhost|127\.0\.0\.1):\d{1,5}$/.test(base)
+    )
+      return base + path;
     const nativeHost = Constants.expoConfig?.hostUri;
     const relayOrigin =
       origin && /^http:\/\/(localhost|127\.0\.0\.1):\d{1,5}$/.test(origin)

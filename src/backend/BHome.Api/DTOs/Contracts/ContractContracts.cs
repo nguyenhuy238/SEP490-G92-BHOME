@@ -103,9 +103,14 @@ public sealed record SigningLayoutInfo(IReadOnlyList<SigningPageSize> Pages, Sig
 public sealed record DepositInput([Required, StringLength(150, MinimumLength = 1)] string BankTransactionReference,
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal Amount, [Required, StringLength(2000, MinimumLength = 1)] string VerificationReason);
 public sealed record TerminationRejection([Required, StringLength(2000)] string Reason, int? ExpectedVersion = null);
+public sealed record TerminationApproval(
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal? EarlyTerminationDepositReturn = null);
 public sealed record TerminationReview(string Status, int Version, string LocationName, string RoomNumber, string? TenantName,
     DateOnly StartDate, DateOnly EndDate, DateOnly ProposedDate, string Reason,
-    DateTimeOffset? DecidedAt, string? DecidedBy, string? RejectionReason, bool IsForced = false);
+    DateTimeOffset? DecidedAt, string? DecidedBy, string? RejectionReason, bool IsForced = false,
+    bool CanChooseDepositReturn = false,
+    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal? AvailableDeposit = null,
+    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal? ApprovedEarlyTerminationDepositReturn = null);
 public sealed record TerminationInput(DateOnly ProposedDate,
     [Required, StringLength(2000, MinimumLength = 1)] string Reason);
 public sealed record MoveOutConsentInput(bool Confirmed, int ExpectedVersion);

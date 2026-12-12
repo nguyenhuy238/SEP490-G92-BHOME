@@ -1,5 +1,7 @@
 # OCR nội bộ — phạm vi và truy vết
 
+> Meter OCR and automatic mixed-document classification were retired on 2026-12-10. Keep identity OCR and mobile connectivity instructions only; historical meter commands, models and endpoints are no longer supported. Current API: [API conventions](../api/API_CONVENTIONS.md).
+
 > Đây là báo cáo pha nền OCR ban đầu. Phần phát triển tiếp đã bổ sung schema, repository,
 > xác nhận và mobile thực tế; xem [OCR_MOBILE_DELIVERY.md](OCR_MOBILE_DELIVERY.md) để chạy
 > phiên bản hiện tại. Những mục “chưa có module/chưa tích hợp” bên dưới mô tả thời điểm pha nền.

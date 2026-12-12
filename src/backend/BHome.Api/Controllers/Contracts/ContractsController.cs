@@ -247,7 +247,9 @@ public sealed class ContractsController(ContractService service, ContractExpiryS
     [HttpGet("{id:guid}/move-out")]
     public Task<MoveOutView> MoveOut(Guid id, CancellationToken t) => service.GetMoveOutAsync(id, t);
     [HttpPost("{id:guid}/move-out/approve"), Authorize(Roles = Roles.Owner)]
-    public Task<MoveOutView> Approve(Guid id, [FromQuery] int? expectedVersion, CancellationToken t) => service.ApproveTerminationAsync(id, Key(), t, expectedVersion);
+    public Task<MoveOutView> Approve(Guid id, [FromQuery] int? expectedVersion, CancellationToken t,
+        [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] TerminationApproval? input = null) =>
+        service.ApproveTerminationAsync(id, Key(), t, expectedVersion, input);
     [HttpGet("{id:guid}/move-out/review"), Authorize(Roles = Roles.Owner)]
     public Task<TerminationReview> ReviewTermination(Guid id, CancellationToken t) => service.GetTerminationReviewAsync(id, t);
     [HttpPost("{id:guid}/move-out/reject"), Authorize(Roles = Roles.Owner)]

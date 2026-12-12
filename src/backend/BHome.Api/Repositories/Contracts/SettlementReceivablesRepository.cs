@@ -202,7 +202,8 @@ internal sealed partial class SettlementReceivablesRepository(BHomePersistenceCo
             observed?.RoomChecks is { Length: > 0 }, position.Received,
             MoveOutProposalSettlementRules.IsTenantEarlyTermination(contract.TenantUserId, move?.RequestedByUserId,
                 move?.ApprovedAt is not null, observed?.Date, contract.EndDate),
-            move is not null && ContractService.Forced(move));
+            move is not null && ContractService.Forced(move),
+            TerminationDepositApproval.Read(move, await contracts.MoveOutHistoryAsync(id, token)));
     }
     private async Task<T?> OperationAsync<T>(Guid actor, Guid key, string kind, CancellationToken token)
     {

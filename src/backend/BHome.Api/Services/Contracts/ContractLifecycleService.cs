@@ -27,12 +27,12 @@ public sealed partial class ContractService
         };
     }, t);
     private void MoveOutEvent(ContractMoveOut m, string action, string? rejectionReason = null,
-        Guid? authorizedOwner = null) => repository.Add(new ContractMoveOutHistory
+        Guid? authorizedOwner = null, TerminationDepositApproval? depositApproval = null) => repository.Add(new ContractMoveOutHistory
         {
             ContractId = m.ContractId,
             Version = m.Version,
             Action = action,
-            Snapshot = rejectionReason is null ? System.Text.Json.JsonSerializer.Serialize(View(m))
+            Snapshot = rejectionReason is null ? TerminationDepositApproval.Snapshot(View(m), depositApproval)
             : System.Text.Json.JsonSerializer.Serialize(new RejectedMoveOutSnapshot(View(m), rejectionReason)),
             ActorId = authorizedOwner ?? Actor,
             OccurredAt = clock.GetUtcNow()
@@ -42,7 +42,8 @@ public sealed partial class ContractService
         await Load(id, [Roles.Owner, Roles.Staff, Roles.Tenant], t);
         var owner = user.IsInRole(Roles.Owner);
         return (await repository.MoveOutHistoryAsync(id, t)).Select(h => new MoveOutHistoryView(
-            h.Version, h.Action, h.ActorId, h.OccurredAt, !owner && (h.Action == "Rejected" || h.Action.StartsWith("Consent", StringComparison.Ordinal)) ? "{}" : h.Snapshot)).ToArray();
+            h.Version, h.Action, h.ActorId, h.OccurredAt, !owner && (h.Action == "Rejected" || h.Action.StartsWith("Consent", StringComparison.Ordinal)) ? "{}" :
+                !owner && h.Action == "Approved" ? JsonSerializer.Serialize(JsonSerializer.Deserialize<MoveOutView>(h.Snapshot)) : h.Snapshot)).ToArray();
     }
 
     public async Task<TerminationReview> GetTerminationReviewAsync(Guid id, CancellationToken t)
@@ -55,11 +56,16 @@ public sealed partial class ContractService
             : null;
         var actor = rejected?.ActorId ?? move.ApprovedByUserId;
         var status = move.Status is MoveOutStatus.Requested or MoveOutStatus.Rejected or MoveOutStatus.AwaitingConsent ? move.Status.ToString() : "Approved";
+        var canChooseDepositReturn = !Forced(move) && !move.IsExpiry && contract.TenantUserId == move.RequestedByUserId &&
+            move.ProposedDate < contract.EndDate && !await HasContinuingLeaseAsync(repository, contract, move.ProposedDate, t);
+        var availableDeposit = canChooseDepositReturn && settlementRecords is not null
+            ? (decimal?)(await settlementRecords.ContextAsync(id, t)).View.AvailableDeposit : null;
+        var approvedReturn = TerminationDepositApproval.Read(move, await repository.MoveOutHistoryAsync(id, t));
         return new(status, move.Version, contract.Room.Location.Name, contract.Room.RoomNumber, tenant, contract.StartDate, contract.EndDate,
             move.ProposedDate, move.Reason, rejected?.OccurredAt ?? move.ApprovedAt,
             actor is { } actorId ? await repository.DecisionActorNameAsync(actorId, t) : null,
             rejected is null ? null : System.Text.Json.JsonSerializer.Deserialize<RejectedMoveOutSnapshot>(rejected.Snapshot)?.Reason,
-            Forced(move));
+            Forced(move), canChooseDepositReturn, availableDeposit, approvedReturn);
     }
 
     public Task<MoveOutView> RejectTerminationAsync(Guid id, TerminationRejection input, Guid key, CancellationToken t)
@@ -187,10 +193,12 @@ public sealed partial class ContractService
         };
         return view with { EvidenceIds = (await repository.InspectionEvidenceAsync(id, t)).Where(e => e.IsLinked || e.UploadedByUserId == Actor).Select(e => e.Id).ToArray() };
     }
-    public Task<MoveOutView> ApproveTerminationAsync(Guid id, Guid key, CancellationToken t, int? expectedVersion = null) => Mutate(id, [Roles.Owner], async c =>
+    public Task<MoveOutView> ApproveTerminationAsync(Guid id, Guid key, CancellationToken t, int? expectedVersion = null,
+        TerminationApproval? input = null) => Mutate(id, [Roles.Owner], async c =>
     {
         var m = await repository.MoveOutAsync(id, t) ?? throw ContractException.Missing();
         object fingerprint = expectedVersion is null ? id : new { id, expectedVersion };
+        if (input?.EarlyTerminationDepositReturn is not null) fingerprint = new { id, expectedVersion, input };
         if (await Replay(key, "terminate-approve", fingerprint, t) is not null) return View(m);
         var forced = m.PendingReason == ForcedApprovalPending;
         if (c.Status != ContractStatus.Active || m.Status != MoveOutStatus.Requested ||
@@ -198,6 +206,16 @@ public sealed partial class ContractService
             expectedVersion is { } version && m.Version != version)
             throw ContractException.Conflict("move_out_not_pending_approval");
         if (forced) await RequireForcedRoomScopeAsync(c, t);
+        if (input?.EarlyTerminationDepositReturn is { } amount)
+        {
+            if (forced || m.IsExpiry || m.ProposedDate >= c.EndDate ||
+                await HasContinuingLeaseAsync(repository, c, m.ProposedDate, t))
+                throw ContractException.Invalid("invalid_early_termination_deposit_return");
+            if (settlementRecords is null) throw new ContractException(503, "deposit_position_unavailable");
+            var context = await settlementRecords.ContextAsync(id, t);
+            if (amount < 0 || decimal.Truncate(amount) != amount || amount > context.View.AvailableDeposit)
+                throw ContractException.Invalid("invalid_early_termination_deposit_return");
+        }
         m.Status = MoveOutStatus.Approved;
         m.ApprovedByUserId = Actor;
         m.ApprovedAt = clock.GetUtcNow();
@@ -211,7 +229,9 @@ public sealed partial class ContractService
                 await handoverRepository.EnsureMoveOutTaskAsync(c, m, Actor, clock.BusinessUtcNow(), t);
         }
         else await SchedulePersonalTerminationAsync(c, m, t);
-        MoveOutEvent(m, m.Status == MoveOutStatus.Completed ? "PersonalTerminationCompletedByOwner" : "Approved");
+        MoveOutEvent(m, m.Status == MoveOutStatus.Completed ? "PersonalTerminationCompletedByOwner" : "Approved",
+            depositApproval: input?.EarlyTerminationDepositReturn is { } approvedReturn
+                ? new TerminationDepositApproval(m.Id, m.ApprovedAt.Value, approvedReturn) : null);
         Audit("ContractMoveOutApproved", id); Remember(key, "terminate-approve", fingerprint, m.Id); return View(m);
     }, t);
     public Task<MoveOutView> ScheduleInspectionAsync(Guid id, InspectionScheduleInput x, Guid key, CancellationToken t) => Mutate(id, [Roles.Owner, Roles.Staff], async c =>

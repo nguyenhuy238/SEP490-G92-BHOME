@@ -1,5 +1,7 @@
 # Cải thiện đủ sáu luồng OCR — 30/10/2026
 
+> Meter OCR and automatic mixed-document classification were retired on 2026-12-10. Keep identity OCR and mobile connectivity instructions only; historical meter commands, models and endpoints are no longer supported. Current API: [API conventions](../api/API_CONVENTIONS.md).
+
 Phạm vi: BF-03 / UC-13, BF-05 / UC-20, GBR-02/07, NFR privacy, manual fallback và
 Internal OCR Processing. Tiếp nối [pha accuracy](OCR_ACCURACY_DELIVERY.md).
 

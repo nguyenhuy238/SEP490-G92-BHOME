@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { apiBaseUrl, checkApiConnection, MobileApi } from '../../../src/mobile/src/lib/api';
 import { resolveApiEndpoint } from '../../../src/mobile/src/lib/apiEndpoint';
 import { MobileSessions } from '../../../src/mobile/src/lib/sessions';
+import { mobileRequestUrl } from '../../../src/mobile/src/lib/mobileRequestUrl';
 
 const local = 'http://192.168.1.53:5240';
 const sentinel = 'https://localhost:7240';
@@ -23,6 +24,22 @@ it('uses the explicitly opted-in LAN origin in native dev and preserves browser 
   expect(resolveApiEndpoint({ ...settings, development: false })).toBe(sentinel);
   expect(apiBaseUrl(local)).toBe(local);
 });
+
+it.each(['http://localhost:8081', 'http://127.0.0.1:8081'])(
+  'connects the browser at %s directly to HTTPS localhost when native uses HTTP',
+  async (origin) => {
+    vi.stubEnv('EXPO_PUBLIC_LOCAL_API_PROXY', '1');
+    vi.stubGlobal('document', {});
+    vi.stubGlobal('location', { origin });
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response('Healthy'));
+    await checkApiConnection(sentinel, fetcher);
+    expect(fetcher).toHaveBeenCalledWith(
+      sentinel + '/health/ready',
+      expect.objectContaining({ credentials: 'omit', cache: 'no-store' }),
+    );
+    expect(mobileRequestUrl(sentinel, '/api/v1/auth/login')).toBe(sentinel + '/api/v1/auth/login');
+  },
+);
 
 it.each([
   'http://192.168.1.54:5240',

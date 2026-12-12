@@ -116,7 +116,7 @@ class BackendTrxTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'unexpectedly skipped test'):
                 guard.verify(directory)
 
-    def test_reviewed_ocr_local_artifact_skips_require_exact_method_and_id(self):
+    def test_retired_meter_ocr_skips_are_rejected(self):
         project = 'BHome.IntegrationTests'
         local_cases = {
             '.LabMechanicalWheelTests.ExistingVerifiedWaterDigitModelKeepsItsPositiveControlInLab': 'fdd5dba8-32fc-5cbd-845a-ca567fc3565c',
@@ -131,20 +131,17 @@ class BackendTrxTests(unittest.TestCase):
             for suffix, test_id in local_cases.items():
                 name = project + '.Ocr' + suffix
                 with self.subTest(name=name):
-                    self.assertEqual(guard.ALLOWED_SKIPS.get(name), test_id)
+                    self.assertNotIn(name, guard.ALLOWED_SKIPS)
                     report = self.report(directory, project, ('Passed', 'NotExecuted'), skip_name=name)
-                    self.assertEqual(guard.verify(directory)[project], (1, 1))
-                    original = report.read_text()
-                    for invalid in (original.replace(test_id, 'different-id'),
-                                    original.replace(name.rsplit('.', 1)[1], 'UnreviewedMethod')):
-                        report.write_text(invalid)
-                        with self.assertRaisesRegex(ValueError, 'unexpectedly skipped test'):
-                            guard.verify(directory)
-            for method in ('LabMechanicalWheelTests.GeometryFindsDominantAlignedRowAndRejectsComparableSecondRow',
-                           'LocalOcrTests.FramedMeterCropsExactOriginalPixelsBeforeProfileRotation',
-                           'MeterTrainingPpCandidateTests.PpCandidateRequiresPinnedManifestReportCheckpointAndDictionary',
-                           'MeterTrainingTests.AutomaticLearningDoesNotLaunchBeforeTwelveUniquePhotosForEachProfile',
-                           'MeterTrainingTests.PollingAndDuplicateSaveNeverLaunchEligibleBatchWhenRuntimeBecomesAvailable'):
+                    # Even the formerly approved exact ID must no longer permit a skip.
+                    report.write_text(report.read_text().replace('test-1', test_id))
+                    with self.assertRaisesRegex(ValueError, 'unexpectedly skipped test'):
+                        guard.verify(directory)
+            for method in ('LocalOcrTests.ModelFailureReturnsManualFallbackWithoutVerifiedFields',
+                           'LocalOcrTests.BadHeadersAndDecompressionBombsAreRejectedBeforeInference',
+                           'MeterCaptureRegressionTests.ConfirmationAndReplay',
+                           'MeterCaptureRegressionTests.ConfirmedReadingCorrection',
+                           'MeterCaptureRegressionTests.StorageFailure'):
                 with self.subTest(mandatory=method):
                     self.report(directory, project, ('Passed', 'NotExecuted'), skip_name=project + '.Ocr.' + method)
                     with self.assertRaisesRegex(ValueError, 'unexpectedly skipped test'):

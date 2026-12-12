@@ -1,4 +1,8 @@
 import { createRequire } from 'node:module';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { rootCertificates } from 'node:tls';
 import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mobileRequestUrl } from '../../../src/mobile/src/lib/mobileRequestUrl';
@@ -8,6 +12,7 @@ const https = require('node:https');
 const {
   stagingMobileProxy,
   productMobileProxy,
+  localDevelopmentMobileProxy,
 } = require('../../../scripts/StagingMobileProxy.cjs');
 const staging = 'https://api-staging.103.146.23.157.sslip.io';
 const route = '/api/v1/public/locations';
@@ -16,6 +21,69 @@ const environments = [
   { name: 'staging', base: staging, prefix: '/__bhome_staging', proxy: stagingMobileProxy },
   { name: 'product', base: product, prefix: '/__bhome_product', proxy: productMobileProxy },
 ];
+
+describe('Local development relay host boundary', () => {
+  function probe(host: string, peer: string, headers = {}, method = 'GET') {
+    const directory = mkdtempSync(join(tmpdir(), 'bhome-relay-test-'));
+    const caPath = join(directory, 'public-ca.pem');
+    writeFileSync(caPath, rootCertificates[0]!);
+    const request = vi.fn().mockReturnValue({ on: vi.fn(), destroy: vi.fn() });
+    const req = {
+      url: '/__bhome_local' + (method === 'GET' ? '/health/ready' : '/api/v1/auth/login'),
+      method,
+      socket: { remoteAddress: peer },
+      headers: { host, ...headers },
+      on: vi.fn(),
+      pipe: vi.fn(),
+    };
+    const res = { writeHead: vi.fn(), end: vi.fn(), on: vi.fn() };
+    res.writeHead.mockReturnValue(res);
+    try {
+      localDevelopmentMobileProxy(req, res, vi.fn(), {
+        apiOrigin: 'https://192.168.1.53:7240',
+        caPath,
+        request,
+      });
+    } finally {
+      rmSync(directory, { recursive: true });
+    }
+    return { request, res };
+  }
+
+  it.each([
+    ['localhost:8081', '::1'],
+    ['localhost:8081', '127.0.0.1'],
+    ['127.0.0.1:8081', '::ffff:127.0.0.1'],
+    ['192.168.1.53:8081', '192.168.1.54'],
+  ])('forwards readiness and login from %s via %s with TLS validation', (host, peer) => {
+    for (const method of ['GET', 'POST']) {
+      const { request, res } = probe(host, peer, { origin: `http://${host}` }, method);
+      expect(res.writeHead).not.toHaveBeenCalled();
+      expect(request).toHaveBeenCalledExactlyOnceWith(
+        new URL(
+          'https://192.168.1.53:7240' + (method === 'GET' ? '/health/ready' : '/api/v1/auth/login'),
+        ),
+        expect.objectContaining({ method, rejectUnauthorized: true, ca: expect.any(String) }),
+        expect.any(Function),
+      );
+    }
+  });
+
+  it.each([
+    ['localhost:8081', '192.168.1.54', {}],
+    ['localhost:8081', '8.8.8.8', {}],
+    ['example.invalid:8081', '127.0.0.1', {}],
+    ['192.168.1.53:8081', '8.8.8.8', {}],
+    ['localhost:8081', '::1', { origin: 'http://localhost:9999' }],
+    ['localhost:8081', '::1', { 'sec-fetch-site': 'cross-site' }],
+    ['localhost:8081', '::1', { 'sec-fetch-site': 'same-site' }],
+    ['localhost:8081', '::1', { 'sec-fetch-mode': 'navigate' }],
+  ])('rejects unsafe host/peer/origin combinations: %s, %s, %o', (host, peer, headers) => {
+    const { request, res } = probe(host, peer, headers);
+    expect(request).not.toHaveBeenCalled();
+    expect(res.writeHead).toHaveBeenCalledWith(403, { 'Cache-Control': 'no-store' });
+  });
+});
 
 afterEach(() => {
   vi.unstubAllEnvs();

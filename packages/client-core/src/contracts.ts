@@ -384,6 +384,18 @@ export interface TerminationReview {
   decidedAt: string | null;
   decidedBy: string | null;
   rejectionReason: string | null;
+  canChooseDepositReturn?: boolean;
+  availableDeposit?: string | null;
+  approvedEarlyTerminationDepositReturn?: string | null;
+}
+
+export function validTerminationDepositReturn(value: string, available?: string | null): boolean {
+  return (
+    /^(0|[1-9]\d*)$/.test(value) &&
+    typeof available === 'string' &&
+    /^(0|[1-9]\d*)(?:\.0+)?$/.test(available) &&
+    BigInt(value) <= BigInt(available.split('.')[0]!)
+  );
 }
 
 export interface MoveOut {
@@ -708,6 +720,23 @@ export interface MoveOutAutomaticCharge {
   previousReading?: string | null;
   confirmedReading?: string | null;
 }
+
+// UI-only estimate. The server validates the decision against its current
+// verified balance and persists the actual immutable quote.
+export function previewEarlyTerminationCharges(
+  charges: MoveOutAutomaticCharge[],
+  available: bigint | null,
+  returned: bigint | null,
+): MoveOutAutomaticCharge[] | null {
+  if (available === null || returned === null || returned < 0n || returned > available) return null;
+  const penalty = charges.filter((row) => row.kind === 'EarlyTerminationDeposit');
+  if (available > 0n && (penalty.length !== 1 || penalty[0].existingReceivableId)) return null;
+  return charges.map((row) =>
+    row.kind === 'EarlyTerminationDeposit'
+      ? { ...row, amount: (available - returned).toString() }
+      : row,
+  );
+}
 export interface MoveOutProposalSettlement {
   status: 'Payable' | 'RefundEligible' | 'Settled' | 'PendingOwnerReview';
   payableAmount: string;
@@ -726,6 +755,7 @@ export interface MoveOutProposalFeedback {
   settlement?: MoveOutProposalSettlement | null;
 }
 export interface MoveOutProposalPreview {
+  approvedEarlyTerminationDepositReturn?: string | null;
   contractId: string;
   payablePaid?: boolean;
   reference: string;
@@ -734,6 +764,7 @@ export interface MoveOutProposalPreview {
   existingOutstanding: string;
   automaticCharges?: MoveOutAutomaticCharge[] | null;
   forced?: boolean;
+  tenantEarlyTermination?: boolean;
   status: 'None' | 'PendingTenant' | 'Accepted' | 'Disputed' | 'Outdated' | 'Issued';
   latestProposal: {
     id: string;
@@ -745,6 +776,7 @@ export interface MoveOutProposalPreview {
     totalCharges: string;
     signedBalance: string;
     note: string | null;
+    earlyTerminationDepositReturn?: string | null;
     tenantFeedback?: MoveOutProposalFeedback | null;
     issuedSettlement?: MoveOutProposalSettlement | null;
   } | null;
@@ -1525,6 +1557,9 @@ export const labels: Record<string, string> = {
   move_out_already_requested: 'Hợp đồng đã có yêu cầu chấm dứt đang xử lý.',
   invalid_move_out_date:
     'Ngày chấm dứt phải nằm trong thời hạn hợp đồng và đáp ứng thời gian báo trước.',
+  invalid_early_termination_deposit_return:
+    'Số tiền cọc trả lại không hợp lệ hoặc điều kiện trả cọc đã thay đổi. Hãy tải lại yêu cầu và kiểm tra cọc khả dụng.',
+  deposit_position_unavailable: 'Chưa xác minh được cọc khả dụng. Vui lòng thử lại.',
   move_out_members_changed: 'Danh sách thành viên đã thay đổi. Cần tạo lại yêu cầu.',
   move_out_consent_required: 'Chưa đủ đồng thuận của các thành viên.',
   Approved: 'Đã duyệt',

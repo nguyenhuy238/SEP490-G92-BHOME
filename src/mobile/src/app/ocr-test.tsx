@@ -11,39 +11,29 @@ import {
 import { CameraCapture } from '../components/CameraCapture';
 import { Field, Page, Select, styles } from '../components/Controls';
 import { useSession } from '../lib/SessionProvider';
-import { errorMessage, MobileApiError } from '../lib/api';
+import { errorMessage, MobileApiError, type Proposal } from '../lib/api';
 import { displayDate } from '../lib/identity';
 import {
   type DiagnosticResult,
   diagnosticFields,
   diagnosticEndpoint,
   ocrProfiles,
+  diagnosticWarning,
 } from '../lib/ocrDiagnostics';
-import {
-  type AutomaticAnalysis,
-  type AutomaticDiagnosticResult,
-  automaticDiagnosticEndpoint,
-  categoryLabel,
-  categoryProfile,
-  meterUnit,
-  reviewWarning,
-  TemporaryOcrImage,
-  ocrPreview,
-} from '../lib/automaticOcr';
+import { TemporaryOcrImage, ocrPreview } from '../lib/automaticOcr';
 
 export default function OcrTest() {
   const { api, session } = useSession();
   const allowed = !!session?.roles.some((role) => role === 'Owner' || role === 'Staff');
   const [available, setAvailable] = useState(false);
-  const [meterRecognitionEnabled, setMeterRecognitionEnabled] = useState(false);
   const [checking, setChecking] = useState(true);
   const [checkAttempt, setCheckAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [analysis, setAnalysis] = useState<AutomaticAnalysis | null>(null);
+  const [proposal, setProposal] = useState<Proposal | null>(null);
+  const [resultProfile, setResultProfile] = useState('');
   const [fields, setFields] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState('');
   const [manualProfile, setManualProfile] = useState('');
-  const [decimalPlaces, setDecimalPlaces] = useState('auto');
   const [error, setError] = useFeedbackState();
   const generation = useRef(0);
   const lock = useRef(false);
@@ -56,11 +46,11 @@ export default function OcrTest() {
     abort.current?.abort();
     image.current.clear();
     if (expiry.current) clearTimeout(expiry.current);
-    setAnalysis(null);
+    setProposal(null);
+    setResultProfile('');
     setFields({});
     setPreview('');
     setManualProfile('');
-    setDecimalPlaces('auto');
     setError('');
   }, [setError]);
   usePreventScreenCapture('ocr-test');
@@ -90,14 +80,9 @@ export default function OcrTest() {
     let active = true;
     if (api && allowed)
       void api
-        .request<{ meterRecognitionEnabled?: boolean }>('/api/v1/ocr/diagnostics', {
-          signal: controller.signal,
-        })
-        .then((response) => {
-          if (active) {
-            setAvailable(true);
-            setMeterRecognitionEnabled(response.meterRecognitionEnabled === true);
-          }
+        .request('/api/v1/ocr/diagnostics', { signal: controller.signal })
+        .then(() => {
+          if (active) setAvailable(true);
         })
         .catch((e) => {
           if (active)
@@ -117,45 +102,37 @@ export default function OcrTest() {
       clear();
     };
   }, [api, allowed, checkAttempt, clear, setError]);
-  const apply = (result: AutomaticAnalysis) => {
-    setAnalysis(result);
-    const proposal = result.identityProposal ?? result.meterProposal;
-    const keys = proposal
-      ? [...Object.keys(proposal.proposedFields), ...proposal.missingFields]
-      : [];
-    if (proposal && keys.length === 0)
+  const apply = (result: Proposal, profile: string) => {
+    setProposal(result);
+    setResultProfile(profile);
+    const keys = [...new Set([...Object.keys(result.proposedFields), ...result.missingFields])];
+    if (!keys.length)
       keys.push(
-        ...(result.meterProposal
-          ? ['reading']
-          : result.detectedCategory === 'cccd_front'
-            ? ['citizenIdentityNumber', 'fullName', 'dateOfBirth']
-            : ['dateOfIssue', 'placeOfIssue', 'residentialAddress']),
+        ...(profile === 'identity-front'
+          ? ['citizenIdentityNumber', 'fullName', 'dateOfBirth']
+          : ['dateOfIssue', 'placeOfIssue', 'residentialAddress']),
       );
     setFields(
-      proposal
-        ? Object.fromEntries(
-            keys
-              .filter((key) => diagnosticFields[key])
-              .map((key) => [
-                key,
-                key.startsWith('dateOf')
-                  ? displayDate(proposal.proposedFields[key] ?? '')
-                  : (proposal.proposedFields[key] ?? ''),
-              ]),
-          )
-        : {},
+      Object.fromEntries(
+        keys
+          .filter((key) => diagnosticFields[key])
+          .map((key) => [
+            key,
+            key.startsWith('dateOf')
+              ? displayDate(result.proposedFields[key] ?? '')
+              : (result.proposedFields[key] ?? ''),
+          ]),
+      ),
     );
-    if (result.classificationStatus === 'classified' || result.classificationStatus === 'manual') {
-      if (result.meterProposal && meterUnit(result.detectedCategory)) {
-        // Retain meter bytes only within the existing 60s review window so a
-        // precision correction can be processed by the server without recapture.
-        setManualProfile(categoryProfile(result.detectedCategory));
-      } else image.current.clear();
-    }
   };
-  const run = async (manual = false) => {
-    if (!api || !image.current.bytes || lock.current) return;
-    if (!meterRecognitionEnabled && (!manual || !manualProfile.startsWith('identity-'))) return;
+  const run = async (profile: string) => {
+    if (
+      !api ||
+      !image.current.bytes ||
+      lock.current ||
+      !ocrProfiles.some((item) => item.id === profile)
+    )
+      return;
     lock.current = true;
     setBusy(true);
     setError('');
@@ -166,54 +143,19 @@ export default function OcrTest() {
     const valid = () =>
       mounted.current && epoch === generation.current && !controller.signal.aborted;
     try {
-      if (manual) {
-        const result = await api.image<DiagnosticResult>(
-          diagnosticEndpoint(manualProfile, decimalPlaces),
-          image.current.bytes,
-          controller.signal,
-        );
-        if (valid())
-          apply({
-            classificationStatus: 'manual',
-            detectedCategory:
-              manualProfile === 'identity-front'
-                ? 'cccd_front'
-                : manualProfile === 'identity-back'
-                  ? 'cccd_back'
-                  : manualProfile.replaceAll('-', '_'),
-            classificationConfidence: null,
-            classificationSource: 'manual',
-            candidateCategories: [],
-            warnings: [],
-            identityProposal: manualProfile.startsWith('identity-') ? result.proposal : null,
-            meterProposal: manualProfile.startsWith('identity-') ? null : result.proposal,
-            cropPreviewDataUri:
-              manualProfile === categoryProfile(analysis?.detectedCategory ?? '')
-                ? analysis?.cropPreviewDataUri
-                : null,
-          });
-      } else {
-        const result = await api.image<AutomaticDiagnosticResult>(
-          automaticDiagnosticEndpoint,
-          image.current.bytes,
-          controller.signal,
-        );
-        if (valid()) apply(result.analysis);
+      const result = await api.image<DiagnosticResult>(
+        diagnosticEndpoint(profile),
+        image.current.bytes,
+        controller.signal,
+      );
+      if (valid()) {
+        apply(result.proposal, profile);
+        image.current.clear();
       }
     } catch (e) {
       if (mounted.current && epoch === generation.current) {
         if (e instanceof MobileApiError && (e.status === 401 || e.status === 403)) clear();
-        else
-          setAnalysis({
-            classificationStatus: 'unavailable',
-            detectedCategory: 'unknown',
-            classificationConfidence: null,
-            classificationSource: 'none',
-            candidateCategories: [],
-            warnings: ['classification_unavailable'],
-            identityProposal: null,
-            meterProposal: null,
-          });
+        else image.current.clear();
         setError(errorMessage(e));
       }
     } finally {
@@ -223,24 +165,13 @@ export default function OcrTest() {
     }
   };
   if (!api || !session || !allowed) return <Redirect href="/" />;
-  const proposal = analysis?.identityProposal ?? analysis?.meterProposal;
-  const needsType =
-    !!preview && !!analysis && !['classified', 'manual'].includes(analysis.classificationStatus);
   const warnings = [
-    ...new Set([...(analysis?.warnings ?? []), ...(proposal?.warnings ?? [])].map(reviewWarning)),
-  ];
-  const precisionItems = [
-    { id: 'auto', label: 'Chưa xác định' },
-    ...[0, 1, 2, 3, 4].map((v) => ({ id: String(v), label: `${v} chữ số thập phân` })),
+    ...new Set((proposal?.warnings ?? []).map((warning) => diagnosticWarning(warning, false))),
   ];
   return (
     <Page>
-      <Text variant="headlineMedium">Thử OCR trực tiếp</Text>
-      <Text>
-        {meterRecognitionEnabled
-          ? 'Chụp ảnh CCCD hoặc công tơ điện, nước. Hệ thống sẽ tự nhận diện và đọc thông tin.'
-          : 'Chọn mặt CCCD và chụp ảnh để đọc thông tin. OCR công tơ đang tạm tắt.'}
-      </Text>
+      <Text variant="headlineMedium">Thử OCR CCCD</Text>
+      <Text>Chọn mặt CCCD và chụp ảnh để đọc thông tin.</Text>
       <Text style={styles.note}>
         Dùng CCCD giả lập khi kiểm thử. Kết quả chỉ để xem và chỉnh sửa tạm thời.
       </Text>
@@ -258,10 +189,10 @@ export default function OcrTest() {
           Kiểm tra lại máy chủ
         </Button>
       )}
-      {available && !meterRecognitionEnabled && (
+      {available && (
         <Select
           label="Mặt CCCD"
-          items={ocrProfiles.filter((item) => item.id.startsWith('identity-'))}
+          items={ocrProfiles}
           selected={manualProfile}
           onSelect={(id) => {
             if (!busy) setManualProfile(id);
@@ -271,22 +202,20 @@ export default function OcrTest() {
       <CameraCapture
         label={preview ? 'Chụp lại' : 'Chụp ảnh OCR'}
         buttonMode="contained"
-        disabled={
-          !available || busy || (!meterRecognitionEnabled && !manualProfile.startsWith('identity-'))
-        }
+        disabled={!available || busy || !manualProfile}
         onCapture={async (bytes) => {
           if (lock.current) return;
           clear();
-          if (!meterRecognitionEnabled) setManualProfile(manualProfile);
+          setManualProfile(manualProfile);
           image.current.replace(bytes);
           setPreview(ocrPreview(bytes));
           expiry.current = setTimeout(() => {
             if (mounted.current) clear();
           }, 60000);
-          await run(!meterRecognitionEnabled);
+          await run(manualProfile);
         }}
       />
-      {busy && <Text>Đang phân tích loại ảnh và đọc thông tin…</Text>}
+      {busy && <Text>Đang đọc thông tin CCCD…</Text>}
       {busy && <Button onPress={clear}>Dừng xử lý</Button>}
       {!!error && <Text style={styles.error}>{error}</Text>}
       {!!preview && (
@@ -297,66 +226,15 @@ export default function OcrTest() {
           style={{ width: '100%', height: 200 }}
         />
       )}
-      {needsType && (
-        <View style={styles.card}>
-          <Text>Chưa xác định được loại ảnh. Vui lòng kiểm tra và chọn loại phù hợp.</Text>
-          <Select
-            label="Loại ảnh sau khi kiểm tra"
-            items={
-              meterRecognitionEnabled
-                ? ocrProfiles
-                : ocrProfiles.filter((item) => item.id.startsWith('identity-'))
-            }
-            selected={manualProfile}
-            onSelect={(id) => {
-              if (!busy) setManualProfile(id);
-            }}
-          />
-          {!!manualProfile && !manualProfile.startsWith('identity-') && (
-            <Select
-              label="Số chữ số thập phân thực tế"
-              items={precisionItems}
-              selected={decimalPlaces}
-              onSelect={(value) => {
-                if (!busy) setDecimalPlaces(value);
-              }}
-            />
-          )}
-          <Button mode="contained" disabled={!manualProfile || busy} onPress={() => void run(true)}>
-            Đọc theo loại đã chọn
-          </Button>
-        </View>
-      )}
       {proposal && (
         <View style={styles.card}>
-          {analysis?.cropPreviewDataUri && (
-            <Image
-              accessibilityLabel="Vùng chỉ số đã tìm thấy"
-              source={{ uri: analysis.cropPreviewDataUri }}
-              resizeMode="contain"
-              style={{ width: '100%', height: 100 }}
-            />
-          )}
           <Text variant="titleLarge">
             {proposal.isFallback || proposal.missingFields.length
               ? 'Cần kiểm tra lại thông tin'
               : 'Đã đọc thông tin — cần đối chiếu'}
           </Text>
-          {analysis?.meterProposal && meterUnit(analysis.detectedCategory) && (
-            <Text>Đơn vị: {meterUnit(analysis.detectedCategory)}</Text>
-          )}
           <Text>
-            {analysis?.classificationStatus === 'manual'
-              ? 'Loại ảnh đã chọn'
-              : 'Loại ảnh nhận diện'}
-            :{' '}
-            {analysis?.partialCategory
-              ? analysis.partialCategory === 'water'
-                ? 'Công tơ nước — cần xác nhận loại'
-                : analysis.partialCategory === 'electricity'
-                  ? 'Công tơ điện — cần xác nhận loại'
-                  : 'Công tơ — cần xác nhận loại'
-              : categoryLabel(analysis?.detectedCategory ?? '')}
+            Loại ảnh đã chọn: {ocrProfiles.find((item) => item.id === resultProfile)?.label}
           </Text>
           {Object.entries(fields).map(([key, value]) => (
             <Field
@@ -366,23 +244,8 @@ export default function OcrTest() {
               onChange={(text) => setFields((before) => ({ ...before, [key]: text }))}
             />
           ))}
-          {!needsType && analysis?.meterProposal && !!manualProfile && (
-            <>
-              <Select
-                label="Số chữ số thập phân thực tế"
-                items={precisionItems}
-                selected={decimalPlaces}
-                onSelect={(value) => {
-                  if (!busy) setDecimalPlaces(value);
-                }}
-              />
-              <Button disabled={busy || decimalPlaces === 'auto'} onPress={() => void run(true)}>
-                Đọc lại theo số thập phân
-              </Button>
-            </>
-          )}
           <Text style={styles.note}>
-            Các chỉnh sửa chỉ ở màn thử, không xác nhận hồ sơ hay chỉ số nghiệp vụ.
+            Các chỉnh sửa chỉ ở màn thử, không xác nhận hồ sơ nghiệp vụ.
           </Text>
         </View>
       )}

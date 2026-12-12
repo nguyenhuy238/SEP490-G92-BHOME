@@ -65,10 +65,6 @@ public static class ApiFoundation
                         Window = TimeSpan.FromSeconds(context.RequestServices.GetRequiredService<IOptions<AuthRateLimitOptions>>().Value.WindowSeconds),
                         QueueLimit = 0
                     }));
-            // Separate bounded anonymous diagnostics budget; never consumes login quota.
-            options.AddPolicy("MeterOcrLab", context => RateLimitPartition.GetFixedWindowLimiter(
-                "meter-lab:" + (context.Connection.RemoteIpAddress?.ToString() ?? "unknown"),
-                _ => new FixedWindowRateLimiterOptions { PermitLimit = 12, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
             options.AddPolicy("Auth", context => RateLimitPartition.GetFixedWindowLimiter(
                 context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                 _ => new FixedWindowRateLimiterOptions

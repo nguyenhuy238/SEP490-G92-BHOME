@@ -28,7 +28,7 @@ namespace BHome.Infrastructure.Ocr;
 internal sealed class CaptureRepository(BHomePersistenceContext db, CaptureScope scope, IIdentityProtection protection,
     IObjectStorage storage, UserManager<User> users, TimeProvider clock,
     BHome.Application.PropertyManagement.IPropertyRepository properties,
-    BHome.Application.Contracts.IContractRepository contracts, IConfiguration configuration) : ICaptureRepository
+    BHome.Application.Contracts.IContractRepository contracts) : ICaptureRepository
 {
     private Guid Actor => scope.UserId;
     private Task<Guid> IdentityOwnerAsync(CancellationToken t) => db is Compact24DbContext
@@ -638,9 +638,7 @@ internal sealed class CaptureRepository(BHomePersistenceContext db, CaptureScope
         }
         // Verify the private object still exists before committing its reference.
         await storage.EnsureExistsAsync(evidence.ObjectKey, t);
-        // A historical proposal must not mark a new manual reading as an OCR correction.
-        var proposed = configuration.GetValue<bool>("Ocr:MeterRecognitionEnabled") &&
-            task.OcrImageHash == evidence.ImageHash ? task.OcrProposedValue : null;
+        // New readings use only the Staff-confirmed manual value.
         // PostgreSQL timestamptz stores microseconds. Match it before returning the first response.
         var confirmedAt = clock.GetUtcNow();
         confirmedAt = confirmedAt.AddTicks(-(confirmedAt.Ticks % 10));
@@ -651,11 +649,11 @@ internal sealed class CaptureRepository(BHomePersistenceContext db, CaptureScope
             EvidenceId = evidence.Id,
             PreviousValue = previous?.ConfirmedValue,
             ConfirmedValue = x.ConfirmedValue,
-            OcrProposedValue = proposed,
+            OcrProposedValue = null,
             // A tenancy's opening reading is a baseline, not billable usage
             // since the physical meter's previous (possibly other-tenant) value.
             Consumption = task.Purpose == ReadingPurpose.Initial || previous is null ? null : x.ConfirmedValue - previous.ConfirmedValue,
-            Status = proposed.HasValue && proposed != x.ConfirmedValue ? MeterReadingStatus.Corrected : MeterReadingStatus.Confirmed,
+            Status = MeterReadingStatus.Confirmed,
             ConfirmedByUserId = Actor,
             ConfirmedAt = confirmedAt
         };

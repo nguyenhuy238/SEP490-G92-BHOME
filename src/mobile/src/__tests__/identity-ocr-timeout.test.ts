@@ -55,7 +55,7 @@ it('bounds identity upload/response and does not repeat a timed-out POST', async
   expect(transport).toHaveBeenCalledOnce();
 });
 
-it('preserves the caller cancellation and ordinary meter OCR timeout', async () => {
+it('preserves caller cancellation and ordinary evidence upload timeout', async () => {
   vi.useFakeTimers();
   const { api, transport } = setup(60000);
   const controller = new AbortController();
@@ -64,14 +64,14 @@ it('preserves the caller cancellation and ordinary meter OCR timeout', async () 
     .catch((error) => error);
   controller.abort();
   expect(await cancelled).toMatchObject({ name: 'AbortError' });
-  const meter = api
+  const evidence = api
     .image(
-      '/api/v1/ocr/diagnostics/water-mechanical',
+      '/api/v1/capture/meter-tasks/synthetic/evidence',
       new Uint8Array([1]),
       new AbortController().signal,
     )
     .catch((error) => error);
   await vi.advanceTimersByTimeAsync(15000);
-  expect(await meter).toMatchObject({ code: 'request_timeout' });
+  expect(await evidence).toMatchObject({ code: 'request_timeout' });
   expect(transport).toHaveBeenCalledTimes(2);
 });

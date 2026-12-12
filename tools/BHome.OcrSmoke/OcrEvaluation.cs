@@ -5,40 +5,35 @@ using BHome.Application.Ocr;
 
 internal static class OcrEvaluation
 {
-    private static readonly HashSet<string> AllowedFields = ["citizenIdentityNumber", "fullName", "dateOfBirth", "gender", "nationality", "placeOfOrigin", "residentialAddress", "dateOfIssue", "dateOfExpiry", "placeOfIssue", "reading"];
+    private static readonly HashSet<string> AllowedFields = ["citizenIdentityNumber", "fullName", "dateOfBirth", "gender", "nationality", "placeOfOrigin", "residentialAddress", "dateOfIssue", "dateOfExpiry", "placeOfIssue"];
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true,
         Converters = { new JsonStringEnumConverter() }
     };
 
-    public static async Task<int> RunAsync(IOcrService service, string manifestPath, string? reportPath, bool applyMeterSafety = false)
+    public static async Task<int> RunAsync(IOcrService service, string manifestPath, string? reportPath)
     {
         // Keep paths, OCR text, expected/observed values out of console and report output.
         var root = Path.GetDirectoryName(Path.GetFullPath(manifestPath))!;
         if (new FileInfo(manifestPath).Length > 2 * 1024 * 1024) throw new InvalidDataException();
         var manifest = JsonSerializer.Deserialize<EvaluationManifest>(await File.ReadAllTextAsync(manifestPath), Json)
             ?? throw new InvalidDataException();
-        if (manifest.Dataset is not ("synthetic" or "meter-evaluation") || manifest.Cases is null || manifest.Cases.Count is < 1 or > 1000)
+        if (manifest.Dataset != "synthetic" || manifest.Cases is null || manifest.Cases.Count is < 1 or > 1000)
             throw new InvalidDataException();
         var results = new List<EvaluationResult>();
         var times = new List<long>();
         var matched = 0; var rejected = 0; var falseProposals = 0; var fallbacks = 0;
         var incorrectFields = 0; var missingFields = 0;
-        var meterPositives = 0; var exactReadings = 0; var meterProposals = 0; var falseReadings = 0;
         var fields = new Dictionary<string, (int Correct, int Total)>();
         var engineVersions = new HashSet<string>();
         for (var index = 0; index < manifest.Cases.Count; index++)
         {
             var sample = manifest.Cases[index];
-            if (sample is null || !Enum.IsDefined(sample.Kind) || sample.ExpectedFields is null ||
-                sample.DecimalPlaces is < 0 or > 4 ||
-                (sample.Region is not null && sample.Kind is OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack) ||
-                (sample.DecimalPlaces is not null && sample.Kind is OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack) ||
+            if (sample is null || sample.Kind is not (OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack) || sample.ExpectedFields is null ||
                 sample.ExpectedFields.Any(field => !AllowedFields.Contains(field.Key) || field.Value is null || field.Value.Length > 1000) ||
                 (!sample.ExpectFallback && sample.ExpectedFields.Count == 0) ||
-                (sample.ExpectFallback && sample.ExpectedFields.Count != 0) ||
-                (manifest.Dataset != "synthetic" && sample.Kind is OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack))
+                (sample.ExpectFallback && sample.ExpectedFields.Count != 0))
                 throw new InvalidDataException();
             var path = Path.GetFullPath(sample.File, root);
             // A manifest is data, not permission to read unrelated local files.
@@ -47,27 +42,10 @@ internal static class OcrEvaluation
                 throw new InvalidDataException();
             using var input = File.OpenRead(path);
             var clock = Stopwatch.StartNew();
-            var proposal = sample.Region is null ? await service.ExtractAsync(input, sample.Kind, CancellationToken.None) :
-                await service.ExtractFramedMeterAsync(input, sample.Kind, sample.Region, CancellationToken.None);
+            var proposal = await service.ExtractAsync(input, sample.Kind, CancellationToken.None);
             engineVersions.Add(proposal.EngineVersion);
-            if (sample.Kind is not (OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack))
-            {
-                proposal = MeterReadingPrecision.Apply(proposal, sample.DecimalPlaces);
-                if (applyMeterSafety) proposal = MeterProposalSafety.Apply(proposal, sample.DecimalPlaces);
-            }
             times.Add(clock.ElapsedMilliseconds);
             if (proposal.IsFallback) fallbacks++;
-            if (sample.Kind is not (OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack))
-            {
-                if (!sample.ExpectFallback) meterPositives++;
-                if (proposal.ProposedFields.TryGetValue("reading", out var proposedReading))
-                {
-                    meterProposals++;
-                    if (!sample.ExpectFallback && sample.ExpectedFields.TryGetValue("reading", out var expectedReading) &&
-                        proposedReading == expectedReading) exactReadings++;
-                    else falseReadings++;
-                }
-            }
             var fieldResults = sample.ExpectedFields.ToDictionary(field => field.Key,
                 field => proposal.ProposedFields.TryGetValue(field.Key, out var actual) && actual == field.Value);
             incorrectFields += fieldResults.Count(field => !field.Value && proposal.ProposedFields.ContainsKey(field.Key));
@@ -109,8 +87,6 @@ internal static class OcrEvaluation
         var report = new
         {
             manifest.Dataset,
-            applyMeterSafety,
-            framedCases = manifest.Cases.Count(sample => sample.Region is not null),
             engineVersions,
             sourceCount = manifest.Cases.Select(sample => sample.Source ?? sample.File).Distinct().Count(),
             total = manifest.Cases.Count,
@@ -120,17 +96,6 @@ internal static class OcrEvaluation
             incorrectExpectedFields = incorrectFields,
             missingExpectedFields = missingFields,
             fallbacks,
-            meterProposalMetrics = new
-            {
-                positiveCases = meterPositives,
-                exactReadings,
-                emittedReadings = meterProposals,
-                falseReadings,
-                // Denominators are explicit: missing readings reduce exact accuracy;
-                // a wrong emitted value counts even on a positive image, not just negatives.
-                exactReadingAccuracyPercent = meterPositives == 0 ? (decimal?)null : decimal.Round(100m * exactReadings / meterPositives, 2),
-                falseReadingRatePercent = meterProposals == 0 ? (decimal?)null : decimal.Round(100m * falseReadings / meterProposals, 2)
-            },
             proposalOrFallbackWithin10Seconds = times.Count(milliseconds => milliseconds <= 10_000),
             maxMilliseconds = times.Max(),
             profiles,
@@ -164,7 +129,6 @@ internal static class OcrEvaluation
 
 internal sealed record EvaluationManifest(string Dataset, IReadOnlyList<EvaluationCase> Cases);
 internal sealed record EvaluationCase(string File, OcrDocumentKind Kind,
-    IReadOnlyDictionary<string, string> ExpectedFields, bool ExpectFallback = false, int? DecimalPlaces = null, string? Source = null,
-    MeterOcrRegion? Region = null);
+    IReadOnlyDictionary<string, string> ExpectedFields, bool ExpectFallback = false, string? Source = null);
 internal sealed record EvaluationResult(int Index, string Profile, bool Passed, IReadOnlyDictionary<string, bool> Fields,
     long ElapsedMilliseconds, bool IsFallback, IReadOnlyList<string> Warnings, bool ExpectedRejection);
