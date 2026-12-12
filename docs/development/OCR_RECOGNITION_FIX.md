@@ -1,5 +1,7 @@
 # Sửa nhận dạng CCCD mặt sau và chỉ số công tơ — 30/10/2026
 
+> Historical report. Meter OCR was retired on 2026-12-10; meter-specific instructions and results are not current. Identity OCR history is retained.
+
 Cập nhật tiếp theo: [OCR_ACCURACY_DELIVERY.md](OCR_ACCURACY_DELIVERY.md) bổ sung ảnh thực tế,
 sửa crop/rotation, precision và đã khắc phục smoke tên mặt trước còn FAIL trong báo cáo này.
 

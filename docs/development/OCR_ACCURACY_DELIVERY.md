@@ -1,5 +1,7 @@
 # Cải thiện độ chính xác OCR — 30/10/2026
 
+> Historical report. Meter OCR was retired on 2026-12-10; meter-specific instructions and results are not current. Identity OCR history is retained.
+
 Pha tiếp theo: [cải thiện đủ sáu luồng OCR](OCR_SIX_PROFILES_DELIVERY.md), engine `-layout4`.
 Số liệu `-layout3` bên dưới giữ lại theo đúng lượt kiểm tra của pha trước.
 

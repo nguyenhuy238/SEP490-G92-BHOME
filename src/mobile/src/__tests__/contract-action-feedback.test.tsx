@@ -11,6 +11,7 @@ import {
   type ContractAction,
   type ContractClient,
   type ContractView,
+  type TerminationReview,
 } from '../../../../packages/client-core/src/contracts';
 import { ownerMoveOutAction } from '../features/contracts/contractSections';
 vi.mock('../features/contracts/signing/SigningSetup', () => ({
@@ -265,6 +266,54 @@ it.each(['approve', 'reject'] as const)(
         ),
       },
     );
+  },
+);
+
+it.each(['0', '600000'])(
+  'approves the final Tenant request with a deposit return of %s',
+  async (amount) => {
+    const transport = vi.fn().mockResolvedValue({ id: contract.id, status: 'Approved' });
+    const review: TerminationReview = {
+      status: 'Requested',
+      version: 7,
+      isForced: false,
+      canChooseDepositReturn: true,
+      availableDeposit: '1000000',
+      locationName: 'Synthetic',
+      roomNumber: 'A1',
+      tenantName: 'Synthetic Tenant',
+      startDate: '2026-01-01',
+      endDate: '2027-01-01',
+      proposedDate: '2026-12-01',
+      reason: 'Synthetic',
+      decidedAt: null,
+      decidedBy: null,
+      rejectionReason: null,
+    };
+    render(
+      <ContractActionForm
+        api={contractClient(transport)}
+        action={{ operation: 'move-out/approve', label: 'Duyệt', fields: [], warning: '' }}
+        contract={contract}
+        keys={mutationKeys(() => 'deposit-decision-key')}
+        expectedVersion={7}
+        terminationReview={review}
+        onSuccess={vi.fn()}
+      />,
+    );
+    const input = screen.getByLabelText('Số tiền cọc muốn trả lại (₫)');
+    expect((input as HTMLInputElement).value).toBe('0');
+    fireEvent.change(input, { target: { value: '1000001' } });
+    confirm();
+    expect(transport).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: amount } });
+    expect(screen.getByRole('button', { name: 'Xác nhận' })).toHaveProperty('disabled', true);
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
+    await waitFor(() => expect(transport).toHaveBeenCalledOnce());
+    expect(JSON.parse(transport.mock.calls[0]![1].body)).toEqual({
+      earlyTerminationDepositReturn: amount,
+    });
   },
 );
 

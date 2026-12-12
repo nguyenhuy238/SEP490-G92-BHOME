@@ -34,33 +34,6 @@ ALLOWED_SKIPS = {
     'BHome.IntegrationTests.Notifications.GmailConnectionTests.ConfiguredDevelopmentSmtpAuthenticatesWithoutSendingAnyMessage': 'e7a2077e-48be-0036-3330-47ae92e35e7f',
     'BHome.IntegrationTests.Notifications.GmailConnectionTests.DevelopmentApiConfigurationRecognizesRealSigningEmailWithoutStartingWorkers': 'dce7f9be-d460-95ef-3ba2-4bcaebcf37f5',
     'BHome.IntegrationTests.Notifications.GmailSmtpSmokeTests.OneDevelopmentOwnerTestMessageIsAcceptedAndOptionallyFoundInTestInbox': '0b88a192-1257-0176-270c-8735e0107400',
-    'BHome.IntegrationTests.Ocr.CompactMeterOcrWorkflowTests.AssignedExperimentalModelsRemainReadOnly': 'd130aff8-1cc2-69a8-5110-1ef1c21ad224',
-    'BHome.IntegrationTests.Ocr.CompactMeterOcrWorkflowTests.RealModelsProposalCorrectionAndEvidence': 'cfde5472-7eb3-9e83-18b4-20f4f43a3ba5',
-    'BHome.IntegrationTests.Ocr.ExperimentalGeometryTests.RealGreenLcdDoesNotReplaceObservedDigitsWithTheAdjacentBrand': '0f7db6c4-557c-f59e-ff4c-751dcfd9c5ad',
-    'BHome.IntegrationTests.Ocr.ExperimentalMeterRuntimeTests.AmbiguousAndMalformedOptInAreRejectedBeforeInference': '19c5c72e-abcb-6d59-4de6-8c1770070dce',
-    'BHome.IntegrationTests.Ocr.ExperimentalMeterRuntimeTests.FreshUnverifiedDisplaysDoNotProduceExperimentalReadings': '4763246a-0e11-7820-beee-d614aaf24a7c',
-    'BHome.IntegrationTests.Ocr.ExperimentalMeterRuntimeTests.MissingAndIntegrityMismatchedModelsReturnExplicitFallback': '7bc8d526-d250-9855-5a26-8e476415b3f4',
-    'BHome.IntegrationTests.Ocr.ExperimentalMeterRuntimeTests.NativePreprocessingAndRealOnnxLogitsMatchPythonReferences': 'cb3891a2-7fa4-da03-e103-a86cd67193c0',
-    'BHome.IntegrationTests.Ocr.ExperimentalMeterRuntimeTests.RealOnnxRunsThroughAspNetDiagnosticsForPositiveInvalidAndUnknownImages': 'f80a09bd-fb5a-1277-9c46-c947626be874',
-    'BHome.IntegrationTests.Ocr.ExperimentalMeterRuntimeTests.SameFrozenFullFramesAreMeasuredThroughBothAspNetRoutes': '2df1f371-fff2-1737-0771-4810a8f50c69',
-    'BHome.IntegrationTests.Ocr.ExperimentalMeterRuntimeTests.UnitRefinementRecoversConsumptionWithoutAcceptingInvalidFullFrames': '9f235c9c-8847-7c33-db5c-f3a4a32b2af6',
-    # Offline pinned evaluation artifacts, explicitly supplied by the operator.
-    'BHome.IntegrationTests.Ocr.LabMechanicalWheelTests.ExistingVerifiedWaterDigitModelKeepsItsPositiveControlInLab': 'fdd5dba8-32fc-5cbd-845a-ca567fc3565c',
-    'BHome.IntegrationTests.Ocr.LabMechanicalWheelTests.RealPinnedRecognizerComparesSyntheticAndPublicWheelCrops': '78c87c99-1714-17cc-ba59-37423ef13588',
-    'BHome.IntegrationTests.Ocr.LocalOcrTests.MeterLabRealModelsIgnoreEverythingOutsideSelectedRegion': '69a22a82-c5a1-d5da-6645-7c90e68fe3cf',
-    # Real training runtimes or imported local seed workspace, never provisioned by CI.
-    'BHome.IntegrationTests.Ocr.MeterTrainingTests.ConfirmedSamplesAutomaticallyTrainPredictAndFineTuneOnlyTheSameProfile': '5354d169-82bd-9d87-f95a-3848b0af4b70',
-    'BHome.IntegrationTests.Ocr.MeterTrainingTests.ImportedPpModelIsPrimaryForLocalLabAndRetainsNewPhotoCount': 'df175a2c-c92f-b3c0-6f0d-7b69983aba3d',
-    'BHome.IntegrationTests.Ocr.MeterTrainingTests.RealPpOcrElectricityTrainingAndDotNetCandidateComparisonOnSyntheticSixWheelImages': '7a035f85-9565-d3ec-54ad-1f26ee527515',
-    'BHome.IntegrationTests.Ocr.NewSourceClassifierRuntimeTests.AdditionalLcdTechnologyHeadMatchesRealOnnxReferencesWithoutBypassingInputValidation': '006f62b4-fea9-aef7-fd48-c37b1f6899a3',
-    'BHome.IntegrationTests.Ocr.NewSourceClassifierRuntimeTests.NewSourceClassifierIsMeasuredWithoutThresholdRetuning': 'ab9e9a90-c717-2136-5515-c6b4e10428ed',
-    'BHome.IntegrationTests.Ocr.OcrApiTests.RealModelsReadWaterThroughDiagnosticHttpAndResolveElectricLabelWithoutPersistence': '36fb51c8-701e-3272-bca3-ba479650863a',
-    'BHome.IntegrationTests.Ocr.TrainedMeterClassifierPilotTests.RealDiClassifierFlowsThroughStaffImageHttpWithoutAutoConfirmationOrMetadataLabels': 'dd325b74-1440-e7c4-642c-453c088d9af4',
-    'BHome.IntegrationTests.Ocr.TrainedMeterClassifierPilotTests.RealNineImageCheckpointMatchesPythonPreprocessingClassOrderAndDecisions': '4915f7b8-29c7-2c7e-ec79-2e8704900b33',
-    'BHome.IntegrationTests.Ocr.TrustedMeterCategoryTests.TrustedProfileReachesRealPpOcrDespiteWeakCategoryHypotheses': 'd2dffee3-cbf9-9c43-6829-2d9a9de58b1e',
-    'BHome.IntegrationTests.Ocr.YoloMeterCategoryClassifierTests.ClassifiedWaterUsesRealStage2DisplayReaderAndReturnsReviewCrop': '196604a5-f198-db86-21be-e0c0f1b38eb2',
-    'BHome.IntegrationTests.Ocr.YoloMeterCategoryClassifierTests.ExistingRejectedThreeClassCheckpointCannotMasqueradeAsFourClasses': 'b33659f4-43a3-1f03-8ea6-5d4782d02a67',
-    'BHome.IntegrationTests.Ocr.YoloMeterCategoryClassifierTests.OptionalClassifierOutagePreservesRealPpOcrAndTrustedTaskMismatchFallsBack': 'e1540737-b874-d829-fc59-118716414852',
 }
 
 

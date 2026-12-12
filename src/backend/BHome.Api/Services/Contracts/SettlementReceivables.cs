@@ -56,7 +56,7 @@ public sealed record SettlementChargeContext(SettlementReceivablesView View, Gui
     IReadOnlyDictionary<Guid, Guid[]>? IssueAssetEvidence = null,
     IReadOnlyDictionary<string, Guid[]>? IssueRoomCheckEvidence = null,
     bool HasStructuredRoomChecks = false, decimal VerifiedDeposit = 0, bool TenantEarlyTermination = false,
-    bool ForcedMoveOut = false);
+    bool ForcedMoveOut = false, decimal? ApprovedEarlyTerminationDepositReturn = null);
 public interface ISettlementReceivablesRepository
 {
     Task<T> TransactionAsync<T>(Guid contractId, Func<Task<T>> work, CancellationToken token);

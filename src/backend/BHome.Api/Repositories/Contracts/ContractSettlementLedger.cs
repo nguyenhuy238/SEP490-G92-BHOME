@@ -523,7 +523,8 @@ internal sealed class ContractSettlementLedger(BHomePersistenceContext db, ICont
         var position = positions is null ? null : await positions.ReadAsync(depositIds, t, financialReference);
         var deductions = (plan?.Total ?? 0) + maintenanceDeductions;
         var calculation = SettlementCalculator.Calculate(invoices, deposit, position, deductions);
-        if (c.Status is ContractStatus.Active or ContractStatus.Terminated && calculation.AvailableSecurityDeposit > 0 &&
+        if (accepted?.EarlyTerminationDepositReturn is null &&
+            (c.Status is ContractStatus.Active or ContractStatus.Terminated) && calculation.AvailableSecurityDeposit > 0 &&
             MoveOutProposalSettlementRules.IsTenantEarlyTermination(c.TenantUserId, m?.RequestedByUserId,
                 m?.ApprovedAt is not null, observed?.Date, c.EndDate))
             blockers.Add("early_termination_deposit_requires_proposal");

@@ -23,11 +23,14 @@ import { useAuth } from '../../../../../../packages/client-core/src/auth';
 import {
   contractError,
   displayContractDate,
+  formatContractMoney,
+  validTerminationDepositReturn,
   type ContractClient,
   type MoveOut,
 } from '../../../../../../packages/client-core/src/contracts';
 import { formatInstant } from '../../../../../../packages/client-core/src/localization';
 import { useContractsApi } from '../hooks/useContractsApi';
+import { MoneyField } from '../../../components/common/MoneyField';
 
 const title = 'Yêu cầu kết thúc hợp đồng';
 const labels = {
@@ -80,6 +83,7 @@ export function TerminationReviewPanel({
   } | null>(null);
   const dialog = decisionDialog?.action;
   const [reason, setReason] = useState('');
+  const [depositReturn, setDepositReturn] = useState('0');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ severity: 'success' | 'error'; text: string }>();
   const submission = useRef<{
@@ -91,19 +95,29 @@ export function TerminationReviewPanel({
   const lock = useRef(false);
   const review = query.data;
   const pending = review?.status === 'Requested';
+  const chooseDeposit = review?.canChooseDepositReturn === true;
+  const validDeposit =
+    !chooseDeposit || validTerminationDepositReturn(depositReturn, review?.availableDeposit);
 
   function openDecision(action: 'approve' | 'reject') {
     if (!review) return;
     setReason('');
+    setDepositReturn(review.approvedEarlyTerminationDepositReturn?.split('.')[0] ?? '0');
     setMessage(undefined);
     setDecisionDialog({ action, version: review.version });
   }
 
   async function decide() {
-    if (!decisionDialog || !pending || lock.current || (dialog === 'reject' && !reason.trim()))
+    if (
+      !decisionDialog ||
+      !pending ||
+      lock.current ||
+      (dialog === 'reject' && !reason.trim()) ||
+      (dialog === 'approve' && !validDeposit)
+    )
       return;
     const { action: decision, version } = decisionDialog;
-    const note = decision === 'reject' ? reason.trim() : '';
+    const note = decision === 'reject' ? reason.trim() : chooseDeposit ? depositReturn : '';
     if (
       submission.current?.action !== decision ||
       submission.current.reason !== note ||
@@ -118,7 +132,11 @@ export function TerminationReviewPanel({
       const updated = await api.mutate<MoveOut>(
         id,
         decision === 'approve' ? `move-out/approve?expectedVersion=${version}` : 'move-out/reject',
-        decision === 'reject' ? { reason: note, expectedVersion: version } : {},
+        decision === 'reject'
+          ? { reason: note, expectedVersion: version }
+          : chooseDeposit
+            ? { earlyTerminationDepositReturn: depositReturn }
+            : {},
         submission.current.key,
       );
       cache.setQueryData(queryKey, {
@@ -242,6 +260,12 @@ export function TerminationReviewPanel({
                 </Box>
               ))}
             </Box>
+            {!pending && review.approvedEarlyTerminationDepositReturn != null && (
+              <Typography>
+                Cọc đồng ý trả lại trước cấn trừ:{' '}
+                {formatContractMoney(review.approvedEarlyTerminationDepositReturn)}
+              </Typography>
+            )}
             {pending && (
               <>
                 <Typography
@@ -313,6 +337,27 @@ export function TerminationReviewPanel({
                 : 'Hệ thống xử lý hợp đồng cá nhân theo ngày đề nghị. Nếu đây là khách thuê cuối cùng, hệ thống tạo nhiệm vụ kiểm tra trả phòng cho nhân viên.'}
             </DialogContentText>
           )}
+          {dialog === 'approve' && chooseDeposit && (
+            <Stack spacing={2} sx={{ mt: 2 }}>
+              <Alert severity="warning">
+                Trả phòng trước hạn mặc định mất cọc. Số tiền đồng ý trả lại sẽ được cấn trừ phí khi
+                quyết toán, chưa phải số tiền chuyển cho khách thuê.
+              </Alert>
+              <MoneyField
+                fullWidth
+                label="Số tiền cọc muốn trả lại (₫)"
+                value={depositReturn}
+                onValueChange={setDepositReturn}
+                disabled={busy}
+                error={!validDeposit}
+                helperText={
+                  review?.availableDeposit == null
+                    ? 'Chưa xác minh được cọc khả dụng. Hãy tải lại yêu cầu.'
+                    : `Nhập từ 0 đến ${formatContractMoney(review.availableDeposit)} (cọc còn khả dụng).`
+                }
+              />
+            </Stack>
+          )}
           {message?.severity === 'error' && (
             <Alert severity="error" sx={{ mt: 2 }}>
               {message.text}
@@ -326,7 +371,12 @@ export function TerminationReviewPanel({
           <Button
             variant="contained"
             color={dialog === 'reject' ? 'error' : 'primary'}
-            disabled={busy || !pending || (dialog === 'reject' && !reason.trim())}
+            disabled={
+              busy ||
+              !pending ||
+              (dialog === 'reject' && !reason.trim()) ||
+              (dialog === 'approve' && !validDeposit)
+            }
             onClick={() => void decide()}
           >
             {dialog === 'reject' ? 'Xác nhận từ chối' : 'Xác nhận chấp nhận'}

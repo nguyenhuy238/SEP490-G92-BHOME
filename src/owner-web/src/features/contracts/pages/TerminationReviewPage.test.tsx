@@ -48,6 +48,53 @@ beforeEach(() => {
   api.terminationReview.mockResolvedValue(request);
 });
 
+it('selects the deposit return during approval, defaults to zero and validates the verified balance', async () => {
+  api.terminationReview.mockResolvedValue({
+    ...request,
+    canChooseDepositReturn: true,
+    availableDeposit: '1000000',
+  });
+  open();
+  fireEvent.click(await screen.findByRole('button', { name: 'Chấp nhận yêu cầu' }));
+  const dialog = within(screen.getByRole('dialog'));
+  const input = dialog.getByRole('textbox', { name: 'Số tiền cọc muốn trả lại (₫)' });
+  expect(input).toHaveValue('0');
+  fireEvent.change(input, { target: { value: '1000001' } });
+  expect(dialog.getByRole('button', { name: 'Xác nhận chấp nhận' })).toBeDisabled();
+  fireEvent.change(input, { target: { value: '600000' } });
+  api.mutate.mockImplementation(async () => {
+    api.terminationReview.mockResolvedValue({
+      ...request,
+      ...decided,
+      status: 'Approved',
+      approvedEarlyTerminationDepositReturn: '600000',
+    });
+    return { status: 'Approved', version: 2 };
+  });
+  fireEvent.click(dialog.getByRole('button', { name: 'Xác nhận chấp nhận' }));
+  expect(await screen.findByText(/Cọc đồng ý trả lại trước cấn trừ:/)).toHaveTextContent('600.000');
+  expect(api.mutate).toHaveBeenCalledExactlyOnceWith(
+    id,
+    'move-out/approve?expectedVersion=1',
+    { earlyTerminationDepositReturn: '600000' },
+    expect.any(String),
+  );
+});
+
+it('blocks choosing a refund while the deposit balance cannot be verified', async () => {
+  api.terminationReview.mockResolvedValue({
+    ...request,
+    canChooseDepositReturn: true,
+    availableDeposit: null,
+  });
+  open();
+  fireEvent.click(await screen.findByRole('button', { name: 'Chấp nhận yêu cầu' }));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByRole('button', { name: 'Xác nhận chấp nhận' })).toBeDisabled();
+  expect(dialog.getByText(/Chưa xác minh được cọc khả dụng/)).toBeInTheDocument();
+  expect(api.mutate).not.toHaveBeenCalled();
+});
+
 it('shows the request details and confirms acceptance exactly once', async () => {
   open();
   expect(await screen.findByText('Chờ phê duyệt')).toBeTruthy();

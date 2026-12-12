@@ -61,9 +61,26 @@ public static class MoveOutProposalSettlementRules
         if (source.Context.TenantEarlyTermination)
         {
             var retained = charges.Where(charge => charge.Kind == EarlyTerminationDepositKind).ToArray();
-            if (settlement.RefundAmount != 0 || retained.Sum(charge => charge.Amount) != proposal.AvailableDeposit ||
+            if (proposal.EarlyTerminationDepositReturn is { } returned)
+            {
+                if (!ValidReturnAmount(returned, proposal.AvailableDeposit)) return false;
+                var expectedRetained = proposal.AvailableDeposit - returned;
+                var quotedRetained = proposal.AutomaticCharges.Where(line => line.Kind == EarlyTerminationDepositKind).ToArray();
+                if (expectedRetained == 0 ? retained.Length != 0 || quotedRetained.Length != 0 :
+                    retained.Length != 1 || quotedRetained.Length != 1 ||
+                    quotedRetained[0].Amount != expectedRetained || quotedRetained[0].ExistingReceivableId is not null ||
+                    retained[0].Amount != expectedRetained || !created.Contains(retained[0].Id) ||
+                    retained[0].SourceKey != $"early-termination-deposit:{proposal.ContractId:N}" ||
+                    offsets.Where(offset => offset.ReceivableId == retained[0].Id).Sum(offset => offset.Amount) != expectedRetained)
+                    return false;
+                if (settlement.RefundAmount > returned ||
+                    source.Context.View.Receivables.Any(row => row.Charge.Kind == EarlyTerminationDepositKind && row.Outstanding != 0))
+                    return false;
+            }
+            else if (settlement.RefundAmount != 0 || retained.Sum(charge => charge.Amount) != proposal.AvailableDeposit ||
                 offsets.Any(offset => !retained.Any(charge => charge.Id == offset.ReceivableId))) return false;
         }
+        else if (proposal.EarlyTerminationDepositReturn is not null) return false;
         return offsets.Length == settlement.DepositOffsetIds.Length && offsets.All(offset => offset.ContractId == proposal.ContractId &&
             offset.SourceDepositContractId == source.Context.DepositContractId && offset.ReceivableId is { } charge && created.Contains(charge) &&
             offset.ApprovedByUserId == proposal.OwnerUserId && offset.Amount > 0) &&
@@ -94,8 +111,20 @@ public static class MoveOutProposalSettlementRules
         context.TenantEarlyTermination && !context.View.Receivables.Any(r => r.Charge.Kind == EarlyTerminationDepositKind)
             ? context.View.AvailableDeposit : 0;
 
-    public static bool MatchesCurrentRefundBalance(SettlementChargeContext context, decimal expectedAmount) =>
-        expectedAmount > 0 && !context.HasLegacyDeductions && !context.TenantEarlyTermination &&
+    private static bool ValidReturnAmount(decimal amount, decimal available) =>
+        amount <= available && (amount == 0 || PaymentRules.ValidMoney(amount));
+
+    public static bool ValidDepositReturn(SettlementChargeContext context, decimal? amount) =>
+        amount is null || context.TenantEarlyTermination &&
+        !context.View.Receivables.Any(row => row.Charge.Kind == EarlyTerminationDepositKind) &&
+        ValidReturnAmount(amount.Value, context.View.AvailableDeposit);
+
+    // The optional choice is passed only after verifying the immutable accepted
+    // quote and all of its ledger allocations; legacy early exits stay ineligible.
+    public static bool MatchesCurrentRefundBalance(SettlementChargeContext context, decimal expectedAmount,
+        decimal? approvedEarlyTerminationDepositReturn = null) =>
+        expectedAmount > 0 && !context.HasLegacyDeductions &&
+        (!context.TenantEarlyTermination || approvedEarlyTerminationDepositReturn is { } approved && approved >= expectedAmount) &&
         context.View.AvailableDeposit == expectedAmount &&
         context.View.Receivables.All(r => r.Outstanding == 0) &&
         context.View.Invoices?.All(i => i.Outstanding == 0) != false;
@@ -112,6 +141,20 @@ public sealed partial class SettlementReceivablesService
 {
     private sealed record AutomaticChargePlan(MoveOutAutomaticCharge Line,
         UtilityType? Type = null, FinalUtilityPreview? Utility = null, FinalFixedChargePreview? Fixed = null);
+
+    // The preview reference binds the default automatic pricing and current
+    // ledger. The explicit Owner choice is part of the immutable sent quote.
+    // Reapply that exact choice when validating automatic pricing on acceptance.
+    private static MoveOutAutomaticCharge[] ApplyDepositReturn(Guid id, SettlementChargeContext context,
+        MoveOutAutomaticCharge[] lines, decimal? returned)
+    {
+        if (returned is null) return lines;
+        var retained = context.View.AvailableDeposit - returned.Value;
+        return lines.Where(line => line.Kind != MoveOutProposalSettlementRules.EarlyTerminationDepositKind || retained > 0)
+            .Select(line => line.Kind != MoveOutProposalSettlementRules.EarlyTerminationDepositKind ? line :
+                line with { Amount = retained, Reference = ProposalFingerprint(id, new { line.Reference, retained, returned }) })
+            .ToArray();
+    }
 
     private async Task<AutomaticChargePlan[]> AutomaticChargePlansAsync(Guid id, SettlementChargeContext context, CancellationToken token,
         bool ownerForced = false)
@@ -202,8 +245,14 @@ public sealed partial class SettlementReceivablesService
             return NeedsReview("existing_obligations_require_owner_review");
         // The automatic charges are part of the approved quote, not mutable
         // client-entered fees. Revalidate before creating any financial record.
+        if (!MoveOutProposalSettlementRules.ValidDepositReturn(context, proposal.EarlyTerminationDepositReturn))
+            return NeedsReview("move_out_automatic_charge_inputs_changed");
         var automaticPlans = await AutomaticChargePlansAsync(id, context, token, ownerForced);
-        var automaticLines = automaticPlans.Select(plan => plan.Line).ToArray();
+        var automaticLines = ApplyDepositReturn(id, context, automaticPlans.Select(plan => plan.Line).ToArray(),
+            proposal.EarlyTerminationDepositReturn);
+        if (proposal.EarlyTerminationDepositReturn is not null)
+            automaticPlans = automaticLines.Select(line => automaticPlans.Single(plan =>
+                plan.Line.Kind == line.Kind && plan.Line.Code == line.Code) with { Line = line }).ToArray();
         if (proposal.AutomaticCharges is null ||
             ProposalFingerprint(id, proposal.AutomaticCharges) != ProposalFingerprint(id, automaticLines) ||
             automaticLines.Any(row => row.Amount is null || row.MissingInputs.Count > 0))
@@ -361,8 +410,12 @@ public sealed partial class SettlementReceivablesService
         var result = await repository.ContextAsync(id, token);
         var remaining = result.View.Receivables.Where(r => r.Outstanding > 0).ToArray();
         if ((!ownerForced && result.View.Invoices?.Any(i => i.Outstanding > 0) == true) ||
-            context.TenantEarlyTermination && (result.View.AvailableDeposit != 0 ||
+            context.TenantEarlyTermination && (proposal.EarlyTerminationDepositReturn is null && result.View.AvailableDeposit != 0 ||
                 remaining.Any(row => row.Charge.Kind == MoveOutProposalSettlementRules.EarlyTerminationDepositKind)))
+            throw ContractException.Conflict("move_out_net_settlement_integrity_failed");
+        if (proposal.EarlyTerminationDepositReturn is not null &&
+            (result.View.AvailableDeposit != Math.Max(0, proposal.SignedBalance) ||
+            remaining.Sum(row => row.Outstanding) != Math.Max(0, -proposal.SignedBalance)))
             throw ContractException.Conflict("move_out_net_settlement_integrity_failed");
         var payables = remaining.OrderBy(r => r.Charge.Id).Select(r =>
             new MoveOutPayableReceivable(r.Charge.Id, r.Outstanding, r.Charge.Description)).ToArray();
@@ -379,13 +432,22 @@ public sealed partial class SettlementReceivablesService
         Guid key, string fingerprint, string? channel, CancellationToken token,
         IReadOnlyList<DeductionEvidence>? verifiedProofs = null)
     {
-        var amount = MoveOutProposalSettlementRules.DepositToRetain(context);
+        var amount = MoveOutProposalSettlementRules.DepositToRetain(context) - (proposal.EarlyTerminationDepositReturn ?? 0);
         if (amount <= 0 || line.Amount != amount || line.ExistingReceivableId is not null)
             throw ContractException.Conflict("move_out_automatic_charge_inputs_changed");
         var proofs = verifiedProofs ?? await SettlementInspectionEvidence.CaptureAsync(evidence, id, context.EvidenceIds, token);
         return new(Guid.NewGuid(), id, context.View.RoomId, MoveOutProposalSettlementRules.EarlyTerminationDepositKind,
             $"early-termination-deposit:{id:N}", context.InspectionId, context.InspectionVersion, null, amount,
-            line.Name, JsonSerializer.Serialize(new
+            line.Name, proposal.EarlyTerminationDepositReturn is { } returned ? JsonSerializer.Serialize(new
+            {
+                kind = "TenantEarlyTerminationDeposit/v2",
+                proposal.Id,
+                context.DepositContractId,
+                AvailableDeposit = context.View.AvailableDeposit,
+                EarlyTerminationDepositReturn = returned,
+                RetainedDeposit = amount,
+                proposal.SourceReference
+            }) : JsonSerializer.Serialize(new
             {
                 kind = "TenantEarlyTerminationDeposit/v1",
                 proposal.Id,

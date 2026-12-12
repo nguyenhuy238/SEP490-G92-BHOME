@@ -8,9 +8,12 @@ import {
   businessToday,
   contractError,
   displayContractDate,
+  formatContractMoney,
   holdingConversionPeriod,
   rentalTermEnd,
   earlyTerminationDate,
+  validTerminationDepositReturn,
+  type TerminationReview,
   type ContractAction,
   type ContractClient,
   type ContractView,
@@ -37,6 +40,7 @@ export function ContractActionForm({
   onSuccess,
   onConflict,
   expectedVersion,
+  terminationReview,
 }: {
   api: ContractClient;
   action: ContractAction;
@@ -46,6 +50,7 @@ export function ContractActionForm({
   onSuccess: (id?: string) => void;
   onConflict?: () => void;
   expectedVersion?: number;
+  terminationReview?: TerminationReview | null;
 }) {
   const [values, setValues] = useState<Record<string, string>>((): Record<string, string> => {
     if (action.operation !== 'holding-conversion') return {};
@@ -87,6 +92,14 @@ export function ContractActionForm({
   const ownerReturn = action.operation === 'owner-move-out';
   const forcedReturn = ownerReturn || action.operation === 'forced-move-out';
   const decision = ['move-out/approve', 'move-out/reject'].includes(action.operation);
+  const chooseDeposit =
+    action.operation === 'move-out/approve' && terminationReview?.canChooseDepositReturn === true;
+  const [depositReturn, setDepositReturn] = useState(
+    terminationReview?.approvedEarlyTerminationDepositReturn?.split('.')[0] ?? '0',
+  );
+  const validDeposit =
+    !chooseDeposit ||
+    validTerminationDepositReturn(depositReturn, terminationReview?.availableDeposit);
   const [conflicted, setConflicted] = useState(false);
   const [dateTouched, setDateTouched] = useState(false);
   const proposedDate = values.proposedDate ?? '';
@@ -106,6 +119,7 @@ export function ContractActionForm({
       conflicted ||
       (!ownerReturn && !checked) ||
       dateError ||
+      !validDeposit ||
       (decision && (!Number.isSafeInteger(expectedVersion) || expectedVersion! < 0)) ||
       (action.operation === 'holding-conversion' &&
         (!period.startDate ||
@@ -126,7 +140,8 @@ export function ContractActionForm({
         contract,
       );
       if (action.operation === 'move-out/reject') body = { ...body, expectedVersion };
-      if (action.operation === 'move-out/approve') body = {};
+      if (action.operation === 'move-out/approve')
+        body = chooseDeposit ? { earlyTerminationDepositReturn: depositReturn } : {};
     } catch (e) {
       const message = (e as Error).message;
       setError(earlyTermination ? message.replace('dd/MM/yyyy', 'dd-MM-yyyy') : message);
@@ -170,6 +185,35 @@ export function ContractActionForm({
     <Box>
       <Heading title={action.label} />
       {!!action.warning && <Text>{action.warning}</Text>}
+      {chooseDeposit && (
+        <>
+          <Text>
+            Trả phòng trước hạn mặc định mất cọc. Số tiền đồng ý trả lại sẽ được cấn trừ phí khi
+            quyết toán, chưa phải số tiền chuyển cho khách thuê.
+          </Text>
+          <Input
+            label="Số tiền cọc muốn trả lại (₫)"
+            money
+            value={depositReturn}
+            disabled={busy}
+            onChange={(value) => {
+              setDepositReturn(value);
+              setChecked(false);
+            }}
+          />
+          {!validDeposit && (
+            <HelperText type="error">
+              Nhập số tiền từ 0 đến cọc còn khả dụng đã xác minh.
+            </HelperText>
+          )}
+          <Text>
+            Cọc còn khả dụng:{' '}
+            {terminationReview?.availableDeposit != null
+              ? formatContractMoney(terminationReview.availableDeposit)
+              : 'Chưa xác minh'}
+          </Text>
+        </>
+      )}
       {forcedReturn && <Text>Ngày đề nghị: {displayContractDate(businessToday())}</Text>}
       {action.operation === 'holding-conversion' && (
         <>
@@ -274,6 +318,7 @@ export function ContractActionForm({
           conflicted ||
           (!ownerReturn && !checked) ||
           !!dateError ||
+          !validDeposit ||
           (decision && (!Number.isSafeInteger(expectedVersion) || expectedVersion! < 0)) ||
           (action.operation === 'holding-conversion' &&
             (!period.startDate ||

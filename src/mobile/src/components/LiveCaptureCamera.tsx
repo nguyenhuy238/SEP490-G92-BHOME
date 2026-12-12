@@ -4,7 +4,6 @@ import { CameraView, type CameraViewProps } from 'expo-camera';
 import { Button, Text } from 'react-native-paper';
 import { captureLensOptions } from '../lib/captureLenses';
 import { identityPictureSize } from '../lib/identityPictureSize';
-import type { Size } from '../lib/meterRoi';
 import {
   acceptCameraFocusEvent,
   cameraFocusMessage,
@@ -37,7 +36,6 @@ export function LiveCaptureCamera({
   previewHeight,
   lensPreferenceRef,
   preserveIdentityDetail = false,
-  onPreviewLayout,
   children,
 }: {
   camera: React.RefObject<CameraView | null>;
@@ -49,7 +47,6 @@ export function LiveCaptureCamera({
   previewHeight?: number;
   lensPreferenceRef?: { current: string };
   preserveIdentityDetail?: boolean;
-  onPreviewLayout?: (size: Size) => void;
   children?: React.ReactNode;
 }) {
   const [lens, setLens] = useState('');
@@ -167,14 +164,6 @@ export function LiveCaptureCamera({
   return (
     <View style={previewHeight ? { width: '100%' } : { flex: 1 }}>
       <View
-        onLayout={
-          onPreviewLayout
-            ? (event) => {
-                const { width, height } = event.nativeEvent.layout;
-                onPreviewLayout({ width, height });
-              }
-            : undefined
-        }
         style={
           previewHeight
             ? { height: previewHeight, width: '100%', overflow: 'hidden' }

@@ -16,6 +16,8 @@ public sealed partial class SettlementReceivablesService
             input.Note?.Length > 2000 || input.Items.Any(item => item is null || !PaymentRules.ValidMoney(item.Amount) ||
                 string.IsNullOrWhiteSpace(item.Reason) || item.Reason.Length > 2000))
             throw ContractException.Invalid("invalid_move_out_proposal");
+        if (input.EarlyTerminationDepositReturn is not null)
+            throw ContractException.Invalid("invalid_early_termination_deposit_return");
         var items = input.Items.Select(item => item with { Reason = item.Reason.Trim() })
             .OrderBy(item => ProposalItemKey(item.Kind, item.AssetId, item.RoomCheckCode, item.AccessType), StringComparer.Ordinal).ToArray();
         var itemKeys = items.Select(item => ProposalItemKey(item.Kind, item.AssetId, item.RoomCheckCode, item.AccessType)).ToArray();

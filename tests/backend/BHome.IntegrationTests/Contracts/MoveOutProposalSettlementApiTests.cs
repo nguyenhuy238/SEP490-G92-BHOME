@@ -42,7 +42,8 @@ public sealed partial class ContractLifecycleApiTests
     internal async Task ExerciseVerifiedMoveOutQuoteAsync(
         int proposedFee, string expectedStatus, int expectedAmount, bool recoverPreviousConsent = false, bool earlyTermination = false,
         bool verifiedInitialRent = false, bool sharedDeposit = false, bool revisedUnavailable = false, bool forced = false,
-        bool staffInitiated = false, bool recoverAfterClockReset = false)
+        bool staffInitiated = false, bool recoverAfterClockReset = false, int? earlyDepositReturn = null,
+        bool depositReturnAtApproval = false)
     {
         BeginNoticePeriod();
         if (!await UsesCompact24()) return;
@@ -209,7 +210,18 @@ public sealed partial class ContractLifecycleApiTests
             await Success<MoveOutView>(await Post(w.Tenant, Path(contractId, "termination-requests"), termination));
             if (verifiedInitialRent)
             {
-                await Success<MoveOutView>(await Post(w.Owner, Path(contractId, "move-out/approve")));
+                if (depositReturnAtApproval)
+                {
+                    var reviewBefore = await Success<TerminationReview>(await w.Owner.Client.GetAsync(Path(contractId, "move-out/review")));
+                    Assert.True(reviewBefore.CanChooseDepositReturn);
+                    Assert.Equal(3000000m, reviewBefore.AvailableDeposit);
+                    await Success<MoveOutView>(await Post(w.Owner,
+                        Path(contractId, $"move-out/approve?expectedVersion={reviewBefore.Version}"), new TerminationApproval(earlyDepositReturn)));
+                    var approvedReview = await Success<TerminationReview>(await w.Owner.Client.GetAsync(Path(contractId, "move-out/review")));
+                    Assert.Equal((decimal?)earlyDepositReturn, approvedReview.ApprovedEarlyTerminationDepositReturn);
+                }
+                else
+                    await Success<MoveOutView>(await Post(w.Owner, Path(contractId, "move-out/approve")));
                 // A real paid periodic invoice covers next month's rent and
                 // the completed preceding usage period. Do not seed Final or
                 // payment allocations directly.
@@ -332,27 +344,43 @@ public sealed partial class ContractLifecycleApiTests
             Assert.Equal(sharedAnchor.Value, summary.DepositContractId);
         }
         var automatic = Assert.IsType<MoveOutAutomaticCharge[]>(preview.AutomaticCharges);
+        if (depositReturnAtApproval)
+            Assert.Equal((decimal?)earlyDepositReturn, preview.ApprovedEarlyTerminationDepositReturn);
         Assert.All(automatic, row => Assert.Empty(row.MissingInputs));
         Assert.Equal(70000m, Assert.Single(automatic, row => row.Code == "Electricity").Amount);
         Assert.Equal(300000m, Assert.Single(automatic, row => row.Code == "Water").Amount);
         Assert.Equal(30000m, Assert.Single(automatic, row => row.Code == "CLEANING").Amount);
-        var retainedDeposit = earlyTermination ? 3000000m : 0m;
+        var defaultRetainedDeposit = earlyTermination ? 3000000m : 0m;
+        var retainedDeposit = earlyTermination ? 3000000m - (earlyDepositReturn ?? 0) : 0m;
         if (earlyTermination)
         {
-            Assert.Equal(retainedDeposit, Assert.Single(automatic, row => row.Kind == MoveOutProposalSettlementRules.EarlyTerminationDepositKind).Amount);
+            Assert.True(preview.TenantEarlyTermination);
+            Assert.Equal(defaultRetainedDeposit, Assert.Single(automatic, row => row.Kind == MoveOutProposalSettlementRules.EarlyTerminationDepositKind).Amount);
             var review = await Success<SettlementChargeReviewPreview>(await w.Owner.Client.GetAsync(
                 Path(contractId, "move-out/receivables/charge-review")));
             Assert.Contains("early_termination_deposit_requires_proposal", review.MissingInputs);
         }
         else
             Assert.DoesNotContain(automatic, row => row.Kind == MoveOutProposalSettlementRules.EarlyTerminationDepositKind);
-        var manualFee = proposedFee + retainedDeposit - automatic.Sum(row => row.Amount!.Value);
+        var manualFee = proposedFee + defaultRetainedDeposit - automatic.Sum(row => row.Amount!.Value);
         var cleaning = Assert.Single(preview.Items, i => i.Kind == "RoomCheck" && i.RoomCheckCode == "cleanliness");
         Assert.Contains(roomProof, cleaning.EvidenceIds);
         var quoteInput = new MoveOutChargeProposalInput(preview.Reference, preview.InspectionId,
             preview.InspectionVersion,
             [new MoveOutProposedCharge("RoomCheck", null, "cleanliness", null, manualFee,
-                "Synthetic Owner verified cleaning loss")]);
+                "Synthetic Owner verified cleaning loss")], EarlyTerminationDepositReturn: earlyDepositReturn);
+        if (earlyDepositReturn is not null)
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await Post(w.Staff, path, quoteInput)).StatusCode);
+            foreach (var invalid in new[] { -1m, 3000001m, 1.5m })
+                Assert.Equal(HttpStatusCode.BadRequest, (await Post(w.Owner, path,
+                    quoteInput with { EarlyTerminationDepositReturn = invalid })).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await Post(w.Owner, path,
+                quoteInput with { ExpectedReference = "stale" })).StatusCode);
+        }
+        // The later proposal can omit the amount: the server must reload the
+        // immutable approval decision rather than defaulting to forfeiture.
+        if (depositReturnAtApproval) quoteInput = quoteInput with { EarlyTerminationDepositReturn = null };
         if (forced)
         {
             // This fixture has a verified initial-payment receipt covering the
@@ -549,7 +577,7 @@ public sealed partial class ContractLifecycleApiTests
         Assert.Contains(fixedCharge.Evidence, file => file.Id == roomProof);
         Assert.Equal(manualFee, Assert.Single(lines, row => row.Kind == "TenantDamage").Amount);
         Assert.Equal(proposedFee, lines.Sum(line => line.Amount));
-        Assert.Equal(sharedDeposit ? 4 : earlyTermination ? 2 : 1, view.Receivables.Count);
+        Assert.Equal(sharedDeposit ? 4 : retainedDeposit > 0 ? 2 : 1, view.Receivables.Count);
         if (sharedDeposit)
         {
             Assert.NotNull(previousTenant);
@@ -584,7 +612,7 @@ public sealed partial class ContractLifecycleApiTests
             Assert.Equal(HttpStatusCode.NotFound, (await tenant.GetAsync(
                 Path(contractId, $"move-out/receivables/{lines[0].Id}/payment-status"))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await w.Staff.Client.GetAsync(paymentStatusPath)).StatusCode);
-        if (earlyTermination)
+        if (earlyTermination && earlyDepositReturn is null)
         {
             var retained = Assert.Single(view.Receivables, row => row.Charge.Kind == MoveOutProposalSettlementRules.EarlyTerminationDepositKind);
             Assert.Equal(retainedDeposit, retained.Charge.Amount);
@@ -624,7 +652,16 @@ public sealed partial class ContractLifecycleApiTests
             return;
         }
         Assert.Equal(expectedStatus == "Payable" ? expectedAmount : 0, charge.Outstanding);
-        Assert.Equal(Math.Min(3000000, proposedFee), view.Offsets.Sum(row => row.Amount));
+        Assert.Equal(Math.Min(3000000, proposedFee + retainedDeposit), view.Offsets.Sum(row => row.Amount));
+        if (earlyDepositReturn is not null)
+        {
+            var retainedRows = view.Receivables.Where(row => row.Charge.Kind == MoveOutProposalSettlementRules.EarlyTerminationDepositKind).ToArray();
+            Assert.Equal(retainedDeposit, retainedRows.Sum(row => row.Charge.Amount));
+            Assert.All(retainedRows, row => Assert.Equal(0m, row.Outstanding));
+            Assert.Equal(retainedDeposit, view.Offsets.Where(offset => retainedRows.Any(row => row.Charge.Id == offset.ReceivableId)).Sum(offset => offset.Amount));
+            Assert.Equal(Math.Min(earlyDepositReturn.Value, proposedFee), view.Offsets.Where(offset => offset.ReceivableId == charge.Charge.Id).Sum(offset => offset.Amount));
+            Assert.Equal(expectedStatus == "RefundEligible" ? expectedAmount : 0, view.AvailableDeposit);
+        }
 
         if (expectedStatus == "RefundEligible")
         {
@@ -892,7 +929,9 @@ public sealed partial class ContractLifecycleApiTests
         }
         await using var verification = sepayHost.Services.CreateAsyncScope();
         var dbVerified = verification.ServiceProvider.GetFixturePersistence();
-        Assert.Equal(2, await dbVerified.Set<PaymentAllocation>().CountAsync(a =>
+        // A zero return leaves no deposit offset on the fee invoice; only
+        // the verified bank receipt allocates money to that obligation.
+        Assert.Equal(earlyDepositReturn == 0 ? 1 : 2, await dbVerified.Set<PaymentAllocation>().CountAsync(a =>
             a.TargetSettlementContractId == contractId && a.SettlementReceivableId == charge.Charge.Id));
         var afterPayment = await Success<SettlementTransferInstructions>(await tenant.GetAsync(
             Path(contractId, $"move-out/receivables/{charge.Charge.Id}/transfer-instructions")));
