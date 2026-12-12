@@ -382,7 +382,7 @@
     "runtimeErrors": [],
     "renderedText": "T\u00EAn ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y sinh ch\u1EE7 nh\u00E0 : 01/12/2026\nCCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y sinh ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\nCCCD ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nN\u01A1i c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nM\u00E3 h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y l\u1EADp h\u1EE3p \u0111\u1ED3ng : 01/12/2026\nS\u1ED1 ph\u00F2ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u1ECBa ch\u1EC9 c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y b\u1EAFt \u0111\u1EA7u thu\u00EA : 01/12/2026\nNg\u00E0y k\u1EBFt th\u00FAc thu\u00EA : 01/12/2026\nGi\u00E1 thu\u00EA : 2.300.000\nTi\u1EC1n \u0111\u1EB7t c\u1ECDc thu\u00EA : 2.300.000\n\u0110i\u1EC1u ki\u1EC7n thanh to\u00E1n : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u01A1n gi\u00E1 \u0111i\u1EC7n : 2.300.000\n\u0110\u01A1n gi\u00E1 n\u01B0\u1EDBc : 2.300.000\n\u0110i\u1EC1u kho\u1EA3n h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nCh\u1EEF k\u00FD ch\u1EE7 nh\u00E0 : \nBHOMEANCHOROWNER\nCh\u1EEF k\u00FD ng\u01B0\u1EDDi thu\u00EA : \nBHOMEANCHORTENANT",
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "4C948ECBE6EB16AD211C8F2EE5E93B223DB51A33AB9AF63394CBC02BF5B9AA05",
+    "originalHash": "3479C852BF8CF3A501D6ED5ACA6546D0AAAC2FE615EC45FC7DB87ABC9132B6BA",
     "sourceUnchanged": true
   },
   {
@@ -740,7 +740,7 @@
     "runtimeErrors": [],
     "renderedText": "T\u00EAn ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nN\u0103m sinh ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nCCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nN\u0103m sinh ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nCCCD ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nN\u01A1i c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nM\u00E3 h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y l\u1EADp h\u1EE3p \u0111\u1ED3ng : 01/12/2026\nS\u1ED1 ph\u00F2ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u1ECBa ch\u1EC9 c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y b\u1EAFt \u0111\u1EA7u thu\u00EA : 01/12/2026\nNg\u00E0y k\u1EBFt th\u00FAc thu\u00EA : 01/12/2026\nGi\u00E1 thu\u00EA : 2.300.000\nTi\u1EC1n gi\u1EEF ch\u1ED7 : 2.300.000\nH\u1EA1n gi\u1EEF ch\u1ED7 : 00:00 01/01/2027\n\u0110i\u1EC1u kho\u1EA3n h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nCh\u1EEF k\u00FD ch\u1EE7 nh\u00E0 : \nBHOMEANCHOROWNER\nCh\u1EEF k\u00FD ng\u01B0\u1EDDi thu\u00EA : \nBHOMEANCHORTENANT",
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "482C8444B3ED479093E3E84B70E5B92AE23FC018A8ABA6EE7520F3D073718D27",
+    "originalHash": "65DC3F40B8A4C71B75F4F42C70B298D6FA774E75D6321A325FAE1732A6B1DD28",
     "sourceUnchanged": true
   },
   {
@@ -1123,7 +1123,7 @@
     "runtimeErrors": [],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "25CC9AA9A53862E2BC0823E566B15A113716BA190A1A84B4FDB4A36A87252A9A",
+    "originalHash": "1BE8D56D8C359775334FFFDE5EC50355AD53832B4EE5C6E51E40F40D64B40B41",
     "sourceUnchanged": true
   },
   {
@@ -1548,7 +1548,7 @@
     "runtimeErrors": [],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "A45DB21BD2107F0611C90669B74C6DDB0C3E2B9696B69576AACB8479B4686484",
+    "originalHash": "79C1855EA8984EA8C56B8A60407ABDFF6C84F89189CA6488915A4797E22F524D",
     "sourceUnchanged": true
   },
   {
@@ -1973,7 +1973,7 @@
     "runtimeErrors": [],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "66CA75A35DB66FD56DD8ADE9847016FF9AFBB75AE26C57AFEB9C6E7FAA4E0BA3",
+    "originalHash": "6F88FA9401E9F591AB07385872808702CB761E466AC46CE99E8E8C884C6CB7C2",
     "sourceUnchanged": true
   },
   {
@@ -2398,7 +2398,7 @@
     "runtimeErrors": [],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "C0501C7129A81C6CDFB354CE013DDB1774129808E534B9FC1ABD3A486839B8BD",
+    "originalHash": "DDFA598B7EFB9B6B97CEC6BA68BD3F8BAAE1438D4C43B47D8DF96CEC5B27628A",
     "sourceUnchanged": true
   },
   {
@@ -2800,12 +2800,13 @@
         "Code": "placeholder_data_required",
         "Message": "Thi\u1EBFu d\u1EEF li\u1EC7u backend cho placeholder.",
         "Placeholder": "Contract.PaymentDueDay",
-        "Part": null
+        "Part": null,
+        "Source": null
       }
     ],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "6E80DF6390DC912E9E9E52B5FEB34F438ACC157D244C9B8FF83D19A90CA74269",
+    "originalHash": "8CB91AF3706A7C9103F95AECD028458A58F5DE6ECEF7B18D9657F43F4999C00A",
     "sourceUnchanged": true
   },
   {
@@ -3244,7 +3245,7 @@
     "runtimeErrors": [],
     "renderedText": "T\u00EAn ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y sinh ch\u1EE7 nh\u00E0 : 01/12/2026\nCCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y sinh ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\nCCCD ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nN\u01A1i c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nM\u00E3 h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y l\u1EADp h\u1EE3p \u0111\u1ED3ng : 01/12/2026\nS\u1ED1 ph\u00F2ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u1ECBa ch\u1EC9 c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y b\u1EAFt \u0111\u1EA7u thu\u00EA : 01/12/2026\nNg\u00E0y k\u1EBFt th\u00FAc thu\u00EA : 01/12/2026\nGi\u00E1 thu\u00EA : 2.300.000\nTi\u1EC1n \u0111\u1EB7t c\u1ECDc thu\u00EA : 2.300.000\n\u0110i\u1EC1u ki\u1EC7n thanh to\u00E1n : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u01A1n gi\u00E1 \u0111i\u1EC7n : 2.300.000\n\u0110\u01A1n gi\u00E1 n\u01B0\u1EDBc : 2.300.000\n\u0110i\u1EC1u kho\u1EA3n h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nDi\u1EC7n t\u00EDch ph\u00F2ng: Ch\u01B0a cung c\u1EA5p\nCh\u1EEF k\u00FD ch\u1EE7 nh\u00E0 : \nBHOMEANCHOROWNER\nCh\u1EEF k\u00FD ng\u01B0\u1EDDi thu\u00EA : \nBHOMEANCHORTENANT",
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "08AD302CBA244ED7AC845F1B2FC0E3B8B30936BCDAE3835C4674A5E12073782B",
+    "originalHash": "9FFF0E3DB722C342E0C3A309404C15FA676E676F54501BDEDD9B4EC347DC72DB",
     "sourceUnchanged": true
   },
   {
@@ -3602,7 +3603,7 @@
     "runtimeErrors": [],
     "renderedText": "T\u00EAn ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nN\u0103m sinh ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nCCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nN\u0103m sinh ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nCCCD ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ng\u01B0\u1EDDi thu\u00EA : Ch\u01B0a cung c\u1EA5p\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nN\u01A1i c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nM\u00E3 h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y l\u1EADp h\u1EE3p \u0111\u1ED3ng : 01/12/2026\nS\u1ED1 ph\u00F2ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u1ECBa ch\u1EC9 c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y b\u1EAFt \u0111\u1EA7u thu\u00EA : 01/12/2026\nNg\u00E0y k\u1EBFt th\u00FAc thu\u00EA : 01/12/2026\nGi\u00E1 thu\u00EA : 2.300.000\nTi\u1EC1n gi\u1EEF ch\u1ED7 : 2.300.000\nH\u1EA1n gi\u1EEF ch\u1ED7 : 00:00 01/01/2027\n\u0110i\u1EC1u kho\u1EA3n h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nCh\u1EEF k\u00FD ch\u1EE7 nh\u00E0 : \nBHOMEANCHOROWNER\nCh\u1EEF k\u00FD ng\u01B0\u1EDDi thu\u00EA : \nBHOMEANCHORTENANT",
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "5FB7B47F2D07CC75760F4A44B520CF4F1067C108263464328650DEBBF5058C00",
+    "originalHash": "A54184B58FFCD04F23FC33D791F429387DEE5C770E00B34779F35379173CF0BA",
     "sourceUnchanged": true
   },
   {
@@ -3960,7 +3961,7 @@
     "runtimeErrors": [],
     "renderedText": "T\u00EAn ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nN\u0103m sinh ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nCCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nN\u0103m sinh ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nCCCD ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ng\u01B0\u1EDDi thu\u00EA : Ch\u01B0a cung c\u1EA5p\nN\u01A1i c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nM\u00E3 h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y l\u1EADp h\u1EE3p \u0111\u1ED3ng : 01/12/2026\nS\u1ED1 ph\u00F2ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u1ECBa ch\u1EC9 c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y b\u1EAFt \u0111\u1EA7u thu\u00EA : 01/12/2026\nNg\u00E0y k\u1EBFt th\u00FAc thu\u00EA : 01/12/2026\nGi\u00E1 thu\u00EA : 2.300.000\nTi\u1EC1n gi\u1EEF ch\u1ED7 : 2.300.000\nH\u1EA1n gi\u1EEF ch\u1ED7 : 00:00 01/01/2027\n\u0110i\u1EC1u kho\u1EA3n h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nCh\u1EEF k\u00FD ch\u1EE7 nh\u00E0 : \nBHOMEANCHOROWNER\nCh\u1EEF k\u00FD ng\u01B0\u1EDDi thu\u00EA : \nBHOMEANCHORTENANT",
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "5FB7B47F2D07CC75760F4A44B520CF4F1067C108263464328650DEBBF5058C00",
+    "originalHash": "4FC18B0A85D6F50C31DEA23BFC1E2C4576382F0966F1DCBC5760DF2ED3B074D6",
     "sourceUnchanged": true
   },
   {
@@ -4346,7 +4347,7 @@
     "runtimeErrors": [],
     "renderedText": "T\u00EAn ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y sinh ch\u1EE7 nh\u00E0 : 01/12/2026\nCCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y sinh ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\nCCCD ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nN\u01A1i c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nM\u00E3 h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y l\u1EADp h\u1EE3p \u0111\u1ED3ng : 01/12/2026\nS\u1ED1 ph\u00F2ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u1ECBa ch\u1EC9 c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y b\u1EAFt \u0111\u1EA7u thu\u00EA : 01/12/2026\nNg\u00E0y k\u1EBFt th\u00FAc thu\u00EA : 01/12/2026\nGi\u00E1 thu\u00EA : 2.300.000\nTi\u1EC1n \u0111\u1EB7t c\u1ECDc thu\u00EA : 2.300.000\n\u0110i\u1EC1u ki\u1EC7n thanh to\u00E1n : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u01A1n gi\u00E1 \u0111i\u1EC7n : 2.300.000\n\u0110\u01A1n gi\u00E1 n\u01B0\u1EDBc : 2.300.000\n\u0110i\u1EC1u kho\u1EA3n h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nQuy \u0111\u1ECBnh b\u00E0n giao: C\u00E1c b\u00EAn ki\u1EC3m tra ph\u00F2ng tr\u01B0\u1EDBc khi b\u00E0n giao.\nCh\u1EEF k\u00FD ch\u1EE7 nh\u00E0 : \nBHOMEANCHOROWNER\nCh\u1EEF k\u00FD ng\u01B0\u1EDDi thu\u00EA : \nBHOMEANCHORTENANT",
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "D371D8761FBD6A01226DFB8BBAD7C285799B31610CA037FD91C757F9514AA76B",
+    "originalHash": "E19333158094F569D59CE7D4EF797B0368797418922D61E938D9BC8F530B6DFC",
     "sourceUnchanged": true
   },
   {
@@ -4771,7 +4772,7 @@
     "runtimeErrors": [],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "9F2AA3D883474D683F3647CBCABA95CF9705E28D1F69C1D47EA0CB8BC88E3A10",
+    "originalHash": "10AAA2EE5EC4CA3D0BD9926B986C929B382FEF20299BDE81F30D64A6DD5BB812",
     "sourceUnchanged": true
   },
   {
@@ -5134,8 +5135,37 @@
         "Role": "None"
       }
     ],
-    "recognitionIssues": [],
-    "issues": [],
+    "recognitionIssues": [
+      {
+        "Code": "document_fixed_amount",
+        "Message": "S\u1ED1 ti\u1EC1n c\u1ED1 \u0111\u1ECBnh ch\u1EC9 \u0111\u01B0\u1EE3c d\u00F9ng khi kh\u1EDBp d\u1EEF li\u1EC7u h\u1EE3p \u0111\u1ED3ng th\u1EADt.",
+        "Part": null,
+        "Order": null,
+        "Field": "Contract.MonthlyRent",
+        "Severity": "Warning",
+        "Blocking": false,
+        "OriginalText": null,
+        "Start": null,
+        "End": null,
+        "Table": null,
+        "Row": null,
+        "Column": null,
+        "Section": null,
+        "Reason": null
+      }
+    ],
+    "issues": [
+      {
+        "Code": "document_fixed_amount",
+        "Message": "S\u1ED1 ti\u1EC1n c\u1ED1 \u0111\u1ECBnh ch\u1EC9 \u0111\u01B0\u1EE3c d\u00F9ng khi kh\u1EDBp d\u1EEF li\u1EC7u h\u1EE3p \u0111\u1ED3ng th\u1EADt.",
+        "Placeholder": null,
+        "Part": null,
+        "FieldIdentifier": "Contract.MonthlyRent",
+        "Severity": "Warning",
+        "Blocking": false,
+        "Source": null
+      }
+    ],
     "previewProcess": "PASS",
     "pdfPreview": "NOT RUN",
     "confirmation": "NOT RUN",
@@ -5143,14 +5173,15 @@
     "runtimeErrors": [
       {
         "Code": "document_data_conflict",
-        "Message": "S\u1ED1 ti\u1EC1n ghi c\u1ED1 \u0111\u1ECBnh trong m\u1EABu kh\u00F4ng kh\u1EDBp d\u1EEF li\u1EC7u h\u1EE3p \u0111\u1ED3ng ho\u1EB7c kh\u00F4ng th\u1EC3 \u0111\u1ECDc an to\u00E0n; h\u1EC7 th\u1ED1ng kh\u00F4ng ghi \u0111\u00E8 \u0111i\u1EC1u kho\u1EA3n.",
+        "Message": "S\u1ED1 ti\u1EC1n ghi c\u1ED1 \u0111\u1ECBnh trong m\u1EABu kh\u00F4ng kh\u1EDBp d\u1EEF li\u1EC7u h\u1EE3p \u0111\u1ED3ng; h\u1EC7 th\u1ED1ng kh\u00F4ng ghi \u0111\u00E8 \u0111i\u1EC1u kho\u1EA3n.",
         "Placeholder": "Contract.MonthlyRent",
-        "Part": null
+        "Part": null,
+        "Source": null
       }
     ],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "063C34B5DAA4FC753FC94C7807ED92EF23DCB325CB9F49A56505EC1112CE5782",
+    "originalHash": "2177FF48C97E69240AFC5CCAEAD62EC54FF24AA4D113FA5FAC8A04995D6DD004",
     "sourceUnchanged": true
   },
   {
@@ -5513,8 +5544,37 @@
         "Role": "None"
       }
     ],
-    "recognitionIssues": [],
-    "issues": [],
+    "recognitionIssues": [
+      {
+        "Code": "document_fixed_amount",
+        "Message": "S\u1ED1 ti\u1EC1n c\u1ED1 \u0111\u1ECBnh ch\u1EC9 \u0111\u01B0\u1EE3c d\u00F9ng khi kh\u1EDBp d\u1EEF li\u1EC7u h\u1EE3p \u0111\u1ED3ng th\u1EADt.",
+        "Part": null,
+        "Order": null,
+        "Field": "Contract.SecurityDeposit",
+        "Severity": "Warning",
+        "Blocking": false,
+        "OriginalText": null,
+        "Start": null,
+        "End": null,
+        "Table": null,
+        "Row": null,
+        "Column": null,
+        "Section": null,
+        "Reason": null
+      }
+    ],
+    "issues": [
+      {
+        "Code": "document_fixed_amount",
+        "Message": "S\u1ED1 ti\u1EC1n c\u1ED1 \u0111\u1ECBnh ch\u1EC9 \u0111\u01B0\u1EE3c d\u00F9ng khi kh\u1EDBp d\u1EEF li\u1EC7u h\u1EE3p \u0111\u1ED3ng th\u1EADt.",
+        "Placeholder": null,
+        "Part": null,
+        "FieldIdentifier": "Contract.SecurityDeposit",
+        "Severity": "Warning",
+        "Blocking": false,
+        "Source": null
+      }
+    ],
     "previewProcess": "PASS",
     "pdfPreview": "NOT RUN",
     "confirmation": "NOT RUN",
@@ -5522,14 +5582,15 @@
     "runtimeErrors": [
       {
         "Code": "document_data_conflict",
-        "Message": "S\u1ED1 ti\u1EC1n ghi c\u1ED1 \u0111\u1ECBnh trong m\u1EABu kh\u00F4ng kh\u1EDBp d\u1EEF li\u1EC7u h\u1EE3p \u0111\u1ED3ng ho\u1EB7c kh\u00F4ng th\u1EC3 \u0111\u1ECDc an to\u00E0n; h\u1EC7 th\u1ED1ng kh\u00F4ng ghi \u0111\u00E8 \u0111i\u1EC1u kho\u1EA3n.",
+        "Message": "S\u1ED1 ti\u1EC1n ghi c\u1ED1 \u0111\u1ECBnh trong m\u1EABu kh\u00F4ng kh\u1EDBp d\u1EEF li\u1EC7u h\u1EE3p \u0111\u1ED3ng; h\u1EC7 th\u1ED1ng kh\u00F4ng ghi \u0111\u00E8 \u0111i\u1EC1u kho\u1EA3n.",
         "Placeholder": "Contract.SecurityDeposit",
-        "Part": null
+        "Part": null,
+        "Source": null
       }
     ],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "01959B18070015EBBFD9E0227F477C40FD0C27E1A37A80F3117A0ABD1B671C63",
+    "originalHash": "5040C01FA95627F895B7F49F21F4888DD2894246DE7022580DF727DFD34020B1",
     "sourceUnchanged": true
   },
   {
@@ -5917,12 +5978,13 @@
         "Code": "placeholder_data_required",
         "Message": "Thi\u1EBFu d\u1EEF li\u1EC7u backend cho placeholder.",
         "Placeholder": "Owner.FullName",
-        "Part": null
+        "Part": null,
+        "Source": null
       }
     ],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "0AB12D3D40DBE45931005B64A3B1EED8FBBEB738F15CE99036DEB10B9C946CEC",
+    "originalHash": "964FA89E363A8F2858F2CF534304244826130E0C6A72E1CBEA3C58D956F432FF",
     "sourceUnchanged": true
   },
   {
@@ -6421,7 +6483,7 @@
     "runtimeErrors": [],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "5701D294997249345891D516A81BBE5EFBFB49ED909E73CFF50EBB6CA75E172C",
+    "originalHash": "DCA5F6E6DF12F5587A41B9D115C2A7175C94EA2C728340137007598E65EAB4B1",
     "sourceUnchanged": true
   },
   {
@@ -6779,7 +6841,7 @@
     "runtimeErrors": [],
     "renderedText": "T\u00EAn ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y sinh ch\u1EE7 nh\u00E0 : 01/12/2026\nCCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y sinh ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\nCCCD ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nN\u01A1i c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y l\u1EADp h\u1EE3p \u0111\u1ED3ng : 01/12/2026\nS\u1ED1 ph\u00F2ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u1ECBa ch\u1EC9 c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y b\u1EAFt \u0111\u1EA7u thu\u00EA : 01/12/2026\nNg\u00E0y k\u1EBFt th\u00FAc thu\u00EA : 01/12/2026\nGi\u00E1 thu\u00EA : 2.300.000\nTi\u1EC1n \u0111\u1EB7t c\u1ECDc thu\u00EA : 2.300.000\n\u0110i\u1EC1u ki\u1EC7n thanh to\u00E1n : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u01A1n gi\u00E1 \u0111i\u1EC7n : 2.300.000\n\u0110\u01A1n gi\u00E1 n\u01B0\u1EDBc : 2.300.000\n\u0110i\u1EC1u kho\u1EA3n h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nCh\u1EEF k\u00FD ch\u1EE7 nh\u00E0 : \nBHOMEANCHOROWNER\nCh\u1EEF k\u00FD ng\u01B0\u1EDDi thu\u00EA : \nBHOMEANCHORTENANT",
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "76F9C441F04133DAB4FF644D466187BA9EB169A8CE62F8D87F9DC358AC44B810",
+    "originalHash": "41C7FC3ED697E53BC1742D38D761EA25432BE781655B7DECF68D31DE0D622C42",
     "sourceUnchanged": true
   },
   {
@@ -7179,7 +7241,7 @@
     "runtimeErrors": [],
     "renderedText": "T\u00EAn ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y sinh ch\u1EE7 nh\u00E0 : 01/12/2026\nCCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y sinh ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\nCCCD ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nN\u01A1i c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nM\u00E3 h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y l\u1EADp h\u1EE3p \u0111\u1ED3ng : 01/12/2026\nS\u1ED1 ph\u00F2ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u1ECBa ch\u1EC9 c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y b\u1EAFt \u0111\u1EA7u thu\u00EA : 01/12/2026\nNg\u00E0y k\u1EBFt th\u00FAc thu\u00EA : 01/12/2026\nGi\u00E1 thu\u00EA : 2.300.000\nTi\u1EC1n \u0111\u1EB7t c\u1ECDc thu\u00EA : 2.300.000\n\u0110i\u1EC1u ki\u1EC7n thanh to\u00E1n : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u01A1n gi\u00E1 \u0111i\u1EC7n : 2.300.000\n\u0110\u01A1n gi\u00E1 n\u01B0\u1EDBc : 2.300.000\n\u0110i\u1EC1u kho\u1EA3n h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nS\u1ED1 ph\u00F2ng: D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nCh\u1EEF k\u00FD ch\u1EE7 nh\u00E0 : \nBHOMEANCHOROWNER\nCh\u1EEF k\u00FD ng\u01B0\u1EDDi thu\u00EA : \nBHOMEANCHORTENANT",
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "12C16A26E75D7C134BF87BCA4B48B6E69388AADD18542E3E4A417AE4D2825D4A",
+    "originalHash": "ED3986252AAD427751882AD900C4868FAE0D3A0BD7F9F56368E9064EC2D6DB12",
     "sourceUnchanged": true
   },
   {
@@ -7211,7 +7273,7 @@
     "runtimeErrors": [],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "A62D183FAFA8AE32C2B1A981AFB03E715D8078DE58A70BE51C5F59EC1DF5946A",
+    "originalHash": "A842982BE622A4727E6BD3F104543881C045C3EBE09F500DEAB1A6673E7CD4CC",
     "sourceUnchanged": true
   },
   {
@@ -7243,7 +7305,7 @@
     "runtimeErrors": [],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "CD41C9EB0AAA99DC0F830C0664B7A35F6D3C3FA7CB0A2146293814BAC39AD808",
+    "originalHash": "AA6F880556758F553AA827B42B471BDAE2ABE6E06D00E5DFA531DDE6ABEAC28D",
     "sourceUnchanged": true
   },
   {
@@ -7629,7 +7691,7 @@
     "runtimeErrors": [],
     "renderedText": "T\u00EAn ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y sinh ch\u1EE7 nh\u00E0 : 01/12/2026\nCCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y sinh ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\nCCCD ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nN\u01A1i c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nM\u00E3 h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y l\u1EADp h\u1EE3p \u0111\u1ED3ng : 01/12/2026\nS\u1ED1 ph\u00F2ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u1ECBa ch\u1EC9 c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y b\u1EAFt \u0111\u1EA7u thu\u00EA : 01/12/2026\nNg\u00E0y k\u1EBFt th\u00FAc thu\u00EA : 01/12/2026\nGi\u00E1 thu\u00EA : 2.300.000\nTi\u1EC1n \u0111\u1EB7t c\u1ECDc thu\u00EA : 2.300.000\n\u0110i\u1EC1u ki\u1EC7n thanh to\u00E1n : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u01A1n gi\u00E1 \u0111i\u1EC7n : 2.300.000\n\u0110\u01A1n gi\u00E1 n\u01B0\u1EDBc : 2.300.000\n\u0110i\u1EC1u kho\u1EA3n h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nTh\u00F4ng tin t\u1EF1 do XYZ ........\nCh\u1EEF k\u00FD ch\u1EE7 nh\u00E0 : \nBHOMEANCHOROWNER\nCh\u1EEF k\u00FD ng\u01B0\u1EDDi thu\u00EA : \nBHOMEANCHORTENANT",
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "7AC9FCB3DA6E915216FE4A0896FF290257C1CA1AA9620A00051A17E149AD7DD5",
+    "originalHash": "799D11D25E1F850BB158207143B699059524E6BD8A8C4B3DFF1E66655D40CD96",
     "sourceUnchanged": true
   },
   {
@@ -8054,7 +8116,7 @@
     "runtimeErrors": [],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "CE00E2CBFD22A66356D8A3CB3167E53CE585AD960D528F8C716721DA1ED9AB0F",
+    "originalHash": "265754F6BE2C27AA18AD30473992C5298F3722DC8725A6D3248090ADDD8789AA",
     "sourceUnchanged": true
   },
   {
@@ -8086,7 +8148,7 @@
     "runtimeErrors": [],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "81674A79096B6BEB83F8FC57FD18CCA99724A73FDBDC2D5DE51E99A43A1536B3",
+    "originalHash": "7D763E2FBC59F1B9CA6ABE45F9B3040F30AD1BBD0839DF242E133A1B3CFF7A50",
     "sourceUnchanged": true
   },
   {
@@ -8497,7 +8559,7 @@
     "runtimeErrors": [],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "FC2BE2FBC4198A77CE39AE5C214C0E9DD3C0A2F10EABBBB79B510DA60B29670B",
+    "originalHash": "35744FFDC98BC28C0D60BC157364638CD278F0BE307B7BA09BEA02F0282B9ED3",
     "sourceUnchanged": true
   },
   {
@@ -8922,7 +8984,7 @@
     "runtimeErrors": [],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "3857245C2D6379B7370DA5885EEC679FEF90F8C5990F2725A2CB3EA21A8B90F6",
+    "originalHash": "35D3C749E8CCBCD8C988348B9195B4912D04E9C0915FCF98A8C4544F79AA640F",
     "sourceUnchanged": true
   },
   {
@@ -9319,7 +9381,7 @@
     "runtimeErrors": [],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "4D419AC6006EC8AB8CE37E1E390671685494FD5D82DFEE194C04BB1C6F1FA695",
+    "originalHash": "9A53E48D6CDCC64AE6377D754DC73B07CB5439CCBFF6F42BA78182936DEE48BA",
     "sourceUnchanged": true
   },
   {
@@ -9682,8 +9744,37 @@
         "Role": "None"
       }
     ],
-    "recognitionIssues": [],
-    "issues": [],
+    "recognitionIssues": [
+      {
+        "Code": "document_fixed_amount",
+        "Message": "S\u1ED1 ti\u1EC1n c\u1ED1 \u0111\u1ECBnh ch\u1EC9 \u0111\u01B0\u1EE3c d\u00F9ng khi kh\u1EDBp d\u1EEF li\u1EC7u h\u1EE3p \u0111\u1ED3ng th\u1EADt.",
+        "Part": null,
+        "Order": null,
+        "Field": "Contract.MonthlyRent",
+        "Severity": "Warning",
+        "Blocking": false,
+        "OriginalText": null,
+        "Start": null,
+        "End": null,
+        "Table": null,
+        "Row": null,
+        "Column": null,
+        "Section": null,
+        "Reason": null
+      }
+    ],
+    "issues": [
+      {
+        "Code": "document_fixed_amount",
+        "Message": "S\u1ED1 ti\u1EC1n c\u1ED1 \u0111\u1ECBnh ch\u1EC9 \u0111\u01B0\u1EE3c d\u00F9ng khi kh\u1EDBp d\u1EEF li\u1EC7u h\u1EE3p \u0111\u1ED3ng th\u1EADt.",
+        "Placeholder": null,
+        "Part": null,
+        "FieldIdentifier": "Contract.MonthlyRent",
+        "Severity": "Warning",
+        "Blocking": false,
+        "Source": null
+      }
+    ],
     "previewProcess": "PASS",
     "pdfPreview": "NOT RUN",
     "confirmation": "NOT RUN",
@@ -9691,7 +9782,7 @@
     "runtimeErrors": [],
     "renderedText": "T\u00EAn ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y sinh ch\u1EE7 nh\u00E0 : 01/12/2026\nCCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y sinh ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\nCCCD ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nN\u01A1i c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nM\u00E3 h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y l\u1EADp h\u1EE3p \u0111\u1ED3ng : 01/12/2026\nS\u1ED1 ph\u00F2ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u1ECBa ch\u1EC9 c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y b\u1EAFt \u0111\u1EA7u thu\u00EA : 01/12/2026\nNg\u00E0y k\u1EBFt th\u00FAc thu\u00EA : 01/12/2026\nGi\u00E1 thu\u00EA: 9.900.000 \u0111\u1ED3ng/th\u00E1ng\nTi\u1EC1n \u0111\u1EB7t c\u1ECDc thu\u00EA : 2.300.000\n\u0110i\u1EC1u ki\u1EC7n thanh to\u00E1n : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u01A1n gi\u00E1 \u0111i\u1EC7n : 2.300.000\n\u0110\u01A1n gi\u00E1 n\u01B0\u1EDBc : 2.300.000\n\u0110i\u1EC1u kho\u1EA3n h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nCh\u1EEF k\u00FD ch\u1EE7 nh\u00E0 : \nBHOMEANCHOROWNER\nCh\u1EEF k\u00FD ng\u01B0\u1EDDi thu\u00EA : \nBHOMEANCHORTENANT",
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "FADD5CA485A4A242CD683D63B842ED5BA0DD1489746F269E1F42CB524B484140",
+    "originalHash": "3FC7E3B4998AD1F7A7F7D26664F16205E87C5F521AC468C15D450DCA74032349",
     "sourceUnchanged": true
   }
 ]
