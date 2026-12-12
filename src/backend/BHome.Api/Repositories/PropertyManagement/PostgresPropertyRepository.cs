@@ -1,6 +1,8 @@
 using System.Linq.Expressions;
 using BHome.Application.PropertyManagement;
 using BHome.Domain.Common;
+using BHome.Domain.Billing;
+using BHome.Infrastructure.Ocr;
 using BHome.Domain.Locations;
 using BHome.Domain.PropertyManagement;
 using BHome.Domain.TenantContracts;
@@ -18,6 +20,25 @@ internal sealed class PostgresPropertyRepository(BHomePersistenceContext db) : I
     private sealed record PropertyMutation(AuditableEntity Entity, int? ExpectedVersion, PropertyChange Change, AssetMetadata? Metadata = null);
     private readonly Dictionary<(Type Type, Guid Id), (AuditableEntity Entity, int? ExpectedVersion)> nativeProperties = new();
     private readonly List<PropertyMutation> propertyMutations = [];
+    private readonly List<(Meter Meter, Guid ActorId)> newRoomMeters = [];
+
+    public void StageDefaultRoomMeters(Guid roomId, DateOnly installedOn, Guid actorId)
+    {
+        foreach (var type in new[] { UtilityType.Electricity, UtilityType.Water })
+        {
+            var meter = new Meter
+            {
+                RoomId = roomId,
+                Code = $"{roomId:N}-{(type == UtilityType.Electricity ? "DIEN" : "NUOC")}",
+                UtilityType = type,
+                Display = MeterDisplay.Mechanical,
+                DecimalPlaces = 4,
+                InstalledOn = installedOn,
+                IsActive = true
+            };
+            newRoomMeters.Add((meter, actorId));
+        }
+    }
 
     public async Task SaveInitialAssetMetadataAsync(Guid assetId, AssetMetadata metadata, CancellationToken token)
     {
@@ -413,6 +434,23 @@ internal sealed class PostgresPropertyRepository(BHomePersistenceContext db) : I
                     await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE assets SET purchase_info=purchase_info||{json}::jsonb WHERE id={mutation.Entity.Id}", token);
                 }
             }
+            // Persist only after the parent room exists, inside the same transaction.
+            foreach (var (meter, actorId) in newRoomMeters)
+            {
+                var audit = new SecurityAuditRecord { UserId = actorId, Event = "MeterCreated", TargetType = "Meter",
+                    TargetId = meter.Id, Succeeded = true, OccurredAt = DateTimeOffset.UtcNow };
+                if (db is Compact24DbContext native)
+                {
+                    await NativeCaptureWrites.MeterAsync(native, meter, token);
+                    await NativeCaptureWrites.AuditAsync(native, audit, token);
+                }
+                else
+                {
+                    db.Add(meter);
+                    db.SecurityAudit.Add(audit);
+                }
+            }
+            if (newRoomMeters.Count != 0) await db.SaveChangesAsync(token);
             if (tx is not null) await tx.CommitAsync(token);
             return result;
         }
@@ -427,6 +465,7 @@ internal sealed class PostgresPropertyRepository(BHomePersistenceContext db) : I
         {
             nativeProperties.Clear();
             propertyMutations.Clear();
+            newRoomMeters.Clear();
         }
     }
     internal static IQueryable<Resident> UnresolvedResidents(BHomePersistenceContext context) => context.Set<Resident>().Where(r =>

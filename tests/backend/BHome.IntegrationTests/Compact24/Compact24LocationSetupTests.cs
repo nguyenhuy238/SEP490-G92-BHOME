@@ -87,6 +87,17 @@ public sealed partial class Compact24OwnerSetupTests
         Assert.Equal(draft.Location.Name, (await db.Locations.AsNoTracking().SingleAsync(l => l.Id == location)).Name);
         var rooms = await db.Set<Room>().AsNoTracking().Where(r => r.LocationId == location).OrderBy(r => r.RoomNumber).ToArrayAsync();
         Assert.Equal(2, rooms.Length); Assert.All(rooms, r => { Assert.Equal(3, r.Capacity); Assert.Null(r.RoomTypeId); Assert.Equal(RoomStatus.Available, r.Status); });
+        var roomIds = rooms.Select(r => r.Id).ToArray();
+        var meters = await db.Set<BHome.Domain.Billing.Meter>().AsNoTracking().Where(m => roomIds.Contains(m.RoomId)).ToArrayAsync();
+        Assert.Equal(4, meters.Length);
+        foreach (var room in rooms)
+        {
+            var pair = meters.Where(m => m.RoomId == room.Id).ToArray();
+            Assert.Equal(2, pair.Length);
+            Assert.Single(pair, m => m.UtilityType == BHome.Domain.Billing.UtilityType.Electricity);
+            Assert.Single(pair, m => m.UtilityType == BHome.Domain.Billing.UtilityType.Water);
+            Assert.All(pair, m => Assert.True(m.IsActive));
+        }
         var fees = await db.Set<BillingPolicy>().AsNoTracking().Where(p => p.LocationId == location).ToArrayAsync();
         Assert.Equal(3, fees.Length); Assert.Equal(2700000m, fees.Single(p => p.RoomId == rooms[0].Id).Rate);
         Assert.All(fees.Where(p => p.RoomId != null), p => Assert.Equal(draft.RentEffectiveFrom, p.EffectiveFrom));
@@ -237,6 +248,14 @@ public sealed partial class Compact24OwnerSetupTests
         var roomKey = Guid.NewGuid(); var created = await Read<BulkRoomResult>(await Keyed(owner, bulk, currentRooms, roomKey));
         Assert.Equal(3, Assert.Single(created.Rooms).Capacity);
         Assert.Equal(created.Rooms[0].Id, Assert.Single((await Read<BulkRoomResult>(await Keyed(owner, bulk, currentRooms, roomKey))).Rooms).Id);
+        await using (var meterScope = fixture.Factory!.Services.CreateAsyncScope())
+        {
+            var meterDb = meterScope.ServiceProvider.GetRequiredService<Compact24DbContext>();
+            var pair = await meterDb.Set<BHome.Domain.Billing.Meter>().AsNoTracking().Where(m => m.RoomId == created.Rooms[0].Id).ToArrayAsync();
+            Assert.Equal(2, pair.Length);
+            Assert.Equal(2, pair.Select(m => m.UtilityType).Distinct().Count());
+            Assert.All(pair, m => Assert.True(m.IsActive));
+        }
         var archived = await Read<SetupDocument>(await owner.PutAsJsonAsync($"{route}/{type.Id}", update with { Name = "Should not rewrite archive", AssetTemplateId = Guid.NewGuid(), ExpectedVersion = updated.Version, Status = "Archived", Reason = "Retired" }));
         Assert.Equal("Additional room", archived.Data.GetProperty("name").GetString());
         Assert.Equal(updated.Data.GetProperty("defaults").GetProperty("capacity").GetInt32(), archived.Data.GetProperty("defaults").GetProperty("capacity").GetInt32());
