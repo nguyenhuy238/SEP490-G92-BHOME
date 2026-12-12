@@ -23,7 +23,7 @@ runner = load('backend_shards', 'Run-BackendCiTests.py')
 collector = load('backend_evidence', 'Collect-BackendCiEvidence.py')
 discovery = load('backend_discovery', 'Capture-BackendDiscovery.py')
 planner = load('backend_shard_planner', 'Plan-IntegrationShards.py')
-from backend_ci_collections import REVIEWED_FILE
+from backend_ci_collections import INTEGRATION_DIR
 
 
 class BackendCiShardTests(unittest.TestCase):
@@ -65,41 +65,29 @@ class BackendCiShardTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             runner.plan(self.names, {'BHome.IntegrationTests.A': -1})
 
-    def test_only_reviewed_single_class_collection_is_allowed_by_both_scripts(self):
-        original = (ROOT / REVIEWED_FILE).read_text(encoding='utf-8-sig')
+    def test_explicit_collections_require_review_in_both_scripts(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            source = root / REVIEWED_FILE
+            source = root / INTEGRATION_DIR / 'ExampleTests.cs'
             source.parent.mkdir(parents=True)
             baseline = root / 'baseline.trx'
             baseline.write_text('''<TestRun><TestDefinitions>
-                <UnitTest><Execution id="1"/><TestMethod className="BHome.IntegrationTests.Ocr.MeterTrainingPpCandidateTests"/></UnitTest>
+                <UnitTest><Execution id="1"/><TestMethod className="BHome.IntegrationTests.ExampleTests"/></UnitTest>
                 <UnitTest><Execution id="2"/><TestMethod className="BHome.IntegrationTests.Other"/></UnitTest>
                 </TestDefinitions><Results>
                 <UnitTestResult executionId="1" testId="1" outcome="Passed" duration="00:00:01"/>
                 <UnitTestResult executionId="2" testId="2" outcome="Passed" duration="00:00:01"/>
                 </Results></TestRun>''', encoding='utf-8')
-            source.write_text(original, encoding='utf-8')
+            source.write_text('public class ExampleTests {}', encoding='utf-8')
             with patch.object(runner, 'ROOT', root), patch.object(planner, 'ROOT', root):
-                self.assertEqual(runner.assert_class_isolation(), [REVIEWED_FILE])
-                self.assertEqual(planner.plan(baseline)['explicitCollections'], [REVIEWED_FILE])
-                for changed in (
-                        original.replace('DisableParallelization = true', 'DisableParallelization = false'),
-                        original.replace('IsolatedPpCandidateCollection { }', 'IsolatedPpCandidateCollection : ICollectionFixture<object> { }'),
-                        original.replace('class MeterTrainingPpCandidateTests', 'class OtherTests'),
-                        original + '\n[Collection("Isolated PP candidate")] public class ExtraTests {}'):
-                    with self.subTest(changed=changed[-100:]):
-                        source.write_text(changed, encoding='utf-8')
-                        with self.assertRaisesRegex(ValueError, 'Review explicit xUnit collection'):
-                            runner.assert_class_isolation()
-                        with self.assertRaisesRegex(ValueError, 'Review explicit xUnit collection'):
-                            planner.plan(baseline)
-                source.write_text(original, encoding='utf-8')
-                for declaration in ('[Collection("Isolated PP candidate")]',
+                self.assertEqual(runner.assert_class_isolation(), [])
+                self.assertEqual(planner.plan(baseline)['explicitCollections'], [])
+                for declaration in ('[Collection("Example")]',
+                                    '[CollectionDefinition("Example", DisableParallelization = true)]',
                                     '[global::Xunit.CollectionAttribute("Other")]',
                                     '[Fact, Xunit.Collection("Other")]'):
                     with self.subTest(declaration=declaration):
-                        (source.parent / 'OtherTests.cs').write_text(declaration + ' class ExtraTests {}', encoding='utf-8')
+                        source.write_text(declaration + ' public class ExampleTests {}', encoding='utf-8')
                         with self.assertRaisesRegex(ValueError, 'Review explicit xUnit collection'):
                             runner.assert_class_isolation()
                         with self.assertRaisesRegex(ValueError, 'Review explicit xUnit collection'):
