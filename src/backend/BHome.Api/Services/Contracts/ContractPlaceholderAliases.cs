@@ -84,7 +84,7 @@ internal static class ContractPlaceholderAliases
             ["Utilities.ElectricityRate"] = P("Đơn giá điện", "Tiền thuê và thanh toán", "Đơn giá điện áp dụng.", "Tiền điện", "Giá điện"),
             ["Utilities.WaterRate"] = P("Đơn giá nước", "Tiền thuê và thanh toán", "Đơn giá nước áp dụng.", "Tiền nước", "Giá nước"),
             ["Charges.Additional"] = P("Các khoản phí bổ sung", "Tiền thuê và thanh toán", "Danh sách phí bổ sung do backend cung cấp."),
-            ["Occupants.Names"] = P("Danh sách người cùng ở", "Người thuê", "Tên những người cùng cư trú đã được ghi nhận.", "Người cùng ở"),
+            ["Occupants.Names"] = P("Danh sách người cùng ở", "Người thuê", "Danh sách đã chốt; hộ gia đình hiển thị họ tên, ngày sinh, giấy tờ và vai trò trong bảng sau người thuê chính.", "Người cùng ở"),
             ["Contract.Terms"] = P("Điều khoản hợp đồng", "Hợp đồng", "Điều khoản đã thỏa thuận và được backend cung cấp.", "Điều khoản bổ sung", "Nội quy đã thỏa thuận"),
             ["Document.DraftNotice"] = P("Nhãn bản nháp", "Hợp đồng", "Nhãn bản nháp do hệ thống quản lý."),
             ["Signature.Owner"] = P("Chữ ký chủ nhà", "Chữ ký", "Vị trí dành riêng cho chữ ký của Owner.", "Chữ ký bên cho thuê", "Đại diện bên cho thuê ký", "Chủ nhà ký"),

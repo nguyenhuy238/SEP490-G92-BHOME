@@ -28,6 +28,19 @@ vi.mock('../lib/SessionProvider', () => ({
 }));
 vi.mock('../lib/randomUUID', () => ({ randomUUID: () => '10000000-0000-4000-8000-000000000001' }));
 vi.mock('react-native', () => ({
+  Pressable: ({
+    children,
+    onPress,
+    accessibilityLabel,
+  }: {
+    children: React.ReactNode;
+    onPress: () => void;
+    accessibilityLabel?: string;
+  }) => (
+    <button onClick={onPress} aria-label={accessibilityLabel}>
+      {children}
+    </button>
+  ),
   StyleSheet: { create: (value: unknown) => value },
   View: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   Image: ({ accessibilityLabel }: { accessibilityLabel: string }) => (

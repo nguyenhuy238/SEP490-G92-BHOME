@@ -442,7 +442,8 @@ public sealed partial class ContractService
                 var inputState = new MainDraftInput(main.RoomId, main.RepresentativeResidentId, main.Residents.Select(r => r.ResidentId).ToArray(), main.StartDate, main.EndDate, "", await partyData.PhoneAsync(main.RoomId, main.RepresentativeResidentId, token), "", RentPaymentPeriods: input.RentPaymentPeriods);
                 var state = new MainDraftState(inputState, charges, settings.Version, "", "",
                     await partyData.PaymentScheduleAsync(holding.Room.LocationId, main.StartDate, token),
-                    ResolvedPaymentTerms: conversionTerms?.PaymentTerms);
+                    ResolvedPaymentTerms: conversionTerms?.PaymentTerms,
+                    Household: await ContractHouseholdSnapshot.CaptureAsync(main, repository, partyData, token));
                 await dynamicTemplates.BindAsync(main, holding.Room.LocationId, new(main, state, settings, await partyData.IdentityAsync(main.RoomId, main.RepresentativeResidentId, token), holding.Room.Location.Name, holding.Room.RoomNumber, holding.Room.Location.Address, people.ToArray()), token);
             }
             Audit("HoldingConversionPrepared", id); Audit("ContractDraftCreated", main.Id);

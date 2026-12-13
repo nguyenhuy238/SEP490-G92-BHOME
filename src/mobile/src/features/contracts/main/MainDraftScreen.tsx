@@ -51,6 +51,8 @@ import {
   rentPaymentPeriodFieldLabel,
   rentPaymentPeriodOptionLabel,
 } from '../../../../../../packages/client-core/src/advanceRent';
+import { WorkspaceFooter } from '../../../components/WorkspaceFooter';
+import { ContractPaymentRow } from './ContractPaymentRows';
 
 function message(error: unknown) {
   const code = previewErrorCode(error);
@@ -711,6 +713,8 @@ export function MainDraftScreen({
     ]),
   );
   const rent = preparation?.charges.find((charge) => charge.chargeCode === 'RENT');
+  const ProgressContainer = mode === 'edit' ? View : Box;
+  const StaffRoomContainer = mode === 'edit' ? View : Box;
   const title =
     mode === 'preview'
       ? 'Xem trước hợp đồng'
@@ -725,9 +729,12 @@ export function MainDraftScreen({
           steps={owner ? ownerContractSteps : undefined}
         />
       ) : (
-        <Box>
-          <MainContractProgress current={mode === 'edit' ? 3 : mode === 'preview' ? 4 : 5} />
-        </Box>
+        <ProgressContainer style={mode === 'edit' ? styles.flatProgress : undefined}>
+          <MainContractProgress
+            compact={mode === 'edit'}
+            current={mode === 'edit' ? 3 : mode === 'preview' ? 4 : 5}
+          />
+        </ProgressContainer>
       )}
       {loading && <ActivityIndicator accessibilityLabel="Đang tải dữ liệu hợp đồng" />}
       {!!error && !(owner && mode === 'preview' && documentBlocker) && (
@@ -742,42 +749,47 @@ export function MainDraftScreen({
         <>
           {staff ? (
             mode !== 'signing' && (
-              <Box>
-                <Heading title={`${preparation.locationName} · Phòng ${preparation.roomNumber}`} />
+              <StaffRoomContainer style={mode === 'edit' ? styles.flatSection : undefined}>
+                {mode === 'edit' ? (
+                  <>
+                    <Row>
+                      <Text style={styles.roomName}>Phòng {preparation.roomNumber}</Text>
+                      <Pill>{labels[saved?.status ?? 'Draft'] ?? saved?.status}</Pill>
+                    </Row>
+                    <Text style={styles.support}>{preparation.locationName}</Text>
+                  </>
+                ) : (
+                  <Heading
+                    title={`${preparation.locationName} · Phòng ${preparation.roomNumber}`}
+                  />
+                )}
                 {!!representative && <Text>Đại diện thuê: {representative.fullName}</Text>}
-                {rent && <Text>Giá thuê: {formatDraftMoney(rent.rate)}/tháng</Text>}
+                {rent && mode !== 'edit' && (
+                  <Text>Giá thuê: {formatDraftMoney(rent.rate)}/tháng</Text>
+                )}
                 {mode === 'preview' && (
                   <Text>
                     Thời hạn: {start} – {end}
                   </Text>
                 )}
-              </Box>
+              </StaffRoomContainer>
             )
           ) : mode === 'edit' ? (
             <>
               {id && (
-                <Box>
-                  <Pill>{labels[saved?.status ?? 'Draft'] ?? saved?.status}</Pill>
+                <View style={styles.flatSection}>
                   <Text>Hồ sơ nháp đã lưu</Text>
-                </Box>
+                </View>
               )}
-              <Box>
-                <Heading title="Thông tin phòng" />
-                <Text style={styles.roomName}>
-                  {preparation.locationName} · Phòng {preparation.roomNumber}
-                </Text>
+              <View style={styles.flatSection}>
+                <Row>
+                  <Text style={styles.roomName}>Phòng {preparation.roomNumber}</Text>
+                  <Pill>{labels[saved?.status ?? 'Draft'] ?? saved?.status}</Pill>
+                </Row>
+                <Text style={styles.support}>{preparation.locationName}</Text>
                 <Text style={styles.support}>{preparation.address}</Text>
-                {preparation.charges.some((p) => p.chargeCode === 'RENT') && (
-                  <Text>
-                    Giá thuê:{' '}
-                    {formatDraftMoney(
-                      preparation.charges.find((p) => p.chargeCode === 'RENT')!.rate,
-                    )}
-                    /tháng
-                  </Text>
-                )}
-              </Box>
-              <Box>
+              </View>
+              <View style={styles.flatSection}>
                 <Heading title="Người thuê" />
                 <Row spread>
                   <Text style={styles.personName}>{representative?.fullName}</Text>
@@ -824,7 +836,7 @@ export function MainDraftScreen({
                       ))}
                   </>
                 )}
-              </Box>
+              </View>
             </>
           ) : (
             <ContractPreviewSummary
@@ -892,7 +904,7 @@ export function MainDraftScreen({
             </View>
           )}
           {mode === 'edit' ? (
-            <Box>
+            <View style={styles.flatSection}>
               <Heading title={staff ? 'Thời hạn thuê' : 'Điều khoản thuê'} />
               {staff ? (
                 <>
@@ -934,25 +946,38 @@ export function MainDraftScreen({
                   </Button>
                 </>
               )}
-              <ChoiceField
-                label={rentPaymentPeriodFieldLabel(quoteStale ? null : preparation.advanceRent)}
-                value={rentPeriods}
-                options={Array.from(
-                  { length: Math.max(1, preparation.advanceRent?.maxPeriods ?? 1) },
-                  (_, index) => ({
-                    id: String(index + 1),
-                    label: rentPaymentPeriodOptionLabel(
-                      index + 1,
-                      quoteStale ? null : preparation.advanceRent,
-                    ),
-                  }),
-                )}
-                onChange={edit(setRentPeriods)}
-                disabled={
-                  busy || readOnly || quoteStale || !preparation.advanceRent?.registrationAllowed
-                }
-                error={fieldErrors.rentPeriods}
-              />
+              {preparation.advanceRent?.registrationAllowed ? (
+                <ChoiceField
+                  label={rentPaymentPeriodFieldLabel(quoteStale ? null : preparation.advanceRent)}
+                  value={rentPeriods}
+                  options={Array.from(
+                    { length: Math.max(1, preparation.advanceRent?.maxPeriods ?? 1) },
+                    (_, index) => ({
+                      id: String(index + 1),
+                      label: rentPaymentPeriodOptionLabel(
+                        index + 1,
+                        quoteStale ? null : preparation.advanceRent,
+                      ),
+                    }),
+                  )}
+                  onChange={edit(setRentPeriods)}
+                  disabled={
+                    busy || readOnly || quoteStale || !preparation.advanceRent?.registrationAllowed
+                  }
+                  error={fieldErrors.rentPeriods}
+                />
+              ) : (
+                <ContractPaymentRow
+                  label={rentPaymentPeriodFieldLabel(quoteStale ? null : preparation.advanceRent)}
+                  value={rentPaymentPeriodOptionLabel(
+                    Number(rentPeriods),
+                    quoteStale ? null : preparation.advanceRent,
+                  )}
+                />
+              )}
+              {!!fieldErrors.rentPeriods && !preparation.advanceRent?.registrationAllowed && (
+                <Text style={styles.error}>{fieldErrors.rentPeriods}</Text>
+              )}
               {quoteStale && (
                 <Text style={styles.support}>
                   Đang cập nhật báo giá theo ngày thuê và số tháng vừa chọn…
@@ -964,36 +989,47 @@ export function MainDraftScreen({
                   thể đăng ký thêm.
                 </Text>
               )}
+              <View style={styles.flatSection}>
+                <Heading title="Thông tin thanh toán" />
+                {rent && (
+                  <ContractPaymentRow
+                    label="Giá thuê hàng tháng"
+                    value={`${formatDraftMoney(rent.rate)}/tháng`}
+                  />
+                )}
+                {preparation.securityDeposit !== null && (
+                  <ContractPaymentRow
+                    label="Tiền cọc chính thức"
+                    value={formatDraftMoney(preparation.securityDeposit)}
+                  />
+                )}
+              </View>
               {!quoteStale && preparation.advanceRent && (
-                <AdvanceRentDetails summary={preparation.advanceRent} agreement />
+                <AdvanceRentDetails summary={preparation.advanceRent} agreement compact />
               )}
               {!staff &&
-                preparation.charges.map((p) => (
-                  <Row key={p.id} spread>
-                    <Text style={styles.chargeName}>
-                      {{
-                        RENT: 'Giá thuê',
-                        ELECTRICITY: 'Điện',
-                        WATER: 'Nước',
-                        WIFI: 'Wi-Fi',
-                      }[p.chargeCode] ?? p.name}
-                    </Text>
-                    <Text style={styles.chargeValue}>
-                      {formatDraftMoney(p.rate)}
-                      {p.chargeCode === 'ELECTRICITY'
-                        ? '/kWh'
-                        : p.chargeCode === 'WATER'
-                          ? '/m³'
-                          : '/tháng'}
-                    </Text>
-                  </Row>
-                ))}
-              {!staff && preparation.securityDeposit !== null && (
-                <Row spread>
-                  <Text>Tiền cọc</Text>
-                  <Text>{formatDraftMoney(preparation.securityDeposit)}</Text>
-                </Row>
-              )}
+                preparation.charges
+                  .filter((p) => p.chargeCode !== 'RENT')
+                  .map((p) => (
+                    <Row key={p.id} spread>
+                      <Text style={styles.chargeName}>
+                        {{
+                          RENT: 'Giá thuê',
+                          ELECTRICITY: 'Điện',
+                          WATER: 'Nước',
+                          WIFI: 'Wi-Fi',
+                        }[p.chargeCode] ?? p.name}
+                      </Text>
+                      <Text style={styles.chargeValue}>
+                        {formatDraftMoney(p.rate)}
+                        {p.chargeCode === 'ELECTRICITY'
+                          ? '/kWh'
+                          : p.chargeCode === 'WATER'
+                            ? '/m³'
+                            : '/tháng'}
+                      </Text>
+                    </Row>
+                  ))}
               {!staff && !!preparation.paymentTerms && (
                 <Text>Thanh toán: {preparation.paymentTerms}</Text>
               )}
@@ -1014,7 +1050,7 @@ export function MainDraftScreen({
                   />
                 </>
               )}
-            </Box>
+            </View>
           ) : mode === 'preview' && client ? (
             <>
               {preparation.advanceRent && (
@@ -1045,26 +1081,66 @@ export function MainDraftScreen({
     </>
   );
   const footer = !reviewOnly && (
-    <View style={[styles.footer, onPrevious && { flexWrap: 'wrap' }, owner && styles.ownerFooter]}>
-      {busy && (!saveAction || mode !== 'edit') && <ActivityIndicator />}
-      {!staff && onPrevious && mode === 'edit' && (
-        <Button
-          style={{ width: '100%' }}
-          icon="arrow-left"
-          disabled={busy || readOnly}
-          onPress={back}
-        >
-          {'Quay l\u1ea1i: CCCD'}
-        </Button>
+    <View style={mode === 'edit' ? styles.actionBar : undefined}>
+      {mode === 'edit' && !quoteStale && preparation?.advanceRent && (
+        <View style={styles.totalRow}>
+          <Text style={styles.support}>Thanh toán lần đăng ký này</Text>
+          <Text style={styles.totalValue}>
+            {formatDraftMoney(preparation.advanceRent.totalAmount)}
+          </Text>
+          {Number(preparation.advanceRent.totalAmount) === 0 && (
+            <Text style={styles.zeroNote}>
+              Không phát sinh khoản thanh toán trong lần đăng ký này.
+            </Text>
+          )}
+        </View>
       )}
-      {mode === 'edit' ? (
-        <>
-          {!staff && (
+      <View
+        style={[styles.footer, onPrevious && { flexWrap: 'wrap' }, owner && styles.ownerFooter]}
+      >
+        {busy && (!saveAction || mode !== 'edit') && <ActivityIndicator />}
+        {!staff && onPrevious && mode === 'edit' && (
+          <Button
+            style={{ width: '100%' }}
+            icon="arrow-left"
+            disabled={busy || readOnly}
+            onPress={back}
+          >
+            {'Quay l\u1ea1i: CCCD'}
+          </Button>
+        )}
+        {mode === 'edit' ? (
+          <>
+            {staff && (
+              <Button contentStyle={{ minHeight: 48 }} disabled={busy || readOnly} onPress={back}>
+                Quay lại
+              </Button>
+            )}
+            {!staff && (
+              <Button
+                contentStyle={{ minHeight: 48 }}
+                mode="text"
+                style={owner ? styles.ownerAction : styles.secondaryAction}
+                loading={saveAction === 'draft'}
+                disabled={
+                  busy ||
+                  readOnly ||
+                  loading ||
+                  staleV2Quote ||
+                  !preparation ||
+                  !!preparation.blockers.length
+                }
+                onPress={() => void save(false)}
+              >
+                {saveAction === 'draft' ? 'Đang lưu bản nháp…' : 'Lưu nháp'}
+              </Button>
+            )}
             <Button
               contentStyle={{ minHeight: 48 }}
-              mode="text"
-              style={owner ? styles.ownerAction : styles.secondaryAction}
-              loading={saveAction === 'draft'}
+              mode="contained"
+              buttonColor={s.blue}
+              style={owner ? styles.ownerAction : styles.primaryAction}
+              loading={saveAction === 'preview'}
               disabled={
                 busy ||
                 readOnly ||
@@ -1073,75 +1149,57 @@ export function MainDraftScreen({
                 !preparation ||
                 !!preparation.blockers.length
               }
-              onPress={() => void save(false)}
+              onPress={() => void save(true)}
             >
-              {saveAction === 'draft' ? 'Đang lưu bản nháp…' : 'Lưu nháp'}
+              {saveAction === 'preview'
+                ? 'Đang lưu hợp đồng…'
+                : staff
+                  ? 'Xem hợp đồng'
+                  : 'Xem trước hợp đồng'}
             </Button>
-          )}
-          <Button
-            contentStyle={{ minHeight: 48 }}
-            mode="contained"
-            buttonColor={s.blue}
-            style={owner ? styles.ownerAction : styles.primaryAction}
-            loading={saveAction === 'preview'}
-            disabled={
-              busy ||
-              readOnly ||
-              loading ||
-              staleV2Quote ||
-              !preparation ||
-              !!preparation.blockers.length
-            }
-            onPress={() => void save(true)}
-          >
-            {saveAction === 'preview'
-              ? 'Đang lưu hợp đồng…'
-              : staff
-                ? 'Lưu hợp đồng'
-                : 'Xem trước hợp đồng'}
-          </Button>
-        </>
-      ) : (
-        <>
-          <Button
-            style={owner ? styles.ownerAction : styles.primaryAction}
-            labelStyle={{ fontSize: 12 }}
-            contentStyle={{ minHeight: 48 }}
-            disabled={busy || readOnly}
-            onPress={() => (mode === 'preview' ? setMode('edit') : setMode('preview'))}
-          >
-            {mode === 'preview' ? 'Chỉnh sửa thông tin' : 'Xem hợp đồng'}
-          </Button>
-          {mode === 'preview' ? (
+          </>
+        ) : (
+          <>
             <Button
               style={owner ? styles.ownerAction : styles.primaryAction}
               labelStyle={{ fontSize: 12 }}
               contentStyle={{ minHeight: 48 }}
-              mode="contained"
-              disabled={
-                busy || readOnly || !documents?.pdf || (owner && readyFile !== documents.pdf.id)
-              }
-              onPress={() => void reviewSaved(true)}
-            >
-              {owner ? 'Tiếp tục duyệt hợp đồng' : 'Tiếp tục ký hợp đồng'}
-            </Button>
-          ) : !owner ? (
-            <Button
-              contentStyle={{ minHeight: 48 }}
-              mode="contained"
               disabled={busy || readOnly}
-              onPress={onList}
+              onPress={() => (mode === 'preview' ? setMode('edit') : setMode('preview'))}
             >
-              Về danh sách hợp đồng
+              {mode === 'preview' ? 'Chỉnh sửa thông tin' : 'Xem hợp đồng'}
             </Button>
-          ) : null}
-        </>
-      )}
+            {mode === 'preview' ? (
+              <Button
+                style={owner ? styles.ownerAction : styles.primaryAction}
+                labelStyle={{ fontSize: 12 }}
+                contentStyle={{ minHeight: 48 }}
+                mode="contained"
+                disabled={
+                  busy || readOnly || !documents?.pdf || (owner && readyFile !== documents.pdf.id)
+                }
+                onPress={() => void reviewSaved(true)}
+              >
+                {owner ? 'Tiếp tục duyệt hợp đồng' : 'Tiếp tục ký hợp đồng'}
+              </Button>
+            ) : !owner ? (
+              <Button
+                contentStyle={{ minHeight: 48 }}
+                mode="contained"
+                disabled={busy || readOnly}
+                onPress={onList}
+              >
+                Về danh sách hợp đồng
+              </Button>
+            ) : null}
+          </>
+        )}
+      </View>
     </View>
   );
   if (staff)
     return visible ? (
-      <View style={styles.inline}>
+      <View style={[styles.inline, mode === 'edit' && styles.flatInline]}>
         <Row>
           <IconButton
             icon="arrow-left"
@@ -1151,7 +1209,7 @@ export function MainDraftScreen({
           <Heading title={title} />
         </Row>
         {content}
-        {footer}
+        {mode === 'edit' ? <WorkspaceFooter>{footer}</WorkspaceFooter> : footer}
       </View>
     ) : null;
   // The web modal inherits the app's safe-area context. A nested provider can measure
@@ -1166,17 +1224,20 @@ export function MainDraftScreen({
     >
       <ModalSafeArea>
         <Portal.Host>
-          <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={styles.root}>
-            <View style={styles.header}>
+          <SafeAreaView
+            edges={['top', 'bottom', 'left', 'right']}
+            style={[styles.root, mode === 'edit' && { backgroundColor: '#FFFFFF' }]}
+          >
+            <View style={[styles.header, mode === 'edit' && styles.flatHeader]}>
               <IconButton
                 icon="arrow-left"
-                iconColor="#FFFFFF"
+                iconColor={mode === 'edit' ? s.navy : '#FFFFFF'}
                 accessibilityLabel={
                   reviewOnly ? 'Quay lại danh sách hợp đồng' : 'Quay lại tạo hợp đồng'
                 }
                 onPress={back}
               />
-              <Text style={styles.title}>
+              <Text style={[styles.title, mode === 'edit' && { color: s.navy }]}>
                 {mode === 'preview'
                   ? 'Xem trước hợp đồng'
                   : mode === 'signing'
@@ -1210,6 +1271,29 @@ export function MainDraftScreen({
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: c.background },
   inline: { gap: 12 },
+  flatInline: { backgroundColor: '#FFFFFF', padding: 16, margin: -16, gap: 16 },
+  flatProgress: { paddingBottom: 4 },
+  flatHeader: { backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: '#E2E8F0' },
+  flatSection: { gap: 10, paddingTop: 16, borderTopWidth: 1, borderTopColor: '#E2E8F0' },
+  actionBar: { backgroundColor: '#FFFFFF' },
+  totalRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+  },
+  totalValue: {
+    fontSize: 18,
+    lineHeight: 24,
+    fontWeight: '700',
+    color: s.navy,
+    fontVariant: ['tabular-nums'],
+  },
+  zeroNote: { width: '100%', fontSize: 14, lineHeight: 20, color: '#475569' },
   grow: { flex: 1 },
   header: { flexDirection: 'row', alignItems: 'center', backgroundColor: s.navy, paddingRight: 16 },
   title: { flex: 1, color: '#FFFFFF', fontSize: 18, lineHeight: 24, fontWeight: '700' },

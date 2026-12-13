@@ -17,7 +17,7 @@ vi.mock('react-native', () => ({
   View: ({ children }: { children?: React.ReactNode }) => {
     // Match React Native Web: even an empty string is invalid directly inside View.
     React.Children.toArray(children).forEach((child) => {
-      if (typeof child === 'string') {
+      if (typeof child === 'string' || typeof child === 'number') {
         throw new Error('A text node cannot be a child of a <View>.');
       }
     });

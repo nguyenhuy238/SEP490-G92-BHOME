@@ -32,7 +32,7 @@ public sealed class LocationContractTemplateResolver(Compact24DbContext db, IObj
         _ => throw ContractException.Invalid("contract_template_type_invalid")
     };
     private static Guid DefaultId(string type) => new(SHA256.HashData(Encoding.UTF8.GetBytes("bhome-default-contract-template:" + type)).AsSpan(0, 16));
-    private static string DefaultResource(string type) => $"BHome.Contracts.Dynamic.{type.ToLowerInvariant()}-standard-v1.docx";
+    private static string DefaultResource(string type) => SystemContractTemplates.Resource(type);
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 
     public async Task<TemplateResolveView> ResolveAsync(Guid locationId, string type, CancellationToken token)
@@ -58,7 +58,7 @@ public sealed class LocationContractTemplateResolver(Compact24DbContext db, IObj
             var issues = new DocxTemplateValidator().Validate(bytes, kind);
             if (!issues.IsValid) throw new ContractException(503, "contract_template_default_invalid");
             return new(locationId, type, DefaultId(type), Hash(bytes), true, 0,
-                type.ToLowerInvariant() + "-standard-v1.docx", bytes.LongLength);
+                SystemContractTemplates.FileName(type), bytes.LongLength);
         }
         if (assignment.OwnerId != owner) throw ContractException.Missing();
         var version = await db.Database.SqlQuery<ResolvedVersion>($"""

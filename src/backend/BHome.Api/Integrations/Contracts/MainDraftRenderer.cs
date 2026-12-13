@@ -15,7 +15,7 @@ internal sealed class MainDraftRenderer(IConfiguration configuration, TimeProvid
     // Live documents use the supplied template without an environment/hash approval gate.
     public bool IsProductionSigningTemplate(BHome.Domain.TenantContracts.Contract contract) =>
         !contract.IsDevelopmentDemo && !ContractPaymentModes.IsTest(contract);
-    public int DocumentVersion => 5;
+    public int DocumentVersion => 6;
     public string TemplateHash
     {
         get { using var stream = typeof(MainDraftRenderer).Assembly.GetManifestResourceStream("BHome.Contracts.main-tenancy-original.docx") ?? throw new ContractException(503, "contract_template_not_found"); return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream)); }
@@ -36,7 +36,7 @@ internal sealed class MainDraftRenderer(IConfiguration configuration, TimeProvid
     {
         t.ThrowIfCancellationRequested();
         if (dynamicTemplates is not null && await dynamicTemplates.ProcessAsync(data, t) is { } processed)
-            return TemplateEngine.MainFinancialClauseDocx.Insert(processed.Bytes, data.State.FinancialClause ?? ContractChargeSnapshot.DocumentFinancial(data.Contract));
+            return ContractTermsPresentation.FormatDocx(TemplateEngine.MainFinancialClauseDocx.Insert(processed.Bytes, data.State.FinancialClause ?? ContractChargeSnapshot.DocumentFinancial(data.Contract)));
         var owner = data.Settings.Owner; var tenant = data.Tenant;
         if (tenant.DateOfIssue is null || string.IsNullOrWhiteSpace(tenant.ResidentialAddress)) throw ContractException.Conflict("tenant_issue_date_and_address_required");
         using var source = typeof(MainDraftRenderer).Assembly.GetManifestResourceStream("BHome.Contracts.main-tenancy-original.docx") ?? throw new ContractException(503, "contract_template_not_found");
@@ -81,7 +81,7 @@ internal sealed class MainDraftRenderer(IConfiguration configuration, TimeProvid
                 if (original == "TRÁCH NHIỆM CỦA CÁC BÊN")
                 {
                     var extra = charges.Where(c => c.ChargeCode is not ("RENT" or "ELECTRICITY" or "WATER")).Select(c => $"{c.Name}: {Money(c.Rate)} đ/{(c.Method == BHome.Domain.PropertyManagement.ChargingMethod.FixedPerPersonPerMonth ? "người/tháng (tính theo sức chứa phòng)" : "phòng/tháng")}.");
-                    var occupants = data.Occupants is { Length: > 0 } ? "Thành viên cùng ở: " + string.Join(", ", data.Occupants) : "";
+                    var occupants = data.State.Household is null && data.Occupants is { Length: > 0 } ? "Thành viên cùng ở: " + string.Join(", ", data.Occupants) : "";
                     var terms = ContractTermsPresentation.ForDocument(data.Contract.Terms);
                     var text = string.Join("\n", extra.Append(occupants).Append(terms).Where(x => !string.IsNullOrWhiteSpace(x)));
                     if (text.Length > 0)
@@ -110,9 +110,10 @@ internal sealed class MainDraftRenderer(IConfiguration configuration, TimeProvid
             }
             if (mapped != 16) throw new ContractException(503, "contract_template_slots_changed");
             ContractDocxLayout.Apply(xml);
+            if (data.State.Household is { } household) TemplateEngine.ContractHouseholdDocx.ApplyLegacy(xml, new(household));
             using var stream = entry.Open(); stream.SetLength(0); xml.Save(stream, SaveOptions.DisableFormatting);
         }
-        return TemplateEngine.MainFinancialClauseDocx.Insert(output.ToArray(), data.State.FinancialClause ?? ContractChargeSnapshot.DocumentFinancial(data.Contract));
+        return ContractTermsPresentation.FormatDocx(TemplateEngine.MainFinancialClauseDocx.Insert(output.ToArray(), data.State.FinancialClause ?? ContractChargeSnapshot.DocumentFinancial(data.Contract)));
     }
     public async Task<byte[]> PdfAsync(byte[] docx, CancellationToken t)
     {

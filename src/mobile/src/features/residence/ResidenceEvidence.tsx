@@ -1,7 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Image, Modal, ScrollView, View } from 'react-native';
 import { usePrivatePhoto } from '../../lib/usePrivatePhoto';
-import { ActivityIndicator, Button, IconButton, Text, TouchableRipple } from 'react-native-paper';
+import {
+  ActivityIndicator,
+  Button,
+  Icon,
+  IconButton,
+  ProgressBar,
+  Text,
+  TouchableRipple,
+} from 'react-native-paper';
+import { colors as c } from '../../theme/theme';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   residenceError,
@@ -84,6 +93,8 @@ export function ResidenceEvidence({
   upload,
   reviewRequired,
   evidence,
+  readOnly = false,
+  onPendingChange,
 }: {
   api: ResidenceClient;
   task: ResidenceTask;
@@ -92,12 +103,18 @@ export function ResidenceEvidence({
   upload: (bytes: Uint8Array<ArrayBuffer>) => Promise<boolean>;
   reviewRequired: boolean;
   evidence: Evidence[];
+  readOnly?: boolean;
+  onPendingChange?: (pending: boolean) => void;
 }) {
   const localSample = useLocalSamplePhoto();
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0),
-    [largeIndex, setLargeIndex] = useState(-1);
+    [largeIndex, setLargeIndex] = useState(-2);
   const [picked, setPicked] = useState<Picked[]>([]);
+  useEffect(() => {
+    onPendingChange?.(picked.length > 0);
+    return () => onPendingChange?.(false);
+  }, [picked.length, onPendingChange]);
   const [picking, setPicking] = useState(false),
     [approved, setApproved] = useState(false);
   const selected = useRef<Picked[]>([]),
@@ -127,7 +144,7 @@ export function ResidenceEvidence({
     task.hasEvidence && !evidence.length ? imageKey + ':legacy:thumbnail' : null,
     (signal) => api.image(task, signal, 'thumbnail'),
   );
-  const savedLegacyLarge = largeIndex === -1 && !evidence.length;
+  const savedLegacyLarge = largeIndex === -1 && !evidence.length && task.hasEvidence;
   const full = usePrivatePhoto(
     api,
     savedLegacyLarge ? imageKey + ':legacy:preview' : null,
@@ -245,7 +262,7 @@ export function ResidenceEvidence({
     }
   }
 
-  const canAdd = !task.ownerConfirmed || approved;
+  const canAdd = !readOnly && (!task.ownerConfirmed || approved);
   return (
     <View style={{ gap: 10 }}>
       <View
@@ -304,7 +321,7 @@ export function ResidenceEvidence({
       ) : (
         <Text variant="bodySmall">Chưa có ảnh minh chứng.</Text>
       )}
-      {task.ownerConfirmed && (
+      {task.ownerConfirmed && !readOnly && (
         <View style={{ gap: 4 }}>
           <Text variant="bodySmall">
             Thêm ảnh sẽ hủy xác nhận Owner hiện tại và cần xác nhận lại.
@@ -315,27 +332,42 @@ export function ResidenceEvidence({
         </View>
       )}
       {canAdd && evidence.length + picked.length < MAX_EVIDENCE && (
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          <Button
-            compact
-            mode="outlined"
-            disabled={disabled || picking}
-            onPress={() => void pick(true)}
-          >
-            Chụp ảnh
-          </Button>
-          <Button
-            compact
-            mode="outlined"
-            disabled={disabled || picking}
-            onPress={() => void pick(false)}
-          >
-            {task.ownerConfirmed && approved
-              ? 'Thay ảnh'
-              : evidence.length || picked.length
-                ? 'Thêm ảnh'
-                : 'Chọn ảnh'}
-          </Button>
+        <View
+          style={{
+            padding: 16,
+            gap: 12,
+            borderRadius: 12,
+            borderWidth: 1,
+            borderStyle: 'dashed',
+            borderColor: c.blue,
+            backgroundColor: c.background,
+          }}
+        >
+          <Icon source="image-plus-outline" size={30} color={c.blue} />
+          <Text variant="titleSmall">Thêm ảnh minh chứng</Text>
+          <Text style={{ color: c.muted }}>Chụp ảnh hoặc chọn từ thư viện.</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <Button
+              compact
+              mode="outlined"
+              disabled={disabled || picking}
+              onPress={() => void pick(true)}
+            >
+              Chụp ảnh
+            </Button>
+            <Button
+              compact
+              mode="outlined"
+              disabled={disabled || picking}
+              onPress={() => void pick(false)}
+            >
+              {task.ownerConfirmed && approved
+                ? 'Thay ảnh'
+                : evidence.length || picked.length
+                  ? 'Thêm ảnh'
+                  : 'Chọn ảnh'}
+            </Button>
+          </View>
         </View>
       )}
       {localSample && canAdd && evidence.length + picked.length < MAX_EVIDENCE && (
@@ -394,7 +426,7 @@ export function ResidenceEvidence({
             ))}
           </ScrollView>
           <Button
-            mode="contained"
+            mode="outlined"
             loading={picking}
             disabled={disabled || picking || reviewRequired}
             onPress={() => void save()}
@@ -402,6 +434,12 @@ export function ResidenceEvidence({
           >
             {error ? 'Thử gửi lại ảnh còn lại' : 'Lưu ảnh minh chứng'}
           </Button>
+          {picking && (
+            <View style={{ gap: 6 }}>
+              <ProgressBar indeterminate color={c.blue} />
+              <Text>Đang tải ảnh minh chứng…</Text>
+            </View>
+          )}
         </View>
       )}
       {!!error && (
@@ -410,8 +448,8 @@ export function ResidenceEvidence({
         </Text>
       )}
       <Modal
-        visible={largeIndex >= 0}
-        onRequestClose={() => setLargeIndex(-1)}
+        visible={largeIndex >= -1}
+        onRequestClose={() => setLargeIndex(-2)}
         presentationStyle="fullScreen"
       >
         <SafeAreaView style={{ flex: 1, backgroundColor: 'white' }}>
@@ -422,7 +460,7 @@ export function ResidenceEvidence({
             <IconButton
               icon="close"
               accessibilityLabel="Đóng ảnh minh chứng"
-              onPress={() => setLargeIndex(-1)}
+              onPress={() => setLargeIndex(-2)}
             />
           </View>
           <Image

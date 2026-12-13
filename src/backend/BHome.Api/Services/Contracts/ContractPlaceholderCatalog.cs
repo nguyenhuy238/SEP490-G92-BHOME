@@ -14,6 +14,7 @@ internal sealed record PlaceholderDefinition(string Key, ContractKind[] Kinds, s
     {
         PlaceholderType.Date => Key == "Holding.ExpiresAt" ? "HH:mm dd/MM/yyyy (UTC+07)" : "dd/MM/yyyy",
         PlaceholderType.Currency => "#,0.#### (vi-VN); đơn vị ghi trong mẫu",
+        PlaceholderType.List when Key == "Occupants.Names" => "Danh sách tên; hộ gia đình đã xác nhận hiển thị bảng thông tin thành viên",
         PlaceholderType.List when ContractPlaceholderCatalog.IsRowList(Key) => "Mỗi mục một hàng Word",
         PlaceholderType.List => "Mỗi phần tử một dòng",
         PlaceholderType.Signature => "Reserved anchor; không phải bằng chứng đã ký",
@@ -111,7 +112,7 @@ internal static class ContractPlaceholderCatalog
         Add("Utilities.WaterRate", "Đơn giá nước", PlaceholderType.Currency, true, "MainDraftState.Charges[WATER].Rate", kinds: [ContractKind.Main]);
         Add("Utilities.WaterUnit", "Đơn vị tính tiền nước", PlaceholderType.Text, false, "MainDraftState.Charges[WATER].Method", kinds: [ContractKind.Main]);
         Add("Charges.Additional", "Phí bổ sung đã định dạng bởi backend", PlaceholderType.List, false, "MainDraftState.Charges ngoài RENT/ELECTRICITY/WATER", "Phải có vùng hiển thị khi danh sách có dữ liệu", kinds: [ContractKind.Main]);
-        Add("Occupants.Names", "Người cùng ở", PlaceholderType.List, false, "MainDraftRenderData.Occupants", "Phải có vùng hiển thị khi danh sách có dữ liệu", kinds: [ContractKind.Main]);
+        Add("Occupants.Names", "Người cùng ở", PlaceholderType.List, false, "MainDraftState.Household / MainDraftRenderData.Occupants", "Phải có vùng hiển thị khi danh sách có dữ liệu; hộ gia đình cần vùng bên thuê chính xác định được", kinds: [ContractKind.Main]);
         Add("Contract.Terms", "Điều khoản/nội quy đã tổng hợp", PlaceholderType.Multiline, true, "Contract.Terms", "Holding không rỗng; Main có thể rỗng");
         Add("Document.DraftNotice", "Nhãn bản nháp do backend kiểm soát", PlaceholderType.Text, false, "MainDraftRenderData.SigningReview / Contract.Id", "Tùy chọn", kinds: [ContractKind.Main]);
         Add("Signature.Owner", "Vùng ký Owner", PlaceholderType.Signature, true, "PDF signature slot; chưa ký");

@@ -27,6 +27,21 @@ hiện có; danh sách trên là phạm vi cần kiểm chứng, không phải t
 
 ## API và tương thích
 
+### Trình bày phần thanh toán trong hợp đồng (12/12/2026)
+
+Yêu cầu hiển thị của người dùng → PA1-BR01–05/20–22, BF-03/04,
+UC-14–19, GBR-04 → `MainDraftRenderer`, `ContractTermsPresentation` →
+`ContractAdvanceRentPresentationTests`.
+DOCX và PDF chuyển đổi từ DOCX trình bày lịch thuê bằng bảng kỳ/ngày/số tiền,
+tách bảng khoản bắt buộc, trả trước tự nguyện và tổng thanh toán; số tiền có
+dấu chấm phân cách hàng nghìn. Các điều khoản trước/sau được giữ nguyên nội dung.
+Chỉ nhận dạng điều khoản hoàn chỉnh do `AdvanceRentPlan.Terms` sinh ra;
+không diễn giải lại điều khoản tự nhập hoặc lịch thiếu kỳ. Không đổi snapshot,
+giá trị thanh toán, quy tắc kích hoạt hay tài liệu đã ký.
+Renderer tăng phiên bản từ 5 lên 6 để bản nháp đi qua kiểm tra phiên bản hiện có.
+Test bao phủ lịch một/nhiều kỳ, căn phải số tiền, giữ nguyên điều khoản và
+render lặp không thay đổi kết quả.
+
 Input tạo MAIN, MAIN onboarding draft và `holding-conversion` bổ sung
 `rentPaymentPeriods`, mặc định `1`. Preparation nhận thêm `endDate`,
 `rentPaymentPeriods`, `contractId`; backend kiểm tra phạm vi và dùng giá đã ký

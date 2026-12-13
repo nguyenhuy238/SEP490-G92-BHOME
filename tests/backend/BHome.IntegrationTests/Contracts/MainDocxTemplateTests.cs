@@ -37,7 +37,7 @@ public sealed class MainDocxTemplateTests
         }).Build();
         var renderer = new MainDraftRenderer(configuration, TimeProvider.System);
         Assert.True(renderer.SigningReviewAvailable);
-        Assert.Equal(5, renderer.DocumentVersion);
+        Assert.Equal(6, renderer.DocumentVersion);
         var c = new Contract
         {
             RoomId = Guid.NewGuid(),

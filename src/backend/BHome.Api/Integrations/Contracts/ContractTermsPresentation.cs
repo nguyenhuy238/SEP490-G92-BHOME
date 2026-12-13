@@ -1,4 +1,6 @@
 using System.Text.RegularExpressions;
+using System.IO.Compression;
+using System.Xml.Linq;
 using iText.Layout;
 using iText.Layout.Element;
 using iText.Layout.Properties;
@@ -36,6 +38,115 @@ internal static partial class ContractTermsPresentation
         @"Thanh toán tiền thuê (\d+) kỳ: ((?:\d{2}/\d{2}/\d{4}–\d{2}/\d{2}/\d{4}: \d+ VNĐ)(?:; \d{2}/\d{2}/\d{4}–\d{2}/\d{2}/\d{4}: \d+ VNĐ)*)\. Khoản bắt buộc: (\d+) VNĐ; trả trước tự nguyện bổ sung: (\d+) VNĐ; tổng: (\d+) VNĐ\.",
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex AdvanceRentClause();
+
+    internal static byte[] FormatDocx(byte[] bytes)
+    {
+        XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        using var output = new MemoryStream();
+        output.Write(bytes);
+        using (var package = new ZipArchive(output, ZipArchiveMode.Update, true))
+        {
+            var entry = package.GetEntry("word/document.xml")!;
+            XDocument xml;
+            using (var input = entry.Open()) xml = XDocument.Load(input, LoadOptions.PreserveWhitespace);
+            var changed = false;
+            foreach (var source in xml.Descendants(w + "p").ToArray())
+            {
+                // Never replace fields, drawings, bookmarks or other template controls.
+                if (source.Elements().Any(e => e.Name != w + "pPr" && e.Name != w + "r") ||
+                    source.Elements(w + "r").Elements().Any(e => e.Name != w + "rPr" && e.Name != w + "t" && e.Name != w + "br")) continue;
+                var text = string.Concat(source.Descendants().Where(e => e.Name == w + "t" || e.Name == w + "br")
+                    .Select(e => e.Name == w + "br" ? "\n" : e.Value));
+                var matches = AdvanceRentClause().Matches(text).Cast<Match>()
+                    .Where(m => int.TryParse(m.Groups[1].Value, out var count) && count == m.Groups[2].Value.Split("; ").Length).ToArray();
+                if (matches.Length == 0) continue;
+                var elements = new List<XElement>();
+                var cursor = 0;
+                foreach (var match in matches)
+                {
+                    AddParagraphs(text[cursor..match.Index]);
+                    elements.Add(Paragraph($"Thanh toán tiền thuê {match.Groups[1].Value} kỳ", bold: true));
+                    var rows = new List<string[]> { new[] { "Kỳ", "Thời gian", "Số tiền (VNĐ)" } };
+                    var periods = match.Groups[2].Value.Split("; ");
+                    for (var i = 0; i < periods.Length; i++)
+                    {
+                        var parts = periods[i].Split(": ");
+                        rows.Add([(i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), parts[0].Replace("–", " – "), Money(parts[1][..^4])]);
+                    }
+                    elements.Add(Table(rows, [800, 5000, 3200], header: true));
+                    elements.Add(Table([
+                        ["Khoản bắt buộc", Money(match.Groups[3].Value)],
+                        ["Trả trước tự nguyện bổ sung", Money(match.Groups[4].Value)],
+                        ["Tổng thanh toán", Money(match.Groups[5].Value)]
+                    ], [5800, 3200], header: false));
+                    cursor = match.Index + match.Length;
+                }
+                AddParagraphs(text[cursor..]);
+                if (source.Parent?.Name == w + "tc" && elements[^1].Name == w + "tbl") elements.Add(Paragraph(""));
+                source.ReplaceWith(elements);
+                changed = true;
+
+                void AddParagraphs(string value)
+                {
+                    var lines = Regex.Split(value, @"\n|(?<=\.) (?=Điện, nước|Chỉ các kỳ|Khi cả phòng|Kỳ tiền thuê)",
+                        RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+                    foreach (var line in lines.Where(line => !string.IsNullOrWhiteSpace(line)))
+                        elements.Add(Paragraph(line.Trim(), bold: line.Trim() == AgreedHeading));
+                }
+                XElement Paragraph(string value, bool bold = false, bool right = false)
+                {
+                    var p = new XElement(source);
+                    MainDraftRenderer.Text(p, value);
+                    var properties = p.Element(w + "pPr");
+                    if (properties is null) { properties = new XElement(w + "pPr"); p.AddFirst(properties); }
+                    properties.Elements().Where(e => e.Name == w + "ind" || e.Name == w + "jc" || e.Name == w + "spacing" || e.Name == w + "keepNext").Remove();
+                    if (bold)
+                    {
+                        var keep = new XElement(w + "keepNext");
+                        if (properties.Element(w + "pStyle") is { } style) style.AddAfterSelf(keep); else properties.AddFirst(keep);
+                    }
+                    var tail = properties.Elements().FirstOrDefault(e => e.Name == w + "rPr" || e.Name == w + "sectPr" || e.Name == w + "pPrChange");
+                    var layout = new[] {
+                        new XElement(w + "spacing", new XAttribute(w + "before", bold ? "160" : "0"), new XAttribute(w + "after", "100"),
+                            new XAttribute(w + "line", "300"), new XAttribute(w + "lineRule", "auto")),
+                        new XElement(w + "ind", new XAttribute(w + "firstLine", "0")),
+                        new XElement(w + "jc", new XAttribute(w + "val", right ? "right" : "left"))
+                    };
+                    if (tail is null) properties.Add(layout); else tail.AddBeforeSelf(layout);
+                    foreach (var run in p.Elements(w + "r"))
+                    {
+                        var rp = run.Element(w + "rPr");
+                        if (rp is null) { rp = new XElement(w + "rPr"); run.AddFirst(rp); }
+                        foreach (var name in new[] { "bCs", "b" })
+                        {
+                            rp.Elements(w + name).Remove();
+                            var emphasis = new XElement(w + name, new XAttribute(w + "val", bold ? "1" : "0"));
+                            if (rp.Element(w + "rFonts") is { } fonts) fonts.AddAfterSelf(emphasis); else rp.AddFirst(emphasis);
+                        }
+                    }
+                    return p;
+                }
+                XElement Table(IReadOnlyList<string[]> rows, int[] widths, bool header)
+                {
+                    var borders = new XElement(w + "tblBorders", new[] { "top", "left", "bottom", "right", "insideH", "insideV" }
+                        .Select(side => new XElement(w + side, new XAttribute(w + "val", "single"), new XAttribute(w + "sz", "4"), new XAttribute(w + "color", "D9D9D9"))));
+                    return new XElement(w + "tbl",
+                        new XElement(w + "tblPr", new XElement(w + "tblW", new XAttribute(w + "w", "5000"), new XAttribute(w + "type", "pct")), borders,
+                            new XElement(w + "tblCellMar", new[] { "top", "left", "bottom", "right" }.Select(side => new XElement(w + side, new XAttribute(w + "w", "100"), new XAttribute(w + "type", "dxa"))))),
+                        new XElement(w + "tblGrid", widths.Select(width => new XElement(w + "gridCol", new XAttribute(w + "w", width)))),
+                        rows.Select((row, index) => new XElement(w + "tr",
+                            new XElement(w + "trPr", new XElement(w + "cantSplit"), header && index == 0 ? new XElement(w + "tblHeader") : null),
+                            row.Select((value, column) => new XElement(w + "tc",
+                                new XElement(w + "tcPr", new XElement(w + "tcW", new XAttribute(w + "w", widths[column]), new XAttribute(w + "type", "dxa")),
+                                    header && index == 0 ? new XElement(w + "shd", new XAttribute(w + "fill", "F2F2F2")) : null),
+                                Paragraph(value, bold: header ? index == 0 : index == rows.Count - 1, right: column == row.Length - 1))))));
+                }
+            }
+            if (!changed) return bytes;
+            using var stream = entry.Open(); stream.SetLength(0); xml.Save(stream, SaveOptions.DisableFormatting);
+        }
+        return output.ToArray();
+    }
 
     internal static void AddToDocument(Document document, string terms)
     {
