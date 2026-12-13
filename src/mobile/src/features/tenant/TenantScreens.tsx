@@ -293,7 +293,7 @@ export function TenantContract() {
         />
         <InfoRow
           icon="card-account-details-outline"
-          title="Tạm trú VNeID"
+          title="Theo dõi tạm trú"
           detail="Cư dân tự đăng ký qua kênh chính thức bên ngoài BHOME. Owner cung cấp thông tin chỗ ở."
         />
       </Box>

@@ -136,7 +136,7 @@ const navLabels: Record<string, string> = {
   contracts: 'Hợp đồng',
   'contract-settings': 'Cấu hình hợp đồng',
   handovers: 'Bàn giao & trả phòng',
-  'temporary-residence': 'Đăng ký tạm trú',
+  'temporary-residence': 'Theo dõi tạm trú',
   meters: 'Chỉ số điện nước',
   finance: 'Tổng quan',
   invoices: 'Lập hóa đơn',

@@ -19,6 +19,7 @@ const targetTypes = new Set([
   'AutomationExecution',
   'Incident',
   'WorkOrder',
+  'Residence',
 ]);
 export const hasNotificationTarget = (item: NotificationItem) =>
   targetTypes.has(item.relatedObjectType);
@@ -68,7 +69,11 @@ export function useNotificationActions() {
         const target = await api.target(item.id);
         const route = ownerNotificationRoute(target);
         if (!route) throw new Error('unsupported_notification_target');
-        await markRead(item);
+        try {
+          await markRead(item);
+        } catch {
+          // Read-state synchronization must not block an authorized destination.
+        }
         onNavigate?.();
         navigate(
           item.eventType === 'CONTRACT_MOVE_OUT_REQUESTED' && target.objectType === 'Contract'

@@ -17,7 +17,7 @@ public sealed class ExpoPushSenderTests
     private const string AccessToken = "synthetic-push-credential";
     private const string Ticket = "1bc840b1-220a-4c9e-963e-dc462843a219";
     private static readonly ChannelMessage Message = new("channel/123/device", "PUSH", Device,
-        "INVOICE_FINALIZED", "Hóa đơn đã phát hành", "Mở BHOME để xem hóa đơn.");
+        "INVOICE_FINALIZED", "Hóa đơn đã phát hành", "Mở BHOME để xem hóa đơn.", NotificationId: Guid.Parse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"));
 
     [Fact]
     public void DefaultsRemainUnconfiguredAndInvalidEnabledOptionsFailValidation()
@@ -56,6 +56,7 @@ public sealed class ExpoPushSenderTests
             using var body = JsonDocument.Parse(json);
             Assert.Equal(Device, body.RootElement.GetProperty("to").GetString());
             Assert.Equal("INVOICE_FINALIZED", body.RootElement.GetProperty("data").GetProperty("eventType").GetString());
+            Assert.Equal(Message.NotificationId.ToString(), body.RootElement.GetProperty("data").GetProperty("notificationId").GetString());
             Assert.DoesNotContain(AccessToken, json, StringComparison.Ordinal);
             return Json(HttpStatusCode.OK, $$$"""{"data":{"status":"ok","id":"{{{Ticket}}}"}}""");
         });

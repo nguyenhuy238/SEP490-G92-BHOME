@@ -290,7 +290,7 @@ export function HoldingMainStart({
               setError('');
             }}
           />
-          {quoteLoading && <Text>Đang cập nhật các kỳ thanh toán…</Text>}
+          {quoteLoading && <Text>Đang cập nhật số tháng trả trước…</Text>}
           {!quoteLoading && advanceRent && <AdvanceRentText summary={advanceRent} />}
         </>
       )}

@@ -290,7 +290,9 @@ export function MainDraftDetailPanel({
               ),
             )}
           </TextField>
-          {quote.loading && <Typography role="status">Đang cập nhật các kỳ thanh toán…</Typography>}
+          {quote.loading && (
+            <Typography role="status">Đang cập nhật số tháng trả trước…</Typography>
+          )}
           {quote.error && <Alert severity="error">{quote.error}</Alert>}
           {!quote.loading && advanceRent && <AdvanceRentOverview summary={advanceRent} agreement />}
           {(['startDate', 'endDate', 'tenantPhone', 'tenantPlaceOfIssue', 'notes'] as const).map(

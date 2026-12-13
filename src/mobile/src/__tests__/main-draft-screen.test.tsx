@@ -357,7 +357,7 @@ it('reopens a legacy draft with six proposed months and saves before Owner previ
     };
   });
   setup('draft-id');
-  const selector = await screen.findByLabelText('Số tháng tiền thuê thanh toán');
+  const selector = await screen.findByLabelText('Số tháng trả trước');
   expect(selector).toHaveProperty('value', '6');
   expect(screen.getAllByRole('option')).toHaveLength(6);
   expect(screen.queryByRole('option', { name: '7 tháng' })).toBeNull();
@@ -399,7 +399,7 @@ it('selects only server eligible advance periods and sends the choice in the sig
     return original(path, init);
   });
   setup();
-  const choice = await screen.findByLabelText('Số kỳ tiền thuê thanh toán');
+  const choice = await screen.findByLabelText('Số tháng trả trước');
   expect((choice as HTMLSelectElement).value).toBe('1');
   expect(screen.queryByRole('option', { name: '4 kỳ' })).toBeNull();
   fireEvent.change(choice, { target: { value: '3' } });
@@ -448,7 +448,7 @@ it('shows V2 month choices after the server confirms the matching draft period',
     return original(path, init);
   });
   setup();
-  const choice = await screen.findByLabelText('Số tháng tiền thuê thanh toán');
+  const choice = await screen.findByLabelText('Số tháng trả trước');
   await waitFor(() => expect(screen.getByRole('option', { name: '3 tháng' })).toBeTruthy());
   expect(screen.queryByRole('option', { name: '3 kỳ' })).toBeNull();
   fireEvent.change(choice, { target: { value: '3' } });
@@ -500,7 +500,7 @@ it('shows existing shared paid dates and their count during MAIN creation withou
   fireEvent.click(screen.getByRole('button', { name: 'Chi tiết tính tiền' }));
   expect(screen.getByText('Số kỳ đăng ký').parentElement?.textContent).toContain('1 kỳ');
   expect(screen.getByText('0 kỳ')).toBeTruthy();
-  expect(screen.queryByLabelText('Số kỳ tiền thuê thanh toán')).toBeNull();
+  expect(screen.queryByLabelText('Số tháng trả trước')).toBeNull();
   expect(screen.getByText('Không phát sinh khoản thanh toán trong lần đăng ký này.')).toBeTruthy();
   expect(state.request.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
 });

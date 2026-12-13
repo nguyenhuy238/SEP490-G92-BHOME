@@ -28,6 +28,8 @@ const mocks = vi.hoisted(() => ({
   invoiceId: undefined as string | undefined,
   historyTab: undefined as string | undefined,
   returnTo: undefined as string | undefined,
+  contractId: undefined as string | undefined,
+  residentId: undefined as string | undefined,
   setParams: vi.fn(),
   canGoBack: vi.fn(() => false),
   back: vi.fn(),
@@ -55,11 +57,14 @@ vi.mock('expo-router', () => ({
     invoiceId: mocks.invoiceId,
     historyTab: mocks.historyTab,
     returnTo: mocks.returnTo,
+    contractId: mocks.contractId,
+    residentId: mocks.residentId,
   }),
 }));
 vi.mock('expo-crypto', () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock('expo-clipboard', () => ({ setStringAsync: (...args: unknown[]) => mocks.copy(...args) }));
 vi.mock('react-native', () => ({
+  useWindowDimensions: () => ({ width: 390, height: 844 }),
   StyleSheet: { create: (s: unknown) => s },
   Platform: {
     get OS() {
@@ -432,6 +437,7 @@ import {
   TenantResidenceScreen,
 } from '../../../src/mobile/src/features/tenant/TenantServiceScreens';
 import { ProfileScreen } from '../../../src/mobile/src/screens/ProfileScreen';
+import { StaffDebtNoticeScreen } from '../../../src/mobile/src/screens/StaffDebtNoticeScreen';
 import { validateIncidentPhoto } from '../../../src/mobile/src/services/incidents';
 import {
   positiveAmount,
@@ -475,6 +481,8 @@ beforeEach(() => {
   mocks.invoiceId = undefined;
   mocks.historyTab = undefined;
   mocks.returnTo = undefined;
+  mocks.contractId = undefined;
+  mocks.residentId = undefined;
   mocks.setParams.mockReset();
   mocks.canGoBack.mockReset().mockReturnValue(false);
   mocks.back.mockReset();
@@ -1790,7 +1798,7 @@ it('renders Tenant contracts from the scoped endpoint without fetching Owner or 
   expect(mocks.go).toHaveBeenLastCalledWith('contract');
   fireEvent.click(screen.getByRole('button', { name: 'Thanh toán' }));
   expect(mocks.go).toHaveBeenLastCalledWith('invoice', { focus: 'payment' });
-  fireEvent.click(screen.getByRole('button', { name: 'Tạm trú VNeID' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Theo dõi tạm trú' }));
   expect(mocks.go).toHaveBeenLastCalledWith('residence');
   expect(screen.queryByRole('button', { name: 'Phê duyệt' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Tiếp nhận người thuê' })).toBeNull();
@@ -1917,7 +1925,7 @@ it('keeps Tenant preview free of fixture finance and preserves all feature desti
     ['Báo sự cố', 'incidents'],
     ['Phòng của tôi', 'tenant-room'],
     ['Hợp đồng', 'contract'],
-    ['Tạm trú VNeID', 'residence'],
+    ['Theo dõi tạm trú', 'residence'],
     ['Lịch sử thanh toán', 'billing-history'],
     ['Yêu cầu của tôi', 'tenant-requests'],
     ['Bàn giao / Chấm dứt hợp đồng', 'checklist'],
@@ -2545,6 +2553,100 @@ it('uses the residence API empty state without unsupported draft fields', async 
     true,
   );
   expect(fetcher.mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true);
+});
+it('opens the notified Staff debt through the location-scoped API without exposing financial details', async () => {
+  mocks.invoiceId = fileId;
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+    json(
+      page([
+        {
+          invoiceId: fileId,
+          locationId: id,
+          roomId: id,
+          locationName: 'Synthetic location',
+          roomNumber: 'D-101',
+          billingPeriod: '2026-12-01',
+          dueDate: '2026-12-05',
+          outstandingAmount: '120000',
+          overdueDays: 8,
+          paidAmount: 'PRIVATE-FINANCE',
+        },
+        {
+          invoiceId: fileId,
+          locationId: fileId,
+          roomNumber: 'WRONG-LOCATION',
+          outstandingAmount: '999999',
+        },
+      ]),
+    ),
+  );
+  setApi(fetcher);
+  render(<StaffDebtNoticeScreen />);
+  await screen.findByText('Phòng D-101', { exact: false });
+  expect(screen.queryByText(/PRIVATE-FINANCE|WRONG-LOCATION/)).toBeNull();
+  expect(
+    fetcher.mock.calls.some(([url]) => {
+      const u = new URL(String(url));
+      return (
+        u.pathname === '/api/v1/debts' &&
+        u.searchParams.get('locationId') === id &&
+        u.searchParams.get('invoiceIds') === fileId
+      );
+    }),
+  ).toBe(true);
+  expect(fetcher.mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true);
+});
+it('opens a notification residence member outside the first queue page without selecting another member', async () => {
+  mocks.role = 'Tenant';
+  mocks.contractId = id;
+  mocks.residentId = fileId;
+  const target = {
+    contractId: id,
+    residentId: fileId,
+    locationId: id,
+    roomId: id,
+    roomNumber: 'TARGET-101',
+    residentLabel: 'Synthetic target member',
+    residentRole: 'Representative',
+    tenantUserId: 'synthetic-tenant',
+    residenceFrom: '2026-11-01',
+    actualResidenceFrom: '2026-11-01',
+    status: 'Pending',
+    hasEvidence: false,
+    evidence: [],
+    resultAt: null,
+    ownerConfirmed: false,
+    ownerConfirmedAt: null,
+    history: [],
+    reference: 'test-v1',
+  };
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async (url) => {
+    const path = new URL(String(url)).pathname;
+    if (path === `/api/v1/residence-tasks/${id}/${fileId}`) return json(target);
+    return json(page([]));
+  });
+  setApi(fetcher);
+  render(<TenantResidenceScreen />);
+  await screen.findByText('TARGET-101', { exact: false });
+  expect(
+    fetcher.mock.calls.some(([url]) => String(url).endsWith(`/residence-tasks/${id}/${fileId}`)),
+  ).toBe(true);
+  expect(screen.queryByText('Chưa có hồ sơ theo dõi tạm trú.')).toBeNull();
+  expect(fetcher.mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true);
+});
+it('does not fall back to the first residence when a notification member is no longer accessible', async () => {
+  mocks.role = 'Tenant';
+  mocks.contractId = id;
+  mocks.residentId = fileId;
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockImplementation(async (url) =>
+      new URL(String(url)).pathname.endsWith(`/${fileId}`) ? json({}, 404) : json(page([])),
+    );
+  setApi(fetcher);
+  render(<TenantResidenceScreen />);
+  await screen.findByRole('alert');
+  expect(screen.queryByText('Cập nhật kết quả đăng ký')).toBeNull();
 });
 it('uses the account profile endpoint without exposing identifiers and confirms logout', async () => {
   mocks.role = 'Tenant';

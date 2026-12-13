@@ -12,6 +12,16 @@ namespace BHome.Infrastructure.UnitTests.ContractSigning;
 public sealed class ContextualRecognitionTests
 {
     [Fact]
+    public void AdvanceMonthCaptionKeepsHistoricalTokensCompatible()
+    {
+        const string key = "Contract.RentPaymentPeriods";
+        Assert.Equal("Số tháng trả trước", ContractPlaceholderAliases.Presentation(key)!.Label);
+        Assert.Equal("{{Số tháng trả trước}}", ContractPlaceholderAliases.FriendlyToken(key));
+        foreach (var label in new[] { "Số tháng trả trước", "Kỳ thanh toán", "Chu kỳ thanh toán", "Chu kỳ thanh toán tiền thuê" })
+            Assert.Equal(key, ContractPlaceholderAliases.Resolve(label)!.Key);
+    }
+
+    [Fact]
     public void UnderlinedSpacesRetainOriginalRunAndSemanticOffsets()
     {
         XNamespace w = DocxTemplateValidator.W;
@@ -99,6 +109,7 @@ public sealed class ContextualRecognitionTests
     [Theory]
     [InlineData("Ngày thanh toán: ngày 05 hàng tháng", "Contract.PaymentDueDay", "Ngày 05 của tháng thuộc kỳ hóa đơn", "Ngày 06 của tháng thuộc kỳ hóa đơn")]
     [InlineData("Chu kỳ thanh toán tiền thuê: 3 kỳ", "Contract.RentPaymentPeriods", "3", "2")]
+    [InlineData("Số tháng trả trước: 3 tháng", "Contract.RentPaymentPeriods", "3", "2")]
     public void ExplicitPaymentScheduleMustMatchActualContract(string text, string key, string matching, string different)
     {
         Assert.Single(StaticContractFacts.FixedPaymentNumbers(text, key));

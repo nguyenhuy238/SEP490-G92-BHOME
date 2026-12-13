@@ -236,7 +236,7 @@ export function ContractActionForm({
             disabled={busy || quote.loading || !quote.summary?.registrationAllowed}
             onChange={(value) => update('rentPaymentPeriods', value)}
           />
-          {quote.loading && <Text>Đang cập nhật các kỳ thanh toán…</Text>}
+          {quote.loading && <Text>Đang cập nhật số tháng trả trước…</Text>}
           {quote.error && <ContractNotice message={quote.error} />}
           {!quote.loading && quote.summary && <AdvanceRentText summary={quote.summary} />}
         </>

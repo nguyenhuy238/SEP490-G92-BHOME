@@ -80,7 +80,7 @@ internal static class ContractPlaceholderAliases
             ["Holding.ExpiresAt"] = P("Hạn giữ chỗ", "Thời hạn hợp đồng", "Thời điểm kết thúc thời hạn giữ chỗ.", "Ngày hết hạn giữ chỗ"),
             ["Contract.PaymentTerms"] = P("Điều kiện thanh toán", "Tiền thuê và thanh toán", "Điều kiện thanh toán đã cấu hình cho hợp đồng.", "Hình thức thanh toán", "Phương thức thanh toán", "Cách thức thanh toán"),
             ["Contract.PaymentDueDay"] = P("Ngày đến hạn thanh toán định kỳ", "Tiền thuê và thanh toán", "Ngày đến hạn theo lịch hóa đơn đã lưu cùng bản nháp; không phải ngày thực tế trả tiền.", "Ngày thanh toán", "Ngày đến hạn thanh toán", "Hạn thanh toán định kỳ"),
-            ["Contract.RentPaymentPeriods"] = P("Chu kỳ thanh toán tiền thuê", "Tiền thuê và thanh toán", "Số kỳ tiền thuê đã thỏa thuận trong bản nháp.", "Kỳ thanh toán", "Chu kỳ thanh toán"),
+            ["Contract.RentPaymentPeriods"] = P("Số tháng trả trước", "Tiền thuê và thanh toán", "Số tháng tiền thuê trả trước đã thỏa thuận trong bản nháp.", "Kỳ thanh toán", "Chu kỳ thanh toán", "Chu kỳ thanh toán tiền thuê"),
             ["Utilities.ElectricityRate"] = P("Đơn giá điện", "Tiền thuê và thanh toán", "Đơn giá điện áp dụng.", "Tiền điện", "Giá điện"),
             ["Utilities.WaterRate"] = P("Đơn giá nước", "Tiền thuê và thanh toán", "Đơn giá nước áp dụng.", "Tiền nước", "Giá nước"),
             ["Charges.Additional"] = P("Các khoản phí bổ sung", "Tiền thuê và thanh toán", "Danh sách phí bổ sung do backend cung cấp."),

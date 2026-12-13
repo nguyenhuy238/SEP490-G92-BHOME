@@ -21,7 +21,7 @@ public sealed record NotificationView(Guid Id, string Category, string Title, st
         new("OPEN_" + (RelatedObjectType switch { "OperationalTask" => "TASK", "MeterTask" => "METER_TASK", "BankTransfer" => "BANK_TRANSACTION", _ => RelatedObjectType.ToUpperInvariant() }), RelatedObjectId);
 }
 public sealed record NotificationAction(string Type, Guid EntityId);
-public sealed record NotificationTarget(string ObjectType, Guid ObjectId, Guid? LocationId = null, DateOnly? BillingPeriod = null);
+public sealed record NotificationTarget(string ObjectType, Guid ObjectId, Guid? LocationId = null, DateOnly? BillingPeriod = null, Guid? ContractId = null);
 public sealed record NotificationCount(int UnreadCount);
 public sealed record NotificationScope(Guid Actor, bool Owner, bool Staff, bool Tenant, DateOnly Today);
 public sealed class NotificationException(int status, string code) : Exception("Notification operation rejected.") { public int Status => status; public string Code => code; }

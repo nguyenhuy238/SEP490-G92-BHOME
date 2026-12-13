@@ -22,6 +22,7 @@ import {
 import { alpha } from '@mui/material/styles';
 import {
   ownerNotificationCategories,
+  notificationPreview,
   type NotificationItem,
 } from '../../../../../packages/client-core/src/notifications';
 import { formatInstant } from '../../../../../packages/client-core/src/localization';
@@ -163,19 +164,21 @@ function NotificationRow({
           >
             {item.title}
           </Typography>
-          <Typography
-            variant="body2"
-            color="text.secondary"
-            sx={{
-              display: '-webkit-box',
-              WebkitLineClamp: 2,
-              WebkitBoxOrient: 'vertical',
-              overflow: 'hidden',
-              overflowWrap: 'anywhere',
-            }}
-          >
-            {item.summary}
-          </Typography>
+          {!!notificationPreview(item) && (
+            <Typography
+              variant="body2"
+              color="text.secondary"
+              sx={{
+                display: '-webkit-box',
+                WebkitLineClamp: 2,
+                WebkitBoxOrient: 'vertical',
+                overflow: 'hidden',
+                overflowWrap: 'anywhere',
+              }}
+            >
+              {notificationPreview(item)}
+            </Typography>
+          )}
         </Box>
         {!item.readAt && (
           <Box
