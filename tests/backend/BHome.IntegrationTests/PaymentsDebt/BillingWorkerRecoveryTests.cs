@@ -5,6 +5,7 @@ using BHome.Application.Billing;
 using BHome.Application.Jobs;
 using BHome.Domain.Billing;
 using BHome.Infrastructure.Persistence;
+using BHome.Infrastructure.Modules.Billing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -29,8 +30,17 @@ public sealed partial class PaymentLedgerTests
         // This test explicitly opts in to the billing handler to verify crash recovery.
         // The application's default remains OFF, including when generic Jobs is enabled.
         using var enabledHost = fixture.Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-            services.AddSingleton(new BillingAutomationRuntime(true, true))));
-        var worker = enabledHost.Services.GetServices<IHostedService>().Single(x => x.GetType().Name == "PostgresJobWorker");
+        {
+            services.AddSingleton(new BillingAutomationRuntime(true, true));
+            // Enabling the handlers also starts the independent billing scheduler/worker.
+            // This test drives the real Postgres worker itself; a second consumer can
+            // reclaim the same business execution between its completion and our reads.
+            services.Remove(services.Single(d => d.ServiceType == typeof(IHostedService) &&
+                d.ImplementationType == typeof(BillingAutomationWorker)));
+        }));
+        var hosted = enabledHost.Services.GetServices<IHostedService>().ToArray();
+        Assert.DoesNotContain(hosted, service => service is BillingAutomationWorker);
+        var worker = hosted.Single(x => x.GetType().Name == "PostgresJobWorker");
         var process = worker.GetType().GetMethod("ProcessOneAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
         Assert.True(await (Task<bool>)process.Invoke(worker, [CancellationToken.None])!);
         using (var owner = await Client(w.Owner))
@@ -46,7 +56,10 @@ public sealed partial class PaymentLedgerTests
             Assert.Equal(1, await db.Database.SqlQuery<int>($"SELECT COUNT(*)::int AS \"Value\" FROM \"BackgroundJobs\" WHERE \"Name\"='billing-meter' AND \"IdempotencyKey\"={key} AND \"State\"='Completed' AND \"Attempts\"=2").SingleAsync());
             Assert.Equal(1, await db.Database.SqlQuery<int>($"SELECT COUNT(*)::int AS \"Value\" FROM \"BackgroundJobs\" WHERE \"Name\"='future-module.synthetic' AND \"IdempotencyKey\"={unknown} AND \"State\"='Pending' AND \"Attempts\"=0").SingleAsync());
             Assert.Equal("Completed", (await db.Set<BillingAutomationExecution>().AsNoTracking().SingleAsync(e => e.Id == executionId)).Status);
-            Assert.Contains(await db.Set<BillingAutomationAttempt>().Where(a => a.ExecutionId == executionId).ToArrayAsync(), a => a.Status == "LeaseExpired");
+            var attempts = await db.Set<BillingAutomationAttempt>().Where(a => a.ExecutionId == executionId).OrderBy(a => a.Sequence).ToArrayAsync();
+            Assert.Collection(attempts,
+                expired => { Assert.Equal(1, expired.Sequence); Assert.Equal("LeaseExpired", expired.Status); },
+                recovered => { Assert.Equal(2, recovered.Sequence); Assert.Equal("Completed", recovered.Status); });
             Assert.Equal(2, await db.Set<OperationalTask>().CountAsync(t => t.AutomationPlanId == p.Id));
         }
         await Task.WhenAll(RunMeter(w), RunMeter(w));
