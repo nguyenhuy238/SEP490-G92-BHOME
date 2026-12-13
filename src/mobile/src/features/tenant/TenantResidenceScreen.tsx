@@ -22,6 +22,7 @@ import {
   residenceKey,
   residencePayload,
   residenceStatus,
+  residenceError,
   type ResidenceClient,
   type ResidenceTask,
 } from '../../../../../packages/client-core/src/residence';
@@ -38,22 +39,65 @@ import { ResidenceEvidence } from '../residence/ResidenceEvidence';
 import { colors as c } from '../../theme/theme';
 
 export function TenantResidenceScreen() {
-  const params = useLocalSearchParams<{ contractId?: string | string[] }>();
+  const params = useLocalSearchParams<{
+    contractId?: string | string[];
+    residentId?: string | string[];
+  }>();
   const contractId = typeof params.contractId === 'string' ? params.contractId : '';
+  const residentId = typeof params.residentId === 'string' ? params.residentId : '';
   const { api, session } = useSession();
   const client = useMemo(
     () => (api ? residenceClient((path, init, type) => api.request(path, init, type)) : null),
     [api],
   );
+  const validId = (value: string) =>
+    /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(value) &&
+    value !== '00000000-0000-0000-0000-000000000000';
+  if (
+    (contractId && !validId(contractId)) ||
+    (residentId && !validId(residentId)) ||
+    Array.isArray(params.contractId) ||
+    Array.isArray(params.residentId)
+  )
+    return <Text>Liên kết hồ sơ tạm trú không hợp lệ.</Text>;
+  if (residentId && !contractId)
+    return <Text>Liên kết hồ sơ không còn đầy đủ. Hãy mở lại từ thông báo.</Text>;
   if (!client || !session?.roles.includes('Tenant'))
     return <Text>Bạn cần tài khoản Khách thuê để xem hồ sơ tạm trú.</Text>;
   return (
-    <ResidenceList key={`${session.userId}:${contractId}`} api={client} contractId={contractId} />
+    <ResidenceList
+      key={`${session.userId}:${contractId}:${residentId}`}
+      api={client}
+      contractId={contractId}
+      residentId={residentId}
+    />
   );
 }
-function ResidenceList({ api, contractId }: { api: ResidenceClient; contractId: string }) {
+function ResidenceList({
+  api,
+  contractId,
+  residentId,
+}: {
+  api: ResidenceClient;
+  contractId: string;
+  residentId: string;
+}) {
   const list = useResidenceList(api, '', '', contractId);
   const [selected, setSelected] = useState('');
+  const [target, setTarget] = useState<{ task?: ResidenceTask; error?: string } | null>(null);
+  React.useEffect(() => {
+    if (!residentId) return;
+    const controller = new AbortController();
+    void api.get(contractId, residentId, controller.signal).then(
+      (task) => {
+        if (!controller.signal.aborted) setTarget({ task });
+      },
+      (error) => {
+        if (!controller.signal.aborted) setTarget({ error: residenceError(error) });
+      },
+    );
+    return () => controller.abort();
+  }, [api, contractId, residentId]);
   const [roster, setRoster] = useState<{
     contractId: string;
     items: ResidenceTask[];
@@ -65,12 +109,12 @@ function ResidenceList({ api, contractId }: { api: ResidenceClient; contractId: 
       reload();
     }, [reload]),
   );
-  const inShell = useWorkspaceHeaderRefresh(reload, list.loading, { title: 'Đăng ký tạm trú' });
+  const inShell = useWorkspaceHeaderRefresh(reload, list.loading, { title: 'Theo dõi tạm trú' });
   const items = list.data?.items ?? [];
   const current =
     items.find((task) => residenceKey(task) === selected) ??
     roster?.items.find((task) => residenceKey(task) === selected) ??
-    items[0];
+    (residentId ? target?.task : items[0]);
   const activeContract = current?.contractId;
   React.useEffect(() => {
     if (!activeContract || !list.data) return;
@@ -114,7 +158,7 @@ function ResidenceList({ api, contractId }: { api: ResidenceClient; contractId: 
       {!inShell && (
         <View style={s.row}>
           <Text variant="titleMedium" style={s.grow}>
-            Đăng ký tạm trú
+            Theo dõi tạm trú
           </Text>
           <IconButton
             icon="refresh"
@@ -125,6 +169,12 @@ function ResidenceList({ api, contractId }: { api: ResidenceClient; contractId: 
         </View>
       )}
       {list.loading && <ActivityIndicator size="small" />}
+      {residentId && !target && <ActivityIndicator accessibilityLabel="Đang mở hồ sơ tạm trú" />}
+      {target?.error && (
+        <Text accessibilityRole="alert" style={s.error}>
+          {target.error}
+        </Text>
+      )}
       {!!list.error && (
         <View style={s.card}>
           <Text accessibilityRole="alert" style={s.error}>
@@ -135,7 +185,7 @@ function ResidenceList({ api, contractId }: { api: ResidenceClient; contractId: 
           </Button>
         </View>
       )}
-      {!list.loading && !list.error && !items.length && (
+      {!residentId && !list.loading && !list.error && !items.length && (
         <Text>Chưa có hồ sơ theo dõi tạm trú.</Text>
       )}
       {new Set(items.map((item) => item.contractId)).size > 1 && (

@@ -116,6 +116,15 @@ public sealed partial class Compact24NotificationMvpTests(Compact24Fixture fixtu
         await data.Database.ExecuteSqlInterpolatedAsync($"UPDATE contract_residents SET actual_residence_from={Today.AddDays(-1)},registration_status='Pending' WHERE contract_id={w.Contracts[0]}");
         await Pump();
         var notice = await data.Set<UserNotification>().Where(n => n.RecipientUserId == w.Tenants[0].Id && n.EventType == "TEMPORARY_RESIDENCE_ACTION").Select(n => n.Id).SingleAsync();
+        using var tenant = await Client(w.Tenants[0]);
+        using var outside = await Client(w.Tenants[1]);
+        var target = await tenant.GetFromJsonAsync<NotificationTarget>($"/api/v1/notifications/{notice}/target");
+        Assert.Equal(w.Contracts[0], target!.ContractId);
+        Assert.Equal(w.Residents[0], target.ObjectId);
+        var ownerNotice = await data.Set<UserNotification>().Where(n => n.RecipientUserId == w.Owner.Id &&
+            n.EventType == "TEMPORARY_RESIDENCE_ACTION" && n.RelatedObjectId == w.Residents[0]).Select(n => n.Id).SingleAsync();
+        Assert.Equal(w.Contracts[0], (await owner.GetFromJsonAsync<NotificationTarget>($"/api/v1/notifications/{ownerNotice}/target"))!.ContractId);
+        Assert.Equal(HttpStatusCode.NotFound, (await outside.GetAsync($"/api/v1/notifications/{notice}/target")).StatusCode);
         await data.Database.ExecuteSqlInterpolatedAsync($"UPDATE contract_residents SET actual_move_out_date={Today} WHERE contract_id={w.Contracts[0]}");
         // A new eligible occupancy must not make the old Contract-specific reminder deliverable again.
         await data.Database.ExecuteSqlInterpolatedAsync($"""
@@ -124,6 +133,7 @@ public sealed partial class Compact24NotificationMvpTests(Compact24Fixture fixtu
             """);
         var provider = new ChannelProbe(); using var host = fixture.Factory.WithWebHostBuilder(b =>
         { b.ConfigureAppConfiguration((_, c) => c.AddInMemoryCollection(new Dictionary<string, string?> { ["NotificationChannels:Enabled"] = "true" })); b.ConfigureServices(s => s.AddSingleton<INotificationChannelProvider>(provider)); });
+        Assert.Equal(HttpStatusCode.NotFound, (await tenant.GetAsync($"/api/v1/notifications/{notice}/target")).StatusCode);
         await using var scope = host.Services.CreateAsyncScope(); var worker = scope.ServiceProvider.GetRequiredService<NotificationChannelWorker>();
         await worker.EnqueueDueAsync(default);
         var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();

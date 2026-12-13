@@ -170,7 +170,7 @@ beforeEach(() => {
 
 it('defaults to one period and submits the selected number with the current draft version', async () => {
   render(<MainDraftDetailPanel id="draft" onChanged={vi.fn()} />);
-  const select = await screen.findByRole('combobox', { name: 'Số kỳ tiền thuê thanh toán' });
+  const select = await screen.findByRole('combobox', { name: 'Số tháng trả trước' });
   await waitFor(() => expect(select).not.toHaveAttribute('aria-disabled', 'true'));
   expect(select).toHaveTextContent('1 kỳ');
   fireEvent.mouseDown(select);
@@ -205,7 +205,7 @@ it('shows V2 month choices for a matching server quote in the saved draft editor
     advanceRent: { ...summary, rentPeriodVersion: 2 },
   });
   render(<MainDraftDetailPanel id="draft" onChanged={vi.fn()} />);
-  const selector = await screen.findByRole('combobox', { name: 'Số tháng tiền thuê thanh toán' });
+  const selector = await screen.findByRole('combobox', { name: 'Số tháng trả trước' });
   await waitFor(() => expect(selector).toHaveTextContent('1 tháng'));
   fireEvent.mouseDown(selector);
   expect(screen.getByRole('option', { name: '3 tháng' })).toBeVisible();
@@ -231,8 +231,12 @@ it('treats recalculated legacy draft terms as unsaved and offers no seventh mont
   api.get.mockResolvedValue(proposed);
   api.prepare.mockResolvedValue({ ...proposed.preparation, blockers: [] });
   render(<MainDraftDetailPanel id="draft" onChanged={vi.fn()} />);
-  const selector = await screen.findByRole('combobox', { name: 'Số tháng tiền thuê thanh toán' });
+  const selector = await screen.findByRole('combobox', { name: 'Số tháng trả trước' });
   expect(await screen.findByText('Lưu nháp trước khi thay đổi phụ lục.')).toBeVisible();
+  await waitFor(() => {
+    expect(selector).not.toHaveAttribute('aria-disabled', 'true');
+    expect(selector).toHaveTextContent('6 tháng');
+  });
   fireEvent.mouseDown(selector);
   expect(screen.getAllByRole('option')).toHaveLength(6);
   expect(screen.queryByRole('option', { name: '7 tháng' })).toBeNull();
@@ -253,7 +257,7 @@ it('shows the actual shared paid dates before signing while preventing another a
   });
   render(<MainDraftDetailPanel id="draft" onChanged={vi.fn()} />);
   await waitFor(() =>
-    expect(screen.getByRole('combobox', { name: 'Số kỳ tiền thuê thanh toán' })).toHaveAttribute(
+    expect(screen.getByRole('combobox', { name: 'Số tháng trả trước' })).toHaveAttribute(
       'aria-disabled',
       'true',
     ),
@@ -340,7 +344,7 @@ it('registers extra rent periods during Holding conversion using a quote with ve
       onSuccess={vi.fn()}
     />,
   );
-  const choice = screen.getByRole('combobox', { name: 'Số kỳ tiền thuê thanh toán' });
+  const choice = screen.getByRole('combobox', { name: 'Số tháng trả trước' });
   const startDate = businessToday();
   const endDate = rentalTermEnd(startDate, 6);
   expect(screen.getByRole('combobox', { name: 'Kỳ thuê' })).toBeTruthy();

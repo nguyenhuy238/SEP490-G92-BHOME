@@ -36,7 +36,7 @@ internal static class ContractTemplateGuidance
         "Holding.ExpiresAt" => "Hạn giữ chỗ: ................................",
         "Contract.PaymentTerms" => "Điều kiện thanh toán: ................................",
         "Contract.PaymentDueDay" => "Ngày thanh toán: ................................",
-        "Contract.RentPaymentPeriods" => "Chu kỳ thanh toán: ................................",
+        "Contract.RentPaymentPeriods" => "Số tháng trả trước: ................................",
         "Utilities.ElectricityRate" => "Tiền điện: ................ đồng/kWh",
         "Utilities.WaterRate" => "Tiền nước: ................ đồng/m³",
         "Utilities.WaterUnit" => "Đơn vị tính tiền nước: ................................",

@@ -351,6 +351,7 @@ it.each([
   ['OperationalTask', 'task-detail'],
   ['Incident', 'incident-detail'],
   ['WorkOrder', 'maintenance-detail'],
+  ['Debt', 'debt-follow-up'],
 ])(
   'switches to the authorized notification location before opening %s',
   async (objectType, route) => {
@@ -448,6 +449,49 @@ it('routes a server-authorized settlement notice to Tenant receivables', async (
   render(<NotificationsScreen />);
   fireEvent.click(await screen.findByRole('button', { name: 'Thông báo 1' }));
   await waitFor(() => expect(s.go).toHaveBeenCalledWith('invoice', { focus: 'settlement' }));
+});
+it('focuses the payment action for a due-invoice notification', async () => {
+  server([{ ...item(1), eventType: 'INVOICE_DUE_SOON' }], async (url) =>
+    url.pathname.endsWith('/target')
+      ? json({ objectType: 'Invoice', objectId: targetId })
+      : undefined,
+  );
+  render(<NotificationsScreen />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Thông báo 1' }));
+  await waitFor(() =>
+    expect(s.go).toHaveBeenCalledWith('invoice', { invoiceId: targetId, focus: 'payment' }),
+  );
+});
+it('focuses the authorized invoice adjustment action instead of the invoice list', async () => {
+  server([item(1)], async (url) => {
+    if (url.pathname.endsWith('/target'))
+      return json({ objectType: 'Adjustment', objectId: targetId });
+    if (url.pathname === `/api/v1/invoice-adjustments/${targetId}`)
+      return json({ invoiceId: uuid(202) });
+    return undefined;
+  });
+  render(<NotificationsScreen />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Thông báo 1' }));
+  await waitFor(() =>
+    expect(s.go).toHaveBeenCalledWith('invoice', { invoiceId: uuid(202), focus: 'adjustment' }),
+  );
+});
+it.each(['Owner', 'Tenant'])('opens the server-authorized residence pair for %s', async (role) => {
+  s.role = role;
+  const contractId = uuid(201);
+  server([item(1)], async (url) =>
+    url.pathname.endsWith('/target')
+      ? json({ objectType: 'Residence', objectId: targetId, contractId })
+      : undefined,
+  );
+  render(<NotificationsScreen />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Thông báo 1' }));
+  await waitFor(() =>
+    expect(s.go).toHaveBeenCalledWith(role === 'Owner' ? 'owner-residence' : 'residence', {
+      residentId: targetId,
+      contractId,
+    }),
+  );
 });
 it('opens own refund history from a server-authorized refund notification', async () => {
   server(undefined, async (url) =>

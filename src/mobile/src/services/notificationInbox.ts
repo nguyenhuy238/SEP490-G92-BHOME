@@ -99,8 +99,24 @@ export async function notificationDestination(
     throw invalid();
   const staffScope =
     role === 'Staff' && validId(target.locationId) ? { staffLocationId: target.locationId } : {};
+  if (target.objectType === 'Debt' && role === 'Staff' && validId(target.locationId))
+    return { screen: 'debt-follow-up', params: { invoiceId: target.objectId }, ...staffScope };
   if (target.objectType === 'Invoice' && role === 'Tenant')
-    return { screen: 'invoice', params: { invoiceId: target.objectId } };
+    return {
+      screen: 'invoice',
+      params: {
+        invoiceId: target.objectId,
+        ...([
+          'INVOICE_FINALIZED',
+          'INVOICE_DUE_SOON',
+          'INVOICE_OVERDUE',
+          'PAYMENT_PARTIALLY_CONFIRMED',
+          'INVOICE_FULLY_PAID',
+        ].includes(eventType ?? '')
+          ? { focus: 'payment' }
+          : {}),
+      },
+    };
   if (target.objectType === 'MeterReading' && role === 'Tenant')
     return { screen: 'tenant-meters', params: { readingId: target.objectId } };
   if (target.objectType === 'SettlementReceivable' && role === 'Tenant')
@@ -113,7 +129,7 @@ export async function notificationDestination(
       { signal },
     );
     if (!adjustment || !validId(adjustment.invoiceId)) throw invalid();
-    return { screen: 'invoice', params: { invoiceId: adjustment.invoiceId } };
+    return { screen: 'invoice', params: { invoiceId: adjustment.invoiceId, focus: 'adjustment' } };
   }
   if (target.objectType === 'Adjustment' && role === 'Owner')
     return {
@@ -125,9 +141,21 @@ export async function notificationDestination(
       ? { screen: 'invoice', params: {} }
       : { screen: 'tenant-meters', params: { roomId: target.objectId } };
   if (target.objectType === 'Residence' && role === 'Tenant')
-    return { screen: 'residence', params: { residentId: target.objectId } };
+    return {
+      screen: 'residence',
+      params: {
+        residentId: target.objectId,
+        ...(validId(target.contractId) ? { contractId: target.contractId } : {}),
+      },
+    };
   if (target.objectType === 'Residence' && role === 'Owner')
-    return { screen: 'owner-residence', params: { residentId: target.objectId } };
+    return {
+      screen: 'owner-residence',
+      params: {
+        residentId: target.objectId,
+        ...(validId(target.contractId) ? { contractId: target.contractId } : {}),
+      },
+    };
   if (target.objectType === 'Contract' && role !== 'Staff')
     return {
       screen: role === 'Tenant' ? 'contract' : 'signing',

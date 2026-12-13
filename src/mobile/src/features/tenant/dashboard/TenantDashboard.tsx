@@ -385,14 +385,14 @@ export function TenantDashboard({
               key={task.contractId}
               style={styles.roomBanner}
               accessibilityRole="button"
-              accessibilityLabel={`Đăng ký tạm trú phòng ${task.roomNumber}. ${residenceTaskLabel(task.status)}. ${task.completedResidents}/${task.totalResidents} người đã hoàn thành. Xem chi tiết`}
+              accessibilityLabel={`Theo dõi tạm trú phòng ${task.roomNumber}. ${residenceTaskLabel(task.status)}. ${task.completedResidents}/${task.totalResidents} người đã hoàn thành. Xem chi tiết`}
               onPress={() => go('residence', { contractId: task.contractId })}
             >
               <View style={styles.residenceCard}>
                 <View style={styles.roomBannerRow}>
                   <Icon source="card-account-details-outline" size={24} color={s.blue} />
                   <View style={styles.grow}>
-                    <Text style={styles.billTitle}>Đăng ký tạm trú</Text>
+                    <Text style={styles.billTitle}>Theo dõi tạm trú</Text>
                     <Text style={styles.secondary}>Phòng {task.roomNumber}</Text>
                   </View>
                   <Icon source="chevron-right" size={22} color={s.blue} />

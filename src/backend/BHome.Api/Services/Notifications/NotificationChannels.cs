@@ -37,7 +37,7 @@ public sealed record EmailCredentials(string Account, string Password)
     public override string ToString() => "EmailCredentials { [redacted] }";
 }
 public sealed record ChannelMessage(string IdempotencyKey, string Channel, string Destination, string EventType, string Title, string Body, string? ActionUrl = null,
-    IReadOnlyList<EmailAttachment>? Attachments = null, string? MobileActionUrl = null, EmailCredentials? Credentials = null);
+    IReadOnlyList<EmailAttachment>? Attachments = null, string? MobileActionUrl = null, EmailCredentials? Credentials = null, Guid? NotificationId = null);
 public interface INotificationChannelProvider
 {
     bool IsConfigured(string channel);
