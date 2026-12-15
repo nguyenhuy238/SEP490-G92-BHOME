@@ -44,6 +44,7 @@ const state = vi.hoisted(() => ({
   status: 'REJECTED',
   linked: false,
   moveOutLinked: false,
+  classified: false,
   waiting: false,
   go: vi.fn(),
   requests: vi.fn(),
@@ -102,6 +103,9 @@ vi.mock('../features/workspace/useWorkspaceQuery', () => ({
                       moveOutProposalId: state.moveOutLinked
                         ? '22220000-0000-4000-8000-000000000009'
                         : null,
+                      ...(state.classified
+                        ? { classifiedRefundId: refundId, classifiedRefundStatus: 'COMPLETED' }
+                        : {}),
                     },
               ],
               page: 1,
@@ -250,6 +254,7 @@ beforeEach(() => {
     status: 'REJECTED',
     linked: false,
     moveOutLinked: false,
+    classified: false,
     waiting: false,
   });
   state.send.mockResolvedValue(row);
@@ -355,6 +360,19 @@ it('identifies an Owner-reviewed move-out refund request separately from verifie
   render(<TenantRefundHistoryScreen />);
   expect(screen.getByText('Liên kết đề xuất trả phòng')).toBeTruthy();
   expect(screen.getByText(/Tiền hoàn thực tế sẽ được đối chiếu qua quyết toán cọc/)).toBeTruthy();
+});
+
+it('shows the server-linked classified completion without claiming the contextual petition itself was executed', () => {
+  state.linked = true;
+  state.moveOutLinked = true;
+  state.status = 'APPROVED';
+  state.classified = true;
+  render(<TenantRefundHistoryScreen />);
+  expect(screen.getByText('Đơn đã được duyệt')).toBeTruthy();
+  expect(screen.getByText('Sổ hoàn cọc: Đã ghi nhận hoàn thực tế')).toBeTruthy();
+  expect(screen.queryByText('Đã hoàn tiền')).toBeNull();
+  fireEvent.click(screen.getByText('Xem lịch sử thực chi hoàn tiền'));
+  expect(state.go).toHaveBeenCalledWith('billing-history', { historyTab: 'refunds' });
 });
 
 it('shows an independent request label when neither source exists', () => {

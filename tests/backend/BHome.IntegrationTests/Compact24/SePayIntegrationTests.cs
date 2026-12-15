@@ -345,14 +345,14 @@ public sealed partial class SePayIntegrationTests(Compact24Fixture fixture) : IC
             login.EnsureSuccessStatusCode(); var session = (await login.Content.ReadFromJsonAsync<LoginResult>())!;
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken); return client;
         }
-        internal async Task<HttpResponseMessage> Send(decimal amount, string? reference = null, string? code = null, string account = Account, string direction = "in", string? eventId = null)
+        internal async Task<HttpResponseMessage> Send(decimal amount, string? reference = null, string? code = null, string account = Account, string direction = "in", string? eventId = null, DateTimeOffset? occurredAt = null, WebApplicationFactory<Program>? targetHost = null)
         {
-            using var client = Anonymous();
+            using var client = (targetHost ?? Host).CreateClient();
             var body = JsonSerializer.Serialize(new
             {
                 id = eventId ?? Guid.NewGuid().ToString(),
                 gateway = "ACB",
-                transactionDate,
+                transactionDate = occurredAt?.ToString("O", System.Globalization.CultureInfo.InvariantCulture) ?? transactionDate,
                 accountNumber = account,
                 subAccount = "",
                 code = code ?? Code,
@@ -363,7 +363,7 @@ public sealed partial class SePayIntegrationTests(Compact24Fixture fixture) : IC
                 description = "Synthetic transfer",
                 accumulated = amount
             });
-            return await Signed(client, body);
+            return await Signed(client, body, signedAt: targetHost?.Services.GetRequiredService<TimeProvider>().GetUtcNow());
         }
         internal Compact24Fixture? OwnedFixture { get; set; }
         public async ValueTask DisposeAsync() { await Host.DisposeAsync(); if (OwnedFixture is not null) await OwnedFixture.DisposeAsync(); }
@@ -472,9 +472,9 @@ public sealed partial class SePayIntegrationTests(Compact24Fixture fixture) : IC
         var code = (await scope.ServiceProvider.GetRequiredService<IPaymentCodeRegistry>().IssueAsync("Invoice", invoice.Id, location.Id, default))!;
         return new Scenario { Host = host, Invoice = invoice.Id, Contract = contract.Id, Location = location.Id, Owner = owner, Tenants = tenants, Code = code };
     }
-    private static Task<HttpResponseMessage> Signed(HttpClient client, string body, bool valid = true, int ageSeconds = 0)
+    private static Task<HttpResponseMessage> Signed(HttpClient client, string body, bool valid = true, int ageSeconds = 0, DateTimeOffset? signedAt = null)
     {
-        var timestamp = DateTimeOffset.UtcNow.AddSeconds(-ageSeconds).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var timestamp = (signedAt ?? DateTimeOffset.UtcNow).AddSeconds(-ageSeconds).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture);
         var signature = "sha256=" + Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(valid ? Secret : "wrong"), Encoding.UTF8.GetBytes(timestamp + "." + body)));
         var request = new HttpRequestMessage(HttpMethod.Post, SePayOptions.WebhookRoute) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
         request.Headers.Add("X-SePay-Timestamp", timestamp); request.Headers.Add("X-SePay-Signature", signature);
@@ -959,6 +959,122 @@ public sealed partial class SePayIntegrationTests(Compact24Fixture fixture) : IC
         Assert.Equal(RoomStatus.OnHold, (await db.Set<Room>().SingleAsync(x => x.Id == room.Id)).Status);
         Assert.Equal(100000, await db.Set<PaymentAllocation>().Where(x => x.TargetDepositContractId == c.Id).SumAsync(x => x.Amount));
     }
+
+    [CompactPostgresTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConfiguredSandboxRequiresSignedTimelyPaymentAndAllowsDelayedActivationWithoutQr(bool latePayment)
+    {
+        await using var scenario = await Create();
+        await using var scope = scenario.Host.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
+        // Use an exactly representable instant for the signed JSON and PostgreSQL timestamp.
+        var now = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        var today = DateOnly.FromDateTime(now.AddHours(7).DateTime);
+        async Task<Guid> Staff()
+        {
+            var email = Guid.NewGuid() + "@example.invalid";
+            return (await WorkflowTestUsers.CreateAsync(scope.ServiceProvider, new User { UserName = email, Email = email }, Roles.Staff, WorkflowTestUsers.Password)).Id;
+        }
+        var staffId = await Staff(); var unrelatedId = await Staff();
+        db.StaffLocationAssignments.Add(new StaffLocationAssignment(scenario.Location, staffId, scenario.Owner, today.AddDays(-1), today.AddDays(7)));
+        var room = new Room { LocationId = scenario.Location, RoomNumber = "CONFIGURED-SANDBOX", Capacity = 1, Status = RoomStatus.Available };
+        var resident = new Resident { RoomId = room.Id, OwnerUserId = scenario.Owner, DisplayLabel = "Synthetic configured simulation", VerificationStatus = IdentityVerificationStatus.Verified };
+        var policy = new HoldingPolicyFields(15, 20, 50, 24);
+        var amounts = policy.Calculate(3000000, 15);
+        var c = new Contract
+        {
+            Kind = ContractKind.Holding,
+            RoomId = room.Id,
+            OwnerSignerId = scenario.Owner,
+            RepresentativeResidentId = resident.Id,
+            StartDate = today,
+            EndDate = today.AddMonths(1),
+            HoldingExpiryAt = now.AddHours(2),
+            RentAmount = 3000000,
+            RequiredDeposit = amounts.Deposit,
+            ApprovedAt = now,
+            ApprovedByUserId = scenario.Owner,
+            ApprovalReason = "Synthetic approval",
+            SigningMode = ContractSigningModes.Internal,
+            Status = ContractStatus.Draft,
+            IsDevelopmentDemo = true,
+            Terms = "Synthetic only",
+            Residents = [new ContractResident { ResidentId = resident.Id, Role = ResidentType.Representative, ResidenceFrom = today }]
+        };
+        ContractChargeSnapshot.Store(c, [new(Guid.Empty, "RENT", (int)ChargeCategory.Rent, (int)ChargingMethod.FixedPerRoomPerMonth,
+            c.RentAmount, c.StartDate, null, 0)], "HoldingDraft", now, holdingPolicy: new(policy, 15, c.HoldingExpiryAt.Value, amounts.Minimum, amounts.Daily, c.RentAmount));
+        c.SnapshotHashOrEmpty = ContractDocumentSnapshot.Hash(ContractService.Document(c));
+        db.AddRange(room, resident, c); await db.SaveChangesAsync();
+        using var owner = await scenario.Client(scenario.Owner); using var staff = await scenario.Client(staffId);
+        using var unrelated = await scenario.Client(unrelatedId); using var tenant = await scenario.Client(scenario.Tenants[0]);
+        using var anonymous = scenario.Anonymous();
+        var root = $"/api/v1/integrations/sepay/testing/holdings/{c.Id}";
+        var preview = root + "/simulation/skip-signing-preview";
+        var qrPath = root + "/transfer-instructions";
+        var activate = root + "/simulation/activate";
+        var simulation = root + "/simulation";
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(simulation)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await tenant.PostAsJsonAsync(preview, new { previewOnly = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await unrelated.PostAsJsonAsync(preview, new { previewOnly = true })).StatusCode);
+        foreach (var client in new[] { owner, staff })
+        {
+            Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(preview, new { previewOnly = true })).StatusCode);
+            Assert.False((await client.GetFromJsonAsync<BHome.Api.Controllers.PaymentsDebt.HoldingSandboxState>(simulation))!.CanShowQr);
+            Assert.Equal(HttpStatusCode.Conflict, (await client.GetAsync(qrPath)).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsync(activate, null)).StatusCode);
+        }
+        var code = await scope.ServiceProvider.GetRequiredService<IPaymentCodeRegistry>().IssueAsync("Deposit", c.Id, scenario.Location, default);
+        Assert.NotNull(code);
+        (await scenario.Send(c.RequiredDeposit, code: code, occurredAt: now)).EnsureSuccessStatusCode();
+        Assert.Empty(await db.Set<PaymentAllocation>().Where(a => a.TargetDepositContractId == c.Id).ToArrayAsync());
+        var confirmation = $"/api/v1/contracts/{c.Id}/internal-signing/owner-confirmation";
+        var consent = new { documentHash = c.SnapshotHashOrEmpty, consent = true, consentVersion = ContractSigningModes.InternalConsent };
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.PostAsJsonAsync(confirmation, consent)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.PostAsJsonAsync(root + "/simulation/signatures", new { participant = "Owner", simulationOnly = true })).StatusCode);
+        (await owner.PostAsJsonAsync(confirmation, consent)).EnsureSuccessStatusCode();
+        Assert.False((await staff.GetFromJsonAsync<BHome.Api.Controllers.PaymentsDebt.HoldingSandboxState>(simulation))!.CanShowQr);
+        (await staff.PostAsJsonAsync(root + "/simulation/signatures", new { participant = "Tenant", simulationOnly = true })).EnsureSuccessStatusCode();
+        Assert.True((await staff.GetFromJsonAsync<BHome.Api.Controllers.PaymentsDebt.HoldingSandboxState>(simulation))!.CanShowQr);
+        var qr = (await staff.GetFromJsonAsync<BHome.Api.Controllers.PaymentsDebt.HoldingTestTransferInstructions>(qrPath))!;
+        Assert.Equal("750000", qr.OutstandingAmount); Assert.Equal(code, qr.TransferReference);
+        Assert.Equal(HttpStatusCode.Conflict, (await staff.PostAsync(activate, null)).StatusCode);
+        db.ChangeTracker.Clear();
+        var signed = await db.Set<Contract>().Include(x => x.Signatures).SingleAsync(x => x.Id == c.Id);
+        var deadline = HoldingPaymentDeadline.DueAt(signed)!.Value;
+        using var futureHost = scenario.Host.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton<TimeProvider>(new SandboxDeadlineClock(deadline.AddSeconds(1)))));
+        using var futureStaff = futureHost.CreateClient(); futureStaff.DefaultRequestHeaders.Authorization = staff.DefaultRequestHeaders.Authorization;
+        Assert.False((await futureStaff.GetFromJsonAsync<BHome.Api.Controllers.PaymentsDebt.HoldingSandboxState>(simulation))!.CanShowQr);
+        Assert.Equal(HttpStatusCode.Conflict, (await futureStaff.GetAsync(qrPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await futureStaff.PostAsync(activate, null)).StatusCode);
+        if (latePayment)
+        {
+            (await scenario.Send(c.RequiredDeposit, code: code, occurredAt: deadline.AddSeconds(1), targetHost: futureHost)).EnsureSuccessStatusCode();
+            Assert.Empty(await db.Set<PaymentAllocation>().Where(a => a.TargetDepositContractId == c.Id).ToArrayAsync());
+            Assert.False((await futureStaff.GetFromJsonAsync<BHome.Api.Controllers.PaymentsDebt.HoldingSandboxState>(simulation))!.DepositVerified);
+            Assert.Equal(HttpStatusCode.Conflict, (await futureStaff.PostAsync(activate, null)).StatusCode);
+            Assert.Equal(RoomStatus.Available, (await db.Set<Room>().AsNoTracking().SingleAsync(x => x.Id == room.Id)).Status);
+            return;
+        }
+        var receiptAt = DateTimeOffset.UtcNow;
+        var reference = "CONFIGURED-SANDBOX-" + Guid.NewGuid().ToString("N"); var eventId = Guid.NewGuid().ToString();
+        (await scenario.Send(c.RequiredDeposit, reference, code, eventId: eventId, occurredAt: receiptAt)).EnsureSuccessStatusCode();
+        (await scenario.Send(c.RequiredDeposit, reference, code, eventId: eventId, occurredAt: receiptAt)).EnsureSuccessStatusCode();
+        Assert.Equal(c.RequiredDeposit, (await db.Set<PaymentAllocation>().SingleAsync(a => a.TargetDepositContractId == c.Id)).Amount);
+        var late = (await futureStaff.GetFromJsonAsync<BHome.Api.Controllers.PaymentsDebt.HoldingSandboxState>(simulation))!;
+        Assert.False(late.CanShowQr); Assert.True(late.DepositVerified); Assert.False(late.OnHold);
+        Assert.Equal(HttpStatusCode.Conflict, (await futureStaff.GetAsync(qrPath)).StatusCode);
+        var activated = await futureStaff.PostAsync(activate, null);
+        Assert.True(activated.IsSuccessStatusCode, await activated.Content.ReadAsStringAsync());
+        (await futureStaff.PostAsync(activate, null)).EnsureSuccessStatusCode();
+        db.ChangeTracker.Clear();
+        var stored = await db.Set<Contract>().Include(x => x.Signatures).SingleAsync(x => x.Id == c.Id);
+        Assert.Equal(ContractStatus.Active, stored.Status); Assert.Empty(stored.Signatures); Assert.Equal("{}", stored.InternalAcceptance);
+        Assert.Equal(stored.ActivatedAt!.Value.AddDays(15), stored.HoldingExpiryAt);
+        Assert.Equal(RoomStatus.OnHold, (await db.Set<Room>().SingleAsync(x => x.Id == room.Id)).Status);
+    }
+
+    private sealed class SandboxDeadlineClock(DateTimeOffset instant) : TimeProvider { public override DateTimeOffset GetUtcNow() => instant; }
 
     [CompactPostgresFact]
     public async Task HoldingDepositAcceptsOwnerSigningWithoutLegacyApprovalAndPreservesIdempotency()

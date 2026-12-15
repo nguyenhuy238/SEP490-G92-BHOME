@@ -32,11 +32,11 @@ internal sealed partial class CompactNotificationEvents
             var date = stage == "overdue" ? row.Deadline : row.Expiry;
             var key = $"residence-date:{row.Contract}:{row.Resident}:{stage}:{date:yyyyMMdd}";
             if (await Done(key, t)) continue;
-            var title = stage == "expired" ? "Tạm trú đã hết hạn" : stage == "expiring" ? "Tạm trú sắp hết hạn" : "Quá hạn cập nhật đăng ký tạm trú";
+            var title = stage == "expired" ? "Tạm trú đã hết hạn" : stage == "expiring" ? "Tạm trú sắp hết hạn" : "Quá hạn cập nhật kết quả tạm trú";
             foreach (var recipient in await Roles(new[] { row.Owner, row.Tenant ?? Guid.Empty, row.Representative ?? Guid.Empty }.Distinct(), t))
                 if (recipient.Role == "Owner" && recipient.Id == row.Owner || recipient.Role == "Tenant" && (recipient.Id == row.Tenant || recipient.Id == row.Representative))
                     count += await sql.Emit(recipient.Id, recipient.Role, row.Location, key, "TEMPORARY_RESIDENCE_ACTION", "Residence", title,
-                        $"Mở hồ sơ thành viên để kiểm tra và cập nhật kết quả. Ngày cần lưu ý: {date:dd/MM/yyyy}.", "Residence", row.Resident, t);
+                        recipient.Role == "Owner" ? $"Kiểm tra hồ sơ và kết quả của khách thuê. Ngày cần lưu ý: {date:dd/MM/yyyy}." : $"Cập nhật kết quả và minh chứng trong hồ sơ. Ngày cần lưu ý: {date:dd/MM/yyyy}.", "Residence", row.Resident, t);
             await Mark(key, t);
         }
         return count;

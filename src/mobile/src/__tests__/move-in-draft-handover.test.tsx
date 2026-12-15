@@ -6,6 +6,7 @@ import type { ContractClient, ContractView } from '../../../../packages/client-c
 import type { MoveInDraft } from '../services/moveInHandover';
 import type { MoveInInventory } from '../services/moveInInventory';
 import { roomHandoverChecks } from '../services/moveInHandover';
+import * as localSample from '../lib/localSamplePhoto';
 
 const state = vi.hoisted(() => ({
   location: '12345678-1234-4234-8234-123456789abc',
@@ -529,6 +530,7 @@ function linkedInventory(status: string, checked = false): MoveInInventory {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -2559,6 +2561,7 @@ it('does not modify previous Owner plans when Staff changes the factual inspecti
 });
 
 it('shows a synthetic JPEG upload button only for a development demo contract on localhost Expo Web', async () => {
+  vi.spyOn(localSample, 'useLocalSamplePhoto').mockReturnValue(true);
   vi.stubGlobal('__DEV__', true);
   vi.stubGlobal('location', { hostname: 'localhost', port: '8081' });
   const testContract = { ...contract, isDevelopmentDemo: true };

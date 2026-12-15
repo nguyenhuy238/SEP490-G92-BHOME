@@ -6,10 +6,12 @@ import { ActivityIndicator, Button, Text } from 'react-native-paper';
 import { Field, Page, Select, styles } from '../components/Controls';
 import { errorMessage, type MeterTask, type Named, type Resident } from '../lib/api';
 import { useSession } from '../lib/SessionProvider';
+import { localHttpEnabled } from '../lib/localHttp';
 export default function Home() {
   const { api, session, ready, baseUrl, login, logout } = useSession();
   const [baseOverride, setBase] = useState<string | null>(null);
   const base = baseOverride ?? baseUrl;
+  const localHttp = localHttpEnabled() && base.startsWith('http://');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -63,10 +65,15 @@ export default function Home() {
       <Page>
         <Text variant="headlineMedium">Đăng nhập BHOME</Text>
         <Text>
-          Đăng nhập bằng email tài khoản Owner hoặc Staff. API phải dùng HTTPS và iPhone đã tin cậy
-          chứng chỉ.
+          {localHttp
+            ? 'HTTP local không mã hóa. Chỉ dùng tài khoản và dữ liệu kiểm thử.'
+            : 'Đăng nhập bằng email tài khoản Owner hoặc Staff. API phải dùng HTTPS và thiết bị đã tin cậy chứng chỉ.'}
         </Text>
-        <Field label="Địa chỉ API HTTPS" value={base} onChange={setBase} />
+        <Field
+          label={localHttp ? 'Địa chỉ API HTTP local' : 'Địa chỉ API HTTPS'}
+          value={base}
+          onChange={setBase}
+        />
         <Field label="Email" value={email} onChange={setEmail} />
         <Field label="Mật khẩu" value={password} onChange={setPassword} secure />
         <Button

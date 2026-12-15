@@ -1,10 +1,14 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useAuth } from '../../../../packages/client-core/src/auth';
+import { useAuth, type Session } from '../../../../packages/client-core/src/auth';
 import { Alert, Snackbar } from '@mui/material';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createPortalRepository } from '../services/repositories/portalRepository';
 import { isMockMode } from '../services/config';
 import type { PortalRepository } from '../types/portal';
+import {
+  PublicContentSession,
+  PublicContentSessionContext,
+} from '../features/public-content/publicContentSession';
 
 interface PortalContextValue {
   repository: PortalRepository;
@@ -22,16 +26,22 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     <AuthenticatedPortalScope>{children}</AuthenticatedPortalScope>
   );
 }
-function AuthenticatedPortalScope({ children }: { children: ReactNode }) {
-  const { session } = useAuth();
-  const scope = JSON.stringify([
-    session?.userId,
-    session?.sessionId,
-    [...(session?.roles ?? [])].sort(),
-  ]);
-  return <PortalScope key={scope}>{children}</PortalScope>;
+function scopeKey(session: Session | null) {
+  return JSON.stringify([session?.userId, session?.sessionId, [...(session?.roles ?? [])].sort()]);
 }
-function PortalScope({ children }: { children: ReactNode }) {
+function AuthenticatedPortalScope({ children }: { children: ReactNode }) {
+  const { session, client } = useAuth();
+  const scope = scopeKey(session);
+  return (
+    <PortalScope
+      key={scope}
+      isCurrent={() => scopeKey(client ? client.session : session) === scope}
+    >
+      {children}
+    </PortalScope>
+  );
+}
+function PortalScope({ children, isCurrent }: { children: ReactNode; isCurrent?: () => boolean }) {
   const [queryClient] = useState(
     () =>
       new QueryClient({
@@ -48,6 +58,16 @@ function PortalScope({ children }: { children: ReactNode }) {
       }),
   );
   useEffect(() => () => queryClient.clear(), [queryClient]);
+  const [publicContentSession] = useState(() => new PublicContentSession(isCurrent));
+  useEffect(() => {
+    function guard(event: BeforeUnloadEvent) {
+      if (!publicContentSession.hasPendingWork()) return;
+      event.preventDefault();
+      event.returnValue = '';
+    }
+    window.addEventListener('beforeunload', guard);
+    return () => window.removeEventListener('beforeunload', guard);
+  }, [publicContentSession]);
   const [locationId, setLocationId] = useState('all');
   const [search, setSearch] = useState('');
   const [toast, setToast] = useState({ message: '', error: false });
@@ -66,7 +86,9 @@ function PortalScope({ children }: { children: ReactNode }) {
   return (
     <QueryClientProvider client={queryClient}>
       <PortalContext.Provider value={value}>
-        {children}
+        <PublicContentSessionContext.Provider value={publicContentSession}>
+          {children}
+        </PublicContentSessionContext.Provider>
         <Snackbar
           open={!!toast.message}
           autoHideDuration={5000}

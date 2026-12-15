@@ -140,9 +140,10 @@ internal sealed class CaptureScope(BHomePersistenceContext db, ICurrentUser user
             (m.ElectricityReadingId == reading.Id || m.WaterReadingId == reading.Id), t)) return false;
         if (db is Compact24DbContext && await db.Database.SqlQuery<bool>($"""
             SELECT EXISTS(SELECT 1 FROM contracts c CROSS JOIN LATERAL jsonb_array_elements(c.history) h
+                CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(h->'state'->'lines')='array' THEN h->'state'->'lines' ELSE jsonb_build_array(h->'state') END) line
                 WHERE c.room_id={meter.RoomId} AND h->>'recordType'='SettlementReceivableV1'
-                  AND (h->'state'->'utility'->'baseline'->>'readingId'={reading.Id.ToString()}
-                    OR h->'state'->'utility'->'final'->>'readingId'={reading.Id.ToString()})) AS "Value"
+                  AND (line.value->'utility'->'baseline'->>'readingId'={reading.Id.ToString()}
+                    OR line.value->'utility'->'final'->>'readingId'={reading.Id.ToString()})) AS "Value"
             """).SingleAsync(t)) return false;
         if (task.Purpose == ReadingPurpose.Initial && task.ContractId is { } initialContract)
         {
@@ -181,8 +182,9 @@ internal sealed class CaptureScope(BHomePersistenceContext db, ICurrentUser user
             """).SingleAsync(t)) return false;
         if (await db.Database.SqlQuery<bool>($"""
             SELECT EXISTS(SELECT 1 FROM contracts c CROSS JOIN LATERAL jsonb_array_elements(c.history) h
+                CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(h->'state'->'lines')='array' THEN h->'state'->'lines' ELSE jsonb_build_array(h->'state') END) line
                 WHERE c.room_id={meter.RoomId} AND h->>'recordType'='SettlementReceivableV1'
-                  AND (h->'state'->'utility'->'baseline'->>'readingId'={id} OR h->'state'->'utility'->'final'->>'readingId'={id})) AS "Value"
+                  AND (line.value->'utility'->'baseline'->>'readingId'={id} OR line.value->'utility'->'final'->>'readingId'={id})) AS "Value"
             """).SingleAsync(t)) return false;
         if (task.Purpose == ReadingPurpose.Initial && task.ContractId is { } initialContract)
         {

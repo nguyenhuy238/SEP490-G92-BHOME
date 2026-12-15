@@ -34,7 +34,8 @@ it('keeps legacy finance links informational and isolates Owner decisions', () =
     'owner-adjustments',
     'owner-adjustment-detail',
   ] as const) {
-    expect(ownerWebOnlyScreens[screen]).toBeTruthy();
+    expect(!!ownerWebOnlyScreens[screen]).toBe(screen.startsWith('owner-payment'));
+    expect(canOpenScreen('Owner', screen)).toBe(true);
     expect(canOpenScreen('Staff', screen)).toBe(false);
     expect(canOpenScreen('Tenant', screen)).toBe(false);
   }

@@ -42,12 +42,12 @@ public sealed class LocalOcrTests
         var engine = new DelegateEngine((bytes, _, _) =>
         {
             captured = bytes;
-            return Task.FromResult(new OcrText([new("123.45", .99f)], "synthetic", []));
+            return Task.FromResult(new OcrText([new("000000000000", .99f)], "synthetic", []));
         });
         using var service = Service(engine);
         using var input = new MemoryStream(PngHeader(100, 100));
-        var proposal = await service.ExtractAsync(input, OcrDocumentKind.DigitalWater, default);
-        Assert.Equal("123.45", proposal.ProposedFields["reading"]);
+        var proposal = await service.ExtractAsync(input, OcrDocumentKind.IdentityFront, default);
+        Assert.Equal("000000000000", proposal.ProposedFields["citizenIdentityNumber"]);
         Assert.True(input.CanRead);
         Assert.All(captured.ToArray(), b => Assert.Equal(0, b));
     }
@@ -70,7 +70,7 @@ public sealed class LocalOcrTests
     }
 
     [Fact]
-    public async Task ExtendedIdentityBudgetDoesNotExtendMeterDeadline()
+    public async Task ExtendedIdentityBudgetAllowsPartialIdentityFieldsAndRejectsUnsupportedProfiles()
     {
         var options = new OcrOptions { Enabled = true, TimeoutMilliseconds = 100, IdentityTimeoutMilliseconds = 3000 };
         var engine = new DelegateEngine(async (_, _, token) =>
@@ -84,8 +84,8 @@ public sealed class LocalOcrTests
         Assert.Equal("000000000000", proposal.ProposedFields["citizenIdentityNumber"]);
         Assert.Contains("ocr_partial", proposal.Warnings);
         Assert.True(proposal.RequiresConfirmation);
-        using var meter = new MemoryStream(PngHeader(100, 100));
-        Assert.Contains("ocr_timeout", (await service.ExtractAsync(meter, OcrDocumentKind.DigitalWater, default)).Warnings);
+        using var invalid = new MemoryStream(PngHeader(100, 100));
+        await Assert.ThrowsAsync<OcrInputException>(() => service.ExtractAsync(invalid, (OcrDocumentKind)99, default));
     }
 
     [Theory]
@@ -99,7 +99,6 @@ public sealed class LocalOcrTests
         var options = new OcrOptions { IdentityTimeoutMilliseconds = identityTimeout };
         Assert.Equal(valid, options.IsValid());
         Assert.Equal(identityTimeout == 0 ? 9000 : identityTimeout, options.TimeoutFor(OcrDocumentKind.IdentityBack));
-        Assert.Equal(9000, options.TimeoutFor(OcrDocumentKind.DigitalWater));
         Assert.Equal(9000, options.TimeoutFor(null));
     }
 
@@ -127,34 +126,6 @@ public sealed class LocalOcrTests
         Assert.Contains("blur_or_low_detail", processed.Warnings);
         Assert.Contains("possible_glare", processed.Warnings);
         Assert.Throws<OcrInputException>(() => preprocessor.Prepare(PngHeader(100, 100), OcrDocumentKind.IdentityFront));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void DisplaySplitSeparatesUnitWithoutCuttingObservedDecimal(bool inverted)
-    {
-        var background = inverted ? Scalar.Black : Scalar.White;
-        var foreground = inverted ? Scalar.White : Scalar.Black;
-        using var image = new Mat(70, 430, MatType.CV_8UC3, background);
-        Cv2.PutText(image, "00123.45", new Point(10, 48), HersheyFonts.HersheySimplex, 1, foreground, 2);
-        Cv2.PutText(image, "kWh", new Point(250, 48), HersheyFonts.HersheySimplex, 1, foreground, 2);
-        Assert.True(MeterDisplaySplitter.TrySplit(image, out var split));
-        Assert.InRange(split, 185, 248);
-        using var number = new Mat(image, new Rect(0, 0, split, image.Height));
-        using var prepared = MeterDisplaySplitter.PrepareSegment(number);
-        Assert.True(prepared.Width < number.Width);
-        Assert.True(prepared.Height < number.Height);
-        Assert.True(prepared.Width > 145); // keep all digits and the printed decimal separator
-    }
-
-    [Fact]
-    public void BlankDisplayDoesNotInventAUnitBoundary()
-    {
-        using var blank = new Mat(70, 300, MatType.CV_8UC3, Scalar.White);
-        Assert.False(MeterDisplaySplitter.TrySplit(blank, out _));
-        using var prepared = MeterDisplaySplitter.PrepareSegment(blank);
-        Assert.Equal(blank.Size(), prepared.Size());
     }
 
     private static LocalOcrService Service(IOcrEngine engine, int timeout = 1000) => new(

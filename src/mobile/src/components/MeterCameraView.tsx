@@ -9,6 +9,7 @@ export function MeterCameraView({
   preview,
   step,
   compact = false,
+  captureInstruction,
   label,
   disabled,
   working,
@@ -26,6 +27,7 @@ export function MeterCameraView({
   preview: string;
   step: number;
   compact?: boolean;
+  captureInstruction?: string;
   label: string;
   disabled: boolean;
   working: boolean;
@@ -44,6 +46,10 @@ export function MeterCameraView({
     <View style={{ gap: compact ? 8 : 12 }}>
       {camera ? (
         <>
+          <Text variant="bodySmall" style={{ color: c.muted }}>
+            {captureInstruction ??
+              'Chụp riêng một công tơ, giữ rõ toàn bộ dãy số và đơn vị kWh hoặc m³. Tránh lóa, bóng và mất chữ số; không cắt sát ô số.'}
+          </Text>
           <View
             style={{
               width: '100%',
@@ -140,7 +146,7 @@ export function MeterCameraView({
             Tạo ảnh mẫu
           </Button>
           <Text variant="bodySmall" style={{ color: c.muted }}>
-            Chỉ kiểm thử trên web local. Ảnh mẫu có dấu DEMO, không phải ảnh công tơ thực tế.
+            Chỉ kiểm thử local. Ảnh mẫu có dấu DEV TEST, không phải ảnh công tơ thực tế.
           </Text>
         </View>
       )}

@@ -24,6 +24,8 @@ export interface OperationalTask {
   version: number;
   verifiedAt: string | null;
   reinspectionRequestedAt?: string | null;
+  notYetDue?: boolean;
+  availableOn?: string | null;
   target?: {
     roomId: string | null;
     assetId: string | null;

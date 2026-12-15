@@ -17,7 +17,10 @@ public sealed record MoveOutProposedCharge(string Kind, Guid? AssetId, string? R
     string? AccessType, decimal Amount, string Reason);
 
 public sealed record MoveOutChargeProposalInput(string ExpectedReference, Guid InspectionId, int InspectionVersion,
-    MoveOutProposedCharge[] Items, string? Note = null);
+    MoveOutProposedCharge[] Items, string? Note = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)]
+    decimal? EarlyTerminationDepositReturn = null);
 
 public sealed record MoveOutChargeProposalDisputedItem(string Kind, Guid? AssetId, string? RoomCheckCode,
     string? AccessType, string Reason);
@@ -30,7 +33,8 @@ public sealed record MoveOutChargeProposalReconcileInput(Guid ProposalId);
 [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)]
 public sealed record MoveOutAutomaticCharge(string Kind, string Code, string Name, decimal? Amount,
     string Reference, IReadOnlyList<string> MissingInputs, Guid? ExistingReceivableId = null,
-    decimal? Quantity = null, decimal? PreviousReading = null, decimal? ConfirmedReading = null);
+    decimal? Quantity = null, decimal? PreviousReading = null, decimal? ConfirmedReading = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] decimal PrepaidRentApplied = 0);
 
 [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)]
 public sealed record MoveOutPayableReceivable(Guid Id, decimal Amount, string Name);
@@ -56,19 +60,23 @@ public sealed record MoveOutChargeProposal(Guid Id, Guid ContractId, string Sour
     Guid OwnerUserId, DateTimeOffset SentAt, Guid[] RecipientUserIds, Guid OperationKey,
     string Fingerprint, bool IsDevelopmentDemo = false,
     MoveOutChargeProposalFeedback? TenantFeedback = null, decimal ExistingOutstanding = 0,
-    string PhysicalReference = "", MoveOutAutomaticCharge[]? AutomaticCharges = null);
+    string PhysicalReference = "", MoveOutAutomaticCharge[]? AutomaticCharges = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? EarlyTerminationDepositReturn = null);
 
 [JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)]
 public sealed record MoveOutChargeProposalPreview(Guid ContractId, string Reference,
     Guid InspectionId, int InspectionVersion, decimal VerifiedDeposit, decimal AvailableDeposit,
     IReadOnlyList<MoveOutChargeProposalItem> Items, MoveOutChargeProposal? LatestProposal, string Status,
     decimal ExistingOutstanding = 0, Guid? BaselineContractId = null,
-    MoveOutAutomaticCharge[]? AutomaticCharges = null, bool Forced = false);
+    MoveOutAutomaticCharge[]? AutomaticCharges = null, bool Forced = false,
+    SettlementFinancialClose? ForcedSettlement = null, bool PayablePaid = false, bool TenantEarlyTermination = false,
+    decimal? ApprovedEarlyTerminationDepositReturn = null);
 
 public sealed record MoveOutChargeProposalSource(SettlementChargeContext Context,
     MoveOutChargeProposalItem[] Items, string Reference, bool StaffInspectionReady,
     Guid? BaselineContractId = null, string PhysicalReference = "",
-    MoveOutAutomaticCharge[]? AutomaticCharges = null, bool Forced = false);
+    MoveOutAutomaticCharge[]? AutomaticCharges = null, bool Forced = false,
+    string AcceptedInspectionReference = "");
 
 public sealed partial class SettlementReceivablesService
 {
@@ -92,7 +100,8 @@ public sealed partial class SettlementReceivablesService
     {
         var pinned = string.IsNullOrWhiteSpace(proposal.PhysicalReference)
             ? feedback?.VerifiedPhysicalReference : proposal.PhysicalReference;
-        return !source.Forced && !string.IsNullOrWhiteSpace(pinned) && pinned == source.PhysicalReference;
+        return !source.Forced && !string.IsNullOrWhiteSpace(pinned) &&
+            (pinned == source.PhysicalReference || pinned == source.AcceptedInspectionReference);
     }
 
     public static MoveOutChargeProposalDisputedItem[] NormalizeDisputedItems(
@@ -141,10 +150,28 @@ public sealed partial class SettlementReceivablesService
             latest is not null && MatchesAcceptedPhysical(latest, feedback, source);
         var status = latest is null ? "None" : latest.SourceReference != source.Reference && !settledQuoteStillPhysical
             ? "Outdated" : feedback is null ? "PendingTenant" : feedback.Confirmed ? "Accepted" : "Disputed";
+        // The accepted quote is immutable. Report current payment separately,
+        // using the same ledger balances already loaded for this preview.
+        // Never confuse a fully paid receivable with physical contract closure.
+        var payablePaid = false;
+        if (status == "Accepted" && feedback?.Settlement is { Status: "Payable", PayableAmount: > 0 } payment)
+        {
+            var ids = payment.PayableReceivables is { Length: > 0 } targets
+                ? targets.Select(row => row.Id).ToArray()
+                : payment.PayableReceivableId is { } target ? new[] { target } : [];
+            payablePaid = ids.Length > 0 && ids.Distinct().Count() == ids.Length && ids.All(chargeId =>
+                MoveOutProposalSettlementRules.IsQuotedPayable(payment, chargeId) &&
+                source.Context.View.Receivables.Count(row => row.Charge.Id == chargeId && row.Outstanding == 0 &&
+                    (user.IsInRole(Roles.Owner) || row.Charge.RecipientUserIds.Contains(Actor))) == 1);
+        }
+        var forcedSettlement = source.Forced && user.IsInRole(Roles.Owner)
+            ? await repository.LatestFinancialCloseAsync(id, token) : null;
+        if (forcedSettlement?.ForcedInspectionId is null) forcedSettlement = null;
         return new(id, source.Reference, source.Context.InspectionId, source.Context.InspectionVersion,
             source.Context.VerifiedDeposit, source.Context.View.AvailableDeposit, source.Items, latest, status,
             source.Context.View.Receivables.Sum(row => row.Outstanding) + (source.Context.View.Invoices?.Sum(row => row.Outstanding) ?? 0),
-            source.BaselineContractId, source.AutomaticCharges, source.Forced);
+            source.BaselineContractId, source.AutomaticCharges, source.Forced, forcedSettlement, payablePaid,
+            source.Context.TenantEarlyTermination, source.Context.ApprovedEarlyTerminationDepositReturn);
     }
 
     public async Task<MoveOutChargeProposalPreview> GetProposalAsync(Guid id, CancellationToken token)
@@ -169,10 +196,11 @@ public sealed partial class SettlementReceivablesService
         var feedback = await repository.ProposalFeedbackAsync(id, proposal.Id, token);
         if (feedback?.Confirmed != true || feedback.Settlement?.Status != "RefundEligible" ||
             feedback.Settlement.RefundAmount != expectedAmount ||
-            !MatchesAcceptedPhysical(proposal, feedback, source))
+            !MoveOutProposalSettlementRules.MatchesApprovedLedger(proposal, feedback, source))
             return false;
         var context = await repository.ContextAsync(id, token);
-        return MoveOutProposalSettlementRules.MatchesCurrentRefundBalance(context, expectedAmount);
+        return MoveOutProposalSettlementRules.MatchesCurrentRefundBalance(context, expectedAmount,
+            proposal.EarlyTerminationDepositReturn);
     }
 
     // Reconcile an older, already-accepted proposal whose original response was
@@ -251,6 +279,11 @@ public sealed partial class SettlementReceivablesService
             var source = await ProposalSourceWithChargesAsync(id, token);
             if (source.Forced) throw ContractException.Conflict("forced_move_out_financial_actions_forbidden");
             var context = source.Context;
+            normalized = normalized with
+            {
+                EarlyTerminationDepositReturn = normalized.EarlyTerminationDepositReturn ??
+                (context.TenantEarlyTermination ? context.ApprovedEarlyTerminationDepositReturn : null)
+            };
             // Owner sending priced charges is the financial approval. Staff's
             // completed Final inspection is authoritative physical evidence;
             // the Owner inspection-review action is not a second prerequisite.
@@ -263,22 +296,28 @@ public sealed partial class SettlementReceivablesService
             if (keys.Any(itemKey => !choices.ContainsKey(itemKey)))
                 throw ContractException.Conflict("move_out_proposal_item_not_eligible");
             var latest = await repository.LatestProposalAsync(id, token);
-            if (latest?.SourceReference == source.Reference)
+            if (latest is not null && (latest.SourceReference == source.Reference || context.TenantEarlyTermination))
             {
                 var feedback = await repository.ProposalFeedbackAsync(id, latest.Id, token);
-                if (feedback is null || feedback.Confirmed)
+                if (latest.SourceReference == source.Reference && (feedback is null || feedback.Confirmed) ||
+                    context.TenantEarlyTermination && feedback?.Confirmed == true &&
+                    feedback.Settlement is { Status: "Payable" or "RefundEligible" or "Settled" })
                     throw ContractException.Conflict("move_out_proposal_already_sent");
             }
             if (source.AutomaticCharges is null || source.AutomaticCharges.Any(row => row.Amount is null || row.MissingInputs.Count != 0))
                 throw ContractException.Conflict("move_out_automatic_charge_inputs_required");
-            var total = items.Sum(item => item.Amount) + source.AutomaticCharges.Sum(row => row.Amount!.Value);
+            if (!MoveOutProposalSettlementRules.ValidDepositReturn(context, normalized.EarlyTerminationDepositReturn))
+                throw ContractException.Invalid("invalid_early_termination_deposit_return");
+            var automaticCharges = ApplyDepositReturn(id, context, source.AutomaticCharges, normalized.EarlyTerminationDepositReturn);
+            var total = items.Sum(item => item.Amount) + automaticCharges.Sum(row => row.Amount!.Value);
             var existingOutstanding = context.View.Receivables.Sum(row => row.Outstanding) + (context.View.Invoices?.Sum(row => row.Outstanding) ?? 0);
             var proposal = new MoveOutChargeProposal(Guid.NewGuid(), id, source.Reference, context.InspectionId,
                 context.InspectionVersion, items, context.VerifiedDeposit, context.View.AvailableDeposit,
-                total, context.View.AvailableDeposit - total - existingOutstanding, normalized.Note, Actor,
+                total, context.View.AvailableDeposit - total - existingOutstanding + automaticCharges.Sum(row => row.PrepaidRentApplied), normalized.Note, Actor,
                 clock.GetUtcNow(), context.RecipientUserIds.Order().ToArray(), key, fingerprint,
                 context.IsDevelopmentDemo, ExistingOutstanding: existingOutstanding,
-                PhysicalReference: source.PhysicalReference, AutomaticCharges: source.AutomaticCharges);
+                PhysicalReference: source.PhysicalReference, AutomaticCharges: automaticCharges,
+                EarlyTerminationDepositReturn: normalized.EarlyTerminationDepositReturn);
             await repository.SaveProposalAsync(proposal, token);
             return proposal;
         }, token);

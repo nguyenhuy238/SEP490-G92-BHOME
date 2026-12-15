@@ -61,11 +61,13 @@ export function StaffDashboard() {
             data.locations.data?.find((location) => location.id === task.locationId)?.label ??
             'Cơ sở được phân công',
           target: task.target?.label,
-          status: task.isOverdue
-            ? 'Quá hạn'
-            : task.status === 'InProgress'
-              ? 'Đang xử lý'
-              : 'Cần làm',
+          status: task.notYetDue
+            ? 'Chưa đến ngày làm nhiệm vụ'
+            : task.isOverdue
+              ? 'Quá hạn'
+              : task.status === 'InProgress'
+                ? 'Đang xử lý'
+                : 'Cần làm',
           open: () =>
             isMainMoveInWork(task)
               ? go('move-in', { contractId: task.target!.contractId!, section: 'handover' })
@@ -171,10 +173,18 @@ export function StaffDashboard() {
             {priorities.map((item) => (
               <TouchableRipple
                 key={item.id}
-                onPress={item.open}
+                disabled={item.status === 'Chưa đến ngày làm nhiệm vụ'}
+                accessibilityState={{ disabled: item.status === 'Chưa đến ngày làm nhiệm vụ' }}
+                onPress={item.status === 'Chưa đến ngày làm nhiệm vụ' ? undefined : item.open}
                 accessibilityRole="button"
                 accessibilityLabel={`${item.title}, ${item.detail}`}
-                style={styles.priorityCard}
+                style={[
+                  styles.priorityCard,
+                  item.status === 'Chưa đến ngày làm nhiệm vụ' && {
+                    opacity: 0.65,
+                    backgroundColor: c.soft,
+                  },
+                ]}
               >
                 <View style={styles.priority}>
                   <View style={styles.priorityIcon}>
@@ -207,7 +217,9 @@ export function StaffDashboard() {
                       {item.status}
                     </Text>
                   </View>
-                  <Icon source="chevron-right" size={18} color={h.ink} />
+                  {item.status !== 'Chưa đến ngày làm nhiệm vụ' && (
+                    <Icon source="chevron-right" size={18} color={h.ink} />
+                  )}
                 </View>
               </TouchableRipple>
             ))}

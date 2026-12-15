@@ -18,6 +18,9 @@ export interface PublicLocation {
   photos: PublicPhoto[];
   published: boolean;
   publishedAt: string | null;
+  availableRoomCount?: number;
+  minPrice?: number | null;
+  maxPrice?: number | null;
 }
 export interface PublicRoom {
   roomId: string;
@@ -32,6 +35,16 @@ export interface PublicRoom {
   photos: PublicPhoto[];
   published: boolean;
   publishedAt: string | null;
+  roomType?: string | null;
+  areaM2?: number | null;
+  locationName?: string | null;
+  locationAddress?: string | null;
+}
+export interface PublicRoomPage {
+  items: PublicRoom[];
+  total: number;
+  page: number;
+  pageSize: number;
 }
 const baseUrl = import.meta.env.DEV ? '' : getApiBaseUrl(import.meta.env.VITE_API_BASE_URL, false);
 const request = createApiClient(baseUrl);
@@ -44,6 +57,8 @@ export const publicInformation = {
     request<PublicRoom[]>(`/api/v1/public/locations/${encodeURIComponent(id)}/rooms`, { signal }),
   room: (id: string, signal?: AbortSignal) =>
     request<PublicRoom>(`/api/v1/public/rooms/${encodeURIComponent(id)}`, { signal }),
+  searchRooms: (params: URLSearchParams, signal?: AbortSignal) =>
+    request<PublicRoomPage>(`/api/v1/public/rooms?${params.toString()}`, { signal }),
 };
 // Only the backend's anonymous photo routes may be used, never private object keys.
 export function publicPhotoUrl(

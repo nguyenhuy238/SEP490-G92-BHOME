@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ApiError } from '../../../../../packages/client-core/src/api';
 import { propertySetupClient } from '../../../../../packages/client-core/src/propertySetup';
 import { theme } from '../../theme/theme';
 import { RoomInventoryReviewPanel } from './RoomInventoryReviewPanel';
@@ -321,6 +322,29 @@ it('retries an uncertain confirmation with the same request ID and exact evidenc
   await screen.findByText('1/3 phòng đã kiểm kê đủ');
   expect(writes).toHaveLength(2);
   expect(writes[0]).toEqual(writes[1]);
+});
+
+it('shows a business 409 without offering a stale inventory reload', async () => {
+  result.rooms[0] = {
+    ...result.rooms[0],
+    state: 'Matched',
+    checkedCount: 2,
+    ownerInventoryConfirmed: false,
+    items: result.rooms[0].items.map((item) => ({ ...item, checked: true })),
+  };
+  state.request.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path.endsWith('/room-inventory-review/confirm') && init?.method === 'POST')
+      throw new ApiError(409, { code: 'asset_acquisition_price_locked' });
+    if (path.endsWith('/room-inventory-review')) return result;
+    throw new Error(`Unexpected request: ${path}`);
+  });
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: 'Kiểm kê P.101' }));
+  const dialog = within(screen.getByRole('dialog'));
+  fireEvent.click(dialog.getByRole('button', { name: 'Xác nhận đã kiểm tra' }));
+
+  expect(await dialog.findByText(/Giá mua của tài sản đã được ghi nhận/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Bỏ bản nhập & tải bản mới' })).toBeNull();
 });
 
 it('does not expose Owner confirmation to Staff', async () => {

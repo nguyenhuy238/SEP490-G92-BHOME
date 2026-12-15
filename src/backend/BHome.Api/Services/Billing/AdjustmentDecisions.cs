@@ -15,7 +15,7 @@ public sealed partial class AdjustmentService
             throw new AdjustmentException(400, "invalid_adjustment_decision");
         if (x.CorrectedAmount is { } value) x = x with { CorrectedAmount = decimal.Truncate(value) };
         var initial = await Request(id, t); _ = await Invoice(initial.InvoiceId, t);
-        return await repository.TransactionAsync(initial.InvoiceId, async () =>
+        var decided = await repository.TransactionAsync(initial.InvoiceId, async () =>
         {
             var command = new { id, approve, x };
             if (await Replay(key, "decision", command, t) is { } prior) return await GetAsync(prior, t);
@@ -82,5 +82,8 @@ public sealed partial class AdjustmentService
             if (invoice.Status == InvoiceStatus.Draft) after = after with { OriginalIssuedAmount = invoice.Total, EffectivePayableAmount = invoice.Total, OutstandingAmount = invoice.Total };
             return View(request, invoice, after);
         }, t);
+        // Native persistence may append rent-usage reversals after the decision
+        // itself. Return the committed financial projection, including those.
+        return await GetAsync(decided.Id, t);
     }
 }

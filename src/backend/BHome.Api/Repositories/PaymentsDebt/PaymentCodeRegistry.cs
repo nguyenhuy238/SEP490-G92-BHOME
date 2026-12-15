@@ -54,7 +54,14 @@ internal sealed class PaymentCodeRegistry(BHomePersistenceContext db, IPaymentRe
     {
         if (await ContextAsync(kind, id, token) is { } issued) return issued.Mode;
         if (await FrozenAsync(kind, id, token) is { } frozen)
-            return frozen.Mode is "Test" or "Live" ? frozen.Mode : throw new PaymentException(409, "legacy_payment_mode_ambiguous");
+            return FrozenMode(frozen);
+        return await UnboundModeAsync(kind, id, locationId, token);
+    }
+    private static string FrozenMode(PaymentCode frozen) => frozen.Mode is "Test" or "Live"
+        ? frozen.Mode : throw new PaymentException(409, "legacy_payment_mode_ambiguous");
+    // Resolve the mode only after the caller has looked up both immutable bindings.
+    private async Task<string> UnboundModeAsync(string kind, Guid id, Guid locationId, CancellationToken token)
+    {
         if (kind is "Deposit" or "MainInitial")
         {
             if (db is Compact24DbContext)
@@ -100,7 +107,7 @@ internal sealed class PaymentCodeRegistry(BHomePersistenceContext db, IPaymentRe
         if (await ContextAsync(kind, id, token) is { } issued) return issued.AccountSnapshot ?? throw new PaymentException(409, "payment_snapshot_unavailable");
         if (await FrozenAsync(kind, id, token) is { } frozen) return frozen.AccountSnapshot ?? (frozen.SnapshotPending
             ? await payments.ReceivingAccountForModeAsync(locationId, frozen.Mode, token) : throw new PaymentException(409, "payment_snapshot_unavailable"));
-        return await payments.ReceivingAccountForModeAsync(locationId, await ModeAsync(kind, id, locationId, token), token);
+        return await payments.ReceivingAccountForModeAsync(locationId, await UnboundModeAsync(kind, id, locationId, token), token);
     }
     public async Task<string?> IssueAsync(string kind, Guid id, Guid locationId, CancellationToken token)
     {
@@ -112,9 +119,17 @@ internal sealed class PaymentCodeRegistry(BHomePersistenceContext db, IPaymentRe
         {
             if (await ContextAsync(kind, id, token) is { } issued)
                 return options.Owns(issued) ? issued.Code : throw new PaymentException(409, "legacy_payment_code_route_required");
-            var mode = await ModeAsync(kind, id, locationId, token);
+            // We already hold the payment ledger transaction. Reuse its binding
+            // reads rather than recursively looking up the same obligation again.
+            var frozen = await FrozenAsync(kind, id, token);
+            var mode = frozen is null ? await UnboundModeAsync(kind, id, locationId, token) : FrozenMode(frozen);
+            await connections.ApplyLocationAsync(locationId, token);
             var provider = options.For(mode);
-            var account = await AccountAsync(kind, id, locationId, token);
+            var account = frozen is null
+                ? await payments.ReceivingAccountForModeAsync(locationId, mode, token)
+                : frozen.AccountSnapshot ?? (frozen.SnapshotPending
+                    ? await payments.ReceivingAccountForModeAsync(locationId, mode, token)
+                    : throw new PaymentException(409, "payment_snapshot_unavailable"));
             if (account is null || !account.Enabled || account.IsDevelopmentDemo != (mode == "Test") ||
                 !provider.Enabled || !provider.Matches(locationId, account)) return null;
             // Even an existing code is not payable while the receiving account no

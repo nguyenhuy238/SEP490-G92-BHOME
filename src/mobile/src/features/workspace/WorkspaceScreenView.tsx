@@ -9,9 +9,11 @@ import React from 'react';
 import { OwnerLocationRecordsScreen } from '../../screens/OwnerLocationRecordsScreen';
 import { OwnerTaxRecordsScreen } from '../../screens/OwnerTaxRecordsScreen';
 import { PersonalDataRequestsScreen } from '../../screens/PersonalDataRequestsScreen';
+import { StaffEmploymentsScreen } from '../../screens/StaffEmploymentsScreen';
 import { Redirect } from 'expo-router';
 import { TenantInvoicesScreen } from '../tenant/billing/TenantInvoicesScreen';
 import { NotificationsScreen } from '../../screens/NotificationsScreen';
+import { StaffDebtNoticeScreen } from '../../screens/StaffDebtNoticeScreen';
 import { TenantPaymentHistoryScreen } from '../tenant/billing/TenantPaymentHistoryScreen';
 import {
   TenantRefundRequestsScreen,
@@ -32,6 +34,12 @@ import {
 import { OwnerWebNotice } from '../../components/OwnerWebNotice';
 import { OwnerHome, ApprovalCenter, Operations } from '../../screens/OwnerScreens';
 import { OwnerOverviewScreen } from '../../screens/OwnerOverviewScreen';
+import {
+  OwnerRoomsScreen,
+  OwnerInvoicesScreen,
+  OwnerStaffScreen,
+} from '../../screens/OwnerMonitoringScreens';
+import { OwnerInitialInventoryScreen } from '../../screens/OwnerInitialInventoryScreen';
 import { OwnerResidenceScreen } from '../../screens/OwnerResidenceScreen';
 import { StaffResidenceScreen } from '../../screens/StaffResidenceScreen';
 import { StaffHome, WorkOrders, MeterReading } from '../../screens/StaffScreens';
@@ -115,6 +123,7 @@ const screens = {
   'owner-location-records': OwnerLocationRecordsScreen,
   'owner-tax-records': OwnerTaxRecordsScreen,
   'personal-data-requests': PersonalDataRequestsScreen,
+  'staff-employments': StaffEmploymentsScreen,
   'incident-detail': IncidentDetailScreen,
   'incident-inbox': IncidentInbox,
   'maintenance-detail': MaintenanceDetailScreen,
@@ -159,6 +168,10 @@ const screens = {
   'owner-payment-detail': OwnerPaymentReviewScreen,
   'owner-announcements': OwnerAnnouncementScreen,
   'owner-finance': OwnerFinanceScreen,
+  'owner-rooms': OwnerRoomsScreen,
+  'owner-inventory': OwnerInitialInventoryScreen,
+  'owner-invoices': OwnerInvoicesScreen,
+  'owner-staff': OwnerStaffScreen,
   'owner-residence': OwnerResidenceScreen,
   operations: Operations,
   'staff-home': StaffHome,
@@ -180,10 +193,12 @@ export function WorkspaceScreenView({
   screen,
   meterLocationId,
   meterBillingPeriod,
+  ownerSection,
 }: {
   screen: string;
   meterLocationId?: string;
   meterBillingPeriod?: string;
+  ownerSection?: string;
 }) {
   const { role, preview, go, staffLocationId } = useWorkspace();
   const { session } = useSession();
@@ -218,6 +233,7 @@ export function WorkspaceScreenView({
     return (
       <WorkspaceShell screen={screen}>
         <OwnerOperationsScreen
+          initialLocationId={meterLocationId}
           initialSection={
             screen === 'owner-maintenance'
               ? 'Bảo trì'
@@ -243,6 +259,9 @@ export function WorkspaceScreenView({
       content = <ContractScreen key={screen} prepare={screen === 'prepare-contract'} />;
     else
       switch (screen) {
+        case 'debt-follow-up':
+          content = <StaffDebtNoticeScreen />;
+          break;
         case 'invoice':
           content = <TenantInvoicesScreen />;
           break;
@@ -265,10 +284,30 @@ export function WorkspaceScreenView({
           content = <OperationalTasksScreen />;
           break;
         case 'approvals':
-          content = <OwnerApprovalCenterScreen />;
+          content = <OwnerApprovalCenterScreen initialLocationId={meterLocationId} />;
           break;
         case 'operations':
-          content = <OwnerOperationsScreen />;
+          content = (
+            <OwnerOperationsScreen
+              initialSection={ownerSection}
+              initialLocationId={meterLocationId}
+            />
+          );
+          break;
+        case 'owner-rooms':
+          content = <OwnerRoomsScreen initialLocationId={meterLocationId} />;
+          break;
+        case 'owner-inventory':
+          content = <OwnerInitialInventoryScreen initialLocationId={meterLocationId} />;
+          break;
+        case 'owner-invoices':
+          content = <OwnerInvoicesScreen initialLocationId={meterLocationId} />;
+          break;
+        case 'owner-staff':
+          content = <OwnerStaffScreen />;
+          break;
+        case 'owner-finance':
+          content = <OwnerFinanceScreen initialLocationId={meterLocationId} />;
           break;
         case 'task-detail':
           content = <OperationalTaskDetail />;
@@ -308,11 +347,11 @@ export function WorkspaceScreenView({
         case 'owner-payments':
         case 'owner-payment-detail':
         case 'owner-announcements':
-        case 'owner-finance':
         case 'owner-residence':
         case 'owner-location-records':
         case 'owner-tax-records':
         case 'personal-data-requests':
+        case 'staff-employments':
         case 'incident-detail':
         case 'incident-inbox':
         case 'maintenance-detail':
@@ -338,7 +377,7 @@ export function WorkspaceScreenView({
     return (
       <WorkspaceShell screen={screen}>
         <React.Fragment
-          key={`${session?.userId}:${role}:${screen}:${role === 'Staff' && screen !== 'staff-handovers' ? staffLocationId : ''}`}
+          key={`${session?.userId}:${role}:${screen}:${role === 'Staff' && !['staff-handovers', 'staff-employments'].includes(screen) ? staffLocationId : ''}`}
         >
           {content}
         </React.Fragment>

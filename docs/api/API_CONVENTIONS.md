@@ -124,86 +124,15 @@ tracked EF mutations are also rejected. Retention requires an approved privilege
 
 See [audit, migration and verification](../development/AUTH_SECURITY_AUDIT.md).
 
-## Internal OCR proposals
+## Internal identity OCR and manual meter capture
 
-`POST /api/v1/ocr/identity/{residentId}/front`, `/back` and
-`POST /api/v1/ocr/meter-tasks/{taskId}` accept bounded binary PNG/JPEG bodies with Bearer
-authentication. They return human-review proposals only, never confirmation or persistence.
-Resource lookup now uses Location/Room/Resident/Meter/OperationalTask and effective Staff
-assignments in PostgreSQL. Every request checks server-loaded ownership/assignment; a missing or
-out-of-scope resource returns 404, a closed workflow 409, and unavailable model/resource lookup 503.
-Do not use caller-supplied ownership or Location IDs as authorization. See
-[current mobile setup, confirmation APIs and limitations](../development/OCR_MOBILE_DELIVERY.md).
+`POST /api/v1/ocr/identity/{residentId}/front` and `/back` accept bounded binary PNG/JPEG bodies with Bearer authentication (Owner/Staff). Identity proposals require explicit human confirmation. Images are temporary and must never be retained or logged.
 
-Development-only OCR harness: `GET /api/v1/ocr/diagnostics` checks availability and
-`POST /api/v1/ocr/diagnostics/{profile}` runs the same OCR pipeline without a business resource
-or persistence. Requires authenticated Owner/Staff and both `Development` environment and
-`MobileDevelopment:Enabled=true`; otherwise 404. Profiles: `identity-front`, `identity-back`,
-`electricity-mechanical`, `electricity-digital`, `water-mechanical`, `water-digital`.
-Binary JPEG/PNG <=5 MiB; returns `{ proposal, elapsedMilliseconds }` with no-store.
-This harness does not authorize any business read, confirmation, or evidence storage.
+Meter OCR was retired on 2026-12-10. Staff uploads the private evidence photo with `PUT /api/v1/capture/meter-tasks/{taskId}/evidence`, enters the reading manually, and explicitly confirms it using `POST /api/v1/capture/meter-tasks/{taskId}/confirm`. Existing authorization, task/meter identity, version, baseline, evidence ownership and invoice rules still apply. Historical reading/audit data is retained. No OCR proposal can create or confirm a reading.
 
-Meter diagnostics optionally accept `?decimalPlaces=0..4`, the number of fractional digits
-actually displayed by the meter. Invalid values and identity profiles with this parameter
-return 400; disabled diagnostics still return 404 before parameter validation. Without a
-precision hint, an integer-looking proposal warns that the decimal separator is unverified.
-Business meter OCR always uses the server-loaded `Meter.DecimalPlaces`; a caller query cannot
-override it. Values retain their full fractional part and still require human confirmation.
-See [accuracy evaluation and limitations](../development/OCR_ACCURACY_DELIVERY.md).
+Development-only identity OCR diagnostics: `GET /api/v1/ocr/diagnostics` checks availability; `POST /api/v1/ocr/diagnostics/{profile}` accepts `identity-front` or `identity-back`. Requires authenticated Owner/Staff, Development environment and `MobileDevelopment:Enabled=true`. Binary JPEG/PNG <=5 MiB; returns `{ proposal, elapsedMilliseconds }` with no-store. This harness does not authorize any business read or persistence.
 
-`POST /api/v1/ocr/diagnostics/auto` accepts the same untyped image and diagnostic
-authorization/gates; returns `{ analysis, elapsedMilliseconds }` with no-store.
-`analysis` has `classificationStatus`, `detectedCategory`, nullable
-`classificationConfidence`, `classificationSource`, `candidateCategories`,
-`warnings`, nullable `identityProposal`/`meterProposal`, and `requiresReview=true`.
-Optional `partialCategory` (`meter`, `water`, `electricity`), `detectionConfidence`
-and `cropPreviewDataUri` describe a localized provisional meter reading. A window
-score is not a category score. With the opt-in pretrained window detector, category
-remains ambiguous until the user chooses it after capture; the crop/proposal does
-not confirm a business reading. The data URI is transient review content and must
-not be logged/cached/persisted. Missing/uncertain detection uses manual fallback.
-See [verified pretrained capabilities and limits](../development/PRETRAINED_YOLO_METER_OCR_IMPLEMENTATION.md).
-
-With opt-in `Ocr:MeterDetector:WaterDigitsEnabled`, typed mechanical-water crops
-also run the pinned stage2 digit model. Conflicting recognizers, unclear/overlapping/
-missing digits require manual entry; digits never determine billing precision or
-meter ownership. Automatic input without a supported profile retains its crop and
-asks for type after capture. Explicit high-confidence device labels can resolve
-technology as `text_rules` evidence (classification confidence remains null).
-Units alone do not resolve technology. No business endpoint/schema changes;
-see [actual stage2 accuracy and gaps](../development/METER_OCR_COMPLETION_REPORT.md).
-
-The incremental water policy may return a stage2-only review proposal when one
-PP line cannot be parsed as a numeric reading. It never overrides a valid numeric
-disagreement, multiple regions, wrong utility or unclear digits. The diagnostic
-Mobile screen can re-read the same bounded meter image with user-confirmed
-precision after capture; production task precision remains server-authoritative.
-
-Meter parsing also checks nearby separately detected unit boxes. A bare number
-next to a flow-rate/electrical-parameter/TDS/unsupported volume unit (for example
-`m³/h`, `V`, `Hz`, `ppm` or gallons) is not an accumulated kWh/m³ reading; it
-returns fallback with `billing_register_unverified`. A distant parameter label
-does not suppress a properly associated billing unit. No unit conversion or
-client precision change is introduced.
-Stage2 fusion also retains this rejection for a single PP line with an explicit
-non-billing quantity; it cannot treat that line as malformed text to bypass the veto.
-
-An experimental four-class YOLO category adapter is available through
-`Ocr:VisualClassifier` but remains disabled by default and refuses inference
-outside Development. No validated four-class weights are bundled. It requires
-an explicitly configured model path/SHA256, exact four-class metadata and tensor
-contract. Unknown/multiple/conflicting detections remain review cases; an adapter
-outage preserves existing OCR with `visual_classifier_unavailable`. In Staff
-tasks, confident visual mismatch suppresses the reading with `meter_type_mismatch`;
-visual evidence never changes server Meter kind, ownership or precision. No new
-endpoint or response fields. See [architecture and activation gates](../development/OCR_MODEL_ARCHITECTURE.md).
-
-When an evaluated visual adapter identifies mechanical water and Stage1 verifies
-one reading display, automatic OCR now uses the existing PP/Stage2 fusion and
-returns the same optional crop preview/detection confidence as other localized
-results. Category confidence remains separate. Unsafe crop evidence suppresses
-the reading; a body-only crop does not authorize Stage2. Other profiles retain
-their existing readers. This wiring does not enable the rejected four-class model.
+See [identity OCR documentation](../development/INTERNAL_OCR.md) and [identity staging verification](../testing/IDENTITY_OCR_STAGING_2026-11-27.md).
 
 ## Contracts and status codes
 

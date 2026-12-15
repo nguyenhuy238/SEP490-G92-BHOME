@@ -7,7 +7,10 @@ import {
   hasActiveRoomRental,
   TenantContractAccessGate,
 } from '../features/tenant/room/TenantContractAccessGate';
-import { useTenantCurrentRental } from '../features/tenant/room/TenantCurrentRentalContext';
+import {
+  useTenantCurrentRental,
+  useTenantRentalRefresh,
+} from '../features/tenant/room/TenantCurrentRentalContext';
 
 const state = vi.hoisted(() => ({
   role: 'Tenant',
@@ -101,6 +104,11 @@ function RentalProbe() {
   const rental = useTenantCurrentRental();
   return <div data-testid="verified-rental">{rental?.id ?? 'missing'}</div>;
 }
+
+function RentalRefreshProbe() {
+  const refresh = useTenantRentalRefresh();
+  return <button onClick={() => refresh?.()}>Kiểm tra hợp đồng hiện tại</button>;
+}
 beforeEach(() => {
   state.role = 'Tenant';
   state.preview = false;
@@ -133,6 +141,22 @@ it('never mounts Tenant tabs or direct links for an empty or terminated-only ten
   expect(request.request.mock.calls.every(([path]) => path.startsWith('/api/v1/contracts'))).toBe(
     true,
   );
+});
+
+it('rechecks the server immediately on a closure notification instead of waiting a minute', async () => {
+  let active = true;
+  const request = api(async () => page(active ? [main] : []));
+  render(
+    <TenantContractAccessGate>
+      <RentalRefreshProbe />
+    </TenantContractAccessGate>,
+  );
+  const refresh = await screen.findByText('Kiểm tra hợp đồng hiện tại');
+  active = false;
+  fireEvent.click(refresh);
+  await screen.findByText('Bạn hiện không có phòng đang thuê');
+  expect(screen.getByText('Xem lịch sử hợp đồng')).toBeTruthy();
+  expect(request.request).toHaveBeenCalledTimes(2);
 });
 
 it('only opens read-only contract detail, without actions or financial endpoints', async () => {
@@ -171,6 +195,62 @@ it('only opens read-only contract detail, without actions or financial endpoints
   expect(request.request.mock.calls.every(([path]) => path.startsWith('/api/v1/contracts'))).toBe(
     true,
   );
+});
+
+it('shows only the selected terminated contract’s linked refund and destination, without reopening the workspace', async () => {
+  const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const selected = { ...terminated, id };
+  const petition = {
+    id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    amount: '150000',
+    reason: 'Hoàn cọc',
+    status: 'APPROVED',
+    sourcePaymentId: null,
+    sourceContractId: id,
+    moveOutProposalId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+    recipientBankName: 'Synthetic Bank',
+    recipientAccountNumber: '000123456',
+    recipientAccountHolder: 'Synthetic Recipient',
+    classifiedRefundId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+    classifiedRefundStatus: 'COMPLETED',
+    createdAt: '2026-11-15T03:00:00Z',
+    decidedAt: '2026-11-15T04:00:00Z',
+    decisionReason: 'Approved',
+    executedAt: null,
+    externalReference: null,
+    hasEvidence: false,
+    version: 2,
+  };
+  const other = {
+    ...petition,
+    id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+    sourceContractId: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
+    recipientAccountNumber: '999999',
+  };
+  const request = api(async (path) => {
+    if (path.includes('status=Active')) return page([]);
+    if (path === '/api/v1/contracts/' + id)
+      return { ...selected, actualEndDate: '2026-11-15', terms: 'Điều khoản đã ký' };
+    if (path.startsWith('/api/v1/tenant/refund-requests?')) return page([petition, other], 1, 20);
+    return page([selected], 1, 20);
+  });
+  render(<ProtectedWorkspace />);
+  await screen.findByText('Bạn hiện không có phòng đang thuê');
+  fireEvent.click(screen.getByText('Xem lịch sử hợp đồng'));
+  fireEvent.click(await screen.findByText('Xem chi tiết hợp đồng'));
+  expect(await screen.findByText('Sổ hoàn cọc: Đã ghi nhận hoàn thực tế')).toBeTruthy();
+  expect(screen.getByText('Số tài khoản: 000123456')).toBeTruthy();
+  expect(screen.queryByText('Số tài khoản: 999999')).toBeNull();
+  expect(screen.queryByTestId('private-deep-link')).toBeNull();
+  expect(screen.queryByText('Gửi đơn hoàn tiền')).toBeNull();
+  expect(
+    request.request.mock.calls.filter(([path]) =>
+      path.startsWith('/api/v1/tenant/refund-requests?'),
+    ),
+  ).toHaveLength(1);
+  expect(
+    request.request.mock.calls.every(([, init]) => !(init as RequestInit | undefined)?.method),
+  ).toBe(true);
 });
 
 it('does not count an Active Holding as a rented room', async () => {

@@ -1,3 +1,4 @@
+import { ContractTerms } from '../../contracts/main/ContractTerms';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, StyleSheet, View } from 'react-native';
 import { ActivityIndicator, Button, Icon, IconButton, Text } from 'react-native-paper';
@@ -17,7 +18,15 @@ import { useSession } from '../../../lib/SessionProvider';
 import { colors } from '../../../theme/theme';
 import { useWorkspace } from '../../workspace/WorkspaceProvider';
 import { isActiveRoomRental } from './tenantContractEligibility';
-import { TenantCurrentRentalContext } from './TenantCurrentRentalContext';
+import {
+  TenantCurrentRentalContext,
+  TenantRentalRefreshContext,
+} from './TenantCurrentRentalContext';
+import { linkedClassifiedRefundLabel } from '../../../../../../packages/client-core/src/refunds';
+import {
+  loadHistoricalMoveOutRefundRequests,
+  type TenantRefundRequest,
+} from '../../../services/tenantRefundRequests';
 
 const accessPageSize = 100;
 
@@ -107,6 +116,7 @@ function TenantContractAccess({ children }: { children: React.ReactNode }) {
     },
     [api],
   );
+  const refreshRental = useCallback(() => refresh(true), [refresh]);
   useEffect(() => {
     // The first check runs after effect setup; initial render is already fail closed.
     let mounted = true;
@@ -128,7 +138,9 @@ function TenantContractAccess({ children }: { children: React.ReactNode }) {
   if (access === 'active' && rental)
     return (
       <TenantCurrentRentalContext.Provider value={rental}>
-        {children}
+        <TenantRentalRefreshContext.Provider value={refreshRental}>
+          {children}
+        </TenantRentalRefreshContext.Provider>
       </TenantCurrentRentalContext.Provider>
     );
   return (
@@ -600,11 +612,7 @@ function TenantHistoricalContractDetail({ contract }: { contract: ContractSummar
         <Text variant="titleMedium" style={historyStyles.detailSectionTitle}>
           Điều khoản hợp đồng
         </Text>
-        {detail && (
-          <Text selectable variant="bodyMedium" style={historyStyles.terms}>
-            {detail.terms || 'Không có thông tin.'}
-          </Text>
-        )}
+        {detail && <ContractTerms terms={detail.terms || 'Không có thông tin.'} />}
         {!detail && !error && <ActivityIndicator accessibilityLabel="Đang tải chi tiết hợp đồng" />}
         {error && (
           <View style={historyStyles.error}>
@@ -613,6 +621,72 @@ function TenantHistoricalContractDetail({ contract }: { contract: ContractSummar
           </View>
         )}
       </View>
+      {detail?.status === 'Terminated' &&
+        ['Main', 'Renewal'].includes(detail.kind) &&
+        detail.actualEndDate && <HistoricalMoveOutRefunds key={detail.id} contractId={detail.id} />}
+    </View>
+  );
+}
+
+function HistoricalMoveOutRefunds({ contractId }: { contractId: string }) {
+  const { api } = useSession();
+  const [revision, setRevision] = useState(0);
+  const [result, setResult] = useState<{
+    api: MobileApi;
+    revision: number;
+    rows: TenantRefundRequest[];
+    failed: boolean;
+  } | null>(null);
+  useEffect(() => {
+    if (!api) return;
+    const controller = new AbortController();
+    void loadHistoricalMoveOutRefundRequests(api, contractId, controller.signal).then(
+      (rows) => {
+        if (!controller.signal.aborted) setResult({ api, revision, rows, failed: false });
+      },
+      () => {
+        if (!controller.signal.aborted) setResult({ api, revision, rows: [], failed: true });
+      },
+    );
+    return () => controller.abort();
+  }, [api, contractId, revision]);
+  const current = result?.api === api && result.revision === revision ? result : null;
+  if (!current)
+    return <ActivityIndicator accessibilityLabel="Đang kiểm tra hoàn cọc hợp đồng này" />;
+  if (current.failed)
+    return (
+      <View style={historyStyles.error}>
+        <Text accessibilityRole="alert">Không tải được trạng thái hoàn cọc hợp đồng này.</Text>
+        <Button onPress={() => setRevision((n) => n + 1)}>Thử tải lại hoàn cọc</Button>
+      </View>
+    );
+  if (!current.rows.length) return null;
+  const labels = {
+    REQUESTED: 'Đơn chờ Owner xem xét',
+    APPROVED: 'Đơn đã được duyệt',
+    REJECTED: 'Đơn đã bị từ chối',
+    COMPLETED: 'Đơn đã được ghi nhận xử lý',
+  };
+  return (
+    <View style={historyStyles.detailSection}>
+      <Text variant="titleMedium" style={historyStyles.detailSectionTitle}>
+        Hoàn cọc trả phòng
+      </Text>
+      {current.rows.map((row) => (
+        <View key={row.id} style={historyStyles.infoSurface}>
+          <Text>
+            {formatContractMoney(row.amount)} · {labels[row.status]}
+          </Text>
+          <Text>
+            {linkedClassifiedRefundLabel(row) ??
+              'Chưa có trạng thái khoản hoàn cọc liên kết được xác minh.'}
+          </Text>
+          {!!row.recipientBankName && <Text>Ngân hàng: {row.recipientBankName}</Text>}
+          {!!row.recipientAccountNumber && <Text>Số tài khoản: {row.recipientAccountNumber}</Text>}
+          {!!row.recipientAccountHolder && <Text>Chủ tài khoản: {row.recipientAccountHolder}</Text>}
+        </View>
+      ))}
+      <Button onPress={() => setRevision((n) => n + 1)}>Tải lại trạng thái hoàn cọc</Button>
     </View>
   );
 }

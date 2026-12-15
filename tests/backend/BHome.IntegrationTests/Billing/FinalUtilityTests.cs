@@ -43,7 +43,10 @@ public sealed partial class InvoiceApiTests
         // Include the current month's unpaid rent as well as the periodic
         // invoice's advance rent; this fixture has no verified initial payment.
         var agreedDeposit = reviewRefund ? offsetAllDeposit ? 6215000m : 7000000m : 0m;
-        var w = await Setup(activatedAt, primaryStart: reviewRefund ? period : null, primaryDeposit: agreedDeposit);
+        // Refund/offset scenarios depart at expiry; seal that date into the
+        // original contract snapshot instead of triggering early deposit retention.
+        var w = await Setup(activatedAt, primaryStart: reviewRefund ? period : null, primaryDeposit: agreedDeposit,
+            primaryEnd: reviewRefund ? finalDate : null);
         if (reviewRefund)
         {
             await using var scope = fixture.Factory.Services.CreateAsyncScope();

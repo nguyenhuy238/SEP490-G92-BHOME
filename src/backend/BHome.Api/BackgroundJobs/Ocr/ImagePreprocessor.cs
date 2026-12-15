@@ -7,6 +7,7 @@ namespace BHome.Infrastructure.Ocr;
 public interface IImagePreprocessor
 {
     PreparedImage Prepare(ReadOnlyMemory<byte> bytes, OcrDocumentKind kind);
+    // Used by the identity camera evaluation to compare raw and localized card preprocessing.
     PreparedImage PrepareUnclassified(ReadOnlyMemory<byte> bytes) => throw new InvalidDataException("Neutral preprocessing unavailable.");
 }
 
@@ -21,25 +22,26 @@ public sealed class ImagePreprocessor(OcrOptions options) : IImagePreprocessor
 {
     public PreparedImage Prepare(ReadOnlyMemory<byte> bytes, OcrDocumentKind kind)
     {
-        if (!Enum.IsDefined(kind)) throw new OcrInputException("unsupported_profile");
+        if (kind is not (OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack)) throw new OcrInputException("unsupported_profile");
         return Prepare(bytes, options.Profiles[kind], kind);
     }
 
-    public PreparedImage PrepareUnclassified(ReadOnlyMemory<byte> bytes) => Prepare(bytes, options.AutomaticProfile);
+    public PreparedImage PrepareUnclassified(ReadOnlyMemory<byte> bytes) => Prepare(bytes, new ImageProfile(), null);
 
-    private PreparedImage Prepare(ReadOnlyMemory<byte> bytes, ImageProfile profile, OcrDocumentKind? kind = null)
+    private PreparedImage Prepare(ReadOnlyMemory<byte> bytes, ImageProfile profile, OcrDocumentKind? kind)
     {
         var identity = kind is OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack;
         ValidateHeader(bytes.Span, options.MaxImageBytes, options.MaxPixels);
         using var source = Cv2.ImDecode(bytes.Span, ImreadModes.Color);
         if (source.Empty()) throw new OcrInputException("corrupted_image");
         if ((long)source.Width * source.Height > options.MaxPixels) throw new OcrInputException("image_dimensions");
+        var selected = source;
         var result = new Mat();
         var warnings = new List<string>();
         try
         {
-            if (profile.ClockwiseQuarterTurns == 0) source.CopyTo(result);
-            else Cv2.Rotate(source, result, profile.ClockwiseQuarterTurns switch
+            if (profile.ClockwiseQuarterTurns == 0) selected.CopyTo(result);
+            else Cv2.Rotate(selected, result, profile.ClockwiseQuarterTurns switch
             {
                 1 => RotateFlags.Rotate90Clockwise,
                 2 => RotateFlags.Rotate180,

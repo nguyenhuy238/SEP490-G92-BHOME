@@ -158,9 +158,20 @@ it('uploads proactive evidence through the WorkOrder endpoint and gates fast rep
   expect(workActions({ ...work, fastRepairPolicyVersion: null }, 'Staff', key)).not.toContain(
     'fast-repair-fallback',
   );
-  expect(workActions({ ...work, assetProposalPending: true }, 'Owner', key)).toContain(
+  // DecideAssetAsync requires an open work order with no existing asset link.
+  expect(
+    workActions({ ...work, assetId: null, assetProposalPending: true }, 'Owner', key),
+  ).toContain('asset-decision');
+  expect(workActions({ ...work, assetProposalPending: true }, 'Owner', key)).not.toContain(
     'asset-decision',
   );
+  expect(
+    workActions(
+      { ...work, assetId: null, assetProposalPending: true, status: 'Verified' },
+      'Owner',
+      key,
+    ),
+  ).not.toContain('asset-decision');
 });
 it('preserves backend status/code/correlation diagnostics on stale data', () => {
   const error = incidentError(

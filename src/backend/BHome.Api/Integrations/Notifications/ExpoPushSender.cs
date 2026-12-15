@@ -40,7 +40,7 @@ internal sealed class ExpoPushSender(HttpClient http, IOptions<ExpoPushOptions> 
                 to = message.Destination,
                 title = message.Title,
                 body = message.Body,
-                data = new { eventType = message.EventType }
+                data = new { eventType = message.EventType, notificationId = message.NotificationId }
             })
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", options.Value.AccessToken);

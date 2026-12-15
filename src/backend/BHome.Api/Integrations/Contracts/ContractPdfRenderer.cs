@@ -45,6 +45,8 @@ internal sealed class ContractPdfRenderer(IOptions<ContractPdfOptions> options)
         t.ThrowIfCancellationRequested();
         var template = ResolveTemplate();
         var snapshot = Snapshot(document);
+        if (snapshot.FinancialClause is { } financialTerms)
+            TemplateEngine.MainFinancialClauseDocx.ValidateText(snapshot.Terms, financialTerms);
         var amendment = snapshot.IsOperatingPolicyAmendment;
         var title = amendment ? "PHỤ LỤC NỘI QUY HỢP ĐỒNG" : template.Title;
         const string testNotice = "TÀI LIỆU THỬ NGHIỆM — CHƯA KÝ, KHÔNG CÓ GIÁ TRỊ PHÁP LÝ";
@@ -88,7 +90,12 @@ internal sealed class ContractPdfRenderer(IOptions<ContractPdfOptions> options)
             }
             layout.Add(new Paragraph(template.Fields.Single(f => f.Key == nameof(ContractDocument.Terms)).Label));
             // Plain text, never HTML. Preserve the stored terms; no legal clauses or client PDF are substituted.
-            layout.Add(new Paragraph(snapshot.Terms));
+            ContractTermsPresentation.AddToDocument(layout, snapshot.Terms);
+            if (snapshot.FinancialClause is { } financial)
+            {
+                layout.Add(new Paragraph(MainContractFinancialClauseBuilder.Heading));
+                ContractTermsPresentation.AddToDocument(layout, financial.Text);
+            }
             if (!snapshot.IsTestOnlyDownload) AddSignatureBlock(pdf, layout, info);
         }
         t.ThrowIfCancellationRequested();
@@ -164,7 +171,7 @@ internal sealed class ContractPdfRenderer(IOptions<ContractPdfOptions> options)
 
     private static Dictionary<string, string> Values(ContractDocument snapshot) => new()
     {
-        [nameof(snapshot.ContractId)] = snapshot.ContractId.ToString(),
+        [nameof(snapshot.ContractId)] = snapshot.ContractCode ?? snapshot.ContractId.ToString(),
         [nameof(snapshot.SnapshotHash)] = snapshot.SnapshotHash,
         [nameof(snapshot.RoomId)] = snapshot.RoomId.ToString(),
         [nameof(snapshot.OwnerSignerId)] = snapshot.OwnerSignerId.ToString(),

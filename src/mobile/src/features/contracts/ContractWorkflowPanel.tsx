@@ -202,6 +202,14 @@ export function ContractWorkflowPanel({
               {formatContractMoney(holding.data.remaining)}
             </Text>
           )}
+          {holding.data?.paymentDueAt && (
+            <Text>
+              Hạn thanh toán:{' '}
+              {new Date(holding.data.paymentDueAt).toLocaleString('vi-VN', {
+                timeZone: 'Asia/Ho_Chi_Minh',
+              })}
+            </Text>
+          )}
           {role === 'Owner' &&
             documents &&
             contract.approvedAt &&

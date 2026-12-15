@@ -102,6 +102,28 @@ public sealed class Compact24DevelopmentDatabaseTests
     }
 
     [CompactPostgresFact]
+    public async Task PropertyUpgradeInstallsMissingHoldingDateConstraintAndPreservesData()
+    {
+        await using var database = new DevelopmentFixture();
+        await Compact24DevelopmentDatabase.PrepareAsync("Development", database.Connection);
+        await using var connection = new NpgsqlConnection(database.Connection); await connection.OpenAsync();
+        await using (var previous = new NpgsqlCommand("""
+            ALTER TABLE contracts DROP CONSTRAINT contracts_check;
+            ALTER TABLE contracts ADD CONSTRAINT contracts_check CHECK (end_date > start_date);
+            DROP FUNCTION bhome_dynamic_holding_date_exception(text,smallint,date,date,timestamptz,jsonb);
+            INSERT INTO notifications(id,record_kind,event_key,notification_type,event_data,event_at)
+            VALUES(gen_random_uuid(),'AUDIT','synthetic-date-upgrade','SyntheticFixture','{}',now());
+            """, connection))
+            await previous.ExecuteNonQueryAsync();
+        Assert.Equal("PROPERTY_UPGRADE_REQUIRED", (await Compact24DevelopmentDatabase.PrepareAsync("Development", database.Connection, checkOnly: true)).State);
+        Assert.Equal("UPGRADED", (await Compact24PropertyUpgrade.ApplyAsync("Development", database.Connection)).State);
+        Assert.Equal("READY", (await Compact24DevelopmentDatabase.PrepareAsync("Development", database.Connection, checkOnly: true)).State);
+        Assert.Equal("READY", (await Compact24PropertyUpgrade.ApplyAsync("Development", database.Connection)).State);
+        await using var count = new NpgsqlCommand("SELECT count(*) FROM notifications WHERE event_key='synthetic-date-upgrade'", connection);
+        Assert.Equal(1L, await count.ExecuteScalarAsync());
+    }
+
+    [CompactPostgresFact]
     public async Task PropertyUpgradeRefusesToDiscardCatalogDataAndRollsBack()
     {
         await using var database = new DevelopmentFixture();

@@ -25,6 +25,7 @@ import {
   RefreshRounded,
 } from '@mui/icons-material';
 import { ValidatedInput } from '../../components/common/ValidatedForm';
+import { LocalSamplePhotoButton } from '../../components/common/LocalSamplePhotoButton';
 import { UserFeedbackError } from '../../../../../packages/client-core/src/api';
 import { mutationKeys } from '../../../../../packages/client-core/src/contracts';
 import { formatInstant } from '../../../../../packages/client-core/src/localization';
@@ -1745,6 +1746,7 @@ function DirectEvidenceUpload({
         disabled={action.busy}
         onChange={(event) => setFile(event.target.files?.[0] ?? null)}
       />
+      <LocalSamplePhotoButton disabled={action.busy} onSelect={setFile} />
       <OwnerFeedback busy={action.busy} error={action.error} notice={action.notice} />
       <Button
         sx={{ alignSelf: 'flex-start' }}

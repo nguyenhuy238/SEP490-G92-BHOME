@@ -255,6 +255,10 @@ it.each([
     if (role === 'Staff') {
       await screen.findByText('Synthetic assigned Location');
       expect(screen.queryByRole('button', { name: 'Synthetic assigned Location' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Hợp đồng làm việc' }));
+      expect(s.go).toHaveBeenCalledWith('staff-employments');
+    } else {
+      expect(screen.queryByRole('button', { name: 'Hợp đồng làm việc' })).toBeNull();
     }
     expect(screen.queryByText(/synthetic-a|version-1|Đã xác thực danh tính/)).toBeNull();
     expect(fetcher).toHaveBeenCalledWith(

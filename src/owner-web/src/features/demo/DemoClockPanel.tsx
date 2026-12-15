@@ -38,12 +38,28 @@ export function DemoClockWorkspace({ children }: { children: ReactNode }) {
   const cache = useQueryClient();
   const query = useQuery({
     queryKey,
-    queryFn: ({ signal }) => request<DemoClockState>('/api/v1/demo-clock', { signal }),
+    enabled: !!session?.userId,
+    queryFn: async ({ signal }) => {
+      try {
+        return await request<DemoClockState>('/api/v1/demo-clock', { signal });
+      } catch (error) {
+        // Absence is a supported capability result, not a retryable failure.
+        // Cache it as data so focus, reconnect and remount do not repeat 404s.
+        if (error instanceof ApiError && error.status === 404) return null;
+        throw error;
+      }
+    },
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     refetchInterval: (q) =>
-      q.state.error instanceof ApiError && q.state.error.status === 404 ? 30000 : 3000,
+      q.state.data === null ||
+      (q.state.error instanceof ApiError && [401, 403].includes(q.state.error.status))
+        ? false
+        : 3000,
     retry: false,
   });
-  const disabled = query.error instanceof ApiError && query.error.status === 404;
+  const disabled = query.data === null;
   const [expanded, setExpanded] = useState(false);
   const floating = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{ right: number; bottom: number } | null>(null);
@@ -168,7 +184,14 @@ export function DemoClockWorkspace({ children }: { children: ReactNode }) {
     }
   }
 
-  if (disabled && !applied) return <>{children}</>;
+  // Polling errors must not unmount a form/dialog. Only an applied business-date
+  // version change resets the workspace; the optional-clock fallback keeps its tree.
+  const workspace = (
+    <Box key={applied ? `${applied.version}:${applied.businessDate}` : 'default'}>
+      {(!!applied || (query.isFetched && !query.data?.enabled)) && children}
+    </Box>
+  );
+  if (disabled && !applied) return <>{workspace}</>;
   const synced =
     !!applied &&
     !!query.data?.enabled &&
@@ -211,7 +234,7 @@ export function DemoClockWorkspace({ children }: { children: ReactNode }) {
   const addDays = (days: number) => addDemoDays(value.slice(0, 10), days) + value.slice(10);
   return (
     <>
-      {synced && <Box key={`${applied.version}:${applied.businessDate}`}>{children}</Box>}
+      {workspace}
       <Portal>
         <Box
           ref={floating}

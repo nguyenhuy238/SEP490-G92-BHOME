@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using BHome.Application.IdentityAccess;
+using BHome.Application.Storage;
 using BHome.Application.Operations;
 using BHome.Application.PropertyManagement;
 using BHome.Domain.PropertyManagement;
@@ -13,6 +14,7 @@ using BHome.Infrastructure.Persistence.Compact24.Migrations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace BHome.IntegrationTests.Compact24;
 
@@ -221,7 +223,9 @@ public sealed class OwnerPublicContentPreviewTests(Compact24WorkflowFixture fixt
         var updated = (await owner.GetFromJsonAsync<RoomPublicContent>(page))!;
         Assert.Equal("Gợi ý studio", updated.Description);
         Assert.Equal(["Wifi", "Máy lạnh"], updated.Amenities);
-        Assert.Equal(2300000m, updated.IndicativePrice);
+        // The effective Location RENT policy is 3,000,000; RoomDefaults.referenceRent
+        // is only a template hint and cannot override a real policy.
+        Assert.Equal(3000000m, updated.IndicativePrice);
         Assert.False(updated.Published);
 
         var repeat = request with { Targets = [new(physical.Id, updated.Version)] };
@@ -315,6 +319,490 @@ public sealed class OwnerPublicContentPreviewTests(Compact24WorkflowFixture fixt
     }
 
     [CompactPostgresFact]
+    public async Task GuestSearchFiltersOnlyApprovedRoomsAcrossLocationsAndRetainsSnapshot()
+    {
+        using var owner = await Setup();
+        using var guest = fixture.Capture.Factory.CreateClient();
+        var baseUrl = $"/api/v1/public/rooms?locationId={LocationId}";
+        using (var scope = fixture.Capture.Factory.Services.CreateScope())
+            _ = await scope.ServiceProvider.GetRequiredService<IOperationsRepository>()
+                .SearchPublishedRoomsAsync(new PublicRoomSearchQuery { LocationId = LocationId }, default);
+        Assert.DoesNotContain((await guest.GetFromJsonAsync<PublicRoomSearchPage>(baseUrl))!.Items,
+            r => r.RoomId == RoomId);
+
+        (await owner.PostAsync(LocationRoot + "/publish", null)).EnsureSuccessStatusCode();
+        (await owner.PostAsync(RoomRoot + "/publish", null)).EnsureSuccessStatusCode();
+        var page = (await guest.GetFromJsonAsync<PublicRoomSearchPage>(
+            baseUrl + "&q=Approved&minPrice=2000000&maxPrice=3000000&capacity=1&amenity=Wifi&vacancy=Available&sort=priceAsc&page=1&pageSize=1"))!;
+        Assert.Equal(1, page.Total);
+        var room = Assert.Single(page.Items);
+        Assert.Equal(RoomId, room.RoomId);
+        Assert.Equal(2500000m, room.IndicativePrice);
+        Assert.False(string.IsNullOrWhiteSpace(room.LocationName));
+        Assert.False(string.IsNullOrWhiteSpace(room.LocationAddress));
+        Assert.Equal(0, room.Version);
+        Assert.Contains((await guest.GetFromJsonAsync<PublicRoomSearchPage>("/api/v1/public/rooms"))!.Items,
+            item => item.RoomId == RoomId);
+        Assert.DoesNotContain((await guest.GetFromJsonAsync<PublicRoomSearchPage>(baseUrl + "&q=%25"))!.Items,
+            item => item.RoomId == RoomId);
+        await Sql("UPDATE rooms SET status=2 WHERE id=@id", RoomId);
+        Assert.DoesNotContain((await guest.GetFromJsonAsync<PublicRoomSearchPage>(baseUrl + "&vacancy=Available"))!.Items,
+            item => item.RoomId == RoomId);
+        Assert.Contains((await guest.GetFromJsonAsync<PublicRoomSearchPage>(baseUrl + "&vacancy=Occupied"))!.Items,
+            item => item.RoomId == RoomId);
+        await Sql("UPDATE rooms SET status=0 WHERE id=@id", RoomId);
+
+        (await owner.PutAsJsonAsync(RoomRoot, new RoomPublicContentWrite("Unapproved draft",
+            ["Elevator"], 3500000m))).EnsureSuccessStatusCode();
+        var stillApproved = (await guest.GetFromJsonAsync<PublicRoomSearchPage>(baseUrl + "&amenity=Wifi"))!;
+        Assert.Contains(stillApproved.Items, item => item.RoomId == RoomId && item.Description == "Approved room");
+        Assert.DoesNotContain((await guest.GetFromJsonAsync<PublicRoomSearchPage>(baseUrl + "&amenity=Elevator"))!.Items,
+            item => item.RoomId == RoomId);
+        Assert.DoesNotContain((await guest.GetFromJsonAsync<PublicRoomSearchPage>(baseUrl + "&minPrice=3000000"))!.Items,
+            item => item.RoomId == RoomId);
+        Assert.Equal(HttpStatusCode.BadRequest, (await guest.GetAsync(baseUrl + "&minPrice=300&maxPrice=100")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await guest.GetAsync(baseUrl + "&sort=unsafe")).StatusCode);
+        (await owner.PostAsync(LocationRoot + "/unpublish", null)).EnsureSuccessStatusCode();
+        Assert.DoesNotContain((await guest.GetFromJsonAsync<PublicRoomSearchPage>(baseUrl))!.Items,
+            item => item.RoomId == RoomId);
+    }
+
+    [CompactPostgresFact]
+    public async Task SuggestionsAndPublishedRoomTypeAreaUseRecordedRoomDefaultsAtApprovalTime()
+    {
+        using var owner = await Setup();
+        using var guest = fixture.Capture.Factory.CreateClient();
+        using var staff = await Login("staff.sample@example.invalid");
+        var suggestionsUrl = LocationRoot + "/suggestions";
+        Assert.Equal(HttpStatusCode.Unauthorized, (await guest.GetAsync(suggestionsUrl)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync(suggestionsUrl)).StatusCode);
+
+        var template = new LocalRoomDefaultsWrite("FE09 Search Studio", "Type reference",
+            new SharedRoomDefaults(2, 22m, ["Wifi"], 2700000m), null);
+        var created = await owner.PostAsJsonAsync($"/api/v1/locations/{LocationId}/room-defaults", template);
+        created.EnsureSuccessStatusCode();
+        var defaults = (await created.Content.ReadFromJsonAsync<SetupDocument>())!;
+        var newRoom = await owner.PostAsJsonAsync("/api/v1/rooms", new RoomWrite(
+            LocationId, "FE09-SEARCH", null, 2, RoomStatus.Available, Reason: "Search fixture"));
+        newRoom.EnsureSuccessStatusCode();
+        var physical = (await newRoom.Content.ReadFromJsonAsync<RoomDto>())!;
+        (await owner.PutAsJsonAsync($"/api/v1/locations/{LocationId}/rooms/{physical.Id}/configuration",
+            new RoomConfigurationEdit(physical.RoomNumber, physical.Floor, physical.Capacity,
+                RoomStatus.Available, physical.Version, 0, "Assign search type",
+                defaults.Id, defaults.Version))).EnsureSuccessStatusCode();
+
+        var suggestions = (await owner.GetFromJsonAsync<PublicContentSuggestions>(suggestionsUrl))!;
+        Assert.Contains(suggestions.RoomTypes, t => t.Id == defaults.Id && t.AreaM2 == 22m &&
+            t.ReferenceRent == 2700000m);
+        Assert.Contains(suggestions.Rooms, r => r.RoomId == physical.Id && r.RoomType == "FE09 Search Studio" &&
+            r.AreaM2 == 22m);
+
+        var newRoomUrl = $"/api/v1/public-content/rooms/{physical.Id}";
+        (await owner.PutAsJsonAsync(newRoomUrl, new RoomPublicContentWrite("Search approved", ["Wifi"], 2700000m)))
+            .EnsureSuccessStatusCode();
+        (await owner.PostAsync(LocationRoot + "/publish", null)).EnsureSuccessStatusCode();
+        (await owner.PostAsync(newRoomUrl + "/publish", null)).EnsureSuccessStatusCode();
+        var guestSearch = $"/api/v1/public/rooms?locationId={LocationId}&roomType=FE09%20Search%20Studio&minArea=20&maxArea=25";
+        var published = (await guest.GetFromJsonAsync<PublicRoomSearchPage>(guestSearch))!;
+        Assert.Contains(published.Items, r => r.RoomId == physical.Id && r.AreaM2 == 22m);
+
+        // Source configuration changes do not silently change an approved publication.
+        var update = await owner.PutAsJsonAsync(
+            $"/api/v1/locations/{LocationId}/room-defaults/{defaults.Id}",
+            template with
+            {
+                Defaults = template.Defaults with { Area = 27m },
+                ExpectedVersion = defaults.Version,
+                Reason = "New area measured"
+            });
+        update.EnsureSuccessStatusCode();
+        Assert.Equal(22m, (await guest.GetFromJsonAsync<RoomPublicContent>(
+            $"/api/v1/public/rooms/{physical.Id}"))!.AreaM2);
+        Assert.DoesNotContain((await guest.GetFromJsonAsync<PublicRoomSearchPage>(
+            $"/api/v1/public/rooms?locationId={LocationId}&minArea=26"))!.Items,
+            r => r.RoomId == physical.Id);
+
+        // A type update between Owner's preview and Apply invalidates the prior approval.
+        (await owner.PutAsJsonAsync(newRoomUrl, new RoomPublicContentWrite(
+            "Approved next edition", ["Wifi"], 2700000m))).EnsureSuccessStatusCode();
+        var draft = (await owner.GetFromJsonAsync<RoomPublicContent>(newRoomUrl))!;
+        var bulkRequest = new PublicRoomBulkRequest([new(physical.Id, draft.Version)], "Publish",
+            null, null, [], true);
+        var bulkUrl = LocationRoot + "/rooms/bulk";
+        var preview = (await (await owner.PostAsJsonAsync(bulkUrl + "/preview", bulkRequest))
+            .Content.ReadFromJsonAsync<PublicRoomBulkPreview>())!;
+        Assert.Equal("Ready", Assert.Single(preview.Rooms).Status);
+        var changed = (await update.Content.ReadFromJsonAsync<SetupDocument>())!;
+        (await owner.PutAsJsonAsync($"/api/v1/locations/{LocationId}/room-defaults/{defaults.Id}",
+            template with
+            {
+                Defaults = template.Defaults with { Area = 30m },
+                ExpectedVersion = changed.Version,
+                Reason = "Revised survey"
+            })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await owner.PostAsJsonAsync(bulkUrl + "/apply", bulkRequest with
+            {
+                PreviewHash = preview.PreviewHash
+            })).StatusCode);
+        Assert.Equal("Search approved",
+            (await guest.GetFromJsonAsync<RoomPublicContent>($"/api/v1/public/rooms/{physical.Id}"))!.Description);
+    }
+
+    [CompactPostgresFact]
+    public async Task VersionedDraftAndPhotoRetryRejectStaleOrConflictingWrites()
+    {
+        using var owner = await Setup();
+        var current = (await owner.GetFromJsonAsync<LocationPublicContent>(LocationRoot))!;
+        Assert.True(current.Version > 0);
+        var write = new LocationPublicContentWrite("Versioned draft", ["Wifi"], null,
+            "public@example.invalid", ExpectedVersion: current.Version);
+        (await owner.PutAsJsonAsync(LocationRoot, write)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.PutAsJsonAsync(LocationRoot, write)).StatusCode);
+        Assert.Equal("Versioned draft", (await owner.GetFromJsonAsync<LocationPublicContent>(LocationRoot))!.Summary);
+
+        var photoKey = Guid.NewGuid().ToString();
+        async Task<HttpResponseMessage> PutPhoto(Scalar color)
+        {
+            using var image = new Mat(40, 90, MatType.CV_8UC3, color);
+            using var content = new ByteArrayContent(image.ImEncode(".png"));
+            content.Headers.ContentType = new("image/png");
+            using var request = new HttpRequestMessage(HttpMethod.Put, LocationRoot + "/photos") { Content = content };
+            request.Headers.Add("Idempotency-Key", photoKey);
+            return await owner.SendAsync(request);
+        }
+        var first = await PutPhoto(Scalar.White); first.EnsureSuccessStatusCode();
+        var firstAlbum = (await first.Content.ReadFromJsonAsync<LocationPublicContent>())!;
+        var replay = await PutPhoto(Scalar.White); replay.EnsureSuccessStatusCode();
+        var replayAlbum = (await replay.Content.ReadFromJsonAsync<LocationPublicContent>())!;
+        Assert.Equal(firstAlbum.Photos.Select(p => p.Index), replayAlbum.Photos.Select(p => p.Index));
+        Assert.Equal(HttpStatusCode.Conflict, (await PutPhoto(Scalar.Black)).StatusCode);
+        var added = firstAlbum.Photos.Last();
+        (await owner.DeleteAsync(LocationRoot + $"/photos/{added.Index}")).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict, (await PutPhoto(Scalar.White)).StatusCode);
+    }
+
+    [CompactPostgresFact]
+    public async Task RoomPhotosCanBeReusedAcrossOneLocationAndOnlyLastReferenceIsDeleted()
+    {
+        using var owner = await Setup();
+        using var guest = fixture.Capture.Factory.CreateClient();
+        using var staff = await Login("staff.sample@example.invalid");
+        async Task<RoomDto> Create(string number)
+        {
+            var response = await owner.PostAsJsonAsync("/api/v1/rooms", new RoomWrite(
+                LocationId, number, "1", 2, RoomStatus.Available, Reason: "FE09 public photo reuse"));
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<RoomDto>())!;
+        }
+        var source = await Create("FE09-PHOTO-A");
+        var middle = await Create("FE09-PHOTO-B");
+        var target = await Create("FE09-PHOTO-C");
+        string Root(Guid id) => $"/api/v1/public-content/rooms/{id}";
+        (await owner.PutAsJsonAsync(Root(source.Id),
+            new RoomPublicContentWrite("Shared public image approved", [], null))).EnsureSuccessStatusCode();
+        using var image = new Mat(40, 90, MatType.CV_8UC3, Scalar.White);
+        var bytes = image.ImEncode(".png");
+        using (var content = new ByteArrayContent(bytes))
+        {
+            content.Headers.ContentType = new("image/png");
+            using var request = new HttpRequestMessage(HttpMethod.Put, Root(source.Id) + "/photos")
+            {
+                Content = content
+            };
+            request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+            (await owner.SendAsync(request)).EnsureSuccessStatusCode();
+        }
+        var sourceView = (await owner.GetFromJsonAsync<RoomPublicContent>(Root(source.Id)))!;
+        var original = Assert.Single(sourceView.Photos);
+        string key;
+        await using (var conn = new NpgsqlConnection(fixture.Connection))
+        {
+            await conn.OpenAsync();
+            await using var sql = new NpgsqlCommand("SELECT public_profile->'photos'->0->>'objectKey' FROM rooms WHERE id=@id", conn);
+            sql.Parameters.AddWithValue("id", source.Id);
+            key = (string)(await sql.ExecuteScalarAsync())!;
+        }
+        Assert.Contains("/public-photos/", key);
+        (await owner.PostAsync(LocationRoot + "/publish", null)).EnsureSuccessStatusCode();
+        (await owner.PostAsync(Root(source.Id) + "/publish", null)).EnsureSuccessStatusCode();
+        var sourcePublicUrl = $"/api/v1/public/rooms/{source.Id}/photos/{original.Index}";
+        Assert.Equal(bytes, await guest.GetByteArrayAsync(sourcePublicUrl));
+
+        var middleVersion = (await owner.GetFromJsonAsync<RoomPublicContent>(Root(middle.Id)))!.Version;
+        var middleRequest = new PublicRoomPhotoReuse(source.Id, original.Index,
+            middleVersion, Guid.NewGuid());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await guest.PostAsJsonAsync(
+            Root(middle.Id) + "/photos/reuse", middleRequest)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.PostAsJsonAsync(
+            Root(middle.Id) + "/photos/reuse", middleRequest)).StatusCode);
+        var middleResponse = await owner.PostAsJsonAsync(Root(middle.Id) + "/photos/reuse", middleRequest);
+        middleResponse.EnsureSuccessStatusCode();
+        var middlePhoto = Assert.Single((await middleResponse.Content.ReadFromJsonAsync<RoomPublicContent>())!.Photos);
+        var replay = await owner.PostAsJsonAsync(Root(middle.Id) + "/photos/reuse", middleRequest);
+        replay.EnsureSuccessStatusCode();
+        Assert.Equal(middlePhoto.Index,
+            Assert.Single((await replay.Content.ReadFromJsonAsync<RoomPublicContent>())!.Photos).Index);
+        // SHA-256 is identical to the reused object. The upload endpoint must
+        // still reject replaying a *reuse* command's idempotency key.
+        using (var content = new ByteArrayContent(bytes))
+        {
+            content.Headers.ContentType = new("image/png");
+            using var upload = new HttpRequestMessage(HttpMethod.Put, Root(middle.Id) + "/photos")
+            {
+                Content = content
+            };
+            upload.Headers.Add("Idempotency-Key", middleRequest.RequestKey.ToString());
+            Assert.Equal(HttpStatusCode.Conflict, (await owner.SendAsync(upload)).StatusCode);
+        }
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsJsonAsync(
+            Root(middle.Id) + "/photos/reuse", middleRequest with
+            {
+                RequestKey = Guid.NewGuid(),
+                ExpectedVersion = (await owner.GetFromJsonAsync<RoomPublicContent>(Root(middle.Id)))!.Version
+            })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await owner.PostAsJsonAsync(
+            Root(middle.Id) + "/photos/reuse", middleRequest with
+            {
+                SourceRoomId = Compact24SampleSeed.Id(43),
+                RequestKey = Guid.NewGuid(),
+                ExpectedVersion = (await owner.GetFromJsonAsync<RoomPublicContent>(Root(middle.Id)))!.Version
+            })).StatusCode);
+
+        var targetVersion = (await owner.GetFromJsonAsync<RoomPublicContent>(Root(target.Id)))!.Version;
+        var targetResponse = await owner.PostAsJsonAsync(Root(target.Id) + "/photos/reuse",
+            new PublicRoomPhotoReuse(middle.Id, middlePhoto.Index, targetVersion, Guid.NewGuid()));
+        targetResponse.EnsureSuccessStatusCode();
+        var targetPhoto = Assert.Single((await targetResponse.Content.ReadFromJsonAsync<RoomPublicContent>())!.Photos);
+        Assert.Equal(bytes, await owner.GetByteArrayAsync(Root(target.Id) + $"/photos/{targetPhoto.Index}"));
+
+        // Deleting a draft photo keeps the independently approved Guest snapshot.
+        var sourceVersion = (await owner.GetFromJsonAsync<RoomPublicContent>(Root(source.Id)))!.Version;
+        (await owner.DeleteAsync(Root(source.Id) +
+            $"/photos/{original.Index}?expectedVersion={sourceVersion}")).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync(
+            Root(source.Id) + $"/photos/{original.Index}")).StatusCode);
+        Assert.Equal(bytes, await guest.GetByteArrayAsync(sourcePublicUrl));
+        (await owner.DeleteAsync(Root(middle.Id) + $"/photos/{middlePhoto.Index}")).EnsureSuccessStatusCode();
+        (await owner.DeleteAsync(Root(target.Id) + $"/photos/{targetPhoto.Index}")).EnsureSuccessStatusCode();
+        var storage = fixture.Capture.Factory.Services.GetRequiredService<IObjectStorage>();
+        using (var stream = new MemoryStream())
+        {
+            await storage.CopyToAsync(key, stream, default);
+            Assert.Equal(bytes, stream.ToArray());
+        }
+        (await owner.PostAsync(Root(source.Id) + "/publish", null)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NotFound, (await guest.GetAsync(sourcePublicUrl)).StatusCode);
+        await Assert.ThrowsAsync<FileNotFoundException>(() => storage.CopyToAsync(key, Stream.Null, default));
+    }
+
+    [CompactPostgresFact]
+    public async Task UploadedCandidateCleanupChecksCommittedReferencesBeforeDeletingOrphans()
+    {
+        using var owner = await Setup();
+        using var photo = new Mat(40, 90, MatType.CV_8UC3, Scalar.White);
+        var bytes = photo.ImEncode(".png");
+        using (var content = new ByteArrayContent(bytes))
+        {
+            content.Headers.ContentType = new("image/png");
+            (await owner.PutAsync(RoomRoot + "/photos", content)).EnsureSuccessStatusCode();
+        }
+        var ownerRoom = (await owner.GetFromJsonAsync<RoomPublicContent>(RoomRoot))!;
+        var attached = Assert.Single(ownerRoom.Photos);
+        string attachedKey;
+        await using (var connection = new NpgsqlConnection(fixture.Connection))
+        {
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand(
+                "SELECT public_profile->'photos'->0->>'objectKey' FROM rooms WHERE id=@room", connection);
+            command.Parameters.AddWithValue("room", RoomId);
+            attachedKey = (string)(await command.ExecuteScalarAsync())!;
+        }
+
+        await using var scope = fixture.Capture.Factory.Services.CreateAsyncScope();
+        var repository = scope.ServiceProvider.GetRequiredService<IOperationsRepository>();
+        var storage = scope.ServiceProvider.GetRequiredService<IObjectStorage>();
+        var removed = new List<string>();
+        Task Delete(string key, CancellationToken token)
+        {
+            removed.Add(key);
+            return storage.DeleteAsync(key, token);
+        }
+        // Simulates an upload metadata transaction having committed, followed
+        // by a lost HTTP response and the compensator enqueueing the candidate.
+        await repository.QueuePublicPhotoCandidateCleanupAsync(LocationId, attachedKey, default);
+        await repository.CleanupPublicPhotosAsync(LocationId, Delete, default);
+        Assert.Empty(removed);
+        Assert.Equal(bytes, await owner.GetByteArrayAsync(RoomRoot + $"/photos/{attached.Index}"));
+
+        var orphanKey = PrivateImageKeys.Evidence(LocationId, RoomId,
+            "public-photos", RoomId, Guid.NewGuid());
+        await storage.PutAsync(orphanKey, new MemoryStream(bytes), bytes.Length, "image/png", default);
+        await repository.QueuePublicPhotoCandidateCleanupAsync(LocationId, orphanKey, default);
+        await repository.CleanupPublicPhotosAsync(LocationId, Delete, default);
+        Assert.Equal([orphanKey], removed);
+        await Assert.ThrowsAsync<FileNotFoundException>(() => storage.CopyToAsync(orphanKey, Stream.Null, default));
+        Assert.Equal(bytes, await owner.GetByteArrayAsync(RoomRoot + $"/photos/{attached.Index}"));
+    }
+
+    [CompactPostgresFact]
+    public async Task PublishReuseAndDraftDeleteRaceWithOneExpectedVersionCannotLoseReferences()
+    {
+        using var owner = await Setup();
+        using var secondOwner = await Login("owner.sample@example.invalid");
+        using var thirdOwner = await Login("owner.sample@example.invalid");
+        using var guest = fixture.Capture.Factory.CreateClient();
+        async Task<Guid> NewRoom(string number)
+        {
+            var response = await owner.PostAsJsonAsync("/api/v1/rooms", new RoomWrite(
+                LocationId, number, "1", 2, RoomStatus.Available, Reason: "FE09 concurrency fixture"));
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<RoomDto>())!.Id;
+        }
+        var sourceId = await NewRoom("FE09-RACE-SOURCE");
+        var targetId = await NewRoom("FE09-RACE-TARGET");
+        var sourceRoot = $"/api/v1/public-content/rooms/{sourceId}";
+        var targetRoot = $"/api/v1/public-content/rooms/{targetId}";
+        (await owner.PutAsJsonAsync(targetRoot,
+            new RoomPublicContentWrite("Approved target", ["Wifi"], 2100000m))).EnsureSuccessStatusCode();
+        using var bitmap = new Mat(40, 90, MatType.CV_8UC3, Scalar.White);
+        var bytes = bitmap.ImEncode(".png");
+        async Task<PublicPhotoView> Upload(string root)
+        {
+            using var payload = new ByteArrayContent(bytes);
+            payload.Headers.ContentType = new("image/png");
+            var response = await owner.PutAsync(root + "/photos", payload);
+            response.EnsureSuccessStatusCode();
+            return Assert.Single((await response.Content.ReadFromJsonAsync<RoomPublicContent>())!.Photos);
+        }
+        var sourcePhoto = await Upload(sourceRoot);
+        var targetPhoto = await Upload(targetRoot);
+        (await owner.PostAsync(LocationRoot + "/publish", null)).EnsureSuccessStatusCode();
+        var before = (await owner.GetFromJsonAsync<RoomPublicContent>(targetRoot))!;
+
+        // Three independent authorized requests compete for the same row version.
+        // The Location/Room lock must serialize them and reject both losers.
+        var publish = owner.PostAsync(targetRoot + $"/publish?expectedVersion={before.Version}", null);
+        var reuse = secondOwner.PostAsJsonAsync(targetRoot + "/photos/reuse",
+            new PublicRoomPhotoReuse(sourceId, sourcePhoto.Index, before.Version, Guid.NewGuid()));
+        var remove = thirdOwner.DeleteAsync(targetRoot +
+            $"/photos/{targetPhoto.Index}?expectedVersion={before.Version}");
+        var responses = await Task.WhenAll(publish, reuse, remove);
+        Assert.Single(responses, response => response.IsSuccessStatusCode);
+        Assert.Equal(2, responses.Count(response => response.StatusCode == HttpStatusCode.Conflict));
+
+        var latest = (await owner.GetFromJsonAsync<RoomPublicContent>(targetRoot))!;
+        Assert.Equal(before.Version + 1, latest.Version);
+        if (responses[0].IsSuccessStatusCode)
+            Assert.True(latest.Published);
+        else if (responses[1].IsSuccessStatusCode)
+            Assert.Equal(2, latest.Photos.Count);
+        else
+            Assert.Empty(latest.Photos);
+
+        (await owner.PostAsync(targetRoot + $"/publish?expectedVersion={latest.Version}", null))
+            .EnsureSuccessStatusCode();
+        var published = (await guest.GetFromJsonAsync<RoomPublicContent>(
+            $"/api/v1/public/rooms/{targetId}"))!;
+        Assert.Equal(latest.Description, published.Description);
+        Assert.Equal(latest.Photos.Select(p => p.Index), published.Photos.Select(p => p.Index));
+        foreach (var remaining in published.Photos)
+            Assert.Equal(bytes, await guest.GetByteArrayAsync(remaining.Url));
+    }
+
+    [CompactPostgresFact]
+    public async Task PublicTypeOverridesPersistAndEffectiveRoomPolicyWinsOverTemplateReferenceRent()
+    {
+        using var owner = await Setup();
+        using var guest = fixture.Capture.Factory.CreateClient();
+        using var staff = await Login("staff.sample@example.invalid");
+        var defaultsRequest = new LocalRoomDefaultsWrite("FE09 Public Pricing", "Template description",
+            new SharedRoomDefaults(2, 23m, ["Template amenity"], 1900000m), null);
+        var created = await owner.PostAsJsonAsync($"/api/v1/locations/{LocationId}/room-defaults", defaultsRequest);
+        created.EnsureSuccessStatusCode();
+        var defaults = (await created.Content.ReadFromJsonAsync<SetupDocument>())!;
+        var roomResponse = await owner.PostAsJsonAsync("/api/v1/rooms", new RoomWrite(
+            LocationId, "FE09-POLICY", null, 2, RoomStatus.Available, Reason: "Pricing fixture"));
+        roomResponse.EnsureSuccessStatusCode();
+        var physical = (await roomResponse.Content.ReadFromJsonAsync<RoomDto>())!;
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(
+            DateTimeOffset.UtcNow, "Asia/Ho_Chi_Minh").DateTime);
+        var configUrl = $"/api/v1/locations/{LocationId}/rooms/{physical.Id}/configuration";
+        var priorConfig = (await owner.GetFromJsonAsync<RoomConfigurationView>(configUrl))!;
+        var currentPolicy = priorConfig.Rent!;
+        (await owner.PutAsJsonAsync(configUrl,
+            new RoomConfigurationEdit(physical.RoomNumber, physical.Floor, physical.Capacity,
+                RoomStatus.Available, physical.Version, 0, "Assign real rent",
+                defaults.Id, defaults.Version, Rent: new RoomRentEdit(3700000m, today,
+                    currentPolicy.Id, currentPolicy.Version))))
+            .EnsureSuccessStatusCode();
+
+        var suggestions = (await owner.GetFromJsonAsync<PublicContentSuggestions>(LocationRoot + "/suggestions"))!;
+        Assert.Contains(suggestions.Rooms, r => r.RoomId == physical.Id &&
+            r.ReferenceRent == 1900000m && r.EffectiveRent == 3700000m);
+        var overrideUrl = LocationRoot + $"/room-types/{defaults.Id}";
+        Assert.Equal(HttpStatusCode.Unauthorized, (await guest.GetAsync(overrideUrl)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync(overrideUrl)).StatusCode);
+        var initial = (await owner.GetFromJsonAsync<PublicRoomTypeOverrideView>(overrideUrl))!;
+        Assert.Null(initial.PublicOverride);
+        var write = new PublicRoomTypeOverrideWrite(
+            "Approved marketing description", ["Verified Wifi"], 4200000m, initial.Version);
+        var saved = await owner.PutAsJsonAsync(overrideUrl, write);
+        saved.EnsureSuccessStatusCode();
+        var current = (await saved.Content.ReadFromJsonAsync<PublicRoomTypeOverrideView>())!;
+        Assert.Equal(4200000m, current.PublicOverride!.IndicativePrice);
+        Assert.True(current.Version > initial.Version);
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.PutAsJsonAsync(overrideUrl, write)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.PutAsJsonAsync(overrideUrl,
+            write with { ExpectedVersion = current.Version })).StatusCode);
+
+        var roomUrl = $"/api/v1/public-content/rooms/{physical.Id}";
+        var room = (await owner.GetFromJsonAsync<RoomPublicContent>(roomUrl))!;
+        var request = new PublicRoomBulkRequest([new(physical.Id, room.Version)], "RoomDefaults",
+            defaults.Id, defaults.Version, ["description", "amenities", "indicativePrice"], true);
+        var bulkUrl = LocationRoot + "/rooms/bulk";
+        var preview = (await (await owner.PostAsJsonAsync(bulkUrl + "/preview", request))
+            .Content.ReadFromJsonAsync<PublicRoomBulkPreview>())!;
+        Assert.Equal("Ready", Assert.Single(preview.Rooms).Status);
+        (await owner.PostAsJsonAsync(bulkUrl + "/apply", request with
+        {
+            PreviewHash = preview.PreviewHash
+        })).EnsureSuccessStatusCode();
+        room = (await owner.GetFromJsonAsync<RoomPublicContent>(roomUrl))!;
+        Assert.Equal("Approved marketing description", room.Description);
+        Assert.Equal(["Verified Wifi"], room.Amenities);
+        Assert.Equal(4200000m, room.IndicativePrice);
+
+        // Removing the explicit type price reverts only draft suggestions to real
+        // effective room RENT, not the 1,900,000 template reference.
+        (await owner.PutAsJsonAsync(overrideUrl, write with
+        {
+            ExpectedVersion = current.Version,
+            IndicativePrice = null
+        })).EnsureSuccessStatusCode();
+        var now = (await owner.GetFromJsonAsync<RoomPublicContent>(roomUrl))!;
+        var nextRequest = request with { Targets = [new(physical.Id, now.Version)], FillEmptyOnly = false };
+        var second = (await (await owner.PostAsJsonAsync(bulkUrl + "/preview", nextRequest))
+            .Content.ReadFromJsonAsync<PublicRoomBulkPreview>())!;
+        Assert.Contains(Assert.Single(second.Rooms).Changes, x => x.Field == "indicativePrice" &&
+            decimal.TryParse(x.NewValue, System.Globalization.NumberStyles.Number,
+                System.Globalization.CultureInfo.InvariantCulture, out var amount) && amount == 3700000m);
+        (await owner.PostAsJsonAsync(bulkUrl + "/apply", nextRequest with
+        {
+            PreviewHash = second.PreviewHash
+        })).EnsureSuccessStatusCode();
+        Assert.Equal(3700000m, (await owner.GetFromJsonAsync<RoomPublicContent>(roomUrl))!.IndicativePrice);
+
+        var after = (await owner.GetFromJsonAsync<PublicRoomTypeOverrideView>(overrideUrl))!;
+        var cleared = await owner.DeleteAsync(overrideUrl + $"?expectedVersion={after.Version}");
+        cleared.EnsureSuccessStatusCode();
+        Assert.Null((await cleared.Content.ReadFromJsonAsync<PublicRoomTypeOverrideView>())!.PublicOverride);
+        Assert.Null((await owner.GetFromJsonAsync<PublicRoomTypeOverrideView>(overrideUrl))!.PublicOverride);
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await owner.PostAsync(roomUrl + "/publish?expectedVersion=1", null)).StatusCode);
+    }
+
+    [CompactPostgresFact]
     public async Task WhitelistAuthorizationAndNoStoreAreEnforced()
     {
         using var owner = await Setup(); using var guest = fixture.Capture.Factory.CreateClient(); using var staff = await Login("staff.sample@example.invalid");
@@ -356,9 +844,11 @@ public sealed class OwnerPublicContentPreviewTests(Compact24WorkflowFixture fixt
         Assert.Equal(order, (await guest.GetFromJsonAsync<LocationPublicContent>(GuestLocation))!.Photos.Select(p => p.Index));
         var removed = next.Photos[0];
         (await owner.DeleteAsync(LocationRoot + $"/photos/{removed.Index}")).EnsureSuccessStatusCode();
-        Assert.Equal(HttpStatusCode.NotFound, (await guest.GetAsync(removed.Url)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await guest.GetAsync(removed.Url)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await guest.GetAsync(added.Url)).StatusCode);
         var after = await Upload(); Assert.True(after.Photos.Last().Index > added.Index);
+        (await owner.PostAsync(LocationRoot + "/publish", null)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NotFound, (await guest.GetAsync(removed.Url)).StatusCode);
         (await owner.PostAsync(LocationRoot + "/unpublish", null)).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.NotFound, (await guest.GetAsync(added.Url)).StatusCode);
     }

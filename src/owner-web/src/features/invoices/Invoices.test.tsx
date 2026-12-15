@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material';
 import { MemoryRouter } from 'react-router';
@@ -140,8 +140,14 @@ it('creates by room and period without manual contract selection and preserves i
   mount(<LiveInvoicesPage />);
   fireEvent.click(screen.getByRole('button', { name: 'Lập hóa đơn nháp' }));
   const dialog = screen.getByRole('dialog', { name: 'Lập hóa đơn nháp' });
+  await waitFor(() =>
+    expect(within(dialog).getByLabelText('Cơ sở')).not.toHaveAttribute('aria-disabled', 'true'),
+  );
   fireEvent.mouseDown(within(dialog).getByLabelText('Cơ sở'));
   fireEvent.click(await screen.findByRole('option', { name: 'Cơ sở tổng hợp' }));
+  await waitFor(() =>
+    expect(within(dialog).getByLabelText('Phòng')).not.toHaveAttribute('aria-disabled', 'true'),
+  );
   fireEvent.mouseDown(within(dialog).getByLabelText('Phòng'));
   fireEvent.click(await screen.findByRole('option', { name: 'Phòng tổng hợp' }));
   fireEvent.change(within(dialog).getByLabelText('Kỳ hóa đơn'), { target: { value: '2026-11' } });
@@ -159,6 +165,68 @@ it('creates by room and period without manual contract selection and preserves i
   expect(
     within(dialog).queryByLabelText('Hợp đồng đại diện phòng trong kỳ'),
   ).not.toBeInTheDocument();
+});
+it('reopens the draft in the new filtered location without retaining the old room, and blocks failed or pending room reads', async () => {
+  const locationA = 'location-a';
+  const locationB = 'location-b';
+  const roomA = { id: 'room-a1', label: 'Phòng A1' };
+  const roomB = { id: 'room-b1', label: 'Phòng B1' };
+  let rejectB!: (error: unknown) => void;
+  const pendingB = new Promise<never>((_, reject) => {
+    rejectB = reject;
+  });
+  let bCalls = 0;
+  mocks.api.request.mockImplementation(async (path: string) => {
+    if (path.endsWith('/locations'))
+      return [
+        { id: locationA, label: 'Cơ sở A' },
+        { id: locationB, label: 'Cơ sở B' },
+      ];
+    if (path.includes('/location-a/rooms')) return [roomA];
+    if (path.includes('/location-b/rooms')) {
+      bCalls++;
+      if (bCalls === 2) return pendingB;
+      return [roomB];
+    }
+    return [];
+  });
+  mocks.api.draft.mockResolvedValue(invoice);
+  mount(<LiveInvoicesPage />);
+  const choose = async (label: string, option: string, root = screen) => {
+    const select = root.getByLabelText(label);
+    await waitFor(() => expect(select).not.toHaveAttribute('aria-disabled', 'true'));
+    fireEvent.mouseDown(select);
+    fireEvent.click(await screen.findByRole('option', { name: option }));
+  };
+  await screen.findByRole('table', { name: 'Danh sách hóa đơn' });
+  await choose('Cơ sở lọc hóa đơn', 'Cơ sở A');
+  await choose('Lọc danh sách hóa đơn theo phòng', 'Phòng A1');
+  fireEvent.click(screen.getByRole('button', { name: 'Lập hóa đơn nháp' }));
+  let dialog = screen.getByRole('dialog', { name: 'Lập hóa đơn nháp' });
+  await waitFor(() => expect(within(dialog).getByLabelText('Phòng')).toHaveTextContent('Phòng A1'));
+  fireEvent.change(within(dialog).getByLabelText('Kỳ hóa đơn'), { target: { value: '2026-11' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Hủy' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  await choose('Cơ sở lọc hóa đơn', 'Cơ sở B');
+  await waitFor(() => expect(bCalls).toBe(1));
+  fireEvent.click(screen.getByRole('button', { name: 'Lập hóa đơn nháp' }));
+  dialog = screen.getByRole('dialog', { name: 'Lập hóa đơn nháp' });
+  const submit = within(dialog).getByRole('button', { name: 'Tạo / mở bản nháp' });
+  expect(within(dialog).getByLabelText('Cơ sở')).toHaveTextContent('Cơ sở B');
+  expect(within(dialog).getByLabelText('Phòng')).not.toHaveTextContent('Phòng A1');
+  expect(submit).toBeDisabled();
+  fireEvent.click(submit);
+  expect(mocks.api.draft).not.toHaveBeenCalled();
+  await act(async () => rejectB({ status: 503 }));
+  await within(dialog).findByRole('alert');
+  expect(submit).toBeDisabled();
+  fireEvent.click(submit);
+  expect(mocks.api.draft).not.toHaveBeenCalled();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Thử lại danh sách phòng' }));
+  await choose('Phòng', 'Phòng B1', within(dialog) as typeof screen);
+  expect(submit).toBeEnabled();
+  fireEvent.click(submit);
+  expect(mocks.api.draft).toHaveBeenCalledExactlyOnceWith(roomB.id, '2026-11-01');
 });
 it('shows persisted charges and finalizes only after explicit review confirmation, blocking duplicate clicks', async () => {
   let resolve!: (value: Invoice) => void;

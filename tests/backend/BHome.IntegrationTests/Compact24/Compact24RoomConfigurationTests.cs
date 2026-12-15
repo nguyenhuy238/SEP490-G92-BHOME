@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using BHome.Application.PropertyManagement;
+using BHome.Domain.IncidentMaintenance;
 using BHome.Domain.PropertyManagement;
 using BHome.Domain.TenantContracts;
 using BHome.Infrastructure.Persistence.Compact24;
@@ -15,6 +16,48 @@ public sealed partial class Compact24OwnerSetupTests
     private static RoomConfigurationEdit ConfigurationEdit(RoomConfigurationView view, string reason = "Synthetic configuration edit") =>
         new(view.Room.RoomNumber, view.Room.Floor, view.Room.Capacity, view.Room.Status, view.Room.Version,
             view.Provenance?.Version ?? 0, reason);
+
+    private async Task<(RoomConfigurationView View, Asset Asset, AssetTemplateItem Item)> ConfigureMappedRoomAssetAsync(
+        HttpClient owner, Workspace workspace)
+    {
+        var route = $"/api/v1/locations/{workspace.Location}/rooms/{workspace.Room}/configuration";
+        var view = await Read<RoomConfigurationView>(await owner.GetAsync(route));
+        var item = new AssetTemplateItem(Guid.NewGuid(), "Synthetic desk", "Furniture", "Serialized", 1);
+        var configured = await Read<RoomConfigurationView>(await owner.PutAsJsonAsync(route,
+            ConfigurationEdit(view) with { Assets = new([item], view.Inventory.AssignmentVersion) }));
+        var templateId = configured.Inventory.AssignedTemplateId ?? throw new InvalidOperationException("Room asset template was not assigned.");
+        var asset = new Asset
+        {
+            LocationId = workspace.Location,
+            RoomId = workspace.Room,
+            Code = "SYN-DESK-01",
+            Name = item.Name,
+            Category = item.Category,
+            Condition = "Hoạt động tốt"
+        };
+        await using var scope = fixture.Factory!.Services.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<ISetupWorkspaceStore>();
+        await store.SaveAssetAsync(asset, workspace.Owner.Id, "Synthetic inventory setup", default);
+        Assert.NotNull(await store.AssetAsync(asset.Id, default));
+        Assert.Contains(await store.AssetsAsync(workspace.Room, default), physical => physical.Id == asset.Id);
+        await store.SaveAsync(Guid.NewGuid(), workspace.Location, "AssetVerification", "Verified", new
+        {
+            assetId = asset.Id,
+            roomId = workspace.Room,
+            templateId,
+            itemId = item.Id,
+            quantity = 1,
+            code = asset.Code,
+            condition = asset.Condition,
+            trackingMode = "Serialized",
+            unit = (string?)null,
+            source = "OwnerAttestation",
+            requestId = Guid.NewGuid(),
+            evidenceIds = Array.Empty<Guid>(),
+            verifiedBy = workspace.Owner.Id
+        }, 0, workspace.Owner.Id, default);
+        return (configured, asset, item);
+    }
 
     [CompactPostgresFact]
     public async Task RoomConfigurationEditsAtomicallyAndPreservesPhysicalAssetsAndEffectiveRentHistory()
@@ -171,5 +214,148 @@ public sealed partial class Compact24OwnerSetupTests
             new RoomAssetRequirementsEdit(result.Defaults.Version, [], true, "Synthetic clear")));
         Assert.Null(cleared.Template); Assert.Null((await Read<RoomConfigurationView>(await owner.GetAsync(Route(eligible)))).Inventory.CurrentDesiredId);
         Assert.Equal(originalTemplate.Id, (await Read<RoomConfigurationView>(await owner.GetAsync(Route(protectedRooms[0])))).Inventory.AssignedTemplateId);
+    }
+
+    [CompactPostgresFact]
+    public async Task RemovingConfiguredAssetRetiresTheMappedPhysicalRecordAndAllowsVersionedRestoreAfterReconfiguration()
+    {
+        var workspace = await Seed();
+        using var owner = await Client(workspace.Owner);
+        var (configured, asset, item) = await ConfigureMappedRoomAssetAsync(owner, workspace);
+        var route = $"/api/v1/locations/{workspace.Location}/rooms/{workspace.Room}/configuration";
+
+        using var removedResponse = await owner.PutAsJsonAsync(route,
+            ConfigurationEdit(configured, "Loại bỏ nhóm bàn") with
+            {
+                Assets = new([], configured.Inventory.AssignmentVersion)
+            });
+        var removedBody = await removedResponse.Content.ReadAsStringAsync();
+        Assert.True(removedResponse.IsSuccessStatusCode, removedBody);
+        using var removedJson = JsonDocument.Parse(removedBody);
+        var retiredJson = Assert.Single(removedJson.RootElement.GetProperty("inventory").GetProperty("physical")
+            .EnumerateArray().ToArray());
+        Assert.Equal(asset.Id, retiredJson.GetProperty("id").GetGuid());
+        Assert.Equal((int)AssetStatus.Retired, retiredJson.GetProperty("status").GetInt32());
+        Assert.Equal(2, retiredJson.GetProperty("version").GetInt32());
+        var removed = JsonSerializer.Deserialize<RoomConfigurationView>(removedBody,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        Assert.Null(removed.Inventory.CurrentDesiredId);
+
+        var review = await Read<RoomInventoryReviewView>(await owner.GetAsync(
+            $"/api/v1/locations/{workspace.Location}/room-inventory-review"));
+        var roomReview = Assert.Single(review.Rooms, room => room.RoomId == workspace.Room);
+        Assert.Equal("NotChecked", roomReview.State);
+        Assert.Equal(0, roomReview.TotalCount);
+        Assert.Equal(0, roomReview.UnlinkedAssetCount);
+
+        await using (var scope = fixture.Factory!.Services.CreateAsyncScope())
+        {
+            var store = scope.ServiceProvider.GetRequiredService<ISetupWorkspaceStore>();
+            var history = await store.AssetHistoryAsync(asset.Id, default);
+            Assert.Contains(history, entry => entry.Reason == "Loại bỏ nhóm bàn");
+            var persisted = await store.AssetAsync(asset.Id, default);
+            Assert.Equal(AssetStatus.Retired, persisted!.Status);
+            var verification = Assert.Single(await store.ListAsync(workspace.Location, "AssetVerification", default));
+            Assert.Equal("Verified", verification.Status);
+            Assert.Equal(asset.Id, verification.Data.GetProperty("assetId").GetGuid());
+            var metadata = (await store.AssetMetadataAsync([asset.Id], default))[asset.Id];
+            Assert.Equal("Serialized", metadata.TrackingMode);
+            Assert.Equal(1, metadata.Quantity);
+        }
+
+        var stale = await owner.PostAsJsonAsync($"/api/v1/assets/{asset.Id}/restore", new AssetRestore(1, "Stale restore"));
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        Assert.Equal("stale_version", (await stale.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+
+        var latest = await Read<RoomConfigurationView>(await owner.GetAsync(route));
+        await Read<RoomConfigurationView>(await owner.PutAsJsonAsync(route,
+            ConfigurationEdit(latest, "Cấu hình lại nhóm bàn") with
+            {
+                Assets = new([item], latest.Inventory.AssignmentVersion)
+            }));
+        var restored = await Read<AssetDto>(await owner.PostAsJsonAsync($"/api/v1/assets/{asset.Id}/restore",
+            new AssetRestore(2, "Đã cấu hình lại nhóm bàn")));
+        Assert.Equal(AssetStatus.Active, restored.Status);
+        Assert.Equal(3, restored.Version);
+
+        await using var finalScope = fixture.Factory!.Services.CreateAsyncScope();
+        var finalStore = finalScope.ServiceProvider.GetRequiredService<ISetupWorkspaceStore>();
+        var finalHistory = await finalStore.AssetHistoryAsync(asset.Id, default);
+        Assert.Contains(finalHistory, entry => entry.Reason == "Loại bỏ nhóm bàn");
+        Assert.Contains(finalHistory, entry => entry.Reason == "Đã cấu hình lại nhóm bàn");
+        var reviewAfterRestore = await Read<RoomInventoryReviewView>(await owner.GetAsync(
+            $"/api/v1/locations/{workspace.Location}/room-inventory-review"));
+        var restoredRoom = Assert.Single(reviewAfterRestore.Rooms, room => room.RoomId == workspace.Room);
+        Assert.Equal("NotChecked", restoredRoom.State);
+        Assert.Equal(0, restoredRoom.CheckedCount);
+        Assert.False(restoredRoom.OwnerInventoryConfirmed);
+    }
+
+    [CompactPostgresFact]
+    public async Task RemovingConfiguredAssetIsRejectedWhileAnIncidentStillControlsIt()
+    {
+        var workspace = await Seed();
+        using var owner = await Client(workspace.Owner);
+        var (configured, asset, _) = await ConfigureMappedRoomAssetAsync(owner, workspace);
+        await using (var scope = fixture.Factory!.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
+            db.Add(new IncidentReport
+            {
+                LocationId = workspace.Location,
+                RoomId = workspace.Room,
+                AssetId = asset.Id,
+                ReporterId = workspace.Owner.Id,
+                ReporterRole = "Owner",
+                Description = "Synthetic unresolved incident for asset lifecycle test",
+                Severity = IncidentSeverity.Normal,
+                Status = IncidentStatus.Submitted
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var route = $"/api/v1/locations/{workspace.Location}/rooms/{workspace.Room}/configuration";
+        var response = await owner.PutAsJsonAsync(route, ConfigurationEdit(configured, "Loại bỏ nhóm bàn") with
+        {
+            Assets = new([], configured.Inventory.AssignmentVersion)
+        });
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("asset_workflow_controlled", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+
+        var unchanged = await Read<RoomConfigurationView>(await owner.GetAsync(route));
+        Assert.Equal(configured.Inventory.AssignedTemplateId, unchanged.Inventory.AssignedTemplateId);
+        Assert.Equal(AssetStatus.Active, Assert.Single(unchanged.Inventory.Physical).Status);
+    }
+
+    [CompactPostgresFact]
+    public async Task RemovingConfiguredAssetIsRejectedWhileAnEquipmentInspectionIsUnfinished()
+    {
+        var workspace = await Seed();
+        using var owner = await Client(workspace.Owner);
+        var (configured, asset, _) = await ConfigureMappedRoomAssetAsync(owner, workspace);
+        await using (var scope = fixture.Factory!.Services.CreateAsyncScope())
+        {
+            var store = scope.ServiceProvider.GetRequiredService<ISetupWorkspaceStore>();
+            var policy = new AssetLifecyclePolicyWrite("Synthetic inspection", "Furniture", false,
+                null, null, false, false, [new("condition", "Kiểm tra tình trạng", false)],
+                "OwnerPolicy", "Synthetic integration test", null, null, Today);
+            await store.SaveAsync(Guid.NewGuid(), workspace.Location, "EquipmentInspection", "Draft",
+                new EquipmentInspection(asset.Id, Guid.NewGuid(), Today, Guid.NewGuid(), Guid.NewGuid(), 1,
+                    policy, [], 1, []), 0, workspace.Owner.Id, default);
+        }
+
+        var route = $"/api/v1/locations/{workspace.Location}/rooms/{workspace.Room}/configuration";
+        using var response = await owner.PutAsJsonAsync(route,
+            ConfigurationEdit(configured, "Loại bỏ nhóm bàn") with
+            {
+                Assets = new([], configured.Inventory.AssignmentVersion)
+            });
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("asset_workflow_controlled", (await response.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("code").GetString());
+
+        await using var finalScope = fixture.Factory!.Services.CreateAsyncScope();
+        var finalStore = finalScope.ServiceProvider.GetRequiredService<ISetupWorkspaceStore>();
+        Assert.Equal(AssetStatus.Active, (await finalStore.AssetAsync(asset.Id, default))!.Status);
     }
 }

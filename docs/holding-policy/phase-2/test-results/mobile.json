@@ -1,0 +1,551 @@
+{
+  "numTotalTestSuites": 4,
+  "numPassedTestSuites": 4,
+  "numFailedTestSuites": 0,
+  "numPendingTestSuites": 0,
+  "numTotalTests": 44,
+  "numPassedTests": 44,
+  "numFailedTests": 0,
+  "numPendingTests": 0,
+  "numTodoTests": 0,
+  "snapshot": {
+    "added": 0,
+    "failure": false,
+    "filesAdded": 0,
+    "filesRemoved": 0,
+    "filesRemovedList": [],
+    "filesUnmatched": 0,
+    "filesUpdated": 0,
+    "matched": 0,
+    "total": 0,
+    "unchecked": 0,
+    "uncheckedKeysByFile": [],
+    "unmatched": 0,
+    "updated": 0,
+    "didUpdate": false
+  },
+  "startTime": 1796381382398,
+  "success": true,
+  "testResults": [
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": [],
+          "fullName": "does not expose or fetch Owner payment APIs for Staff",
+          "status": "passed",
+          "title": "does not expose or fetch Owner payment APIs for Staff",
+          "duration": 41.11250000000018,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "requires human verification and sends actual context, payer and an idempotency key",
+          "status": "passed",
+          "title": "requires human verification and sends actual context, payer and an idempotency key",
+          "duration": 167.01589999999987,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "blocks allocation when the backend reports problems",
+          "status": "passed",
+          "title": "blocks allocation when the backend reports problems",
+          "duration": 41.215799999999945,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "reuses the same idempotency key after an unconfirmed network failure",
+          "status": "passed",
+          "title": "reuses the same idempotency key after an unconfirmed network failure",
+          "duration": 97.52700000000004,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "does not claim payment success for an unresolved backend result",
+          "status": "passed",
+          "title": "does not claim payment success for an unresolved backend result",
+          "duration": 67.58899999999994,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        }
+      ],
+      "startTime": 1796381385008,
+      "endTime": 1796381385422.589,
+      "status": "passed",
+      "message": "",
+      "name": "C:/FPT/Test/SEP490-G92-BHOME/src/mobile/src/__tests__/holding-allocation.test.tsx"
+    },
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": [],
+          "fullName": "skips applicant details in both directions between room selection and CCCD",
+          "status": "passed",
+          "title": "skips applicant details in both directions between room selection and CCCD",
+          "duration": 439.3606,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "discards an unconfirmed room when the sheet closes",
+          "status": "passed",
+          "title": "discards an unconfirmed room when the sheet closes",
+          "duration": 230.15740000000005,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "starts at room selection without a duplicate header, refresh icon or location selector",
+          "status": "passed",
+          "title": "starts at room selection without a duplicate header, refresh icon or location selector",
+          "duration": 29.532799999999952,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "switches between assigned locations and filters rooms by minimum capacity",
+          "status": "passed",
+          "title": "switches between assigned locations and filters rooms by minimum capacity",
+          "duration": 652.9009000000001,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "allows holding selection without Owner inventory confirmation (false)",
+          "status": "passed",
+          "title": "allows holding selection without Owner inventory confirmation (false)",
+          "duration": 194.14060000000018,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "allows holding selection without Owner inventory confirmation (undefined)",
+          "status": "passed",
+          "title": "allows holding selection without Owner inventory confirmation (undefined)",
+          "duration": 186.69859999999971,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "loads preparation and readiness for the selected room/location, without any Tenant selection",
+          "status": "passed",
+          "title": "loads preparation and readiness for the selected room/location, without any Tenant selection",
+          "duration": 202.42329999999947,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "requires the new applicant to be verified before continuing, but does not require a Tenant account",
+          "status": "passed",
+          "title": "requires the new applicant to be verified before continuing, but does not require a Tenant account",
+          "duration": 363.47599999999966,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "does not rescan the room catalog when creating and verifying the applicant",
+          "status": "passed",
+          "title": "does not rescan the room catalog when creating and verifying the applicant",
+          "duration": 594.7096999999994,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "keeps identity actions available while the selected profile is refreshing",
+          "status": "passed",
+          "title": "keeps identity actions available while the selected profile is refreshing",
+          "duration": 914.1433999999999,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "opens the identity step after readiness even while location preparation is pending",
+          "status": "passed",
+          "title": "opens the identity step after readiness even while location preparation is pending",
+          "duration": 435.58600000000024,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "reviews verified applicant data and keeps confirmation entirely read-only",
+          "status": "passed",
+          "title": "reviews verified applicant data and keeps confirmation entirely read-only",
+          "duration": 571.0280000000002,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "does not invent dates or money and does not query a date-dependent configuration without backend dates",
+          "status": "passed",
+          "title": "does not invent dates or money and does not query a date-dependent configuration without backend dates",
+          "duration": 303.47469999999976,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "uses the room location Holding quote for dates, deposit and configuration version without Main defaults",
+          "status": "passed",
+          "title": "uses the room location Holding quote for dates, deposit and configuration version without Main defaults",
+          "duration": 380.77000000000044,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "shows step 4 skeleton during creation and restores the verified form after an error",
+          "status": "passed",
+          "title": "shows step 4 skeleton during creation and restores the verified form after an error",
+          "duration": 439.9249999999993,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "retains the verified resident when returning from confirmation",
+          "status": "passed",
+          "title": "retains the verified resident when returning from confirmation",
+          "duration": 342.65610000000015,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "does not choose arbitrarily when multiple signing Owners are returned",
+          "status": "passed",
+          "title": "does not choose arbitrarily when multiple signing Owners are returned",
+          "duration": 231.63580000000002,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "recovers a room query error using an inline retry rather than a header refresh",
+          "status": "passed",
+          "title": "recovers a room query error using an inline retry rather than a header refresh",
+          "duration": 159.4421000000002,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "permits null Tenant only for Holding while preserving existing Main draft validation",
+          "status": "passed",
+          "title": "permits null Tenant only for Holding while preserving existing Main draft validation",
+          "duration": 1.6309000000001106,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        }
+      ],
+      "startTime": 1796381385075,
+      "endTime": 1796381391749.6309,
+      "status": "passed",
+      "message": "",
+      "name": "C:/FPT/Test/SEP490-G92-BHOME/src/mobile/src/__tests__/holding-draft.test.tsx"
+    },
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": [],
+          "fullName": "uses the selected Holding resident and confirmed CCCD without creating another resident, and converts once",
+          "status": "passed",
+          "title": "uses the selected Holding resident and confirmed CCCD without creating another resident, and converts once",
+          "duration": 575.5533,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "requires independent rental dates and never quotes using the Holding dates",
+          "status": "passed",
+          "title": "requires independent rental dates and never quotes using the Holding dates",
+          "duration": 52.82920000000013,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "keeps holding intact and blocks conversion to rental until Owner confirms inventory",
+          "status": "passed",
+          "title": "keeps holding intact and blocks conversion to rental until Owner confirms inventory",
+          "duration": 429.6346999999996,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "carries multiple rent periods into MAIN and uses the server quote after Holding credit",
+          "status": "passed",
+          "title": "carries multiple rent periods into MAIN and uses the server quote after Holding credit",
+          "duration": 769.4388999999996,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "explains a profile loading failure and allows retry before conversion",
+          "status": "passed",
+          "title": "explains a profile loading failure and allows retry before conversion",
+          "duration": 789.8514000000005,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "inherits the persisted Holding deposit independently of Owner default null",
+          "status": "passed",
+          "title": "inherits the persisted Holding deposit independently of Owner default null",
+          "duration": 730.5135,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "inherits the persisted Holding deposit independently of Owner default 0",
+          "status": "passed",
+          "title": "inherits the persisted Holding deposit independently of Owner default 0",
+          "duration": 753.7121999999999,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "inherits the persisted Holding deposit independently of Owner default 99000000",
+          "status": "passed",
+          "title": "inherits the persisted Holding deposit independently of Owner default 99000000",
+          "duration": 546.2250999999997,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "does not convert an ineligible source {\"kind\":\"Main\"}",
+          "status": "passed",
+          "title": "does not convert an ineligible source {\"kind\":\"Main\"}",
+          "duration": 26.46640000000025,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "does not convert an ineligible source {\"roomId\":\"other-room\"}",
+          "status": "passed",
+          "title": "does not convert an ineligible source {\"roomId\":\"other-room\"}",
+          "duration": 31.98199999999997,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "does not convert an ineligible source {\"holdingExpiresAt\":\"2000-01-01\"}",
+          "status": "passed",
+          "title": "does not convert an ineligible source {\"holdingExpiresAt\":\"2000-01-01\"}",
+          "duration": 93.59180000000015,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        }
+      ],
+      "startTime": 1796381385054,
+      "endTime": 1796381389854.5918,
+      "status": "passed",
+      "message": "",
+      "name": "C:/FPT/Test/SEP490-G92-BHOME/src/mobile/src/__tests__/holding-main-start.test.tsx"
+    },
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": [],
+          "fullName": "retains selected-room backend blockers without checking every room in the catalog",
+          "status": "passed",
+          "title": "retains selected-room backend blockers without checking every room in the catalog",
+          "duration": 68.03840000000037,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "refreshes eligibility on foreground without reloading the application",
+          "status": "passed",
+          "title": "refreshes eligibility on foreground without reloading the application",
+          "duration": 21.825900000000274,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "refreshes on navigation focus and removes the foreground listener on unmount",
+          "status": "passed",
+          "title": "refreshes on navigation focus and removes the foreground listener on unmount",
+          "duration": 37.23640000000023,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "refreshes only the selected room when returning from the camera, keeping the catalog cached",
+          "status": "passed",
+          "title": "refreshes only the selected room when returning from the camera, keeping the catalog cached",
+          "duration": 20.01590000000033,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "shows 100 available rooms without waiting for a single readiness request",
+          "status": "passed",
+          "title": "shows 100 available rooms without waiting for a single readiness request",
+          "duration": 11.982500000000073,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "explains a protected pending contract and finishes checking only the selected room",
+          "status": "passed",
+          "title": "explains a protected pending contract and finishes checking only the selected room",
+          "duration": 16.90020000000004,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "explains the selected room blocker ACTIVE_OR_PENDING_CONTRACTS in Vietnamese",
+          "status": "passed",
+          "title": "explains the selected room blocker ACTIVE_OR_PENDING_CONTRACTS in Vietnamese",
+          "duration": 9.567900000000009,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "explains the selected room blocker UNRESOLVED_EMERGENCY in Vietnamese",
+          "status": "passed",
+          "title": "explains the selected room blocker UNRESOLVED_EMERGENCY in Vietnamese",
+          "duration": 19.697699999999713,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "keeps the catalog usable while the selected room is being checked",
+          "status": "passed",
+          "title": "keeps the catalog usable while the selected room is being checked",
+          "duration": 31.898400000000038,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        }
+      ],
+      "startTime": 1796381384983,
+      "endTime": 1796381385219.8984,
+      "status": "passed",
+      "message": "",
+      "name": "C:/FPT/Test/SEP490-G92-BHOME/src/mobile/src/__tests__/holding-preparation-refresh.test.tsx"
+    }
+  ]
+}

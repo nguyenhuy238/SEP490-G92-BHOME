@@ -18,7 +18,19 @@ export interface RefundEvent {
   reason: string;
   version: number;
 }
+/** Server-linked approved petition destination, not a payment confirmation. */
+export interface MoveOutRefundPetition {
+  id: string;
+  proposalId: string;
+  version: number;
+  beneficiaryResidentId: string;
+  recipientBankName: string;
+  recipientAccountNumber: string;
+  recipientAccountHolder: string;
+  amount: string;
+}
 export interface Refund {
+  moveOutPetition?: MoveOutRefundPetition | null;
   id: string;
   sourcePaymentId: string | null;
   sourceDepositContractId?: string | null;
@@ -48,6 +60,7 @@ export interface Refund {
   } | null;
 }
 export interface RefundSource {
+  moveOutPetition?: MoveOutRefundPetition | null;
   externalBeneficiary?: { attestationId: string; label: string } | null;
   approvedDepositOffsets?: string;
   maintenanceDeductions?: string;
@@ -94,6 +107,8 @@ export interface TenantRefundPetition {
   recipientBankName?: string | null;
   recipientAccountNumber?: string | null;
   recipientAccountHolder?: string | null;
+  classifiedRefundId?: string | null;
+  classifiedRefundStatus?: Refund['status'] | null;
   createdAt: string;
   decidedAt: string | null;
   decisionReason: string | null;
@@ -111,6 +126,18 @@ export interface TenantRefundPetition {
     externalReference: string;
     reason: string;
   } | null;
+}
+
+export const classifiedRefundStatusLabels: Record<Refund['status'], string> = {
+  REQUESTED: 'Sổ hoàn cọc: Chờ duyệt khoản hoàn',
+  APPROVED: 'Sổ hoàn cọc: Đã duyệt · chờ thực chi',
+  REJECTED: 'Sổ hoàn cọc: Khoản hoàn bị từ chối',
+  COMPLETED: 'Sổ hoàn cọc: Đã ghi nhận hoàn thực tế',
+};
+
+export function linkedClassifiedRefundLabel(row: TenantRefundPetition): string | null {
+  if (!row.moveOutProposalId || !row.classifiedRefundId || !row.classifiedRefundStatus) return null;
+  return classifiedRefundStatusLabels[row.classifiedRefundStatus] ?? null;
 }
 export interface TenantRefundPetitionInput {
   amount: string;
@@ -248,6 +275,8 @@ export function refundError(error: unknown): string {
       'Cọc chưa đủ điều kiện hoàn. Hãy đọc các nghĩa vụ đang chờ và tải lại nguồn.',
     refund_verified_payer_required: 'Cần xác minh hồ sơ người nhận hoàn phù hợp với nguồn tiền.',
     refund_changed: 'Yêu cầu đã thay đổi hoặc chưa ở bước phù hợp. Hãy tải lại.',
+    invalid_refund_recipient_account:
+      'Thiếu hoặc sai thông tin tài khoản nhận tiền. Cần có tên ngân hàng, số tài khoản và tên chủ tài khoản hợp lệ.',
     refund_source_changed: 'Nguồn tiền hoặc người nhận đã thay đổi. Cần Owner kiểm tra lại.',
     refund_reference_used: 'Tham chiếu hoàn tiền đã dùng cho yêu cầu khác.',
     refund_execution_intent_conflict:

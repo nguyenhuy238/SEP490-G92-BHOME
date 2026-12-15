@@ -65,7 +65,7 @@ export function FloatingDemoPhotoButton({
                   buttonColor={colors.primary}
                   contentStyle={{ minHeight: 44 }}
                 >
-                  Ảnh mẫu DEV
+                  Tạo ảnh mẫu
                 </Button>
                 <IconButton
                   icon="minus"

@@ -15,6 +15,12 @@ vi.mock('./hooks/useInvoiceApi', () => ({
 vi.mock('../../../../../packages/client-core/src/auth', () => ({
   useAuth: () => ({ session: { userId: 'owner' } }),
 }));
+// These contract-shape fixtures intentionally use a fixed effective date.
+// Keep the business date deterministic without altering production validation.
+vi.mock('../staff/staffContracts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../staff/staffContracts')>()),
+  todayVietnam: () => '2026-11-30',
+}));
 function client() {
   return invoiceClient(
     <T,>(path: string, init?: RequestInit) => state.request(path, init) as Promise<T>,

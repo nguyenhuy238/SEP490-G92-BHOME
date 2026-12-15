@@ -1,3 +1,5 @@
+import { templateOperationMessage } from '../../../contract-templates/ownerTemplateMessages';
+import { ContractTerms } from './ContractTerms';
 import { TextField } from '../../../../components/common/ValidatedForm';
 import { useRef, useState, type ReactNode } from 'react';
 import {
@@ -31,6 +33,7 @@ import { useContractDetail } from '../../../../../../../packages/client-core/src
 import {
   contractActions,
   contractError,
+  holdingExpiryMessages,
   dateOnly,
   displayContractDate,
   formatContractMoney,
@@ -49,6 +52,7 @@ import { HoldingDepositPanel } from '../settlement/HoldingDepositPanel';
 import { DepositReceiptPanel } from '../settlement/DepositReceiptPanel';
 import { ContractLifecyclePanel } from '../settlement/ContractLifecyclePanel';
 import { MainDraftDetailPanel } from '../drafts/MainDraftDetailPanel';
+import { MainInitialFinancialOverview } from '../drafts/MainInitialFinancialOverview';
 import { ContractPolicyPanel } from './ContractPolicyPanel';
 import { OwnerSigningPanel } from '../signing/OwnerSigningPanel';
 import { useSigningMethods } from '../../hooks/useContractsApi';
@@ -71,6 +75,7 @@ import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import CloseIcon from '@mui/icons-material/Close';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import { downloadBlob } from '../../../../utils/downloadBlob';
+import { AdvanceRentPanel } from '../settlement/AdvanceRentPanel';
 
 export function ContractDetailPanel({
   api,
@@ -91,6 +96,7 @@ export function ContractDetailPanel({
   const signingMethods = useSigningMethods(api);
   const cache = useQueryClient();
   const [action, setAction] = useState<ContractAction | null>(null);
+  const [returnSubmitted, setReturnSubmitted] = useState<string | null>(null);
   const [tab, setTab] = useState(0);
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const [copied, setCopied] = useState(false);
@@ -120,7 +126,7 @@ export function ContractDetailPanel({
     try {
       await work();
     } catch (e) {
-      setError(contractError(e));
+      setError(templateOperationMessage(e, 'runtime') ?? contractError(e));
     } finally {
       lock.current = false;
       setBusy(false);
@@ -136,6 +142,7 @@ export function ContractDetailPanel({
     );
   if (!detail.data) return null;
   const { contract: c, moveOut: m, readiness: r, history } = detail.data;
+  const returnIdentity = `${id}:${m ? `${m.id}:${m.version}` : 'new'}`;
   if (c.onboardingDraft)
     return (
       <MainDraftDetailPanel
@@ -155,9 +162,13 @@ export function ContractDetailPanel({
     signingMethods?.methods,
   ).filter(
     (a) =>
-      !['move-out/approve', 'move-out/reject', 'move-out/settlement', 'move-out/schedule'].includes(
-        a.operation,
-      ) &&
+      ![
+        'move-out/approve',
+        'move-out/reject',
+        'move-out/settlement',
+        'move-out/schedule',
+        'move-out/complete',
+      ].includes(a.operation) &&
       !(c.kind === 'Holding' && a.operation === 'holding-approval') &&
       !(c.signingMode === 'INTERNAL_OTP_DRAWN' && a.operation.startsWith('signing')),
   );
@@ -235,7 +246,7 @@ export function ContractDetailPanel({
               size="small"
               aria-label="Sao chép mã hợp đồng"
               onClick={() =>
-                void navigator.clipboard?.writeText(c.id).then(() => {
+                void navigator.clipboard?.writeText(c.contractCode ?? c.id).then(() => {
                   setCopied(true);
                   setTimeout(() => setCopied(false), 1500);
                 })
@@ -265,6 +276,11 @@ export function ContractDetailPanel({
         <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
           {c.locationName || 'Cơ sở'}
         </Typography>
+        {!!c.contractCode && (
+          <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
+            Mã hợp đồng: {c.contractCode}
+          </Typography>
+        )}
         <Tabs
           value={tab}
           onChange={(_, value: number) => setTab(value)}
@@ -358,16 +374,16 @@ export function ContractDetailPanel({
               onMoveOut={
                 c.status === 'Active' &&
                 (c.kind === 'Main' || c.kind === 'Renewal') &&
+                !detail.refreshError &&
+                returnSubmitted !== returnIdentity &&
                 (!m || m.status === 'Rejected')
                   ? () =>
                       showAction({
                         operation: 'owner-move-out',
                         label: 'Trả phòng',
-                        fields: [
-                          { name: 'proposedDate', label: 'Ngày bàn giao trả phòng', type: 'date' },
-                          { name: 'reason', label: 'Lý do', type: 'multiline', max: 2000 },
-                        ],
-                        warning: '',
+                        fields: [{ name: 'reason', label: 'Lý do', type: 'multiline', max: 2000 }],
+                        warning:
+                          'Chỉ sử dụng khi xác minh tất cả khách thuê đã bỏ phòng. Gửi yêu cầu trả phòng bắt buộc; cần Owner phê duyệt trước khi tạo nhiệm vụ kiểm tra.',
                       })
                   : undefined
               }
@@ -376,6 +392,11 @@ export function ContractDetailPanel({
         )}
 
         {!!error && <Alert severity="error">{error}</Alert>}
+        {holdingExpiryMessages(c).map((message) => (
+          <Alert severity="warning" key={message}>
+            {message}
+          </Alert>
+        ))}
         {!!notice && <Alert severity="success">{notice}</Alert>}
         {tab === 2 && (
           <>
@@ -595,6 +616,9 @@ export function ContractDetailPanel({
         )}
         {tab === 1 && (
           <>
+            {c.kind === 'Main' && !c.previousContractId && (
+              <AdvanceRentPanel api={api} contractId={c.id} />
+            )}
             {['Main', 'Holding'].includes(c.kind) && !c.previousContractId && (
               <DepositReceiptPanel
                 contract={c}
@@ -636,7 +660,7 @@ export function ContractDetailPanel({
                     overflowY: 'auto',
                   }}
                 >
-                  {c.terms}
+                  <ContractTerms terms={c.terms} />
                 </Box>
               </AccordionDetails>
             </Accordion>
@@ -646,6 +670,9 @@ export function ContractDetailPanel({
               </AccordionSummary>
               <AccordionDetails>
                 <ContractWorkflowPanel api={api} contract={c} />
+                {c.initialFinancialSummary && (
+                  <MainInitialFinancialOverview value={c.initialFinancialSummary} />
+                )}
               </AccordionDetails>
             </Accordion>
             {c.kind !== 'Holding' && typeof api.transport === 'function' && (
@@ -682,9 +709,9 @@ export function ContractDetailPanel({
             {!m && c.kind !== 'Holding' && c.status === 'Active' && (
               <ChartCard title="Kết thúc hợp đồng">
                 <Typography color="text.secondary">
-                  Chưa có hồ sơ trả phòng. Chọn “Lập yêu cầu trả phòng” trong các thao tác hợp đồng
-                  để mở nhiệm vụ kiểm tra cho Staff tại cơ sở, dù trả phòng trước hay sau ngày hết
-                  hạn.
+                  Chưa có hồ sơ trả phòng. Nếu đã xác minh tất cả khách thuê bỏ phòng, chọn “Trả
+                  phòng” để gửi yêu cầu trả phòng bắt buộc. Owner cần phê duyệt trước khi tạo nhiệm
+                  vụ kiểm tra.
                 </Typography>
               </ChartCard>
             )}
@@ -755,13 +782,14 @@ export function ContractDetailPanel({
             onSuccess={(next) => {
               void cache.invalidateQueries({ queryKey: ['contract-workflow', id] });
               if (action.operation === 'owner-move-out') {
+                setReturnSubmitted(returnIdentity);
                 void cache.invalidateQueries({ queryKey: ['move-out-inbox'] });
                 void cache.invalidateQueries({ queryKey: ['move-out-inbox-locations'] });
               }
               setAction(null);
               setNotice(
                 action.operation === 'owner-move-out'
-                  ? 'Đã tạo nhiệm vụ kiểm tra trả phòng.'
+                  ? 'Đã gửi yêu cầu trả phòng bắt buộc. Chờ phê duyệt.'
                   : 'Máy chủ đã ghi nhận thao tác. Trạng thái đang được tải lại.',
               );
               detail.reload();

@@ -2,6 +2,7 @@ import { TextField } from '../../components/common/ValidatedForm';
 import { useRef, useState, type ReactNode } from 'react';
 import { Alert, MenuItem, Stack, Typography } from '@mui/material';
 import { ValidatedInput } from '../../components/common/ValidatedForm';
+import { LocalSamplePhotoButton } from '../../components/common/LocalSamplePhotoButton';
 import { ConfirmDialog } from '../../components/common/PortalUI';
 import { MoneyField } from '../../components/common/MoneyField';
 import { useOwnerAction } from '../../hooks/useOwnerWorkspace';
@@ -242,6 +243,10 @@ export function IncidentCommandDialog({
               multiple
               disabled={action.busy}
               onChange={(event) => setFiles(Array.from(event.target.files ?? []))}
+            />
+            <LocalSamplePhotoButton
+              disabled={action.busy || files.length + c.directEvidence.existingIds.length >= 5}
+              onSelect={(file) => setFiles((previous) => [...previous, file])}
             />
             <Typography variant="caption" color="text.secondary">
               PNG/JPEG · tối đa 5 ảnh, 5 MB/ảnh. {files.length} ảnh mới đã chọn.

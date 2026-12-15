@@ -30,7 +30,15 @@ const native = vi.hoisted(() => ({
   sizes: vi.fn(),
   allowMeterDemo: false,
   openSettings: vi.fn(),
+  gallery: vi.fn(),
+  roiLayout: undefined as
+    ((event: { nativeEvent: { layout: { width: number; height: number } } }) => void) | undefined,
+  liveLayout: undefined as
+    ((event: { nativeEvent: { layout: { width: number; height: number } } }) => void) | undefined,
+  roiLoad: undefined as
+    ((event: { nativeEvent: { source: { width: number; height: number } } }) => void) | undefined,
 }));
+vi.mock('expo-image-picker', () => ({ launchImageLibraryAsync: native.gallery }));
 vi.mock('../lib/cameraFocus', async (original) => ({
   ...(await original<typeof import('../lib/cameraFocus')>()),
   supportsNativeCameraFocus: () => native.focusExtension,
@@ -71,24 +79,69 @@ vi.mock('react-native', () => ({
     children,
     accessibilityLabel,
     style,
+    onLayout,
   }: {
     children?: React.ReactNode;
     accessibilityLabel?: string;
     style?: unknown;
-  }) => (
-    <div aria-label={accessibilityLabel} data-style={JSON.stringify(style)}>
-      {children}
-    </div>
-  ),
+    onLayout?: typeof native.roiLayout;
+  }) => {
+    useEffect(() => {
+      if (onLayout) {
+        if (accessibilityLabel === 'Khung chỉ số cố định trên ảnh') native.roiLayout = onLayout;
+        else native.liveLayout = onLayout;
+      }
+    }, [onLayout, accessibilityLabel]);
+    return (
+      <div aria-label={accessibilityLabel} data-style={JSON.stringify(style)}>
+        {children}
+      </div>
+    );
+  },
+  Pressable: ({
+    children,
+    accessibilityLabel,
+    disabled,
+    onLayout,
+    onPress,
+  }: {
+    children: React.ReactNode;
+    accessibilityLabel: string;
+    disabled: boolean;
+    onLayout: typeof native.roiLayout;
+    onPress: (event: { nativeEvent: { locationX: number; locationY: number } }) => void;
+  }) => {
+    useEffect(() => {
+      native.roiLayout = onLayout;
+    }, [onLayout]);
+    return (
+      <button
+        aria-label={accessibilityLabel}
+        disabled={disabled}
+        onClick={(event) =>
+          onPress({ nativeEvent: { locationX: event.clientX, locationY: event.clientY } })
+        }
+      >
+        {children}
+      </button>
+    );
+  },
   Image: ({
     accessibilityLabel,
     source,
     resizeMode,
+    onLoad,
   }: {
     accessibilityLabel: string;
     source: { uri: string };
     resizeMode: string;
-  }) => <img alt={accessibilityLabel} src={source.uri} data-resize={resizeMode} />,
+    onLoad?: typeof native.roiLoad;
+  }) => {
+    useEffect(() => {
+      native.roiLoad = onLoad;
+    }, [onLoad]);
+    return <img alt={accessibilityLabel} src={source.uri} data-resize={resizeMode} />;
+  },
 }));
 vi.mock('react-native-paper', () => {
   const Button = ({
@@ -122,10 +175,10 @@ vi.mock('react-native-safe-area-context', () => ({
 }));
 vi.mock('../components/Controls', () => ({ styles: {} }));
 vi.mock('../lib/captureFiles', () => ({ ownCapture: (uri: string) => uri }));
-vi.mock('../lib/meterDemoCapture', () => ({
-  canUseLocalMeterDemo: () => native.allowMeterDemo,
-  createMeterDemoJpeg: () => 'data:image/jpeg;base64,/9j/AAECAw==',
-  meterDemoJpegBytes: () => new Uint8Array([0xff, 0xd8, 0xff, 0, 1, 2, 3]),
+vi.mock('../lib/localSamplePhoto', () => ({
+  useLocalSamplePhoto: () => native.allowMeterDemo,
+  samplePhotoUri: () => 'data:image/jpeg;base64,/9j/AAECAw==',
+  samplePhotoBytes: () => new Uint8Array([0xff, 0xd8, 0xff, 0, 1, 2, 3]),
 }));
 vi.mock('expo-camera', () => ({
   useCameraPermissions: () => [{ granted: native.granted }, native.request],
@@ -194,6 +247,10 @@ beforeEach(() => {
   native.bytes = new Uint8Array([1, 2, 3]);
   native.request.mockResolvedValue({ granted: false });
   native.openSettings.mockResolvedValue(undefined);
+  native.gallery.mockResolvedValue({ canceled: true, assets: null });
+  native.roiLayout = undefined;
+  native.liveLayout = undefined;
+  native.roiLoad = undefined;
   native.take.mockResolvedValue({ width: 2000, height: 1200, release: native.release });
   native.render.mockResolvedValue({ saveAsync: native.save, release: native.release });
   native.save.mockImplementation(async () => {
@@ -292,6 +349,46 @@ it('only exposes local demo meter photos and disables the action while busy', as
   );
   expect(screen.getByRole('button', { name: 'Tạo ảnh mẫu' })).toHaveProperty('disabled', true);
 });
+it.each([
+  ['meter', 'Chụp ảnh', 'Ảnh công tơ đã chụp', 'Dùng ảnh này'],
+  ['evidence', 'Chụp ảnh minh chứng', 'Ảnh minh chứng vừa chụp', 'Dùng ảnh'],
+] as const)(
+  'reviews a Web %s camera JPEG without native image references or filesystem',
+  async (presentation, shutter, preview, confirm) => {
+    native.platform = 'web';
+    const uri = 'data:image/jpeg;base64,/9j/AAECAw==';
+    native.take.mockResolvedValue({ uri, width: 640, height: 480, format: 'jpg' });
+    const captured: number[][] = [];
+    const upload = vi.fn(async (bytes: Uint8Array) => {
+      captured.push([...bytes]);
+      return true;
+    });
+    render(
+      <CameraCapture
+        label="Mở camera"
+        disabled={false}
+        presentation={presentation}
+        reviewBeforeSubmit
+        onCapture={upload}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Mở camera' }));
+    await screen.findByTestId('native-camera');
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: shutter })).toHaveProperty('disabled', false),
+    );
+    fireEvent.click(screen.getByRole('button', { name: shutter }));
+    expect((await screen.findByAltText(preview)).getAttribute('src')).toBe(uri);
+    expect(native.take).toHaveBeenCalledWith({ imageType: 'jpg', quality: 0.85 });
+    expect(native.render).not.toHaveBeenCalled();
+    expect(native.release).not.toHaveBeenCalled();
+    expect(upload).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: confirm }));
+    await waitFor(() => expect(upload).toHaveBeenCalledOnce());
+    expect(captured).toEqual([[0xff, 0xd8, 0xff, 0, 1, 2, 3]]);
+    expect(native.files.size).toBe(0);
+  },
+);
 it('shares camera controls with meters and keeps a compact preview during review', async () => {
   const capture = vi.fn().mockResolvedValue(undefined);
   const clear = vi.fn();

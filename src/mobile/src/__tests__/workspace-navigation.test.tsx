@@ -180,10 +180,21 @@ vi.mock('react-native-paper', () => {
     IconButton: ({
       onPress,
       accessibilityLabel,
+      disabled,
+      loading,
     }: {
       onPress: () => void;
       accessibilityLabel: string;
-    }) => <button aria-label={accessibilityLabel} onClick={onPress} />,
+      disabled?: boolean;
+      loading?: boolean;
+    }) => (
+      <button
+        aria-label={accessibilityLabel}
+        disabled={disabled}
+        aria-busy={loading}
+        onClick={onPress}
+      />
+    ),
     Portal: Content,
     Dialog: Object.assign(
       ({ visible, children }: { visible: boolean; children?: React.ReactNode }) =>
@@ -386,6 +397,43 @@ function ContractHeaderProbe({ refresh }: { refresh: () => void }) {
   useWorkspaceHeaderRefresh(refresh, false);
   return <span>Danh sách hợp đồng</span>;
 }
+function OwnerRefreshProbe({ refresh, busy }: { refresh: () => void; busy: boolean }) {
+  useWorkspaceHeaderRefresh(refresh, busy);
+  return null;
+}
+it.each([
+  ['maintenance-detail', 'Tải lại chi tiết lệnh sửa chữa'],
+  ['incident-detail', 'Tải lại chi tiết sự cố'],
+  ['operations', 'Tải lại danh sách vận hành'],
+  ['owner-incidents', 'Tải lại danh sách vận hành'],
+  ['owner-maintenance', 'Tải lại danh sách vận hành'],
+  ['owner-emergencies', 'Tải lại danh sách vận hành'],
+] as const)(
+  'exposes one explicit Owner refresh for %s and keeps native pull refresh',
+  (page, label) => {
+    state.roles = ['Owner'];
+    const refresh = vi.fn();
+    const tree = (busy: boolean) => (
+      <WorkspaceProvider>
+        <WorkspaceShell screen={page}>
+          <OwnerRefreshProbe refresh={refresh} busy={busy} />
+        </WorkspaceShell>
+      </WorkspaceProvider>
+    );
+    const view = render(tree(false));
+    expect(screen.getAllByRole('button', { name: label })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Kéo để tải lại' }));
+    expect(refresh).toHaveBeenCalledTimes(2);
+    view.rerender(tree(true));
+    const pending = screen.getByRole('button', { name: label }) as HTMLButtonElement;
+    expect(pending.disabled).toBe(true);
+    expect(pending.getAttribute('aria-busy')).toBe('true');
+    fireEvent.click(pending);
+    expect(refresh).toHaveBeenCalledTimes(2);
+  },
+);
 function TaskHeaderActionProbe({ onCreate }: { onCreate: () => void }) {
   const action = useMemo(
     () => ({
@@ -745,9 +793,7 @@ it.each([
   expect(tabs[0].getAttribute('aria-selected')).toBe('true');
   expect((tabs[0].firstElementChild as HTMLElement).style.minHeight).toBe('60px');
   expect(tabs[0].parentElement?.style.paddingBottom).toBe('24px');
-  expect(view.container.querySelector('main')?.style.backgroundColor).toBe(
-    role === 'Staff' || role === 'Tenant' ? 'rgb(239, 245, 253)' : 'rgb(25, 54, 83)',
-  );
+  expect(view.container.querySelector('main')?.style.backgroundColor).toBe('rgb(239, 245, 253)');
   fireEvent.click(screen.getByRole('button', { name: 'Thông báo' }));
   expect(state.push).toHaveBeenLastCalledWith({
     pathname: '/workspace/[screen]',

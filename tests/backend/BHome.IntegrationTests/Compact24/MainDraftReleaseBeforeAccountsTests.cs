@@ -59,6 +59,7 @@ public sealed class MainDraftReleaseBeforeAccountsTests
                 // Only the explicitly synthetic scenario may exercise legacy simulation commands.
                 ["ContractWorkflow:SimulatedSigningEnabled"] = sandbox ? "true" : "false",
                 ["ContractPdf:TemplateId"] = "main-contract-development-v1",
+                ["MainDraft:LibreOfficeContainerImage"] = "bhome/contract-converter:local",
                 ["IdentityProtection:ActiveEncryptionVersion"] = "test",
                 ["IdentityProtection:ActiveHmacVersion"] = "test",
                 ["IdentityProtection:EncryptionKeys:test"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
@@ -66,7 +67,9 @@ public sealed class MainDraftReleaseBeforeAccountsTests
             }));
             b.ConfigureTestServices(s =>
             {
-                s.AddSingleton<IObjectStorage>(new Compact24WorkflowFixture.TestObjectStorage()); s.RemoveAll<IMainDraftRenderer>(); s.AddSingleton<IMainDraftRenderer, Renderer>();
+                s.AddSingleton<IObjectStorage>(new Compact24WorkflowFixture.TestObjectStorage()); s.RemoveAll<IMainDraftRenderer>();
+                if (household) s.AddScoped<IMainDraftRenderer, BHome.Infrastructure.Contracts.MainDraftRenderer>();
+                else s.AddSingleton<IMainDraftRenderer, Renderer>();
                 s.RemoveAll<IHoldingTestScope>(); s.AddSingleton<IHoldingTestScope>(new SandboxScope(sandbox));
             });
         });
@@ -121,6 +124,20 @@ public sealed class MainDraftReleaseBeforeAccountsTests
         await BHome.IntegrationTests.Fixtures.OwnerInventoryTestSetup.ConfirmSampleEmptyRoomAsync(owner, 41);
         var created = await Post(staff, root, draftInput, Guid.NewGuid());
         Assert.True(created.IsSuccessStatusCode, await created.Content.ReadAsStringAsync()); var draft = (await created.Content.ReadFromJsonAsync<MainDraftView>())!;
+        await using (var snapshotScope = host.Services.CreateAsyncScope())
+        {
+            var db = snapshotScope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
+            var stored = await db.Set<Contract>().AsNoTracking().SingleAsync(c => c.Id == draft.Id);
+            var captured = snapshotScope.ServiceProvider.GetRequiredService<IMainDraftData>().Unprotect(stored).Household;
+            if (household)
+            {
+                Assert.Equal(resident, captured!.RepresentativeResidentId);
+                Assert.Equal(family!.Members.Single().ResidentId, Assert.Single(captured.Members).ResidentId);
+                Assert.Equal("SYNTHETIC CHILD", captured.Members.Single().FullName);
+                Assert.Null(captured.Members.Single().CitizenNumber);
+            }
+            else Assert.Null(captured);
+        }
         if (household)
         {
             var staleResponse = await staff.PostAsync($"{root}/{draft.Id}/signing-review", null); staleResponse.EnsureSuccessStatusCode();
@@ -142,10 +159,33 @@ public sealed class MainDraftReleaseBeforeAccountsTests
         await using var check = host.Services.CreateAsyncScope(); var savedDb = check.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
         var c = await savedDb.Set<Contract>().Include(c => c.Residents).SingleAsync(c => c.Id == draft.Id);
         Assert.Equal(ContractStatus.PendingSigning, c.Status); Assert.Null(c.TenantUserId); Assert.Equal(ContractSigningModes.Internal, c.SigningMode);
-        var document = new ContractDocument(c.Id, c.RoomId, c.OwnerSignerId, Guid.Empty, c.RepresentativeResidentId, c.Residents.Select(r => r.ResidentId).Order().ToArray(), c.StartDate, c.EndDate, c.RentAmount, c.RequiredDeposit, c.HoldingContractId, c.AppliedHoldingDeposit, c.Terms, "") { IsInternalResidentAcceptance = true, AgreedCharges = ContractChargeSnapshot.Read(c).Charges };
+        var price = ContractChargeSnapshot.Read(c);
+        var document = new ContractDocument(c.Id, c.RoomId, c.OwnerSignerId, Guid.Empty, c.RepresentativeResidentId, c.Residents.Select(r => r.ResidentId).Order().ToArray(), c.StartDate, c.EndDate, c.RentAmount, c.RequiredDeposit, c.HoldingContractId, c.AppliedHoldingDeposit, c.Terms, "")
+        {
+            IsInternalResidentAcceptance = true,
+            AgreedCharges = price.Charges,
+            ContractCode = c.ContractCode,
+            FinancialClause = price.FinancialClause,
+            RentPeriodVersion = price.RentPeriodVersion,
+            RentCycleAnchor = price.RentCycleAnchor,
+            RentCycleId = price.RentCycleId
+        };
         Assert.Equal(ContractDocumentSnapshot.Hash(document), c.SnapshotHashOrEmpty);
         var pdf = await check.ServiceProvider.GetRequiredService<IContractSigningDocumentSource>().ReadAsync(document with { SnapshotHash = c.SnapshotHashOrEmpty }, default);
         Assert.NotNull(pdf); Assert.True(pdf!.AsSpan(0, 5).SequenceEqual("%PDF-"u8)); Assert.Equal(beforeUsers, await savedDb.Users.CountAsync());
+        if (household)
+        {
+            using var rendered = new iText.Kernel.Pdf.PdfDocument(new iText.Kernel.Pdf.PdfReader(new MemoryStream(pdf)));
+            var householdText = BHome.IntegrationTests.Contracts.ContractPdfRendererTests.Text(rendered);
+            var nameText = string.Join("\n", Enumerable.Range(1, rendered.GetNumberOfPages()).Select(page =>
+                iText.Kernel.Pdf.Canvas.Parser.PdfTextExtractor.GetTextFromPage(rendered.GetPage(page),
+                    new iText.Kernel.Pdf.Canvas.Parser.Listener.FilteredTextEventListener(
+                        new iText.Kernel.Pdf.Canvas.Parser.Listener.LocationTextExtractionStrategy(),
+                        new iText.Kernel.Pdf.Canvas.Parser.Filter.TextRegionEventFilter(new iText.Kernel.Geom.Rectangle(90, 0, 160, 842))))));
+            Assert.Contains("SYNTHETICEDITEDCHILD", System.Text.RegularExpressions.Regex.Replace(nameText, @"\s", ""));
+            Assert.Contains("Tổng số người cư trú: 2 người", householdText);
+            Assert.DoesNotContain("Thành viên cùng ở:", householdText);
+        }
         Assert.Null((await savedDb.Set<Resident>().SingleAsync(r => r.Id == resident)).TenantUserId);
         var signingRoot = $"/api/v1/contracts/{draft.Id}/internal-signing";
         var status = (await owner.GetFromJsonAsync<InternalSigningStatus>(signingRoot))!;

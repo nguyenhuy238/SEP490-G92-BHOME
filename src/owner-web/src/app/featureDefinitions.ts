@@ -420,7 +420,7 @@ export const featureDefinitions: FeatureDefinition[] = [
       },
       {
         field: 'residence',
-        label: 'Tạm trú VNeID',
+        label: 'Theo dõi tạm trú',
       },
     ],
     statuses: ['Đang ở', 'Chờ nhận phòng', 'Đã trả phòng'],

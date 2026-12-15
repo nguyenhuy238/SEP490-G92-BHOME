@@ -39,7 +39,45 @@ public sealed record SettlementFinancialCloseInput(string ExpectedReference, Gui
 public sealed record SettlementFinancialClose(Guid Id, Guid ContractId, string Reference, Guid[] OffsetIds,
     Guid? RefundRequestId, string? RefundStatus, decimal OutstandingAmount, decimal RemainingDeposit,
     Guid ApprovedByUserId, DateTimeOffset ApprovedAt, Guid OperationKey, string Fingerprint,
-    Guid? ChargeReviewId, string[] WaivedIssueKeys, Guid? BeneficiaryResidentId);
+    Guid? ChargeReviewId, string[] WaivedIssueKeys, Guid? BeneficiaryResidentId,
+    Guid? ForcedInspectionId = null, int? ForcedInspectionVersion = null, string? ForcedPhysicalReference = null,
+    string? ForcedReason = null, MoveOutProposedCharge[]? ForcedItems = null, MoveOutAutomaticCharge[]? ForcedAutomaticCharges = null,
+    Guid[]? ForcedChargeIds = null, SettlementOffsetInvoice[]? ForcedInvoices = null);
+
+// Financial approval of an abandoned room is not proof that the money was
+// received or returned. Only the explicitly approved, unchanged sources may
+// survive physical termination as real outstanding debt/deposit liability.
+public static class ForcedMoveOutSettlementRules
+{
+    public static bool MatchesApproval(SettlementFinancialClose? close, MoveOutChargeProposalSource source,
+        SettlementChargeReview? review, string reviewReference)
+    {
+        var context = source.Context;
+        if (close is null || !source.Forced || context.HasLegacyDeductions || context.TenantEarlyTermination ||
+            close.ContractId != context.View.ContractId || close.ForcedInspectionId != context.InspectionId ||
+            close.ForcedInspectionVersion != context.InspectionVersion ||
+            string.IsNullOrWhiteSpace(close.ForcedPhysicalReference) ||
+            (close.ForcedPhysicalReference != source.PhysicalReference && close.ForcedPhysicalReference != source.AcceptedInspectionReference) ||
+            close.ChargeReviewId is null || review?.Id != close.ChargeReviewId || review.SourceReference != reviewReference ||
+            review.ApprovedByUserId != close.ApprovedByUserId || close.ForcedChargeIds is null || close.ForcedInvoices is null ||
+            !close.ForcedChargeIds.ToHashSet().SetEquals(context.View.Receivables.Select(r => r.Charge.Id)) ||
+            !close.ForcedChargeIds.ToHashSet().SetEquals(review.ChargeIds) ||
+            !close.OffsetIds.All(id => context.View.Offsets.Any(o => o.Id == id && o.ApprovedByUserId == close.ApprovedByUserId)))
+            return false;
+        // Real payments after the Owner's decision may decrease balances.
+        // New invoices or increases require another explicit financial review.
+        var invoices = context.View.Invoices ?? [];
+        return close.ForcedInvoices.Length == invoices.Count && invoices.All(i =>
+            close.ForcedInvoices.Any(old => old.Id == i.Id && old.Payable == i.Payable && old.Outstanding >= i.Outstanding)) &&
+            context.View.Receivables.Sum(r => r.Outstanding) + invoices.Sum(i => i.Outstanding) <= close.OutstandingAmount &&
+            context.View.AvailableDeposit <= close.RemainingDeposit;
+    }
+
+    public static bool CanClose(ContractSettlementSummary summary) =>
+        !summary.OtherActiveContracts && summary.DepositDeductions is null &&
+        summary.UnresolvedItems.All(item => item is "invoice_outstanding" or
+            "settlement_receivable_outstanding" or "deposit_deduction_refund_policy_required");
+}
 
 public static class SettlementFinancialCloseRules
 {
@@ -153,13 +191,13 @@ public sealed partial class SettlementReceivablesService
             var issueKeys = (context.IssueAssetEvidence?.Keys.Select(k => $"asset:{k:D}") ?? [])
                 .Concat(context.IssueRoomCheckEvidence?.Keys.Select(k => $"room:{k}") ?? [])
                 .ToHashSet(StringComparer.Ordinal);
-            var pricedKeys = context.View.Receivables.Where(r => r.Charge.Kind == "TenantDamage")
-                .Select(r => r.Charge.AssetId is { } asset ? $"asset:{asset:D}" :
-                    r.Charge.RoomCheckCode is { } room ? $"room:{room}" : "room:legacy")
+            var pricedKeys = context.View.Receivables.SelectMany(r => r.Charge.ChargeLines()).Where(charge => charge.Kind == "TenantDamage")
+                .Select(charge => charge.AssetId is { } asset ? $"asset:{asset:D}" :
+                    charge.RoomCheckCode is { } room ? $"room:{room}" : "room:legacy")
                 .ToHashSet(StringComparer.Ordinal);
             if (!SettlementFinancialCloseRules.CompletePricing(issueKeys, pricedKeys, normalized.WaivedIssueKeys))
                 throw ContractException.Conflict("move_out_issues_require_price_or_waiver");
-            if (context.NoAdditionalCharges && context.View.Receivables.Any(r => r.Charge.Kind == "TenantDamage"))
+            if (context.NoAdditionalCharges && context.View.Receivables.SelectMany(r => r.Charge.ChargeLines()).Any(charge => charge.Kind == "TenantDamage"))
                 throw ContractException.Conflict("move_out_damage_review_conflict");
 
             var offsets = new List<Guid>();

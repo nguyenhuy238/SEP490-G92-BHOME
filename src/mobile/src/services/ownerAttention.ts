@@ -1,7 +1,8 @@
 import type { WorkspaceScreen } from '../features/workspace/navigation';
 import { MobileApiError, type MobileApi } from '../lib/api';
 
-export type AttentionCategory = 'emergency' | 'maintenance' | 'task' | 'contract';
+export type AttentionCategory =
+  'emergency' | 'incident' | 'maintenance' | 'task' | 'contract' | 'adjustment';
 export interface AttentionSource {
   category: AttentionCategory;
   path: string;
@@ -10,8 +11,9 @@ export interface AttentionSource {
   screen: WorkspaceScreen;
   parameter: string;
   action: string;
+  section?: 'signing' | 'handover' | 'lifecycle';
 }
-// Only existing server-filtered states. Financial administration stays on Web.
+// Existing server-filtered states, including quick invoice-adjustment review.
 export const attentionSources: readonly AttentionSource[] = [
   {
     category: 'emergency',
@@ -85,9 +87,48 @@ export const attentionSources: readonly AttentionSource[] = [
     parameter: 'contractId',
     action: 'Kiểm tra hợp đồng',
   },
+  {
+    category: 'incident',
+    path: '/incidents?severity=Normal&status=Submitted',
+    status: 'Chờ tiếp nhận sự cố',
+    title: 'Sự cố mới',
+    screen: 'incident-detail',
+    parameter: 'incidentId',
+    action: 'Xem báo cáo',
+  },
+  {
+    category: 'contract',
+    path: '/contracts/handovers?stage=Owner',
+    status: 'Chờ Owner xử lý bàn giao',
+    title: 'Bàn giao nhận phòng',
+    screen: 'signing',
+    parameter: 'contractId',
+    section: 'handover',
+    action: 'Xem và xử lý bàn giao',
+  },
+  {
+    category: 'contract',
+    path: '/contracts/move-out-inbox?stage=Owner',
+    status: 'Chờ Owner xử lý trả phòng',
+    title: 'Trả phòng',
+    screen: 'signing',
+    parameter: 'contractId',
+    section: 'lifecycle',
+    action: 'Xem và xử lý trả phòng',
+  },
+  {
+    category: 'adjustment',
+    path: '/invoice-adjustments?status=Pending',
+    status: 'Chờ duyệt điều chỉnh',
+    title: 'Điều chỉnh hóa đơn',
+    screen: 'owner-adjustment-detail',
+    parameter: 'adjustmentId',
+    action: 'Xem và quyết định điều chỉnh',
+  },
 ];
 export interface AttentionRecord {
   id: string;
+  kind?: string;
   title?: string;
   description?: string;
   expectedOutcome?: string;
@@ -111,7 +152,18 @@ export async function loadOwnerPage<T extends AttentionRecord>(
   path: string,
   signal: AbortSignal,
 ): Promise<{ items: T[]; totalCount: number }> {
-  const page = await api.request<{ items: T[]; totalCount: number }>(path, { signal });
+  const response = await api.request<{
+    items: (T & { contractId?: string })[];
+    totalCount: number;
+  }>(path, { signal });
+  const inbox = /^\/api\/v1\/contracts\/(handovers|move-out-inbox)\?/.test(path);
+  const page =
+    response && Array.isArray(response.items) && inbox
+      ? {
+          ...response,
+          items: response.items.map((item) => item && { ...item, id: item.contractId }),
+        }
+      : response;
   if (
     !page ||
     !Array.isArray(page.items) ||
@@ -120,7 +172,7 @@ export async function loadOwnerPage<T extends AttentionRecord>(
     !page.items.every((item) => item && typeof item.id === 'string' && !!item.id)
   )
     throw new MobileApiError(502, 'invalid_response', path);
-  return page;
+  return page as { items: T[]; totalCount: number };
 }
 export const attentionPageSize = 6;
 export function attentionTitle(item: AttentionRecord, source: AttentionSource) {
@@ -128,6 +180,8 @@ export function attentionTitle(item: AttentionRecord, source: AttentionSource) {
     item.title ||
     item.description ||
     item.expectedOutcome ||
-    (item.roomNumber ? `Hợp đồng phòng ${item.roomNumber}` : source.title)
+    (item.roomNumber
+      ? `${source.section === 'handover' || source.section === 'lifecycle' || source.category === 'adjustment' ? source.title : 'Hợp đồng'} phòng ${item.roomNumber}`
+      : source.title)
   );
 }

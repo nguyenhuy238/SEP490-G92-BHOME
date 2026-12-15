@@ -153,6 +153,37 @@ public sealed class TenantRefundPetitionTests
     }
 
     [Fact]
+    public async Task LegacyPendingMoveOutPetitionWithMissingAccountCanBeRejectedButNotApproved()
+    {
+        var repository = new InMemoryRepository();
+        var petition = new TenantRefundPetitionRecord
+        {
+            Id = Guid.NewGuid(),
+            TenantUserId = TenantId,
+            BeneficiaryResidentId = Guid.NewGuid(),
+            Amount = 200000,
+            State = new TenantRefundPetitionState
+            {
+                SourceContractId = repository.Sources.Contracts[0].Id,
+                MoveOutProposalId = Guid.NewGuid()
+            }
+        };
+        repository.Preload(petition);
+        var owner = Create(repository, OwnerId, "Owner");
+        var blocked = await Assert.ThrowsAsync<FinanceException>(() =>
+            owner.DecideAsync(petition.Id, new(1, true, "", true), Guid.NewGuid(), default));
+        Assert.Equal("invalid_refund_recipient_account", blocked.Code);
+        Assert.Equal("REQUESTED", petition.Status);
+        Assert.Equal(1, petition.Version);
+        Assert.Empty(petition.State.Events);
+        var rejected = await owner.DecideAsync(petition.Id,
+            new(1, false, "Vui lòng gửi lại thông tin tài khoản", true), Guid.NewGuid(), default);
+        Assert.Equal("REJECTED", rejected.Status);
+        Assert.Equal(2, rejected.Version);
+        Assert.Single(petition.State.Events);
+    }
+
+    [Fact]
     public async Task OwnerCannotExecuteMoveOutPetitionAsASecondIndependentDepositRefund()
     {
         var repository = new InMemoryRepository();

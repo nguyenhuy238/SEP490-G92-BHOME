@@ -55,6 +55,27 @@ cùng cổng. Trong Cấu hình kết nối API của trình duyệt, địa ch�
 `https://localhost:7240`. Sau tải lại trang web cần đăng nhập lại theo cơ chế phiên
 trong bộ nhớ hiện có.
 
+## Proxy local trên trình duyệt (12/12/2026)
+
+Web mở bằng `localhost` hoặc `127.0.0.1` gọi trực tiếp API HTTPS loopback đã
+chọn (mặc định `https://localhost:7240`), theo cấu hình CORS và chứng chỉ
+localhost hiện có. Không chuyển request này qua `/__bhome_local`: cấu hình LAN
+của điện thoại có thể đang dùng HTTP và không phải endpoint HTTPS của web.
+Thay đổi này có kiểm thử readiness/login khi điện thoại dùng HTTP LAN.
+
+Proxy `/__bhome_local` hỗ trợ `http://localhost:<port>` và
+`http://127.0.0.1:<port>` khi kết nối đến từ loopback IPv4/IPv6; tiếp tục hỗ trợ
+Expo Go qua IP LAN riêng. Request có Origin phải khớp chính xác Host của Metro;
+request khác nguồn và điều hướng trực tiếp vào proxy bị chặn. Kết nối upstream
+vẫn dùng HTTPS với CA Mobile và xác minh chứng chỉ.
+
+Truy vết: sửa kết nối Development theo yêu cầu xử lý HTTP 403 trên localhost;
+giữ các ràng buộc truy cập GBR-01/02 trong AGENTS.md. Phạm vi là
+`localDevelopmentMobileProxy`, không thay đổi quyền nghiệp vụ hay API backend.
+Kiểm thử hồi quy bao gồm readiness/login qua loopback, đường LAN hiện có và
+các trường hợp Host/peer/Origin không hợp lệ. Sau khi sửa script proxy, khởi động
+lại Metro để Node nạp module mới; chỉ tải lại trang sẽ chưa nạp lại script này.
+
 ## Kiểm tra
 
 Kết quả thực thi ngày 01/11/2026:

@@ -89,9 +89,9 @@ public sealed class Compact24FixtureMigration(BHomeDbContext source, Compact24Db
                 while (await reader.ReadAsync(token)) tableNames.Add(reader.GetString(0));
             await using var schemaStream = typeof(Compact24DbContext).Assembly.GetManifestResourceStream("BHome.Compact24.Schema.sql")!;
             using var schemaReader = new StreamReader(schemaStream);
-            var expectedNames = System.Text.RegularExpressions.Regex.Matches(await schemaReader.ReadToEndAsync(token), @"(?m)^CREATE TABLE ([a-z_]+)")
+            var expectedNames = System.Text.RegularExpressions.Regex.Matches(await schemaReader.ReadToEndAsync(token), @"(?m)^CREATE TABLE (?:IF NOT EXISTS )?([a-z_]+)")
                 .Select(m => m.Groups[1].Value).Order().ToArray();
-            if (tableNames.Count != 24 || !tableNames.SequenceEqual(expectedNames)) throw new Compact24MigrationException("target_schema_mismatch");
+            if (tableNames.Count != expectedNames.Length || !tableNames.SequenceEqual(expectedNames)) throw new Compact24MigrationException("target_schema_mismatch");
             foreach (var name in tableNames)
             {
                 // Target names are validated against safe identifiers before interpolation.

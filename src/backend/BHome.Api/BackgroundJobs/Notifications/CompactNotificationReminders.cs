@@ -91,7 +91,7 @@ internal sealed partial class CompactNotificationEvents
                     var key = $"residence:{r.Contract}:{r.Resident}:{window}"; if (await Done(key, t)) continue;
                     foreach (var user in (await Roles(new[] { r.User ?? Guid.Empty, r.Owner }, t))
                         .Where(user => user.Id == r.Owner && user.Role == "Owner" || user.Id == r.User && user.Role == "Tenant")) count += await sql.Emit(user.Id, user.Role, location, key, "TEMPORARY_RESIDENCE_ACTION", "Residence",
-                        "Tạm trú còn bước cần thực hiện", "Tenant thực hiện đăng ký qua VNeID bên ngoài BHOME; Owner xác nhận thông tin lưu trú trong hệ thống.", "Residence", r.Resident, t);
+                        "Tạm trú còn bước cần thực hiện", user.Role == "Owner" ? "Mở hồ sơ để kiểm tra thông tin lưu trú và kết quả của khách thuê." : "Đăng ký qua VNeID, rồi cập nhật kết quả và minh chứng trong hồ sơ.", "Residence", r.Resident, t);
                     await Mark(key, t);
                 }
             }

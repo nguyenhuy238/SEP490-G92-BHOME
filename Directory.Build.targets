@@ -1,4 +1,10 @@
 <Project>
+  <!-- CLI builds can inherit C# Dev Kit's project-data opt-in from a VS Code
+       terminal. Those IDE tasks may require a newer runtime than our .NET 8 SDK.
+       Keep IDE/design-time builds intact; CLI builds need only SDK build output. -->
+  <PropertyGroup Condition="'$(BuildingInsideVisualStudio)' != 'true' and '$(DesignTimeBuild)' != 'true'">
+    <EnableProjectDataOnBuild>false</EnableProjectDataOnBuild>
+  </PropertyGroup>
   <!-- OpenCvSharp's optional analyzer targets Roslyn 4.14; .NET 8 uses 4.11.
        Filter only this analyzer, including transitive tools/tests. Keep all SDK analyzers. -->
   <Target Name="RemoveIncompatibleOpenCvAnalyzer" BeforeTargets="CoreCompile">

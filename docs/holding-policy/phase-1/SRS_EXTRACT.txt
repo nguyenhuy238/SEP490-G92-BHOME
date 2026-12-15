@@ -1,0 +1,214 @@
+Source: docs\reports\BHome_Report-3_Software Requirement Specification.docx
+Paragraph numbers from word/document.xml, including table paragraphs; text extraction only.
+30: 2.3 Tenant and Co-occupant Onboarding, Holding Contract and Main Tenancy Contract (BF-03)14
+31: 2.4 Temporary Residence and Contract Lifecycle  (BF-04)2.4.1 : BF-04A – Holding Contract and Holding Deposit19
+60: 2.1 UC-14 - Prepare and Sign Holding Contract56
+127: 10.5 Holding Contract Expiry (JOB-05)149
+165: Aligned SRS v0.9 with Report 1 v1.1 and Project Plan v1.0: added Guest room reservation and bank-transfer holding deposit to FE-09 and updated related flow, UC, data, rules, jobs and exclusions.
+229: Split BF-03 into BF-03A and BF-03B, updated UC-07 workflows and conditions, and aligned Contract and Room lifecycle states with Holding Deposit verification, contract creation/conversion, Security Deposit handling, and contract activation. 
+257: Revised contract-related Use Case Specifications to align with the finalized BHOME contract model. Standardized terminology for the Holding Contract and Room Rental Contract, refined contract signing and activation conditions, and updated the Room handover, renewal, and termination flows.
+325: Holding Deposit
+326: A deposit associated with an internally created Holding Contract to temporarily reserve an eligible Room under the approved holding policy.
+371: 2.3 Tenant and Co-occupant Onboarding, Holding Contract and Main Tenancy Contract (BF-03)
+373: 2.3.1 : BF-03A – Holding Contract and Holding Deposit 
+374: Trigger: After direct contact with a prospective Tenant, authorized Owner/Staff initiates a Holding Contract for an eligible Room.
+375: End Condition: The Holding Contract is activated and the Room is set to On Hold after successful Holding Deposit verification, with confirmation notification initiated; or the Holding Contract remains Pending Deposit for unresolved payment, or becomes Expired/Cancelled according to the applicable policy, without an active Room hold.     
+376: 2.3.2 : BF-03B - Tenant Onboarding and Main Tenancy ContactTrigger: An authorized Owner or Staff initiates Tenant onboarding and Main Tenancy Contract creation for an eligible Room, either directly or from an existing valid Holding Contract .   
+377: End Condition: The Main Tenancy Contract is activated after Tenant information is verified and all required initial payment conditions are satisfied. Any verified Holding Deposit is applied to the Security Deposit, the Tenant account is created or linked, and the Room status is updated to Occupied. If payment is not fully verified, the contract remains pending and occupancy is not activated.
+379: 2.4 Temporary Residence and Contract Lifecycle  (BF-04)2.4.1 : BF-04A – Holding Contract and Holding Deposit 
+555: Represents a Holding Contract, Main Tenancy Contract or supported Addendum governing the Room holding or tenancy relationship between Owner and Tenant. 
+559: System-generated Contract identifier. A converted Main Tenancy Contract retains a reference to its source Holding Contract; an Addendum retains a reference to the related Contract. 
+582: Main Tenancy Contract reference, required deposit amount, applied Holding Deposit amount, remaining required amount, verified bank-transfer amount, payment/evidence reference, verification actor and time, deduction amount and reason, refundable or remaining amount, settlement notes, settlement actor and time.
+653: Records the actual bank-transfer amount received and matched to an Invoice or a Holding Deposit obligation associated with a Holding Contract. 
+746: Represents bank-transfer payment instructions for either an issued Invoice or a Holding Deposit associated with a Holding Contract. 
+748: Payment purpose (INVOICE / HOLDING_DEPOSIT), Invoice or Holding Contract reference, Payment Code, requested amount, receiving account, QR reference, creation time and status.
+750: System-generated identifier with a unique Payment Code. Each request references exactly one Invoice or one Holding Contract, according to its payment purpose. 
+931: Prepare and Sign Holding Contract
+933: Staff prepares the Holding Contract; Owner and Tenant review and sign it through the supported signing process.
+1341: Holding Contract Expiry
+1342: Detects expired Holding Contracts and updates Room-hold status according to policy.
+1390: A2. Room status is controlled by an active business obligation: If an active Holding Contract or tenancy requires the Room to remain On Hold or Occupied, BHOME does not allow a conflicting manual status change.
+1649: 2.1 UC-14 - Prepare and Sign Holding Contract
+1655: Prepares and signs a Holding Contract for an eligible Room and verifies the required Holding Deposit before the Contract becomes active 
+1660: Applicable Holding Contract terms and Holding Deposit policy are available.
+1663: 2. Staff enters the Holding Contract terms, including the holding period, expiry date, Holding Deposit amount and applicable conditions.
+1665: 4. BHOME generates the Holding Contract draft from the configured template and entered terms.
+1666: 5. Owner reviews and confirms the Holding Contract terms.
+1668: 7. Owner and Tenant review and electronically sign the Holding Contract.
+1670: 9. BHOME generates the Holding Deposit payment request.
+1671: 10. The Tenant transfers the required Holding Deposit.
+1672: 11. BHOME reconciles and verifies the Holding Deposit through the Payment Gateway or Owner manual verification when necessary.
+1673: 12. When signing and Holding Deposit requirements are satisfied, BHOME activates the Holding Contract and changes the Room status to On Hold.
+1677: A3. Owner or Tenant has not completed signing: The Holding Contract remains inactive until the required signing is completed.
+1680: A6. Holding Deposit cannot be automatically reconciled: BHOME marks the transaction for manual review and Owner verifies the payment evidence.
+1681: A7. Holding Deposit is not verified before the holding expiry: The Holding Contract expires or is cancelled according to the applicable policy.
+1682: A8. Holding Contract expires or is cancelled: BHOME releases the Room from On Hold when no other valid holding obligation exists. 
+1684: The Holding Contract is Active only after the required signatures and Holding Deposit are verified.
+1695: Prepares, signs and activates a Main Tenancy Contract for an eligible Room, either directly or from an existing valid Holding Contract . 
+1697: An eligible Room is selected, or a valid Holding Contract exists.
+1701: 1. Staff starts Main Tenancy Contract creation either from an existing valid Holding Contract or directly for an eligible Room.
+1702: 2. If a valid Holding Contract exists, BHOME loads its Tenant information and verified Holding Deposit.
+1711: 11. If a verified Holding Deposit exists, BHOME applies the eligible amount toward the Security Deposit.
+1722: A5. An eligible Holding Deposit exists: The Holding Deposit may be processed or converted toward the Security Deposit according to the configured policy before activation. 
+2599: Purpose: Supports Holding Contract, Main Tenancy Contract, Addendum, renewal and termination.
+3356: 10.5 Holding Contract Expiry (JOB-05)
+3362: Expire eligible Holding Contracts and release Room holds when applicable.
+3460: Support electronic signing for Holding Contracts, Main Tenancy Contracts and supported Addendums.
+3592: GBR-04
+3616: GBR-10
+3648: GBR-18
+3791: OQ-03
+3792: What exact Holding Contract validity period and Holding Deposit payment deadline apply?
+3794: OQ-03
+3795: What exact Holding Contract validity period and Holding Deposit payment deadline apply?
+3830: GBR-02, GBR-13, GBR-18
+3846: GBR-10, GBR-13, GBR-18
+
+Context paragraphs
+1649: 2.1 UC-14 - Prepare and Sign Holding Contract
+1650: Primary Actors
+1651: Staff, Owner, Tenant
+1652: Secondary Actors
+1653: Electronic Contract Provider, Payment Gateway 
+1654: Description
+1655: Prepares and signs a Holding Contract for an eligible Room and verifies the required Holding Deposit before the Contract becomes active 
+1656: Preconditions
+1657: Staff is authenticated and assigned to the relevant Location.
+1658: The Room is eligible for holding.
+1659: The prospective Tenant's required identity and contact information is available.
+1660: Applicable Holding Contract terms and Holding Deposit policy are available.
+1661: Normal Flow
+1662: 1. Staff selects an eligible Room and records or confirms the prospective Tenant information.
+1663: 2. Staff enters the Holding Contract terms, including the holding period, expiry date, Holding Deposit amount and applicable conditions.
+1664: 3. BHOME validates Room eligibility and the required Contract information.
+1665: 4. BHOME generates the Holding Contract draft from the configured template and entered terms.
+1666: 5. Owner reviews and confirms the Holding Contract terms.
+1667: 6. BHOME sends the Contract for electronic signing.
+1668: 7. Owner and Tenant review and electronically sign the Holding Contract.
+1669: 8. BHOME records the signing status and signing evidence.
+1670: 9. BHOME generates the Holding Deposit payment request.
+1671: 10. The Tenant transfers the required Holding Deposit.
+1672: 11. BHOME reconciles and verifies the Holding Deposit through the Payment Gateway or Owner manual verification when necessary.
+1673: 12. When signing and Holding Deposit requirements are satisfied, BHOME activates the Holding Contract and changes the Room status to On Hold.
+1674: Alternative Flows
+1675: FlowsA1. Room is no longer eligible: BHOME prevents Contract creation or activation and Staff must select another eligible Room.
+1676: A2. Required Tenant or Contract information is incomplete: BHOME displays validation errors and the Contract remains inactive until corrected.
+1677: A3. Owner or Tenant has not completed signing: The Holding Contract remains inactive until the required signing is completed.
+1678: A4. Signing is rejected or cancelled: BHOME records the signing result and does not activate the Contract.
+1679: A5. Electronic Contract Provider is unavailable: The signing request remains unresolved and may be retried.
+1680: A6. Holding Deposit cannot be automatically reconciled: BHOME marks the transaction for manual review and Owner verifies the payment evidence.
+1681: A7. Holding Deposit is not verified before the holding expiry: The Holding Contract expires or is cancelled according to the applicable policy.
+1682: A8. Holding Contract expires or is cancelled: BHOME releases the Room from On Hold when no other valid holding obligation exists. 
+1683: Postconditions
+1684: The Holding Contract is Active only after the required signatures and Holding Deposit are verified.
+1685: Signing and payment evidence are retained.
+1686: The Room status becomes On Hold.
+1687: If payment remains unresolved, the Contract remains Pending Deposit and the Room is not actively held.
+1688:  
+1689: 2.2 UC-15 - Prepare, Sign and Activate Main Tenancy Contract
+1690: Primary Actors
+1691: Staff, Owner, Tenant
+1692: Secondary Actors
+1693: Electronic Contract Provider
+1694: Description
+1695: Prepares, signs and activates a Main Tenancy Contract for an eligible Room, either directly or from an existing valid Holding Contract . 
+1696: Preconditions
+1697: An eligible Room is selected, or a valid Holding Contract exists.
+1698: Tenant and applicable occupant information is available.
+1699: Applicable rental rates, utility rates, fees and Contract policies are configured.
+1700: Normal Flow
+1701: 1. Staff starts Main Tenancy Contract creation either from an existing valid Holding Contract or directly for an eligible Room.
+1702: 2. If a valid Holding Contract exists, BHOME loads its Tenant information and verified Holding Deposit.
+1703: 3. Otherwise, Staff records or confirms the Tenant information.
+1704: 4. Staff records applicable co-occupants and identifies the Household Representative where required.
+1705: 5. BHOME applies the configured rent, utility rates, fees and applicable Contract policies.
+1706: 6. Staff reviews the Contract information and terms.
+1707: 7. BHOME validates the Contract information and generates the Main Tenancy Contract.
+1708: 8. Owner reviews and approves the Contract terms.
+1709: 9. Owner and Tenant electronically sign the Main Tenancy Contract.
+1710: 10. BHOME stores the signing status and evidence.
+1711: 11. If a verified Holding Deposit exists, BHOME applies the eligible amount toward the Security Deposit.
+1712: 12. BHOME generates any remaining initial payment request.
+1713: 13. Tenant performs the required payment.
+1714: 14. BHOME reconciles and verifies the initial payment.
+1715: 15. If all required signing and payment conditions are satisfied, BHOME activates the Main Tenancy Contract.
+1716: 16. BHOME creates or activates the Tenant account, updates the Room status to Occupied and sends the applicable Contract/account information
+1717: Alternative Flows
+1718: A1. Required contract information is incomplete or invalid: BHOME displays validation errors and does not allow the signing process to start until the information is corrected.
+1719: A2. Owner or Tenant has not completed signing: The Main Tenancy Contract is not activated and remains awaiting completion of the signing process.
+1720: A3. Electronic signing is unsuccessful or cancelled: BHOME retains the current contract status and available signing history. The contract cannot be activated until the required signing process is successfully completed.
+1721: A4. Required activation conditions are not satisfied: BHOME prevents activation and informs the Owner of the unresolved conditions.
+1722: A5. An eligible Holding Deposit exists: The Holding Deposit may be processed or converted toward the Security Deposit according to the configured policy before activation. 
+1723: Postconditions
+1724: The Main Tenancy Contract becomes active only after the required parties have signed, applicable business conditions are satisfied, and the Owner confirms activation.
+1725: Contract information, signing status and signing evidence are retained for traceability. 
+3356: 10.5 Holding Contract Expiry (JOB-05)
+3357: Item
+3358: Specification
+3359: Trigger
+3360: Scheduled expiry check.
+3361: Purpose
+3362: Expire eligible Holding Contracts and release Room holds when applicable.
+3363: Required Processing
+3364: Recheck Contract status and expiry time, mark eligible Contract as Expired and update Room status.
+3365: Failure / Idempotency
+3366: Repeated execution must not expire or release the same Contract/Room more than once. Existing payment history is preserved.
+3367: 
+3368: 10.6 Recurring Operational Task Generation  (JOB-06)
+3369: Item
+3370: Specification
+3371: Trigger
+3372: According to configured task recurrence.
+3373: Purpose
+3374: Automatically create recurring operational tasks.
+3588: GBR-03
+3589: Owner makes final decisions on Contract activation/termination, deposit settlement, important repair decisions and management financial matters.
+3590: Contract / Maintenance / Finance
+3591: Business workflow
+3592: GBR-04
+3593: Supported electronic Contract signing is performed through the Electronic Contract Provider. BHOME stores signing status/evidence but does not store private signing keys or issue digital certificates.
+3594: Contract signing
+3595: Contract service
+3596: GBR-05
+3597: A Room may contain multiple occupants. Each occupant is stored separately and one Tenant may be identified as the representative Tenant.
+3598: Tenant onboarding
+3599: Resident service
+3600: GBR-06
+3601: Temporary-residence registration is performed by the Tenant outside BHOME. BHOME tracks deadline, status, reminders, evidence and applicable Owner confirmation. Staff does not perform the registration process. 
+3612: GBR-09
+3613: Confirmed electricity and water readings required for billing must be available before Invoice finalization. A Draft Invoice may exist with incomplete billing inputs, but it shall remain Draft/Pending and shall not be finalized until all required billing data is confirmed. Finalized Invoices cannot be edited directly; corrections must use InvoiceAdjustment. 
+3614: Invoice
+3615: Invoice service
+3616: GBR-10
+3617: Bank reconciliation must not create duplicate Payment or balance effects. Owner manual verification remains available for unmatched transactions.
+3618: Payment
+3619: Payment service
+3620: GBR-11
+3621: Normal incidents require Owner review before Staff assignment. Operational Emergency incidents immediately notify Owner and responsible Staff for safe containment. Life-safety emergencies must use public emergency services first. 
+3622: Incident / Maintenance
+3623: Incident workflow
+3624: GBR-12
+3625: Maintenance result, evidence and actual cost must remain linked to the related Location, Room, Asset or work item. Owner verifies completion before closure.When the Owner handles an incident directly, the Owner's completion confirmation serves as the verification.
+3644: GBR-17
+3645: Public Website content must be explicitly approved and non-sensitive. It does not support enquiry, reservation, payment, Tenant onboarding or Contract processing.
+3646: Public Website
+3647: Public API
+3648: GBR-18
+3649: Background jobs and integration retries must be idempotent and must not create duplicate Invoices, Payments, tasks, Contract state changes or notifications.
+3650: Jobs / integrations
+3651: Services + database
+3652: 
+3653: 2. System Messages
+3654: 
+3655: #
+3787: Which Invoice Adjustment categories require Owner approval and are any approval thresholds required?
+3788: Open
+3789: OQ-02
+3790: Which Invoice Adjustment categories require Owner approval and are any approval thresholds required?
+3791: OQ-03
+3792: What exact Holding Contract validity period and Holding Deposit payment deadline apply?
+3793: Open
+3794: OQ-03
+3795: What exact Holding Contract validity period and Holding Deposit payment deadline apply?
+3796: OQ-04
+3797: What acknowledgement and response-time targets apply to Normal and Emergency incidents?

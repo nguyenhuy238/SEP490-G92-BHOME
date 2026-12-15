@@ -8,10 +8,12 @@ using Microsoft.Extensions.Configuration;
 
 namespace BHome.Infrastructure.Contracts;
 
-internal sealed class HoldingDepositRenderer(IConfiguration configuration)
+internal sealed class HoldingDepositRenderer(IConfiguration configuration, DynamicMainTemplateBinding? dynamicTemplates = null)
 {
     internal const string TemplateId = "holding-deposit-v1";
-    internal const int DocumentVersion = 3;
+    // Bumped because the rendered policy section now contains human-readable terms,
+    // not internal policy identifiers and integrity hashes.
+    internal const int DocumentVersion = 4;
     private const string OwnerHeading = "BÊN NHẬN TIỀN ĐẶT CỌC (BÊN A)";
     private const string TenantHeading = "BÊN GIAO TIỀN ĐẶT CỌC (BÊN B)";
     private static readonly XNamespace W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -22,6 +24,19 @@ internal sealed class HoldingDepositRenderer(IConfiguration configuration)
 
     internal async Task<byte[]> PdfAsync(Contract contract, LessorProfile owner, IdentityConfirmation tenant, string? tenantPhone, CancellationToken token)
     {
+        if (dynamicTemplates is not null && await dynamicTemplates.ProcessContractAsync(contract, true, token) is { } processed)
+        {
+            byte[] source;
+            try { source = await TemplateEngine.ContractTemplatePdfProof.RenderAsync(configuration, processed, token); }
+            catch (TemplateEngine.TemplateEngineException error) { throw ContractException.Conflict("contract_template_" + error.Errors[0].Code); }
+            using var output = new MemoryStream();
+            using (var pdf = new iText.Kernel.Pdf.PdfDocument(new iText.Kernel.Pdf.PdfReader(new MemoryStream(source)), new iText.Kernel.Pdf.PdfWriter(output)))
+            {
+                pdf.GetDocumentInfo().SetMoreInfo(MainTemplateSignatureSlots.SourceTemplate, TemplateId);
+                pdf.GetDocumentInfo().SetMoreInfo("BHomeRenderer", "dynamic-holding-v1");
+            }
+            return output.ToArray();
+        }
         var bytes = await MainDraftRenderer.ConvertPdfAsync(configuration, Docx(contract, owner, tenant, tenantPhone), token);
         return MainTemplateSignatureSlots.Add(bytes, TemplateId, ownerOnLeft: true, OwnerHeading, TenantHeading);
     }
@@ -50,7 +65,7 @@ internal sealed class HoldingDepositRenderer(IConfiguration configuration)
                 throw new ContractException(503, "contract_template_slots_changed");
             var fields = new Dictionary<int, string>
             {
-                [7] = $"Mã hợp đồng: {contract.Id:D}",
+                [7] = $"Mã hợp đồng: {ContractDisplayCode.For(contract)}",
                 [8] = $"Hợp đồng lập ngày {Date(created)} tại địa chỉ: {Provided(address)}.",
                 [12] = $"Ông/bà: {owner.FullName}. Năm sinh: {owner.DateOfBirth.Year}.",
                 [13] = $"CCCD số: {owner.CitizenNumber}. Ngày cấp: {Date(owner.DateOfIssue)}. Nơi cấp: {Provided(owner.PlaceOfIssue)}.",
@@ -71,15 +86,18 @@ internal sealed class HoldingDepositRenderer(IConfiguration configuration)
                     "Khoản tiền giữ chỗ chỉ được ghi nhận đã thanh toán sau khi giao dịch được xác minh. " +
                     "Khi hai bên giao kết hợp đồng thuê chính thức, khoản tiền giữ chỗ đã được xác minh được cấn trừ vào tiền đặt cọc của hợp đồng thuê chính thức.",
                 [39] = "2.2 Hai bên thực hiện việc giao kết hợp đồng thuê phòng trọ/nhà trọ trong thời hạn giữ chỗ.",
-                [40] = $"Hạn giữ chỗ: {deadline} (giờ Việt Nam).",
+                [40] = HoldingPaymentDeadline.SignedTimingTerms(contract) is { } timing
+                    ? $"Thời hạn giữ chỗ: {timing}."
+                    : $"Hạn giữ chỗ: {deadline} (giờ Việt Nam).",
                 [55] = $"Ngày lập hợp đồng: {Date(created)}."
             };
             foreach (var (position, value) in fields)
                 MainDraftRenderer.Text(paragraphs[position], value);
-            if (!string.IsNullOrWhiteSpace(contract.Terms))
+            var terms = ContractTermsPresentation.ForDocument(contract.Terms);
+            if (!string.IsNullOrWhiteSpace(terms))
             {
                 var additional = new XElement(paragraphs[51]);
-                MainDraftRenderer.Text(additional, "Thỏa thuận bổ sung: " + contract.Terms);
+                MainDraftRenderer.Text(additional, "Thỏa thuận bổ sung:\n" + terms);
                 paragraphs[54].AddAfterSelf(additional);
             }
             paragraphs[57].ReplaceWith(ContractDocxLayout.SignatureTable(OwnerHeading, TenantHeading));

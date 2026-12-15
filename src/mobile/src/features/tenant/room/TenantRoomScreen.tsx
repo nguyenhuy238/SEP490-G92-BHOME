@@ -10,6 +10,7 @@ import {
 } from 'react-native-paper';
 import {
   displayContractDate,
+  holdingExpiryMessages,
   formatContractMoney,
   text,
 } from '../../../../../../packages/client-core/src/contracts';
@@ -221,6 +222,9 @@ export function TenantRoomScreen() {
                     {text(contract.status)}
                   </Pill>
                 </View>
+                {holdingExpiryMessages(contract).map((message) => (
+                  <Text key={message}>{message}</Text>
+                ))}
                 <Text variant="labelMedium" style={ui.muted}>
                   {text(contract.kind)}
                 </Text>

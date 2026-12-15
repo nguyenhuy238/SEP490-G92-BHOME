@@ -8,10 +8,6 @@ namespace BHome.IntegrationTests.Ocr;
 public sealed class MeterCaptureRegressionTests(Compact24WorkflowFixture fixture) : IClassFixture<Compact24WorkflowFixture>
 {
     [CompactPostgresFact]
-    public Task ProposalPrecision() => new CaptureWorkflowTests(fixture.Capture).OcrPersistsOnlyTheProposalUsingDatabaseDisplayPrecision();
-    [CompactPostgresFact]
-    public Task PreviousReadingWarning() => new CaptureWorkflowTests(fixture.Capture).OcrWarnsAgainstTheSameMetersConfirmedBaselineWithoutCompletingTheTask();
-    [CompactPostgresFact]
     public Task ConfirmationAndReplay() => new CaptureWorkflowTests(fixture.Capture).ConfirmMeterWorkflowAsync(verifyMinioObject: false);
     [CompactPostgresFact]
     public Task ConfirmedReadingCorrection() => new CaptureWorkflowTests(fixture.Capture).ConfirmedReadingCorrectionRequiresCurrentVersionAndRetainsEvidence();

@@ -21,10 +21,44 @@ internal sealed class TenantRefundPetitionRepository(BHomePersistenceContext db)
           r.decided_by_user_id AS "DecidedBy",r.decided_at AS "DecidedAt",
           r.decision_reason AS "DecisionReason",r.executed_at AS "ExecutedAt",
           r.external_refund_reference AS "ExternalReference",r.execution_evidence_key AS "EvidenceKey",
-          r.history::text AS "HistoryJson"
+          r.history::text AS "HistoryJson",
+          classified.id AS "ClassifiedRefundId", classified.status AS "ClassifiedRefundStatus"
         FROM refund_requests r
           JOIN residents person ON person.id=r.beneficiary_resident_id
           JOIN users u ON u.id=r.requested_by_user_id
+          LEFT JOIN LATERAL (
+            SELECT h->'state' AS state FROM jsonb_array_elements(r.history) WITH ORDINALITY e(h,n)
+            WHERE h->>'recordType'='TenantRefundPetitionV1' ORDER BY n DESC LIMIT 1
+          ) petition ON true
+          LEFT JOIN LATERAL (
+            SELECT c.id,c.status
+            FROM refund_requests c
+            JOIN LATERAL (
+              SELECT h->'state' AS state FROM jsonb_array_elements(c.history) WITH ORDINALITY e(h,n)
+              WHERE h->>'recordType'='SecurityDepositRefundV1' ORDER BY n DESC LIMIT 1
+            ) latest ON true
+            WHERE c.source_deposit_contract_id IS NOT NULL
+              AND c.status IN ('REQUESTED','APPROVED','COMPLETED')
+              AND c.beneficiary_resident_id=r.beneficiary_resident_id
+              AND c.requested_amount=r.requested_amount
+              AND latest.state->'moveOutPetition'->>'id'=r.id::text
+              AND latest.state->'moveOutPetition'->>'version'=r.version::text
+              AND latest.state->'moveOutPetition'->>'proposalId'=petition.state->>'moveOutProposalId'
+              AND latest.state->>'settlementContractId'=petition.state->>'sourceContractId'
+              AND latest.state->'moveOutPetition'->>'recipientBankName'=petition.state->>'recipientBankName'
+              AND latest.state->'moveOutPetition'->>'recipientAccountNumber'=petition.state->>'recipientAccountNumber'
+              AND latest.state->'moveOutPetition'->>'recipientAccountHolder'=petition.state->>'recipientAccountHolder'
+              AND (c.status<>'COMPLETED' OR (
+                c.execution_evidence_key=latest.state->'upload'->>'objectKey'
+                AND c.external_refund_reference=latest.state->'upload'->>'externalReference'
+                AND length(latest.state->'upload'->>'sha256')=64
+                AND latest.state->'upload'->>'sha256' !~ '[^A-F0-9]'
+                AND EXISTS(SELECT 1 FROM jsonb_array_elements(latest.state->'events') e
+                  WHERE e->>'action'='Completed' AND e->>'key'=latest.state->'upload'->>'key'
+                    AND e->>'fingerprint'=latest.state->'upload'->>'fingerprint')
+              ))
+            ORDER BY c.requested_at DESC,c.id LIMIT 1
+          ) classified ON r.status='APPROVED'
         WHERE r.source_payment_id IS NULL AND r.source_deposit_contract_id IS NULL
           AND r.beneficiary_kind='RESIDENT'
           AND r.history @> jsonb_build_array(jsonb_build_object('recordType','TenantRefundPetitionV1'))

@@ -19,6 +19,7 @@ export function TaskEvidenceCameraView({
   onRetake,
   onUse,
   onOpen,
+  onUseDemo,
 }: {
   visible: boolean;
   camera: React.ReactNode;
@@ -33,6 +34,7 @@ export function TaskEvidenceCameraView({
   onRetake: () => void;
   onUse: () => void;
   onOpen: () => void;
+  onUseDemo?: () => void;
 }) {
   const blocked = working || disabled;
   return (
@@ -118,6 +120,11 @@ export function TaskEvidenceCameraView({
           ) : (
             <Button mode="contained" disabled={blocked} onPress={onOpen}>
               Mở lại camera
+            </Button>
+          )}
+          {onUseDemo && !preview && !retryOnly && (
+            <Button mode="outlined" disabled={blocked} onPress={onUseDemo}>
+              Tạo ảnh mẫu
             </Button>
           )}
         </View>

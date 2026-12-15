@@ -5,6 +5,7 @@ const policy = (staleTime: number, ...tags: QueryTag[]): QueryPolicy => ({
   tags,
 });
 export const queryPolicies = {
+  residence: policy(0, 'tasks', 'contracts'),
   profile: policy(5 * 60_000, 'profile'),
   rooms: policy(10 * 60_000, 'rooms'),
   contracts: policy(10 * 60_000, 'contracts'),
@@ -19,6 +20,7 @@ export const queryPolicies = {
 
 // Only successful server mutations reach this mapping. Never update business status locally.
 export function mutationTags(path: string): QueryTag[] {
+  if (/^\/api\/v1\/residence-tasks(?:\/|$)/.test(path)) return ['tasks', 'notifications'];
   if (/\/(?:evidence|ocr|diagnostics|preview|previews)(?:\/|$)/.test(path)) return [];
   if (/^\/api\/v1\/notifications(?:\/|$)/.test(path)) return ['notifications'];
   if (/^\/api\/v1\/operational-tasks(?:\/|$)/.test(path)) return ['tasks', 'notifications'];

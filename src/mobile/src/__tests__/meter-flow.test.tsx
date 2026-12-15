@@ -439,8 +439,14 @@ it('allows manual entry without OCR when evidence was uploaded', async () => {
   });
   await overview();
   await capture('điện', false);
-  expect(screen.getByText(/Nhập chỉ số thực tế trên ảnh/)).toBeTruthy();
+  expect(
+    screen.getByText(/Ảnh minh chứng đã lưu\. Nhập chỉ số thủ công theo ảnh vừa chụp\./),
+  ).toBeTruthy();
   expect(state.image).toHaveBeenCalledTimes(1);
+  expect(state.image.mock.calls[0][0]).toBe('/api/v1/capture/meter-tasks/task-a/evidence');
+  expect(state.request.mock.calls.some(([path]) => String(path).includes('/api/v1/ocr/'))).toBe(
+    false,
+  );
   fireEvent.change(screen.getByLabelText('Chỉ số công tơ điện (kWh)'), {
     target: { value: '121' },
   });

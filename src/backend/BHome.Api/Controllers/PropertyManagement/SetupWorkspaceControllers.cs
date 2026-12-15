@@ -35,6 +35,8 @@ public sealed class AssetInventoryController(AssetInventoryService service, Asse
     public Task<SetupDocument> SyncRun(Guid id, CancellationToken t) => service.GetAsync(id, "AssetSyncRun", t);
     [HttpGet("api/v1/assets/{id:guid}/history")]
     public Task<IReadOnlyList<AssetHistoryEntry>> History(Guid id, CancellationToken t) => service.HistoryAsync(id, t);
+    [HttpPost("api/v1/assets/{id:guid}/restore"), Authorize(Roles = Roles.Owner)]
+    public Task<AssetDto> Restore(Guid id, AssetRestore input, CancellationToken t) => service.RestoreAsync(id, input, t);
     [HttpGet("api/v1/rooms/{id:guid}/desired-assets")]
     [HttpGet("api/v1/rooms/{id:guid}/asset-inventory")]
     public Task<AssetInventory> Inventory(Guid id, CancellationToken t) => service.InventoryAsync(id, t);

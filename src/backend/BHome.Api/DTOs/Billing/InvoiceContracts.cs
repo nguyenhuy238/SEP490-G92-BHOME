@@ -20,12 +20,15 @@ public sealed record InvoiceLineView(Guid Id, string Category, string ChargeCode
     [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal? PreviousReading,
     [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal? ConfirmedReading,
     [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal? CalculatedAmount = null,
-    Guid? CorrectionRequestId = null, string? UtilityCalculationSnapshot = null);
+    Guid? CorrectionRequestId = null, string? UtilityCalculationSnapshot = null,
+    DateOnly? RentPeriodStart = null, DateOnly? RentPeriodEnd = null);
 public sealed record InvoiceView(Guid Id, Guid RoomId, Guid LocationId, string RoomNumber, string LocationName,
     DateOnly BillingPeriod, string Status, int Version,
     [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal Total,
     IReadOnlyList<string> MissingInputs, DateOnly ScheduledFinalDate, DateOnly DueDate, DateTimeOffset? FinalizedAt,
-    Guid RepresentativeTenantUserId, IReadOnlyList<InvoiceLineView> Lines, string Type = "PERIODIC");
+    Guid RepresentativeTenantUserId, IReadOnlyList<InvoiceLineView> Lines, string Type = "PERIODIC",
+    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal PrepaidRentAmount = 0,
+    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal? DraftRemainingAfterPrepaidRent = null);
 public sealed record TenantInvoicePeriodView(DateOnly BillingPeriod, DateOnly BusinessDate, bool HasInvoice, IReadOnlyList<DateOnly> DraftDates);
 public sealed record InvoiceScope(Guid Actor, bool Owner, bool Tenant);
 public sealed record InvoiceListFilter(Guid? LocationId = null, DateOnly? BillingPeriod = null, InvoiceStatus? Status = null);
@@ -54,6 +57,7 @@ public interface IInvoiceRepository
     Task RecordPolicyUsageAsync(Guid[] ids, DateTimeOffset at, CancellationToken t);
     Task<IReadOnlyList<InvoiceAdjustmentDecision>> DraftCorrectionsAsync(Guid invoiceId, CancellationToken t);
     Task<bool> HasPendingAdjustmentsAsync(Guid invoiceId, CancellationToken t);
+    Task<decimal> PrepaidRentAsync(Invoice invoice, CancellationToken t) => Task.FromResult(0m);
     void Add(object entity);
     void Audit(Guid actor, string action, Guid invoiceId, DateTimeOffset at);
     void RemoveLines(Invoice invoice);

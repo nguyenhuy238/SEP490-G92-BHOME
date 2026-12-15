@@ -24,8 +24,12 @@ import { queryPolicies } from '../lib/queryPolicies';
 import { errorMessage, type Named } from '../lib/api';
 import { StaffTaskListScreen } from './StaffTaskListScreen';
 import { StaffTaskDetailScreen } from './StaffTaskDetailScreen';
+import { OwnerLocationAssetReview } from './OwnerLocationAssetReview';
 import {
   availableTaskActions,
+  isMainMoveInWork,
+  isMainMoveOutWork,
+  isEmbeddedMoveInInventory,
   operationalTasks,
   taskActionLabels,
   taskStatusLabels,
@@ -200,15 +204,35 @@ function TaskDetail({ id }: { id: string }) {
   const [error, setError] = useFeedbackState();
   const [notice, setNotice] = useFeedbackState('success');
   const [confirmDecision, setConfirmDecision] = useState(false);
+  const [reviewedVersion, setReviewedVersion] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
   const lock = useRef(false);
   const [keys] = useState(() => mutationKeys(randomUUID));
   const client = useMemo(() => (api ? operationalTasks(api) : null), [api]);
   const task = query.data;
-  const actions = task
-    ? availableTaskActions(task, role ?? '', session?.userId ?? '').filter((action) =>
-        ['verify', 'rework', 'coordinate'].includes(action),
-      )
-    : [];
+  const contractWork =
+    !!task &&
+    (isMainMoveInWork(task) || isMainMoveOutWork(task) || isEmbeddedMoveInInventory(task));
+  const actions =
+    task && !contractWork
+      ? availableTaskActions(task, role ?? '', session?.userId ?? '').filter((action) =>
+          task.status === 'PendingVerification'
+            ? ['verify', 'rework', 'cancel'].includes(action)
+            : ['coordinate', 'cancel'].includes(action) ||
+              (action === 'assign' && task.responsibilityAvailable),
+        )
+      : [];
+  const submitted = currentSubmissionEvidence(evidence.data ?? []);
+  const reviewIdentity = task
+    ? JSON.stringify([task.version, submitted.map((file) => [file.id, file.submissionId]).sort()])
+    : '';
+  const verifyReady =
+    !!task &&
+    reviewedVersion === reviewIdentity &&
+    !evidence.error &&
+    !evidence.fetching &&
+    !!evidence.data &&
+    (!task.evidenceRequired || submitted.length > 0);
   const { reload: reloadTask } = query,
     { reload: reloadHistory } = history,
     { reload: reloadEvidence } = evidence;
@@ -219,7 +243,18 @@ function TaskDetail({ id }: { id: string }) {
   }, [reloadTask, reloadHistory, reloadEvidence]);
   useWorkspaceHeaderRefresh(reload, query.fetching || history.fetching || evidence.fetching);
   async function act() {
-    if (!client || !task || !action || lock.current || !actions.includes(action)) return;
+    if (
+      !client ||
+      !session?.roles.includes('Owner') ||
+      !task ||
+      !action ||
+      lock.current ||
+      !actions.includes(action) ||
+      query.fetching ||
+      !!query.error ||
+      (action === 'verify' && !verifyReady)
+    )
+      return;
     if (!['start', 'verify', 'assign'].includes(action) && !note.trim()) {
       setError('Nhập kết quả, nội dung hoặc lý do cho thao tác.');
       return;
@@ -251,15 +286,34 @@ function TaskDetail({ id }: { id: string }) {
       setNote('');
       setAction('');
       setSelected([]);
+      setReviewedVersion(null);
       setNotice('Máy chủ đã ghi nhận thao tác.');
     } catch (e) {
       setError(errorMessage(e));
+      setReviewedVersion(null);
     } finally {
       lock.current = false;
       setBusy(false);
       reload();
     }
   }
+  if (
+    editing &&
+    role === 'Owner' &&
+    task?.kind === 'AdHoc' &&
+    !contractWork &&
+    ['Assigned', 'InProgress'].includes(task.status)
+  )
+    return (
+      <TaskWorkForm
+        task={task}
+        onCancel={() => setEditing(false)}
+        onSaved={() => {
+          setEditing(false);
+          reload();
+        }}
+      />
+    );
   return (
     <>
       <Action
@@ -303,7 +357,31 @@ function TaskDetail({ id }: { id: string }) {
             )}
             {task.result && <Text>Kết quả: {task.result}</Text>}
             {task.verifiedAt && <Text>Owner đã kiểm tra: {formatInstant(task.verifiedAt)}</Text>}
+            {role === 'Owner' &&
+              task.kind === 'AdHoc' &&
+              !contractWork &&
+              ['Assigned', 'InProgress'].includes(task.status) &&
+              !query.error && (
+                <Action secondary onPress={() => setEditing(true)}>
+                  Chỉnh sửa công việc
+                </Action>
+              )}
+            {role === 'Owner' && contractWork && task.target?.contractId && (
+              <Action
+                onPress={() =>
+                  go('signing', {
+                    contractId: task.target!.contractId!,
+                    section: isMainMoveOutWork(task) ? 'lifecycle' : 'handover',
+                  })
+                }
+              >
+                Mở hồ sơ {isMainMoveOutWork(task) ? 'trả phòng' : 'bàn giao'}
+              </Action>
+            )}
           </Box>
+          {role === 'Owner' && task.kind === 'LocationAssetHandover' && (
+            <OwnerLocationAssetReview key={task.id} task={task} onChanged={reload} />
+          )}
           {task.kind === 'MeterReading' && role === 'Staff' && (
             <Action
               minHeight={48}
@@ -314,8 +392,12 @@ function TaskDetail({ id }: { id: string }) {
           )}
           <Heading title="Ảnh kết quả" />
           <OwnerDataState {...evidence} />
+          {task.status === 'PendingVerification' && (
+            <Text>Ảnh thuộc lần nộp hiện tại: {submitted.length}</Text>
+          )}
           {evidence.data?.map((file, index) => (
             <Box key={file.id}>
+              <Text>{file.submissionId ? 'Ảnh đã nộp kết quả' : 'Ảnh tiến độ / chưa nộp'}</Text>
               <PrivateTaskImage taskId={id} evidence={file} number={index + 1} />
               {role === 'Staff' && actions.includes('submit') && (
                 <Checkbox.Item
@@ -362,7 +444,7 @@ function TaskDetail({ id }: { id: string }) {
               />
             </Box>
           )}
-          {actions.length > 0 && (
+          {actions.length > 0 && !query.error && (
             <Box>
               <Heading title={role === 'Owner' ? 'Kiểm tra & phối hợp' : 'Cập nhật công việc'} />
               <ChoiceField
@@ -372,6 +454,7 @@ function TaskDetail({ id }: { id: string }) {
                 disabled={busy || query.loading}
                 onChange={(value) => {
                   setAction(value as TaskAction);
+                  setReviewedVersion(null);
                   setError('');
                   setNotice('');
                 }}
@@ -384,10 +467,27 @@ function TaskDetail({ id }: { id: string }) {
                 disabled={busy}
               />
               {action === 'verify' && (
-                <Text>
-                  Xác nhận sau khi đã kiểm tra kết quả và ảnh bằng chứng. Công việc sẽ chuyển thành
-                  Hoàn thành.
-                </Text>
+                <>
+                  {task.evidenceRequired && !submitted.length && (
+                    <Text style={ui.red}>Chưa có bằng chứng của lần gửi hiện tại.</Text>
+                  )}
+                  <Checkbox.Item
+                    mode="android"
+                    label="Đã kiểm tra kết quả và bằng chứng"
+                    status={reviewedVersion === reviewIdentity ? 'checked' : 'unchecked'}
+                    disabled={
+                      busy ||
+                      query.fetching ||
+                      evidence.fetching ||
+                      !!evidence.error ||
+                      !evidence.data ||
+                      (task.evidenceRequired && !submitted.length)
+                    }
+                    onPress={() =>
+                      setReviewedVersion(reviewedVersion === reviewIdentity ? null : reviewIdentity)
+                    }
+                  />
+                </>
               )}
               {action === 'cancel' && (
                 <Text>Hủy công việc và giữ lại lịch sử. Cần ghi rõ lý do.</Text>
@@ -397,7 +497,9 @@ function TaskDetail({ id }: { id: string }) {
                 disabled={
                   busy ||
                   query.loading ||
+                  query.fetching ||
                   evidence.loading ||
+                  (action === 'verify' && !verifyReady) ||
                   !actions.includes(action as TaskAction)
                 }
                 onPress={() => setConfirmDecision(true)}
@@ -457,6 +559,11 @@ function TaskDetail({ id }: { id: string }) {
   );
 }
 
+export function currentSubmissionEvidence(files: TaskEvidence[]) {
+  // Backend clears every SubmissionId on rework; only linked files belong to the current submission.
+  return files.filter((file) => !!file.submissionId);
+}
+
 function PrivateTaskImage({
   taskId,
   evidence,
@@ -505,16 +612,60 @@ function PrivateTaskImage({
 
 export function TaskWorkForm({
   task,
+  initialLocationId = '',
   onCancel,
   onSaved,
 }: {
   task?: OperationalTask;
+  initialLocationId?: string;
   onCancel: () => void;
   onSaved: (task: OperationalTask) => void;
 }) {
-  const { api } = useSession();
-  const locations = useWorkspaceQuery<Named[]>('/api/v1/capture/locations');
-  const [location, setLocation] = useState(task?.locationId ?? '');
+  const { api, session } = useSession();
+  const allowed = !!session?.roles.includes('Owner');
+  const locations = useWorkspaceQuery<Named[]>(allowed ? '/api/v1/capture/locations' : null);
+  const [location, setLocation] = useState(task?.locationId ?? initialLocationId);
+  const [scope, setScope] = useState('location');
+  const [roomId, setRoomId] = useState('');
+  const [commonArea, setCommonArea] = useState('');
+  const [assetId, setAssetId] = useState('');
+  const roomOptions = useWorkspaceQuery<Named[]>(
+    allowed && !task && location && scope === 'room'
+      ? '/api/v1/capture/locations/' + encodeURIComponent(location) + '/rooms'
+      : null,
+  );
+  const areas = useWorkspaceQuery<string[]>(
+    allowed && !task && location && scope === 'common'
+      ? '/api/v1/operational-tasks/targets/common-areas?locationId=' + encodeURIComponent(location)
+      : null,
+  );
+  const targetReady =
+    scope === 'location' ||
+    (scope === 'room'
+      ? !roomOptions.fetching &&
+        !roomOptions.error &&
+        !!roomOptions.data?.some((item) => item.id === roomId)
+      : !areas.fetching && !areas.error && !!areas.data?.includes(commonArea));
+  const assets = useWorkspaceQuery<TaskPage<{ id: string; name: string }>>(
+    allowed && !task && location && scope !== 'location' && targetReady
+      ? '/api/v1/operational-tasks/targets/assets?locationId=' +
+          encodeURIComponent(location) +
+          (scope === 'room'
+            ? '&roomId=' + encodeURIComponent(roomId)
+            : '&commonArea=' + encodeURIComponent(commonArea)) +
+          '&page=1&pageSize=100'
+      : null,
+  );
+  const targetValid =
+    targetReady &&
+    (!assetId ||
+      (!assets.fetching &&
+        !assets.error &&
+        !!assets.data?.items.some((item) => item.id === assetId)));
+  const locationValid =
+    !!locations.data?.some((item) => item.id === location) &&
+    !locations.fetching &&
+    !locations.error;
   const [title, setTitle] = useState(task?.title ?? '');
   const [requirements, setRequirements] = useState(task?.requirements ?? '');
   const [priority, setPriority] = useState<'Normal' | 'High'>(task?.priority ?? 'Normal');
@@ -531,7 +682,7 @@ export function TaskWorkForm({
   const lock = useRef(false);
   const [keys] = useState(() => mutationKeys(randomUUID));
   async function save() {
-    if (!api || lock.current) return;
+    if (!allowed || !api || lock.current || !locationValid || (!task && !targetValid)) return;
     const match = /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2})$/.exec(date.trim());
     const iso = match ? `${match[3]}-${match[2]}-${match[1]}T${match[4]}:${match[5]}` : '';
     const dueAt = `${iso}:00+07:00`;
@@ -560,18 +711,32 @@ export function TaskWorkForm({
       priority,
       dueAt,
       evidenceRequired: required,
+      ...(!task && scope !== 'location'
+        ? {
+            target: {
+              ...(scope === 'room' ? { roomId } : { commonArea }),
+              ...(assetId ? { assetId } : {}),
+            },
+          }
+        : {}),
     };
     const body = { location, work, version: task?.version, reason: reason.trim() };
-    const scope = task?.id ?? 'create';
+    const mutationScope = task?.id ?? 'create';
     lock.current = true;
     setBusy(true);
     setError('');
     try {
       const client = operationalTasks(api);
       const next = task
-        ? await client.update(task.id, task.version, work, reason.trim(), keys.get(scope, body))
-        : await client.create(location, work, keys.get(scope, body));
-      keys.confirmed(scope, body);
+        ? await client.update(
+            task.id,
+            task.version,
+            work,
+            reason.trim(),
+            keys.get(mutationScope, body),
+          )
+        : await client.create(location, work, keys.get(mutationScope, body));
+      keys.confirmed(mutationScope, body);
       onSaved(next);
       showSuccess('Máy chủ đã lưu thông tin công việc.');
     } catch (e) {
@@ -594,8 +759,82 @@ export function TaskWorkForm({
           value={location}
           options={locations.data ?? []}
           disabled={!!task || busy}
-          onChange={setLocation}
+          onChange={(value) => {
+            setLocation(value);
+            setScope('location');
+            setRoomId('');
+            setCommonArea('');
+            setAssetId('');
+          }}
         />
+        {!task && (
+          <>
+            <ChoiceField
+              label="Phạm vi công việc"
+              value={scope}
+              options={[
+                { id: 'location', label: 'Toàn cơ sở' },
+                { id: 'room', label: 'Phòng' },
+                { id: 'common', label: 'Khu vực chung' },
+              ]}
+              disabled={busy || !locationValid}
+              onChange={(value) => {
+                setScope(value);
+                setRoomId('');
+                setCommonArea('');
+                setAssetId('');
+              }}
+            />
+            {scope === 'room' && (
+              <>
+                <QueryState {...roomOptions} />
+                <ChoiceField
+                  label="Phòng"
+                  value={roomId}
+                  options={roomOptions.data ?? []}
+                  disabled={busy || roomOptions.fetching}
+                  onChange={(value) => {
+                    setRoomId(value);
+                    setAssetId('');
+                  }}
+                />
+              </>
+            )}
+            {scope === 'common' && (
+              <>
+                <QueryState {...areas} />
+                <ChoiceField
+                  label="Khu vực chung"
+                  value={commonArea}
+                  options={(areas.data ?? []).map((value) => ({ id: value, label: value }))}
+                  disabled={busy || areas.fetching}
+                  onChange={(value) => {
+                    setCommonArea(value);
+                    setAssetId('');
+                  }}
+                />
+              </>
+            )}
+            {scope !== 'location' && targetReady && (
+              <>
+                <QueryState {...assets} />
+                <ChoiceField
+                  label="Tài sản (tùy chọn)"
+                  value={assetId}
+                  options={[
+                    { id: '', label: 'Không chọn tài sản' },
+                    ...(assets.data?.items ?? []).map((item) => ({
+                      id: item.id,
+                      label: item.name,
+                    })),
+                  ]}
+                  disabled={busy || assets.fetching}
+                  onChange={setAssetId}
+                />
+              </>
+            )}
+          </>
+        )}
         <Input label="Tên công việc" value={title} onChange={setTitle} disabled={busy} />
         <Input
           label="Yêu cầu & kết quả cần đạt"
@@ -633,7 +872,10 @@ export function TaskWorkForm({
             {error}
           </Text>
         )}
-        <Action disabled={busy || locations.loading} onPress={() => void save()}>
+        <Action
+          disabled={!allowed || busy || !locationValid || (!task && !targetValid)}
+          onPress={() => void save()}
+        >
           Lưu công việc
         </Action>
         <Action secondary disabled={busy} onPress={onCancel}>

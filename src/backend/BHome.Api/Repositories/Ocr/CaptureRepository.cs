@@ -28,7 +28,7 @@ namespace BHome.Infrastructure.Ocr;
 internal sealed class CaptureRepository(BHomePersistenceContext db, CaptureScope scope, IIdentityProtection protection,
     IObjectStorage storage, UserManager<User> users, TimeProvider clock,
     BHome.Application.PropertyManagement.IPropertyRepository properties,
-    BHome.Application.Contracts.IContractRepository contracts, IConfiguration configuration) : ICaptureRepository
+    BHome.Application.Contracts.IContractRepository contracts) : ICaptureRepository
 {
     private Guid Actor => scope.UserId;
     private Task<Guid> IdentityOwnerAsync(CancellationToken t) => db is Compact24DbContext
@@ -83,6 +83,7 @@ internal sealed class CaptureRepository(BHomePersistenceContext db, CaptureScope
             Math.Max(0, r.Capacity - occupants.Count(p => p.RoomId == r.Id)))
         {
             CurrentTenantLabels = tenantNames[r.Id].OrderBy(label => label, StringComparer.CurrentCulture).ToArray(),
+            Floor = r.Floor,
             WaitingForOwnerSignature = waitingForOwner.Contains(r.Id)
         }).ToArray();
     }
@@ -104,7 +105,7 @@ internal sealed class CaptureRepository(BHomePersistenceContext db, CaptureScope
         var labels = current.ToLookup(r => r.RoomId, r => CurrentTenantName(r.Id, r.OwnerUserId, r.IdentityData));
         return rooms.Select(r => new NamedResource(r.Id, r.RoomNumber, r.LocationId, ((RoomStatus)r.Status).ToString(), r.Capacity,
             Math.Max(0, r.Capacity - occupants.Count(p => p.RoomId == r.Id)))
-        { CurrentTenantLabels = labels[r.Id].OrderBy(label => label, StringComparer.CurrentCulture).ToArray(), WaitingForOwnerSignature = waitingForOwner.Contains(r.Id) }).ToArray();
+        { Floor = r.Floor, CurrentTenantLabels = labels[r.Id].OrderBy(label => label, StringComparer.CurrentCulture).ToArray(), WaitingForOwnerSignature = waitingForOwner.Contains(r.Id) }).ToArray();
     }
     private string CurrentTenantName(Guid residentId, Guid ownerId, string encryptedIdentity)
     {
@@ -637,9 +638,7 @@ internal sealed class CaptureRepository(BHomePersistenceContext db, CaptureScope
         }
         // Verify the private object still exists before committing its reference.
         await storage.EnsureExistsAsync(evidence.ObjectKey, t);
-        // A historical proposal must not mark a new manual reading as an OCR correction.
-        var proposed = configuration.GetValue<bool>("Ocr:MeterRecognitionEnabled") &&
-            task.OcrImageHash == evidence.ImageHash ? task.OcrProposedValue : null;
+        // New readings use only the Staff-confirmed manual value.
         // PostgreSQL timestamptz stores microseconds. Match it before returning the first response.
         var confirmedAt = clock.GetUtcNow();
         confirmedAt = confirmedAt.AddTicks(-(confirmedAt.Ticks % 10));
@@ -650,11 +649,11 @@ internal sealed class CaptureRepository(BHomePersistenceContext db, CaptureScope
             EvidenceId = evidence.Id,
             PreviousValue = previous?.ConfirmedValue,
             ConfirmedValue = x.ConfirmedValue,
-            OcrProposedValue = proposed,
+            OcrProposedValue = null,
             // A tenancy's opening reading is a baseline, not billable usage
             // since the physical meter's previous (possibly other-tenant) value.
             Consumption = task.Purpose == ReadingPurpose.Initial || previous is null ? null : x.ConfirmedValue - previous.ConfirmedValue,
-            Status = proposed.HasValue && proposed != x.ConfirmedValue ? MeterReadingStatus.Corrected : MeterReadingStatus.Confirmed,
+            Status = MeterReadingStatus.Confirmed,
             ConfirmedByUserId = Actor,
             ConfirmedAt = confirmedAt
         };

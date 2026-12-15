@@ -8,7 +8,7 @@ namespace BHome.Api.Controllers.Ocr;
 [ApiController]
 [Route("api/v1/ocr")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class OcrController(OcrWorkflowService workflow, IConfiguration configuration) : ControllerBase
+public sealed class OcrController(OcrWorkflowService workflow) : ControllerBase
 {
     // Binary body avoids ASP.NET multipart's automatic disk buffering of identity images.
     [HttpPost("identity/{residentId:guid}/{side}")]
@@ -23,13 +23,4 @@ public sealed class OcrController(OcrWorkflowService workflow, IConfiguration co
             _ => throw new OcrInputException("invalid_identity_side")
         }, Request.Body, token);
 
-    [HttpPost("meter-tasks/{taskId:guid}")]
-    [Authorize(Roles = Roles.Staff)]
-    [Consumes("image/jpeg", "image/png")]
-    [RequestSizeLimit(5 * 1024 * 1024)]
-    public async Task<ActionResult<OcrProposal>> Meter(Guid taskId, CancellationToken token)
-    {
-        if (!configuration.GetValue<bool>("Ocr:MeterRecognitionEnabled")) return NotFound();
-        return await workflow.MeterAsync(taskId, Request.Body, token);
-    }
 }

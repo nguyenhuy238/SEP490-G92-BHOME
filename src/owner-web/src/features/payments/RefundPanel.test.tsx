@@ -36,6 +36,16 @@ const row = {
   history: [],
   executionIntent: null,
 };
+const petition = {
+  id: 'petition',
+  proposalId: 'proposal',
+  version: 2,
+  beneficiaryResidentId: 'payer',
+  recipientBankName: 'Test Bank',
+  recipientAccountNumber: '000123456',
+  recipientAccountHolder: 'Test Recipient',
+  amount: '20000',
+};
 beforeEach(() => {
   vi.resetAllMocks();
   request.mockResolvedValue(source);
@@ -379,6 +389,103 @@ it('requires human confirmation and keeps an ambiguous create retry on the same 
     reason: 'Synthetic request',
     humanConfirmed: true,
   });
+});
+
+it('requires the exact server-linked petition destination and amount before a classified refund can be created', async () => {
+  request.mockResolvedValue({
+    ...source,
+    sourcePaymentId: null,
+    sourceDepositContractId: 'root',
+    verifiedDepositAmount: '20000',
+    financialReference: 'D1',
+    blockers: [],
+    moveOutPetition: petition,
+  });
+  mount('SecurityDeposit');
+  expect(await screen.findByText('Số tài khoản: 000123456')).toBeInTheDocument();
+  fireEvent.mouseDown(screen.getByLabelText('Người nhận hoàn đã xác minh'));
+  fireEvent.click(await screen.findByRole('option', { name: 'Synthetic actual payer' }));
+  fireEvent.change(screen.getByLabelText('Số tiền yêu cầu hoàn (VND)'), {
+    target: { value: '10000' },
+  });
+  const destination = screen.getByLabelText(
+    'Tôi đã đối chiếu đúng ngân hàng, số tài khoản, chủ tài khoản và số tiền theo đơn đã duyệt',
+  );
+  expect(destination).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Số tiền yêu cầu hoàn (VND)'), {
+    target: { value: '20000' },
+  });
+  fireEvent.change(screen.getByLabelText('Lý do yêu cầu hoàn'), {
+    target: { value: 'Approved petition' },
+  });
+  for (const label of [
+    'Tôi xác nhận nguồn tiền và người nhận hoàn theo thỏa thuận hợp đồng',
+    'Tôi đã đối chiếu thỏa thuận hợp đồng và xác nhận người nhận hoàn cọc',
+    'Tôi xác nhận hoàn cọc không khấu trừ, không còn phí hoặc nghĩa vụ chờ xử lý',
+  ])
+    fireEvent.click(screen.getByLabelText(label));
+  const create = screen.getByRole('button', { name: 'Lập yêu cầu hoàn tiền' });
+  expect(create).toBeDisabled();
+  fireEvent.click(destination);
+  expect(create).toBeEnabled();
+  fireEvent.click(create);
+  await confirmPendingAction();
+  await waitFor(() =>
+    expect(request.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1),
+  );
+});
+
+it('shows the destination on the classified row and requires fresh destination review before approval', async () => {
+  request.mockResolvedValue({
+    ...source,
+    sourcePaymentId: null,
+    sourceDepositContractId: 'root',
+    verifiedDepositAmount: '20000',
+    financialReference: 'D1',
+    blockers: [],
+    moveOutPetition: petition,
+    requests: [{ ...row, moveOutPetition: petition }],
+  });
+  mount('SecurityDeposit');
+  expect((await screen.findAllByText('Chủ tài khoản: Test Recipient')).length).toBe(2);
+  fireEvent.change(screen.getByLabelText('Lý do quyết định / xác minh hoàn'), {
+    target: { value: 'Verified destination' },
+  });
+  fireEvent.click(
+    screen.getByLabelText('Tôi đã kiểm tra nguồn, số tiền và người nhận trước khi quyết định'),
+  );
+  const approve = screen.getByRole('button', { name: 'Duyệt yêu cầu hoàn' });
+  expect(approve).toBeDisabled();
+  fireEvent.click(
+    screen.getByLabelText('Tôi đã kiểm tra đúng tài khoản nhận hoàn theo đơn đã duyệt'),
+  );
+  expect(approve).toBeEnabled();
+});
+
+it('blocks approving a classified refund if its stored destination no longer matches the approved petition', async () => {
+  request.mockResolvedValue({
+    ...source,
+    sourcePaymentId: null,
+    sourceDepositContractId: 'root',
+    verifiedDepositAmount: '20000',
+    financialReference: 'D1',
+    blockers: [],
+    moveOutPetition: { ...petition, recipientAccountNumber: '000999999', version: 3 },
+    requests: [{ ...row, moveOutPetition: petition }],
+  });
+  mount('SecurityDeposit');
+  await screen.findByText('Số tài khoản: 000999999');
+  fireEvent.change(screen.getByLabelText('Lý do quyết định / xác minh hoàn'), {
+    target: { value: 'Check again' },
+  });
+  fireEvent.click(
+    screen.getByLabelText('Tôi đã kiểm tra nguồn, số tiền và người nhận trước khi quyết định'),
+  );
+  fireEvent.click(
+    screen.getByLabelText('Tôi đã kiểm tra đúng tài khoản nhận hoàn theo đơn đã duyệt'),
+  );
+  expect(screen.getByRole('button', { name: 'Duyệt yêu cầu hoàn' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Từ chối hoàn' })).toBeEnabled();
 });
 it('requires a fresh human decision and does not show Completed after approval fails', async () => {
   request.mockImplementation(async (_url, init) => {

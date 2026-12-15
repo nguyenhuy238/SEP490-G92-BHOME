@@ -161,8 +161,12 @@ it('refreshes stale assignments when a notification points to a newly assigned l
   await waitFor(() => expect(state.request).toHaveBeenCalledTimes(2));
   expect(opened).not.toHaveBeenCalled();
   await act(async () => finish([first, second]));
-  expect(screen.getByTestId('notification-location').textContent).toBe(second.id);
-  expect(opened).toHaveBeenCalledExactlyOnceWith(second.id);
+  // Reloading assignments and committing the selected Location happen in
+  // separate renders. Wait for navigation after both commits, as the UI does.
+  await waitFor(() => {
+    expect(screen.getByTestId('notification-location').textContent).toBe(second.id);
+    expect(opened).toHaveBeenCalledExactlyOnceWith(second.id);
+  });
 });
 
 it('does not navigate when the refreshed assignments do not contain the notification location', async () => {

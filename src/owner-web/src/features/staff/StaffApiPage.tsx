@@ -20,7 +20,7 @@ import {
   type OwnerPage,
 } from '../../hooks/useOwnerWorkspace';
 import type { Staff } from './staffContracts';
-import { StaffTable, StaffDetailDrawer } from './components/StaffPresentation';
+import { StaffTable, StaffDetailDialog } from './components/StaffPresentation';
 import { StaffEditor } from './components/StaffEditor';
 
 export function StaffApiPage() {
@@ -188,7 +188,7 @@ export function StaffApiPage() {
           </Box>
         )}
       </Paper>
-      <StaffDetailDrawer
+      <StaffDetailDialog
         open={!!selected}
         staff={detail.data}
         busy={detail.isFetching}

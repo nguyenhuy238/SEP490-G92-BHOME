@@ -31,6 +31,7 @@ public interface ISetupWorkspaceStore
     Task<string?> RoomConfigurationLockReasonAsync(Guid roomId, CancellationToken t);
     Task<Asset?> AssetAsync(Guid id, CancellationToken t);
     Task<bool> HasOpenAssetWorkAsync(Guid id, CancellationToken t);
+    Task<IReadOnlySet<Guid>> AssetsWithOpenWorkflowsAsync(Guid locationId, Guid[] assetIds, CancellationToken t);
     Task SaveAssetAsync(Asset asset, Guid actor, string reason, CancellationToken t);
     Task<IReadOnlyList<Asset>> AssetsAsync(Guid roomId, CancellationToken t);
     Task SaveAssetMetadataAsync(Guid assetId, AssetMetadata metadata, CancellationToken t);
@@ -54,7 +55,7 @@ public sealed record AssetTemplateItem(Guid Id, string Name, string Category, st
 public sealed record AssetTemplateWrite(Guid LocationId, string Name, AssetTemplateItem[] Items, int ExpectedVersion = 0,
     bool Scoped = false, Guid? ScopeRoomId = null);
 public sealed record TemplatePublish(int ExpectedVersion);
-public sealed record AssetTemplateAssignment(Guid? TemplateId, int ExpectedVersion = 0);
+public sealed record AssetTemplateAssignment(Guid? TemplateId, int ExpectedVersion = 0, string Reason = "");
 public sealed record DesiredAssets(Guid TemplateId, int TemplateVersion, Guid RoomId, AssetTemplateItem[] Items, string Status);
 public sealed record AssetSyncRoom(Guid RoomId, string Status);
 public sealed record AssetSyncRun(Guid TemplateId, int TemplateVersion, IReadOnlyList<AssetSyncRoom> Rooms, Guid? RunId = null);
@@ -65,6 +66,7 @@ public sealed record AssetMetadata(string TrackingMode, int Quantity,
     DateOnly? PurchaseDate, int? UsefulLifeMonths, string? Unit = null);
 public sealed record AssetMetadataWrite(AssetMetadata Metadata, int ExpectedVersion, string Reason);
 public sealed record AssetReplacement(string Code, string Condition, string Reason, int ExpectedVersion);
+public sealed record AssetRestore(int ExpectedVersion, string Reason);
 public sealed record AssetDiscrepancy(Guid AssetId, string Action);
 public sealed record AssetRequirementProgress(Guid ItemId, int VerifiedQuantity);
 public sealed record AssetInventory(IReadOnlyList<Asset> Physical, IReadOnlyList<SetupDocument> Desired, IReadOnlyDictionary<Guid, AssetMetadata>? Metadata = null,

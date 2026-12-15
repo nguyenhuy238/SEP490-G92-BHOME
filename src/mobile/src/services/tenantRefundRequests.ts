@@ -90,6 +90,13 @@ export function parseTenantRefundRequest(value: unknown): TenantRefundRequest {
     (value.recipientBankName !== undefined && !optionalText(value.recipientBankName)) ||
     (value.recipientAccountNumber !== undefined && !optionalText(value.recipientAccountNumber)) ||
     (value.recipientAccountHolder !== undefined && !optionalText(value.recipientAccountHolder)) ||
+    (value.classifiedRefundId !== undefined && !optionalId(value.classifiedRefundId)) ||
+    (value.classifiedRefundStatus != null &&
+      (!value.moveOutProposalId ||
+        !value.classifiedRefundId ||
+        !['REQUESTED', 'APPROVED', 'REJECTED', 'COMPLETED'].includes(
+          value.classifiedRefundStatus as string,
+        ))) ||
     !instant(value.createdAt) ||
     !optionalInstant(value.decidedAt) ||
     !optionalInstant(value.executedAt) ||
@@ -110,6 +117,15 @@ export function parseTenantRefundRequest(value: unknown): TenantRefundRequest {
     sourcePaymentId: value.sourcePaymentId as string | null,
     sourceContractId: value.sourceContractId as string | null,
     moveOutProposalId: (value.moveOutProposalId ?? null) as string | null,
+    ...(value.classifiedRefundId !== undefined
+      ? { classifiedRefundId: value.classifiedRefundId as string | null }
+      : {}),
+    ...(value.classifiedRefundStatus !== undefined
+      ? {
+          classifiedRefundStatus:
+            value.classifiedRefundStatus as TenantRefundRequest['classifiedRefundStatus'],
+        }
+      : {}),
     ...(value.recipientBankName !== undefined
       ? { recipientBankName: value.recipientBankName as string | null }
       : {}),
@@ -161,6 +177,37 @@ export async function loadTenantRefundRequests(
     pageSize: data.pageSize as number,
     totalCount: data.totalCount as number,
   };
+}
+
+/** The API lists only the authenticated Tenant's petitions. Historical contract
+ * detail must never display a petition belonging to another selected contract.
+ * Traverse the existing pagination rather than assuming the first page is complete. */
+export async function loadHistoricalMoveOutRefundRequests(
+  api: MobileApi,
+  contractId: string,
+  signal: AbortSignal,
+): Promise<TenantRefundRequest[]> {
+  if (!guidPattern.test(contractId)) invalid();
+  const matches: TenantRefundRequest[] = [];
+  const seen = new Set<string>();
+  let total: number | undefined;
+  for (let page = 1; ; page++) {
+    const result = await loadTenantRefundRequests(api, tenantRefundRequestPath(page), signal);
+    if (signal.aborted) throw new Error('Aborted');
+    total ??= result.totalCount;
+    const expectedCount = Math.min(
+      result.pageSize,
+      Math.max(0, total - (page - 1) * result.pageSize),
+    );
+    if (result.totalCount !== total || result.items.length !== expectedCount) invalid();
+    for (const item of result.items) {
+      if (seen.has(item.id)) invalid();
+      seen.add(item.id);
+      if (item.sourceContractId === contractId && item.moveOutProposalId && !item.sourcePaymentId)
+        matches.push(item);
+    }
+    if (seen.size === total) return matches;
+  }
 }
 
 export async function createTenantRefundRequest(

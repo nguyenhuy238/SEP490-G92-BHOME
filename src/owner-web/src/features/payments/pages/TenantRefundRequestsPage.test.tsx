@@ -40,6 +40,8 @@ type TestRow = {
   recipientBankName?: string | null;
   recipientAccountNumber?: string | null;
   recipientAccountHolder?: string | null;
+  classifiedRefundId?: string | null;
+  classifiedRefundStatus?: string | null;
 };
 
 const baseRow: TestRow = {
@@ -163,6 +165,39 @@ it('requires an explicit review and reason, then approves with the server versio
   ).toBeDisabled();
 });
 
+it('blocks approval of an old move-out petition without recipient details but permits rejection', async () => {
+  mocks.ownerList.mockResolvedValue(
+    page([
+      {
+        ...baseRow,
+        sourceContractId: 'contract-moveout',
+        moveOutProposalId: 'proposal-moveout',
+        recipientAccountNumber: null,
+      },
+    ]),
+  );
+  mocks.decide.mockResolvedValue({ ...baseRow, status: 'REJECTED' });
+  mount();
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Xem và xử lý' }))[0]!);
+  expect(screen.getByText(/Đơn hoàn cọc thiếu thông tin tài khoản hợp lệ/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText(/Lý do quyết định/), {
+    target: { value: 'Vui lòng gửi lại đầy đủ thông tin nhận tiền' },
+  });
+  fireEvent.click(
+    screen.getByLabelText('Tôi đã xem yêu cầu và xác minh thông tin trước khi quyết định'),
+  );
+  expect(screen.getByRole('button', { name: 'Duyệt yêu cầu' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Từ chối và gửi lý do' }));
+  await vi.waitFor(() =>
+    expect(mocks.decide).toHaveBeenCalledWith(
+      'petition-1',
+      expect.objectContaining({ approve: false, expectedVersion: 1 }),
+      expect.any(String),
+    ),
+  );
+  expect(mocks.execute).not.toHaveBeenCalled();
+});
+
 it('rejects with a written reason and does not offer payment execution', async () => {
   mocks.decide.mockResolvedValue({ ...baseRow, status: 'REJECTED' });
   mount();
@@ -188,6 +223,27 @@ it('rejects with a written reason and does not offer payment execution', async (
   expect(mocks.execute).not.toHaveBeenCalled();
 });
 
+it('shows the linked classified outcome separately from the approved petition and its requested account', async () => {
+  mocks.ownerList.mockResolvedValue(
+    page([
+      {
+        ...baseRow,
+        status: 'APPROVED',
+        sourceContractId: 'contract-moveout',
+        moveOutProposalId: 'proposal-moveout',
+        classifiedRefundId: 'classified-1',
+        classifiedRefundStatus: 'COMPLETED',
+      },
+    ]),
+  );
+  mount();
+  expect(await screen.findByText('Sổ hoàn cọc: Đã ghi nhận hoàn thực tế')).toBeInTheDocument();
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Xem và xử lý' }))[0]!);
+  expect(screen.getAllByText('Đơn đã được duyệt').length).toBeGreaterThan(0);
+  expect(screen.getByText('000123456')).toBeInTheDocument();
+  expect(mocks.execute).not.toHaveBeenCalled();
+});
+
 it('allows approving a move-out refund petition but prevents double payout outside the deposit ledger', async () => {
   const row = {
     ...baseRow,
@@ -207,6 +263,10 @@ it('allows approving a move-out refund petition but prevents double payout outsi
   expect(screen.getByRole('link', { name: 'Xem hợp đồng liên quan' })).toHaveAttribute(
     'href',
     '/contracts?contractId=contract-moveout',
+  );
+  expect(screen.getByRole('link', { name: 'Mở sổ hoàn cọc trả phòng' })).toHaveAttribute(
+    'href',
+    '/handovers?tab=move-out&contractId=contract-moveout',
   );
   expect(
     screen.queryByRole('button', { name: 'Xác nhận đã chuyển khoản và lưu chứng từ' }),

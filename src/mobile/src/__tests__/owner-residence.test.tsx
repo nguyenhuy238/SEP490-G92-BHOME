@@ -125,6 +125,7 @@ beforeEach(() => {
     residentId,
     roomNumber: '101',
     residentLabel: 'Người ở tổng hợp',
+    residenceFrom: '2026-11-01',
     status: 'Completed',
     hasEvidence: true,
     ownerConfirmed: false,
@@ -209,4 +210,79 @@ it('does not read residence data as Staff and rejects malformed route references
   render(<OwnerResidenceScreen />);
   await waitFor(() => expect(screen.getByText('Tham chiếu hồ sơ không hợp lệ.')).toBeTruthy());
   expect(state.request).not.toHaveBeenCalled();
+});
+
+it('keeps the dashboard-selected location on the residence list', () => {
+  const locationId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  state.params = { locationId };
+  render(<OwnerResidenceScreen />);
+  expect(state.paths).toContain(
+    '/api/v1/residence-tasks?page=1&pageSize=20&status=Completed&locationId=' + locationId,
+  );
+});
+
+it('updates the existing residence tracking settings with the current reference and exact date, not government registration', async () => {
+  state.task = {
+    ...state.task,
+    reference: 'residence-reference',
+    residenceFrom: '2026-11-01',
+    registrationRequired: true,
+  };
+  render(<OwnerResidenceScreen />);
+  fireEvent.click(await screen.findByText('Cập nhật diện đăng ký và thời hạn'));
+  fireEvent.change(screen.getByLabelText('Ngày hết hạn tạm trú (dd/MM/yyyy)'), {
+    target: { value: '31/10/2026' },
+  });
+  fireEvent.change(screen.getByLabelText('Lý do cập nhật'), {
+    target: { value: 'Đối chiếu hồ sơ' },
+  });
+  fireEvent.click(screen.getByText('Lưu theo dõi'));
+  await screen.findByText('Ngày hết hạn không được trước ngày bắt đầu cư trú.');
+  expect(state.request.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(0);
+  fireEvent.change(screen.getByLabelText('Ngày hết hạn tạm trú (dd/MM/yyyy)'), {
+    target: { value: '01/12/2027' },
+  });
+  fireEvent.click(screen.getByText('Lưu theo dõi'));
+  await waitFor(() =>
+    expect(state.request.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1),
+  );
+  const write = state.request.mock.calls.find(([, init]) => init?.method === 'PUT')!;
+  expect(write[0]).toBe(
+    '/api/v1/residence-tasks/' + contractId + '/' + residentId + '/tracking-settings',
+  );
+  expect(JSON.parse(write[1].body)).toEqual({
+    registrationRequired: true,
+    registrationExpiresOn: '2027-12-01',
+    expectedReference: 'residence-reference',
+    reason: 'Đối chiếu hồ sơ',
+  });
+});
+
+it('records accommodation confirmation with the supplied optional deadline and current reference', async () => {
+  state.task = {
+    ...state.task,
+    reference: 'residence-reference',
+    trackingActive: true,
+    accommodationConfirmed: false,
+  };
+  render(<OwnerResidenceScreen />);
+  fireEvent.change(await screen.findByLabelText('Ghi chú xác nhận chỗ ở trên kênh chính thức'), {
+    target: { value: 'Đã xác nhận trên kênh chính thức' },
+  });
+  fireEvent.change(screen.getByLabelText('Hạn đăng ký nếu đã xác định (dd/MM/yyyy)'), {
+    target: { value: '01/12/2027' },
+  });
+  fireEvent.click(screen.getByText('Ghi nhận xác nhận chỗ ở'));
+  await waitFor(() =>
+    expect(state.request.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1),
+  );
+  const write = state.request.mock.calls.find(([, init]) => init?.method === 'POST')!;
+  expect(write[0]).toBe(
+    '/api/v1/residence-tasks/' + contractId + '/' + residentId + '/accommodation-confirmation',
+  );
+  expect(JSON.parse(write[1].body)).toEqual({
+    note: 'Đã xác nhận trên kênh chính thức',
+    expectedReference: 'residence-reference',
+    registrationDeadline: '2027-12-01',
+  });
 });

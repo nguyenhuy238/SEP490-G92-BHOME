@@ -308,7 +308,10 @@ export function MeterTaskScreen({
   const lock = useRef(false);
   const abort = useRef<AbortController | null>(null);
   const mounted = useRef(true);
+  const photoGeneration = useRef(0);
   const clearPhoto = () => {
+    photoGeneration.current++;
+    abort.current?.abort();
     setEvidence('');
     setReading('');
     setChecked(false);
@@ -393,6 +396,8 @@ export function MeterTaskScreen({
     setEvidence('');
     setChecked(false);
     setReading('');
+    const generation = photoGeneration.current;
+    const isCurrent = () => mounted.current && photoGeneration.current === generation;
     const controller = new AbortController();
     abort.current = controller;
     onBusyChange?.(true);
@@ -406,9 +411,11 @@ export function MeterTaskScreen({
       );
       if (controller.signal.aborted) throw new Error('Đã dừng tải ảnh.');
       if (!file.id) throw new Error('Máy chủ chưa xác nhận ảnh minh chứng.');
+      if (!isCurrent()) return;
+      // Meter capture stores evidence only. Staff enters and confirms the reading manually.
       setEvidence(file.id);
     } catch (e) {
-      if (mounted.current) {
+      if (isCurrent()) {
         setStep(1);
         setError(controller.signal.aborted ? 'Đã dừng tải ảnh. Hãy thử lại.' : errorMessage(e));
       }
@@ -605,6 +612,13 @@ export function MeterTaskScreen({
             <CameraCapture
               label={captureLabel}
               presentation="meter"
+              captureInstruction={
+                task.display === 1
+                  ? 'Căn rõ màn hình điện tử, toàn bộ chữ số, dấu thập phân và đơn vị. Chờ màn hình hiện tổng chỉ số dùng tính tiền, tránh lóa và không cắt sát màn hình.'
+                  : task.display === 0
+                    ? 'Căn rõ toàn bộ dãy bánh số công tơ cơ, kể cả ô số màu khác và đơn vị. Giữ thẳng camera, không cắt sát ô số.'
+                    : undefined
+              }
               meterCompact={embedded}
               meterStep={step}
               retainPreview
@@ -626,7 +640,9 @@ export function MeterTaskScreen({
             )}
             {step >= 2 && !!evidence && (
               <Box style={{ padding: embedded ? 10 : 14, gap: embedded ? 8 : 10 }}>
-                <Text style={ui.muted}>Nhập chỉ số thực tế trên ảnh công tơ vừa chụp.</Text>
+                <Text style={ui.muted}>
+                  Ảnh minh chứng đã lưu. Nhập chỉ số thủ công theo ảnh vừa chụp.
+                </Text>
                 {!embedded && (
                   <Text>
                     Chỉ số trước:{' '}

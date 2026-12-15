@@ -10,6 +10,7 @@ import {
   DialogContent,
   DialogTitle,
   Divider,
+  MenuItem,
   Paper,
   Stack,
   TextField,
@@ -20,7 +21,9 @@ import {
   contractError,
   formatContractMoney,
   mutationKeys,
+  previewEarlyTerminationCharges,
   type ContractClient,
+  type ContractView,
   type FinalInspection,
   type HandoverSnapshot,
   type HandoverAsset,
@@ -28,10 +31,15 @@ import {
   type MoveOutAutomaticCharge,
   type MoveOutProposalSettlement,
 } from '../../../../../packages/client-core/src/contracts';
+import {
+  moveOutCompletionReady,
+  type ForcedSettlement,
+} from '../../../../../packages/client-core/src/moveOutCompletion';
 import { ConfirmActionButton } from '../../components/common/ConfirmActionButton';
 import { MoneyField } from '../../components/common/MoneyField';
 import { PrivateEvidenceViewer } from '../../components/common/PrivateEvidenceViewer';
 import { TerminationReviewPanel } from '../contracts/pages/TerminationReviewPage';
+import { RefundPanel } from '../payments/RefundPanel';
 
 type ItemKind = 'Asset' | 'RoomCheck' | 'Access';
 interface ProposalItem {
@@ -73,6 +81,7 @@ interface FinancialProposal {
   verifiedDeposit: string;
   sentAt: string;
   note?: string | null;
+  earlyTerminationDepositReturn?: string | null;
   issuedSettlement?: MoveOutProposalSettlement | null;
   tenantFeedback?: {
     confirmed: boolean;
@@ -89,9 +98,13 @@ interface FinancialProposal {
   } | null;
 }
 interface ProposalPreview {
+  approvedEarlyTerminationDepositReturn?: string | null;
   contractId: string;
   baselineContractId?: string | null;
   reference: string;
+  forced?: boolean;
+  tenantEarlyTermination?: boolean;
+  forcedSettlement?: ForcedSettlement | null;
   inspectionId: string;
   inspectionVersion: number;
   verifiedDeposit: string;
@@ -111,6 +124,13 @@ interface OpeningHandoverDraftPhotos {
   roomChecks?: { code: string; evidenceIds?: string[] | null }[] | null;
   assets?: { id: string; evidenceIds?: string[] | null }[] | null;
   keyEvidenceIds?: string[] | null;
+  moveInTask?: { inventoryTaskId?: string | null; inventoryStatus?: string | null } | null;
+}
+interface OpeningInventoryPhotos {
+  taskId: string;
+  contractId: string;
+  status: string;
+  items: { id: string; evidenceIds?: string[] | null }[];
 }
 
 const groupLabels: Record<ItemKind, string> = {
@@ -393,6 +413,7 @@ function EvidencePhotos({
   label,
   opening,
   fromDraft = false,
+  inventoryTaskId,
 }: {
   api: ContractClient;
   contractId: string;
@@ -400,6 +421,7 @@ function EvidencePhotos({
   label: string;
   opening: boolean;
   fromDraft?: boolean;
+  inventoryTaskId?: string;
 }) {
   if (!ids.length) return null;
   return (
@@ -412,30 +434,42 @@ function EvidencePhotos({
           <PrivateEvidenceViewer
             key={evidenceId}
             imageScope={api}
-            cacheKey={`moveout:${contractId}:${opening ? (fromDraft ? 'draft' : 'handover') : 'final'}:${evidenceId}`}
+            cacheKey={`moveout:${contractId}:${inventoryTaskId ?? (opening ? (fromDraft ? 'draft' : 'handover') : 'final')}:${evidenceId}`}
             label={`${opening ? 'Ảnh bàn giao' : 'Ảnh trả phòng'} · ${label} · ${position + 1}`}
             filename={`${opening ? 'ban-giao' : 'tra-phong'}-${position + 1}.jpg`}
             fetchBlob={(signal) =>
-              opening
-                ? fromDraft
-                  ? api.transport<Blob>(
-                      `/api/v1/contracts/${encodeURIComponent(contractId)}/handover/draft/evidence/${encodeURIComponent(evidenceId)}`,
-                      { signal },
-                      'blob',
-                    )
-                  : api.handoverEvidence(contractId, evidenceId, signal)
-                : api.evidence(contractId, evidenceId, signal)
+              inventoryTaskId
+                ? api.transport<Blob>(
+                    `/api/v1/operational-tasks/${encodeURIComponent(inventoryTaskId)}/evidence/${encodeURIComponent(evidenceId)}`,
+                    { signal },
+                    'blob',
+                  )
+                : opening
+                  ? fromDraft
+                    ? api.transport<Blob>(
+                        `/api/v1/contracts/${encodeURIComponent(contractId)}/handover/draft/evidence/${encodeURIComponent(evidenceId)}`,
+                        { signal },
+                        'blob',
+                      )
+                    : api.handoverEvidence(contractId, evidenceId, signal)
+                  : api.evidence(contractId, evidenceId, signal)
             }
             fetchImageVariant={(signal, variant) =>
-              opening
-                ? fromDraft
-                  ? api.transport<Blob>(
-                      `/api/v1/contracts/${encodeURIComponent(contractId)}/handover/draft/evidence/${encodeURIComponent(evidenceId)}?variant=${variant}`,
-                      { signal },
-                      'blob',
-                    )
-                  : api.handoverEvidence(contractId, evidenceId, signal, variant)
-                : api.evidence(contractId, evidenceId, signal, variant)
+              inventoryTaskId
+                ? api.transport<Blob>(
+                    `/api/v1/operational-tasks/${encodeURIComponent(inventoryTaskId)}/evidence/${encodeURIComponent(evidenceId)}?variant=${variant}`,
+                    { signal },
+                    'blob',
+                  )
+                : opening
+                  ? fromDraft
+                    ? api.transport<Blob>(
+                        `/api/v1/contracts/${encodeURIComponent(contractId)}/handover/draft/evidence/${encodeURIComponent(evidenceId)}?variant=${variant}`,
+                        { signal },
+                        'blob',
+                      )
+                    : api.handoverEvidence(contractId, evidenceId, signal, variant)
+                  : api.evidence(contractId, evidenceId, signal, variant)
             }
             errorMessage={contractError}
             previewButtonLabel={ids.length === 1 ? 'Xem ảnh' : `Xem ảnh ${position + 1}`}
@@ -728,17 +762,19 @@ export function OwnerMoveOutReviewPanel({
     'personal_termination_scheduled',
     'personal_termination_completed',
   ].includes(moveOut.data?.pendingReason ?? '');
+  const working = moveOut.data?.status === 'Approved' && !personalOnly;
+  const workingEligible = working && !moveOut.data?.notYetDue;
+  const shouldReadInspections = !!moveOut.data && !reviewingRequest && !personalOnly && !working;
   const inspection = useQuery({
     queryKey: ['owner-move-out-inspections', id],
     queryFn: ({ signal }) => api.inspections(id, signal),
-    enabled: !!moveOut.data && !reviewingRequest && !personalOnly,
-    refetchInterval: moveOut.data?.status === 'Completed' ? false : 5000,
+    enabled: shouldReadInspections,
+    refetchInterval: moveOut.data?.status === 'Completed' ? false : 15000,
   });
-  const working = moveOut.data?.status === 'Approved' && !personalOnly;
   const latest = working ? undefined : inspection.data?.[0];
   const workingDraft = useQuery({
     queryKey: ['owner-move-out-working-draft', id],
-    enabled: working,
+    enabled: workingEligible,
     retry: false,
     refetchInterval: 5000,
     queryFn: async ({ signal }) => {
@@ -755,9 +791,9 @@ export function OwnerMoveOutReviewPanel({
   });
   const preparation = useQuery({
     queryKey: ['owner-move-out-working-preparation', id],
-    enabled: working,
+    enabled: workingEligible,
     retry: false,
-    refetchInterval: 5000,
+    refetchInterval: 15000,
     queryFn: ({ signal }) => api.inspectionPreparation(id, signal),
   });
   // Staff Final is the physical source. Sending a priced proposal is Owner's
@@ -767,42 +803,68 @@ export function OwnerMoveOutReviewPanel({
     latest.ownerDecision !== 'Reinspection' &&
     ['Inspected', 'PendingSettlement', 'Settled', 'Completed'].includes(moveOut.data?.status ?? '');
   const forced = moveOut.data?.isForced === true;
-  const canPriceInspection = inspectionReady && !forced && moveOut.data?.status === 'Inspected';
-  const preview = useQuery({
+  const canPriceInspection = inspectionReady && moveOut.data?.status === 'Inspected';
+  const preview = useQuery<ProposalPreview>({
     queryKey: ['owner-move-out-financial-proposal', id, latest?.id, latest?.version],
-    enabled: inspectionReady && !forced,
+    enabled: inspectionReady,
     retry: false,
+    refetchInterval: (query) => (query.state.data?.status === 'PendingTenant' ? 10000 : false),
     queryFn: ({ signal }) =>
       api.transport<ProposalPreview>(
         '/api/v1/contracts/' + encodeURIComponent(id) + '/move-out/receivables/proposal',
         { signal },
       ),
   });
-  const data = forced ? undefined : preview.data;
+  const raw = preview.data;
+  const data =
+    raw &&
+    !!raw.forced === forced &&
+    raw.contractId === id &&
+    raw.inspectionId === latest?.id &&
+    (raw.inspectionVersion === latest?.version ||
+      String(raw.inspectionVersion) === String(latest?.version))
+      ? raw
+      : undefined;
   const completed = moveOut.data?.status === 'Completed';
-  const issued = data?.status === 'Issued' || data?.status === 'Accepted';
+  const forcedSettlement = forced ? data?.forcedSettlement : null;
+  const issued = forced
+    ? !!forcedSettlement
+    : data?.status === 'Issued' || data?.status === 'Accepted';
+  const financialSummary = useQuery({
+    queryKey: ['owner-move-out-completion-summary', id, data?.reference, data?.latestProposal?.id],
+    enabled: !!data && issued && !completed,
+    retry: false,
+    refetchInterval: 5000,
+    queryFn: ({ signal }) => api.settlementSummary(id, signal),
+  });
   const settlement =
     data?.latestProposal?.issuedSettlement ?? data?.latestProposal?.tenantFeedback?.settlement;
-  const progress = forced
-    ? {
-        label: completed ? 'Đã trả phòng bắt buộc' : 'Trả phòng bắt buộc',
-        color: 'warning' as const,
-      }
-    : moveOutProgress(inspectionReady, data, moveOut.data?.status);
+  const progress = moveOut.data?.notYetDue
+    ? { label: 'Chưa đến ngày làm nhiệm vụ', color: 'default' as const }
+    : forced
+      ? {
+          label: completed
+            ? 'Đã trả phòng bắt buộc'
+            : forcedSettlement
+              ? 'Owner đã xác nhận quyết toán'
+              : 'Trả phòng bắt buộc',
+          color: 'warning' as const,
+        }
+      : moveOutProgress(inspectionReady, data, moveOut.data?.status);
   const disputedItems =
     data?.status === 'Disputed' ? (data.latestProposal?.tenantFeedback?.disputedItems ?? []) : [];
   const disputedByKey = new Map(disputedItems.map((item) => [sourceKey(item), item.reason]));
-  // The adjacent Bàn giao tab is explicitly scoped to the selected contract.
-  // Keep its draft-photo source on that same ID even if the verified comparison
-  // baseline belongs to a prior contract in the room's chain.
-  const handoverPhotoContractId = id;
   const snapshotPhotoContractId = data?.baselineContractId || latest?.baselineContractId || id;
+  // Renewal may share an earlier original handover. Never label a different
+  // contract's draft or unconfirmed observations as the opening evidence.
+  const handoverPhotoContractId = snapshotPhotoContractId;
   // Match the photo source used on the Bàn giao tab, which reads handover/draft.
   // The historical confirmed snapshot does not always contain these per-item IDs.
   const openingDraft = useQuery({
     queryKey: ['owner-move-out-opening-handover-photos', handoverPhotoContractId],
     enabled: inspectionReady && !!handoverPhotoContractId,
     retry: false,
+    staleTime: 60000,
     queryFn: ({ signal }) =>
       api.transport<OpeningHandoverDraftPhotos>(
         `/api/v1/contracts/${encodeURIComponent(handoverPhotoContractId)}/handover/draft`,
@@ -810,31 +872,70 @@ export function OwnerMoveOutReviewPanel({
       ),
   });
   const openingDraftPhotoSource =
-    openingDraft.data?.contractId === handoverPhotoContractId ? openingDraft.data : undefined;
+    openingDraft.data?.contractId === handoverPhotoContractId &&
+    openingDraft.data?.status === 'Confirmed'
+      ? openingDraft.data
+      : undefined;
+  const openingInventoryTaskId = openingDraftPhotoSource?.moveInTask?.inventoryTaskId;
+  const openingInventory = useQuery({
+    queryKey: [
+      'owner-move-out-original-inventory-photos',
+      handoverPhotoContractId,
+      openingInventoryTaskId,
+    ],
+    enabled:
+      !!openingInventoryTaskId &&
+      openingDraftPhotoSource?.moveInTask?.inventoryStatus === 'Completed',
+    retry: false,
+    staleTime: 60000,
+    queryFn: ({ signal }) =>
+      api.transport<OpeningInventoryPhotos>(
+        `/api/v1/operational-tasks/${encodeURIComponent(openingInventoryTaskId!)}/move-in-inventory`,
+        { signal },
+      ),
+  });
+  const openingInventorySource =
+    openingInventory.data?.contractId === handoverPhotoContractId &&
+    openingInventory.data?.taskId === openingInventoryTaskId &&
+    openingInventory.data?.status === 'Completed'
+      ? openingInventory.data
+      : undefined;
   const [charges, setCharges] = useState<Record<string, { amount: string; reason: string }>>({});
   const initializedReference = useRef<string | null>(null);
   const [target, setTarget] = useState<ProposalSource | null>(null);
   const [amount, setAmount] = useState('');
   const [chargeReason, setChargeReason] = useState('');
   const [note, setNote] = useState('');
+  const [depositReturn, setDepositReturn] = useState('0');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [disposition, setDisposition] = useState('');
   const lock = useRef(false);
   const [keys] = useState(() => mutationKeys(() => crypto.randomUUID()));
 
   useEffect(() => {
-    if (!data || initializedReference.current === data.reference) return;
-    initializedReference.current = data.reference;
+    if (!data) return;
+    const key = `${data.reference}:${data.latestProposal?.id ?? ''}:${data.status}`;
+    if (initializedReference.current === key) return;
+    initializedReference.current = key;
     setCharges(
       Object.fromEntries(
-        (data.latestProposal?.items ?? []).map((item) => [
+        (data.forcedSettlement?.forcedItems ?? data.latestProposal?.items ?? []).map((item) => [
           sourceKey(item),
           { amount: item.amount.split('.')[0], reason: item.reason },
         ]),
       ),
     );
-    setNote(data.latestProposal?.note ?? '');
+    setNote(data.forcedSettlement?.forcedReason ?? data.latestProposal?.note ?? '');
+    setDepositReturn(
+      data.status === 'Outdated'
+        ? '0'
+        : (vndInteger(
+            data.latestProposal?.earlyTerminationDepositReturn ??
+              data.approvedEarlyTerminationDepositReturn,
+          )?.toString() ?? '0'),
+    );
   }, [data]);
 
   const originalRoomKeys = latest?.baseline?.accessItems?.find(
@@ -904,31 +1005,62 @@ export function OwnerMoveOutReviewPanel({
     .map((item) =>
       entryFor(item, charges[sourceKey(item)].amount, charges[sourceKey(item)].reason),
     );
-  const automatic = data?.automaticCharges ?? [];
+  const availableDeposit = vndInteger(data?.availableDeposit);
+  const earlyTermination = data?.tenantEarlyTermination === true && !forced;
+  const returned = vndInteger(depositReturn);
+  const rawAutomatic = data?.automaticCharges ?? [];
+  const adjusted = earlyTermination
+    ? previewEarlyTerminationCharges(rawAutomatic, availableDeposit, returned)
+    : rawAutomatic;
+  const automatic = adjusted ?? rawAutomatic;
   const automaticReady = automatic.every(
     (item) => vndInteger(item.amount) !== null && item.missingInputs.length === 0,
   );
   const amountTotal =
     entries.reduce((sum, entry) => sum + BigInt(entry.amount), 0n) +
     automatic.reduce((sum, item) => sum + (vndInteger(item.amount) ?? 0n), 0n);
-  const availableDeposit = vndInteger(data?.availableDeposit);
   const existingOutstanding = vndInteger(data?.existingOutstanding);
   const projectedBalance =
-    availableDeposit === null || existingOutstanding === null || !automaticReady
+    availableDeposit === null ||
+    existingOutstanding === null ||
+    !automaticReady ||
+    adjusted === null
       ? null
-      : availableDeposit - amountTotal - existingOutstanding;
+      : availableDeposit -
+        amountTotal -
+        existingOutstanding +
+        automatic.reduce(
+          (sum, item) => sum + (vndInteger(item.prepaidRentApplied ?? '0') ?? 0n),
+          0n,
+        );
   const locked =
     completed ||
-    forced ||
-    data?.status === 'Issued' ||
-    data?.status === 'Accepted' ||
+    !!forcedSettlement ||
+    (!forced &&
+      (data?.status === 'Issued' ||
+        data?.status === 'Accepted' ||
+        (earlyTermination && data?.status === 'PendingTenant'))) ||
     data?.latestProposal?.tenantFeedback?.confirmed === true;
-  const shownTotal = locked
-    ? vndInteger(data?.latestProposal?.totalCharges)
-    : automaticReady
-      ? amountTotal
+  const forcedAmounts =
+    forcedSettlement?.forcedItems && forcedSettlement.forcedAutomaticCharges
+      ? [...forcedSettlement.forcedItems, ...forcedSettlement.forcedAutomaticCharges].map((item) =>
+          vndInteger(item.amount),
+        )
       : null;
-  const shownAutomatic = locked ? (data?.latestProposal?.automaticCharges ?? []) : automatic;
+  const shownTotal = forcedSettlement
+    ? forcedAmounts && forcedAmounts.every((amount) => amount !== null)
+      ? forcedAmounts.reduce<bigint>((sum, amount) => sum + (amount ?? 0n), 0n)
+      : null
+    : locked
+      ? vndInteger(data?.latestProposal?.totalCharges)
+      : automaticReady && adjusted !== null
+        ? amountTotal
+        : null;
+  const shownAutomatic = forcedSettlement
+    ? (forcedSettlement.forcedAutomaticCharges ?? [])
+    : locked && !forced
+      ? (data?.latestProposal?.automaticCharges ?? [])
+      : automatic;
   const shownNet = locked
     ? (() => {
         const value = data?.latestProposal?.signedBalance;
@@ -941,20 +1073,79 @@ export function OwnerMoveOutReviewPanel({
     !!latest &&
     canPriceInspection &&
     !preview.isFetching &&
+    !preview.error &&
+    (!forced ||
+      (data.forced === true &&
+        data.latestProposal === null &&
+        Array.isArray(data.automaticCharges))) &&
     !busy &&
     !locked &&
     availableDeposit !== null &&
     existingOutstanding !== null &&
     automaticReady &&
+    adjusted !== null &&
     !hasUnpricedReason;
+  const canComplete =
+    !!moveOut.data &&
+    !!latest &&
+    !!data &&
+    !moveOut.isFetching &&
+    !moveOut.error &&
+    !inspection.isFetching &&
+    !inspection.error &&
+    !preview.isFetching &&
+    !preview.error &&
+    !financialSummary.isFetching &&
+    !financialSummary.error &&
+    moveOutCompletionReady(id, moveOut.data, latest, data, financialSummary.data);
 
   async function refresh() {
     await Promise.all([
       moveOut.refetch(),
       inspection.refetch(),
-      ...(!forced ? [preview.refetch()] : []),
+      ...(inspectionReady ? [preview.refetch()] : []),
+      ...(issued && !completed ? [financialSummary.refetch()] : []),
     ]);
     onChanged();
+  }
+
+  async function complete() {
+    if (
+      !canComplete ||
+      !latest ||
+      !financialSummary.data ||
+      lock.current ||
+      (!financialSummary.data.otherActiveContracts &&
+        !['Available', 'Unavailable'].includes(disposition))
+    )
+      return;
+    const body = {
+      actualEndDate: latest.observed.date,
+      roomDisposition: financialSummary.data.otherActiveContracts ? null : disposition,
+    };
+    lock.current = true;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await api.mutate<ContractView>(
+        id,
+        'move-out/complete',
+        body,
+        keys.get('move-out/complete', body),
+      );
+      if (result?.status !== 'Terminated' || result.id !== id)
+        throw new Error('Máy chủ chưa xác nhận kết thúc hợp đồng.');
+      keys.confirmed('move-out/complete', body);
+      setNotice('Máy chủ đã xác nhận kết thúc hợp đồng.');
+      await refresh();
+    } catch (cause) {
+      setError(contractError(cause));
+      if ((cause as { status?: number })?.status === 409) await refresh();
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
   }
 
   async function send() {
@@ -969,17 +1160,25 @@ export function OwnerMoveOutReviewPanel({
       inspectionVersion: latest.version,
       items: entries,
       note: note.trim() || null,
+      ...(earlyTermination && returned !== null
+        ? { earlyTerminationDepositReturn: returned.toString() }
+        : {}),
     };
     try {
-      await api.mutate(
-        id,
-        'move-out/receivables/proposal',
-        body,
-        keys.get('financial-proposal', body),
+      const operation = forced
+        ? 'move-out/receivables/forced-close'
+        : 'move-out/receivables/proposal';
+      await api.mutate(id, operation, body, keys.get(operation, body));
+      keys.confirmed(operation, body);
+      setNotice(
+        forced
+          ? 'Owner đã xác nhận quyết toán bắt buộc. Số dư vẫn được theo dõi.'
+          : 'Đã gửi phí quyết toán cho khách thuê.',
       );
-      keys.confirmed('financial-proposal', body);
-      setNotice('Đã gửi phí quyết toán cho khách thuê.');
-      await refresh();
+      // Pricing does not change the recorded inspection. Fetch the new quote
+      // and move-out state, rather than waiting for redundant inspection/ledger reads.
+      await Promise.all([moveOut.refetch(), preview.refetch()]);
+      onChanged();
     } catch (cause) {
       setError(contractError(cause));
       if ((cause as { status?: number })?.status === 409) await refresh();
@@ -1028,7 +1227,7 @@ export function OwnerMoveOutReviewPanel({
 
   return (
     <Stack spacing={2}>
-      {(moveOut.isPending || (!!moveOut.data && inspection.isPending)) && (
+      {(moveOut.isPending || (shouldReadInspections && inspection.isPending)) && (
         <Alert severity="info">Đang tải kết quả kiểm tra...</Alert>
       )}
       {(moveOut.error || inspection.error) && (
@@ -1063,28 +1262,103 @@ export function OwnerMoveOutReviewPanel({
         </Alert>
       )}
       {issued && settlement?.status === 'RefundEligible' && (
-        <Alert severity="info">
-          Khách thuê có thể gửi yêu cầu hoàn cọc {formatContractMoney(settlement.refundAmount)}. chủ
-          trọ duyệt đơn và thực hiện hoàn từ sổ hoàn cọc đã đối chiếu, không chuyển khoản trùng.
-        </Alert>
+        <>
+          <Alert severity="info">
+            Khoản đủ điều kiện hoàn theo đề xuất: {formatContractMoney(settlement.refundAmount)}.
+            Owner duyệt đơn Tenant gửi trước, sau đó xử lý thực chi qua sổ hoàn cọc bên dưới. Số
+            tiền đề xuất không xác nhận đã chuyển khoản.
+          </Alert>
+          <RefundPanel
+            sourceId={id}
+            sourceKind="SecurityDeposit"
+            onChanged={() => void refresh()}
+          />
+        </>
+      )}
+      {!completed && issued && (
+        <Paper variant="outlined" sx={{ p: 2 }}>
+          <Stack spacing={1.5}>
+            <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+              Hoàn tất trả phòng
+            </Typography>
+            {financialSummary.isPending && <Typography>Đang đối chiếu quyết toán…</Typography>}
+            {financialSummary.error && (
+              <Alert severity="error">
+                Không tải được quyết toán: {contractError(financialSummary.error)}
+              </Alert>
+            )}
+            {!forced && financialSummary.data?.resolved === false && (
+              <Alert severity="warning">
+                Chưa thể hoàn tất trả phòng: còn nghĩa vụ tài chính cần xử lý.
+              </Alert>
+            )}
+            {canComplete && financialSummary.data && latest && (
+              <>
+                <Typography>Ngày kết thúc thực tế: {latest.observed.date}</Typography>
+                {financialSummary.data.otherActiveContracts ? (
+                  <Typography>
+                    Phòng còn người thuê khác; máy chủ giữ trạng thái Đang thuê.
+                  </Typography>
+                ) : (
+                  <TextField
+                    select
+                    label="Trạng thái phòng sau trả phòng"
+                    value={disposition}
+                    disabled={busy}
+                    onChange={(event) => setDisposition(event.target.value)}
+                  >
+                    <MenuItem value="Available">Có thể cho thuê lại</MenuItem>
+                    <MenuItem value="Unavailable">Chưa cho thuê · cần bảo trì / kiểm tra</MenuItem>
+                  </TextField>
+                )}
+                <ConfirmActionButton
+                  title="Hoàn tất trả phòng?"
+                  description={
+                    forced
+                      ? 'Kết thúc hợp đồng theo ngày kiểm tra. Các khoản còn nợ và cọc còn lại vẫn được theo dõi trên sổ, chưa xác nhận thanh toán hoặc hoàn tiền.'
+                      : 'Kết thúc hợp đồng theo ngày kiểm tra và trạng thái phòng đã chọn. Máy chủ sẽ đối chiếu lại toàn bộ nghĩa vụ.'
+                  }
+                  confirmationKey={JSON.stringify([
+                    data?.reference,
+                    financialSummary.data.reference,
+                    latest.id,
+                    latest.version,
+                    disposition,
+                  ])}
+                  disabled={busy || (!financialSummary.data.otherActiveContracts && !disposition)}
+                  onConfirm={complete}
+                >
+                  Hoàn tất trả phòng
+                </ConfirmActionButton>
+              </>
+            )}
+            <Button disabled={busy || financialSummary.isFetching} onClick={() => void refresh()}>
+              Tải lại quyết toán
+            </Button>
+          </Stack>
+        </Paper>
       )}
       {working && (
         <>
           <Alert severity="info">
-            Đã duyệt yêu cầu trả phòng. Đang chờ nhân viên hoàn thành kiểm tra.
+            {moveOut.data?.notYetDue
+              ? `Chưa đến ngày làm nhiệm vụ. Nhân viên có thể bắt đầu kiểm tra từ ${moveOut.data.proposedDate.split('-').reverse().join('/')}.`
+              : 'Đã duyệt yêu cầu trả phòng. Đang chờ nhân viên hoàn thành kiểm tra.'}
           </Alert>
-          {(workingDraft.error || preparation.error) && (
+          {workingEligible && (workingDraft.error || preparation.error) && (
             <Alert severity="error">
               Không tải được dữ liệu đang kiểm tra:{' '}
               {contractError(workingDraft.error ?? preparation.error)}
             </Alert>
           )}
-          <WorkingInspectionDetails
-            api={api}
-            id={id}
-            draft={workingDraft.data}
-            preparation={preparation.data}
-          />
+          {workingEligible && (
+            <WorkingInspectionDetails
+              api={api}
+              id={id}
+              draft={workingDraft.data}
+              preparation={preparation.data}
+            />
+          )}
         </>
       )}
       {!working && !latest && !inspection.isPending && !inspection.error && (
@@ -1155,10 +1429,10 @@ export function OwnerMoveOutReviewPanel({
                   />
                 )}
               </Stack>
-              {!forced && inspectionReady && preview.isPending && (
+              {inspectionReady && preview.isPending && (
                 <Alert severity="info">Đang tải dữ liệu đối chiếu khoản thu...</Alert>
               )}
-              {!forced && inspectionReady && preview.error && (
+              {inspectionReady && preview.error && (
                 <Alert
                   severity="error"
                   action={<Button onClick={() => void preview.refetch()}>Thử lại</Button>}
@@ -1191,9 +1465,17 @@ export function OwnerMoveOutReviewPanel({
                       const recordedIssue = hasInspectionIssue(item, latest);
                       const comparison = comparisonDetails(item, latest);
                       const draftPhotoIds = openingPhotosFromDraft(item, openingDraftPhotoSource);
+                      const inventoryPhotoIds =
+                        item.kind === 'Asset'
+                          ? (openingInventorySource?.items.find(
+                              (asset) => asset.id === item.assetId,
+                            )?.evidenceIds ?? [])
+                          : [];
                       const baselinePhotos = draftPhotoIds.length
                         ? draftPhotoIds
-                        : openingPhotoIds(item, latest);
+                        : inventoryPhotoIds.length
+                          ? inventoryPhotoIds
+                          : openingPhotoIds(item, latest);
                       const baselineContractId = draftPhotoIds.length
                         ? handoverPhotoContractId
                         : snapshotPhotoContractId;
@@ -1257,8 +1539,19 @@ export function OwnerMoveOutReviewPanel({
                                         label={item.label}
                                         opening
                                         fromDraft={draftPhotoIds.length > 0}
+                                        inventoryTaskId={
+                                          !draftPhotoIds.length && inventoryPhotoIds.length
+                                            ? (openingInventoryTaskId ?? undefined)
+                                            : undefined
+                                        }
                                       />
-                                    ) : undefined
+                                    ) : (
+                                      <Typography variant="caption" color="text.secondary">
+                                        {openingDraft.isFetching || openingInventory.isFetching
+                                          ? 'Đang tải ảnh bàn giao…'
+                                          : 'Không có ảnh bàn giao được ghi nhận'}
+                                      </Typography>
+                                    )
                                   }
                                 />
                                 <ComparisonColumn
@@ -1292,7 +1585,7 @@ export function OwnerMoveOutReviewPanel({
                                   {current ? 'Sửa phí' : 'Nhập phí'}
                                 </Button>
                               )}
-                              {!forced && current && vndInteger(current.amount) !== null && (
+                              {current && vndInteger(current.amount) !== null && (
                                 <Stack
                                   spacing={0.25}
                                   sx={{ alignItems: 'flex-end', maxWidth: 220 }}
@@ -1325,6 +1618,64 @@ export function OwnerMoveOutReviewPanel({
                         Tổng kết tiền cọc và khoản thu
                       </Typography>
                     </Stack>
+                    {earlyTermination && (
+                      <Alert severity="warning">
+                        <Typography sx={{ fontWeight: 750 }}>
+                          Hợp đồng chấm dứt trước hạn
+                        </Typography>
+                        Owner quyết định số tiền cọc đồng ý trả lại trước khi cấn trừ các khoản phí.
+                        Phần còn lại bị giữ do trả phòng trước hạn. Tiền dư sau cấn trừ được hoàn
+                        theo quy trình hiện có, không tự động chuyển tiền.
+                        {!locked ? (
+                          <Stack spacing={1} sx={{ mt: 1 }}>
+                            <MoneyField
+                              label="Số tiền cọc muốn trả lại (₫)"
+                              size="small"
+                              value={depositReturn}
+                              onValueChange={setDepositReturn}
+                              disabled={busy || preview.isFetching}
+                              error={adjusted === null}
+                              helperText={
+                                adjusted === null
+                                  ? 'Nhập số tiền từ 0 đến cọc còn khả dụng.'
+                                  : 'Số tiền trước khi cấn trừ phí quyết toán.'
+                              }
+                            />
+                            <Typography>
+                              Cọc giữ lại:{' '}
+                              {adjusted !== null && availableDeposit !== null && returned !== null
+                                ? formatContractMoney((availableDeposit - returned).toString())
+                                : 'Chưa xác minh'}
+                            </Typography>
+                            <Stack direction="row" spacing={1}>
+                              <Button
+                                size="small"
+                                disabled={busy}
+                                onClick={() => setDepositReturn('0')}
+                              >
+                                Không trả lại
+                              </Button>
+                              <Button
+                                size="small"
+                                disabled={busy || availableDeposit === null}
+                                onClick={() =>
+                                  setDepositReturn(availableDeposit?.toString() ?? '0')
+                                }
+                              >
+                                Trả lại toàn bộ
+                              </Button>
+                            </Stack>
+                          </Stack>
+                        ) : (
+                          <Typography sx={{ mt: 1 }}>
+                            Cọc Owner đồng ý trả lại:{' '}
+                            {formatContractMoney(
+                              data.latestProposal?.earlyTerminationDepositReturn ?? '0',
+                            )}
+                          </Typography>
+                        )}
+                      </Alert>
+                    )}
                     {shownAutomatic.map((item) => (
                       <Stack
                         key={item.kind + ':' + item.code}
@@ -1334,6 +1685,12 @@ export function OwnerMoveOutReviewPanel({
                       >
                         <Box>
                           <Typography>{item.name}</Typography>
+                          {item.kind === 'EarlyTerminationDeposit' && (
+                            <Typography variant="caption" color="text.secondary">
+                              Phần cọc bị giữ do trả trước hạn; phần cọc đồng ý trả lại được cấn trừ
+                              phí.
+                            </Typography>
+                          )}
                           {item.previousReading != null && item.confirmedReading != null && (
                             <Typography variant="caption" color="text.secondary">
                               Chỉ số: {item.previousReading} → {item.confirmedReading}
@@ -1373,7 +1730,9 @@ export function OwnerMoveOutReviewPanel({
                     </Stack>
                     <Stack direction="row" spacing={1} sx={{ justifyContent: 'space-between' }}>
                       <Typography color="text.secondary">
-                        {completed ? 'Phí trả phòng đã chốt' : 'Các khoản phải thu dự kiến'}
+                        {completed || forcedSettlement
+                          ? 'Phí trả phòng đã chốt'
+                          : 'Các khoản phải thu dự kiến'}
                       </Typography>
                       <Typography sx={{ fontWeight: 700 }}>
                         {shownTotal !== null
@@ -1393,29 +1752,39 @@ export function OwnerMoveOutReviewPanel({
                           : formatContractMoney(existingOutstanding.toString())}
                       </Typography>
                     </Stack>
-                    <Divider />
-                    <Stack
-                      direction="row"
-                      spacing={1}
-                      sx={{ alignItems: 'center', justifyContent: 'space-between' }}
-                    >
-                      <Typography sx={{ fontWeight: 750 }}>
-                        {completed ? 'Chênh lệch tại thời điểm phát hành' : 'Chênh lệch dự kiến'}
-                      </Typography>
-                      <Typography
-                        variant="h6"
-                        color={shownNet !== null && shownNet < 0n ? 'error.main' : 'success.main'}
-                        sx={{ fontWeight: 800 }}
+                    {!forcedSettlement && <Divider />}
+                    {!forcedSettlement && (
+                      <Stack
+                        direction="row"
+                        spacing={1}
+                        sx={{ alignItems: 'center', justifyContent: 'space-between' }}
                       >
-                        {signedMoney(shownNet)}
-                      </Typography>
-                    </Stack>
-                    {!completed && (
+                        <Typography sx={{ fontWeight: 750 }}>
+                          {completed ? 'Chênh lệch tại thời điểm phát hành' : 'Chênh lệch dự kiến'}
+                        </Typography>
+                        <Typography
+                          variant="h6"
+                          color={shownNet !== null && shownNet < 0n ? 'error.main' : 'success.main'}
+                          sx={{ fontWeight: 800 }}
+                        >
+                          {signedMoney(shownNet)}
+                        </Typography>
+                      </Stack>
+                    )}
+                    {!completed && !forced && (
                       <Typography variant="caption" color="text.secondary">
                         Dương: dự kiến còn tiền cọc hoàn lại. Âm: dự kiến khách thuê cần trả thêm.
                         Đã tính cả các khoản thu hiện có và nợ hóa đơn; các khoản nợ cần được đối
                         chiếu. Chưa phải giao dịch thanh toán hay quyết toán chính thức.
                       </Typography>
+                    )}
+                    {forced && forcedSettlement && (
+                      <Alert severity="info">
+                        Owner đã xác nhận quyết toán. Tại thời điểm xác nhận, còn phải thu:{' '}
+                        {formatContractMoney(forcedSettlement.outstandingAmount)}. Cọc còn lại:{' '}
+                        {formatContractMoney(forcedSettlement.remainingDeposit)}. Các số dư vẫn được
+                        theo dõi, chưa xác nhận thanh toán hoặc hoàn tiền.
+                      </Alert>
                     )}
                     {data.latestProposal?.tenantFeedback && (
                       <Alert
@@ -1442,7 +1811,11 @@ export function OwnerMoveOutReviewPanel({
                         <TextField
                           size="small"
                           label="Mô tả bổ sung (nếu có)"
-                          placeholder="Thông tin chung muốn gửi thêm cho khách thuê…"
+                          placeholder={
+                            forced
+                              ? 'Ghi chú quyết toán của Owner…'
+                              : 'Thông tin chung muốn gửi thêm cho khách thuê…'
+                          }
                           value={note}
                           onChange={(event) => setNote(event.target.value)}
                           multiline
@@ -1453,23 +1826,43 @@ export function OwnerMoveOutReviewPanel({
                         />
                         <ConfirmActionButton
                           variant="contained"
-                          title="Gửi phí quyết toán cho khách thuê"
-                          description="Phát hành phí quyết toán và các khoản cần thanh toán hoặc hoàn cọc theo kết quả máy chủ. Việc gửi không xác nhận tiền đã thanh toán hoặc hoàn tiền."
+                          title={
+                            forced
+                              ? 'Xác nhận quyết toán bắt buộc'
+                              : 'Gửi phí quyết toán cho khách thuê'
+                          }
+                          description={
+                            forced
+                              ? 'Owner xác nhận khoản thu và cấn trừ theo máy chủ; không cần khách thuê phản hồi. Mục hư hỏng hoặc thiếu tài sản không nhập giá hoặc nhập 0 sẽ không phát sinh phí mới. Công nợ đã ghi nhận và cọc còn lại vẫn được theo dõi, chưa xác nhận thanh toán hoặc hoàn tiền.'
+                              : 'Phát hành phí quyết toán và các khoản cần thanh toán hoặc hoàn cọc theo kết quả máy chủ. Việc gửi không xác nhận tiền đã thanh toán hoặc hoàn tiền.'
+                          }
                           confirmationKey={
-                            data.reference + ':' + JSON.stringify(entries) + ':' + note
+                            data.reference +
+                            ':' +
+                            JSON.stringify(entries) +
+                            ':' +
+                            note +
+                            ':' +
+                            depositReturn
                           }
                           disabled={!canSend}
                           onConfirm={send}
                         >
-                          {data.status === 'Disputed' ? 'Gửi lại phí' : 'Gửi phí quyết toán'}
+                          {forced
+                            ? 'Xác nhận quyết toán bắt buộc'
+                            : data.status === 'Disputed'
+                              ? 'Gửi lại phí'
+                              : 'Gửi phí quyết toán'}
                         </ConfirmActionButton>
                       </>
                     )}
-                    {locked && !!data.latestProposal?.note && (
+                    {locked && !!(forcedSettlement?.forcedReason ?? data.latestProposal?.note) && (
                       <Box>
-                        <Typography variant="subtitle2">Mô tả đã gửi khách thuê</Typography>
+                        <Typography variant="subtitle2">
+                          {forced ? 'Ghi chú quyết toán của Owner' : 'Mô tả đã gửi khách thuê'}
+                        </Typography>
                         <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>
-                          {data.latestProposal.note}
+                          {forcedSettlement?.forcedReason ?? data.latestProposal?.note}
                         </Typography>
                       </Box>
                     )}

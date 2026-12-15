@@ -89,15 +89,17 @@ public sealed class Compact24AuthTests(Compact24Fixture fixture) : IClassFixture
         var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
         var persisted = await db.Users.AsNoTracking().SingleAsync(x => x.Id == user.Id);
         Assert.Equal(user.PasswordHash, persisted.PasswordHash);
-        // One runtime context now maps all reviewed physical tables, not just Identity.
+        // One runtime context maps the established business entities; PA1's four
+        // financial ledger tables are accessed through explicit transactional SQL.
         using var schema = typeof(Compact24DbContext).Assembly.GetManifestResourceStream("BHome.Compact24.Schema.sql")!;
         using var reader = new StreamReader(schema);
-        var expected = Compact24Schema.ExpectedColumns(reader.ReadToEnd()).Select(c => c.Split('.')[0]).Distinct().Order(StringComparer.Ordinal);
+        var expected = Compact24Schema.ExpectedColumns(reader.ReadToEnd()).Select(c => c.Split('.')[0]).Distinct()
+            .Where(name => !AdvanceRentSchemaTables.Contains(name)).Order(StringComparer.Ordinal);
         Assert.Equal(expected, db.Model.GetRelationalModel().Tables.Select(x => x.Name).Order(StringComparer.Ordinal));
         await using var connection = new NpgsqlConnection(fixture.Connection);
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand("SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'", connection);
-        Assert.Equal(24L, await command.ExecuteScalarAsync());
+        Assert.Equal(28L, await command.ExecuteScalarAsync());
     }
 
     [CompactPostgresFact]
@@ -410,7 +412,10 @@ public sealed class Compact24Fixture : IAsyncLifetime
             await connection.OpenAsync();
             await using var stream = typeof(Compact24DbContext).Assembly.GetManifestResourceStream("BHome.Compact24.Schema.sql")!;
             using var reader = new StreamReader(stream);
-            await using var command = new NpgsqlCommand(await reader.ReadToEndAsync(), connection);
+            var schemaSql = await reader.ReadToEndAsync();
+            using var migration = typeof(Compact24DbContext).Assembly.GetManifestResourceStream("BHome.Compact24.DynamicHoldingDateConstraint.sql")!;
+            using var migrationReader = new StreamReader(migration);
+            await using var command = new NpgsqlCommand(schemaSql + Environment.NewLine + await migrationReader.ReadToEndAsync(), connection);
             await command.ExecuteNonQueryAsync();
         }
         baseFactory = new ApiFactory { ConnectionString = Connection, UseCompact24 = true };
@@ -435,6 +440,17 @@ public sealed class Compact24Fixture : IAsyncLifetime
                 await using var connection = new NpgsqlConnection(admin); await connection.OpenAsync();
                 // The server may have canceled CREATE before the database existed.
                 // Only this fixture's random, validated name can be cleaned up.
+                await using var exists = new NpgsqlCommand("SELECT EXISTS(SELECT 1 FROM pg_database WHERE datname=@name)", connection);
+                exists.Parameters.AddWithValue("name", name);
+                if (await exists.ExecuteScalarAsync() is true)
+                {
+                    // FORCE terminates existing sessions, but a different scoped pool
+                    // can reconnect during the drop. Close admission to this fixture's
+                    // database first; other fixture databases remain available.
+                    await using var close = new NpgsqlCommand($"ALTER DATABASE \"{name}\" WITH ALLOW_CONNECTIONS false", connection);
+                    close.CommandTimeout = DatabaseDdlTimeoutSeconds;
+                    await close.ExecuteNonQueryAsync();
+                }
                 await using var command = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)", connection);
                 command.CommandTimeout = DatabaseDdlTimeoutSeconds;
                 await command.ExecuteNonQueryAsync();

@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
@@ -8,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'scripts'))
 
 
 def load(name, file):
@@ -20,6 +22,8 @@ def load(name, file):
 runner = load('backend_shards', 'Run-BackendCiTests.py')
 collector = load('backend_evidence', 'Collect-BackendCiEvidence.py')
 discovery = load('backend_discovery', 'Capture-BackendDiscovery.py')
+planner = load('backend_shard_planner', 'Plan-IntegrationShards.py')
+from backend_ci_collections import INTEGRATION_DIR
 
 
 class BackendCiShardTests(unittest.TestCase):
@@ -60,6 +64,34 @@ class BackendCiShardTests(unittest.TestCase):
                 runner.plan(names, self.weights)
         with self.assertRaises(ValueError):
             runner.plan(self.names, {'BHome.IntegrationTests.A': -1})
+
+    def test_explicit_collections_require_review_in_both_scripts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / INTEGRATION_DIR / 'ExampleTests.cs'
+            source.parent.mkdir(parents=True)
+            baseline = root / 'baseline.trx'
+            baseline.write_text('''<TestRun><TestDefinitions>
+                <UnitTest><Execution id="1"/><TestMethod className="BHome.IntegrationTests.ExampleTests"/></UnitTest>
+                <UnitTest><Execution id="2"/><TestMethod className="BHome.IntegrationTests.Other"/></UnitTest>
+                </TestDefinitions><Results>
+                <UnitTestResult executionId="1" testId="1" outcome="Passed" duration="00:00:01"/>
+                <UnitTestResult executionId="2" testId="2" outcome="Passed" duration="00:00:01"/>
+                </Results></TestRun>''', encoding='utf-8')
+            source.write_text('public class ExampleTests {}', encoding='utf-8')
+            with patch.object(runner, 'ROOT', root), patch.object(planner, 'ROOT', root):
+                self.assertEqual(runner.assert_class_isolation(), [])
+                self.assertEqual(planner.plan(baseline)['explicitCollections'], [])
+                for declaration in ('[Collection("Example")]',
+                                    '[CollectionDefinition("Example", DisableParallelization = true)]',
+                                    '[global::Xunit.CollectionAttribute("Other")]',
+                                    '[Fact, Xunit.Collection("Other")]'):
+                    with self.subTest(declaration=declaration):
+                        source.write_text(declaration + ' public class ExampleTests {}', encoding='utf-8')
+                        with self.assertRaisesRegex(ValueError, 'Review explicit xUnit collection'):
+                            runner.assert_class_isolation()
+                        with self.assertRaisesRegex(ValueError, 'Review explicit xUnit collection'):
+                            planner.plan(baseline)
 
     def test_runner_uses_existing_settings_and_propagates_failure(self):
         with patch.object(runner.subprocess, 'run') as run:

@@ -28,6 +28,7 @@ import { TenantPaymentPanel, TenantPaymentDetails, TenantPaymentModal } from './
 import { useTenantInvoicePayment } from './useTenantInvoicePayment';
 import { TenantAdjustmentPanel } from './TenantAdjustmentPanel';
 import { TenantSettlementReceivableDetail } from './TenantSettlementReceivableDetail';
+import { TenantSettlementReceivables } from './TenantSettlementReceivables';
 import { paymentText, type DebtInvoice } from '../../../../../../packages/client-core/src/payments';
 
 export function TenantInvoicesScreen({ intent }: { intent?: 'adjustment' } = {}) {
@@ -221,7 +222,14 @@ function TenantInvoiceList({ intent }: { intent?: 'adjustment' }) {
                   onPay={() => setPaymentModal(true)}
                 />
                 {detail.data.status === 'Final' && <InvoiceFeedback {...payment} />}
-                <TenantInvoiceCharges invoice={detail.data} />
+                <TenantInvoiceCharges
+                  invoice={detail.data}
+                  prepaidRentAmount={
+                    !payment.error && payment.data?.invoiceId === detail.data.id
+                      ? payment.data.prepaidRentAmount
+                      : undefined
+                  }
+                />
                 {payment.data && !payment.error && (
                   <TenantPaymentDetails key={detail.data.id} state={payment.data} />
                 )}
@@ -289,6 +297,7 @@ function TenantInvoiceList({ intent }: { intent?: 'adjustment' }) {
           </Text>
         </Box>
       )}
+      {!adjustmentView && <TenantSettlementReceivables invoiceList />}
       <View style={invoiceUi.card}>
         <Heading title="Danh sách hóa đơn" />
         <InvoiceFeedback {...list} />

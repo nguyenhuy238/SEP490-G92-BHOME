@@ -148,6 +148,9 @@ $global:LASTEXITCODE = 2
             $global:metroChecks++
             $global:LASTEXITCODE = if ($global:failMetro) { 1 } else { 0 }
         }
+        elseif ($args[0] -like '*Test-MobileApi.cjs' -and $args.Count -eq 6 -and $args[5] -eq 'http') {
+            $global:httpChecks++
+        }
         elseif ($args.Count -eq 4) {
             $global:hostnameChecks++
             $global:LASTEXITCODE = if ($global:noHostname) { 1 } else { 0 }
@@ -190,7 +193,10 @@ $global:LASTEXITCODE = 2
         if ($env:EXPO_PUBLIC_API_BASE_URL -ne 'https://localhost:7240') { throw 'Local launcher must ignore a stale public/tunnel API override.' }
         $expectedIp = @('192.168.1.8', '10.33.59.31')[$global:started - 1]
         $expectedHost = if (-not $global:hostnameMode -or $global:noHostname -or -not $global:computerName) { $expectedIp } else { $global:computerName }
-        if ($env:EXPO_PUBLIC_DEV_API_BASE_URL -ne "https://${expectedHost}:7240") { throw 'Incorrect API address for this workstation/network.' }
+        $expectedApi = if ($global:httpMode) { "http://${expectedIp}:5240" } else { "https://${expectedHost}:7240" }
+        $expectedHttpFlag = if ($global:httpMode) { 'true' } else { 'false' }
+        if ($env:EXPO_PUBLIC_DEV_API_BASE_URL -ne $expectedApi) { throw 'Incorrect API address for this workstation/network.' }
+        if ($env:EXPO_PUBLIC_DEV_LOCAL_HTTP -ne $expectedHttpFlag) { throw 'Incorrect local HTTP opt-in.' }
         if ($env:EXPO_PACKAGER_PROXY_URL -ne @('http://192.168.1.8:8081', 'http://10.33.59.31:8081')[$global:started - 1]) { throw 'Incorrect Expo advertised IP.' }
         $process = [pscustomobject]@{ Id = 900 + $global:started; HasExited = [bool]$global:failMetro; ExitCode = 0; Generation = $global:started }
         $process | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value {
@@ -226,6 +232,19 @@ $global:LASTEXITCODE = 2
     Assert-Equal $global:modelDownloads 1 'prepare missing model artifacts once on a fresh clone'
     Assert-Equal $global:hostnameChecks 0 'default startup never substitutes a Windows-only hostname for LAN IP'
     Assert-Equal $global:metroChecks 2 'verify Metro status and iOS manifest on each network'
+
+    $originalHttpFlag = $env:EXPO_PUBLIC_DEV_LOCAL_HTTP
+    $env:EXPO_PUBLIC_DEV_LOCAL_HTTP = 'false'
+    $global:httpMode = $true; $global:httpChecks = 0
+    $global:addressCalls = 0; $global:prepared = @(); $global:started = 0; $global:stopped = @()
+    [IO.File]::WriteAllText((Join-Path $testRoot '.env'), "BHOME_MOBILE_LOCAL_HTTP=true`n")
+    & (Join-Path $testRoot 'scripts/Start-OcrMobileApp.ps1') | Out-Null
+    Assert-Equal $global:httpChecks 2 'opt-in checks HTTP readiness on both LAN addresses'
+    Assert-Equal $global:started 2 'opt-in advertises HTTP after a network change'
+    Assert-Equal $env:EXPO_PUBLIC_DEV_LOCAL_HTTP 'false' 'restore caller HTTP flag after exit'
+    [IO.File]::WriteAllText((Join-Path $testRoot '.env'), '')
+    $global:httpMode = $false
+    $env:EXPO_PUBLIC_DEV_LOCAL_HTTP = $originalHttpFlag
 
     $global:addressCalls = 0; $global:prepared = @(); $global:started = 0; $global:stopped = @(); $global:apiStarts = 0; $global:noApi = $true
     & (Join-Path $testRoot 'scripts/Start-OcrMobileApp.ps1') | Out-Null

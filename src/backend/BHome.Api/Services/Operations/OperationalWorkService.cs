@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using BHome.Application.Common;
 using BHome.Application.IdentityAccess;
 using BHome.Domain.IdentityAccess;
 
@@ -57,6 +58,6 @@ public sealed class OperationalWorkService(IOperationalWorkRepository repository
             throw new OperationsException(400, "invalid_operational_work_view");
         if (query.DueFrom > query.DueTo)
             throw new OperationsException(400, "invalid_operational_work_date_range");
-        return repository.ReadAsync(query, clock.GetUtcNow(), token);
+        return repository.ReadAsync(query, clock.BusinessUtcNow(), token);
     }
 }

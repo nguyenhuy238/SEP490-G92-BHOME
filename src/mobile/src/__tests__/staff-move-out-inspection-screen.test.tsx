@@ -988,16 +988,21 @@ it('records four factual sections and submits authenticated versioned inspection
   fireEvent.click(screen.getByText('Chụp chỉ số công tơ điện'));
   expect(screen.getByTestId('embedded-meter').textContent).toContain('Chỉ số trước');
   expect(screen.queryByText('Lưu tiến độ')).toBeNull();
+  state.reload.mockClear();
   fireEvent.click(screen.getByText('Xác nhận chỉ số'));
   await waitFor(() =>
     expect(state.draft?.electricityReadingId).toBe('77777777-7777-4777-8777-777777777777'),
   );
   await screen.findByText('Xem chỉ số công tơ điện');
+  expect(screen.getByTestId('move-out-section-panel')).toBeTruthy();
+  expect(state.reload).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('Chụp chỉ số công tơ nước'));
   fireEvent.click(screen.getByText('Xác nhận chỉ số'));
   await waitFor(() =>
     expect(state.draft?.waterReadingId).toBe('88888888-8888-4888-8888-888888888888'),
   );
+  expect(screen.getByTestId('move-out-section-panel')).toBeTruthy();
+  expect(state.reload).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('Về 4 mục trả phòng'));
   fireEvent.click(screen.getByRole('button', { name: /2\. Kiểm tra hiện trạng phòng/ }));
   expect(screen.getByTestId('move-out-section-panel')).toBeTruthy();

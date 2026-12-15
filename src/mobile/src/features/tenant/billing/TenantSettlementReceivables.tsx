@@ -8,15 +8,74 @@ import { Action, Box, Heading, ui } from '../../../components/WorkspaceKit';
 import { useWorkspaceQuery } from '../../workspace/useWorkspaceQuery';
 import { useWorkspace } from '../../workspace/WorkspaceProvider';
 import { formatBillingDecimal } from '../../../../../../packages/client-core/src/invoices';
+import { formatMeterReading } from '../../../../../../packages/client-core/src/localization';
 import { loadTenantSettlements } from '../../workspace/tenantFinancialLoads';
 
-export function TenantSettlementReceivables() {
+export function TenantSettlementReceivables({
+  invoiceList = false,
+}: { invoiceList?: boolean } = {}) {
   const { go } = useWorkspace();
   const [page, setPage] = useState(1);
   const query = useWorkspaceQuery<{ items: SettlementReceivables[]; total: number }>(
     `/api/v1/tenant/settlement-receivables?page=${page}&pageSize=10`,
     { notifyError: false, load: loadTenantSettlements },
   );
+  // Settlement invoices are real server-issued receivables, separate from periodic
+  // billing. A fully retained deposit is not another cash-payment invoice.
+  if (invoiceList) {
+    const rows = (query.data?.items ?? []).flatMap((source) =>
+      source.receivables
+        .filter((row) => row.charge.kind !== 'EarlyTerminationDeposit')
+        .map((row) => ({ source, row })),
+    );
+    if (!rows.length && !query.error && (query.data?.total ?? 0) <= page * 10 && page === 1)
+      return null;
+    return (
+      <Box>
+        <Heading title="Hóa đơn quyết toán trả phòng" />
+        {!!query.error && <Text style={ui.red}>{query.error}</Text>}
+        {rows.map(({ source, row }) => (
+          <Box key={row.charge.id}>
+            <Text variant="titleSmall">
+              {row.charge.kind === 'MoveOutSettlement'
+                ? `Quyết toán phòng ${source.roomNumber}`
+                : row.charge.description}
+            </Text>
+            <Text>Còn phải thanh toán: {formatContractMoney(row.outstanding)}</Text>
+            <Text>
+              {row.status === 'Paid'
+                ? 'Đã thanh toán'
+                : row.status === 'PartiallyPaid'
+                  ? 'Đã thanh toán một phần'
+                  : 'Chưa thanh toán'}
+            </Text>
+            <Action
+              secondary
+              onPress={() =>
+                go('invoice', {
+                  view: 'settlement',
+                  settlementContractId: source.contractId,
+                  settlementChargeId: row.charge.id,
+                })
+              }
+            >
+              Xem hóa đơn quyết toán
+            </Action>
+          </Box>
+        ))}
+        {page > 1 && (
+          <Action secondary onPress={() => setPage((v) => v - 1)}>
+            Trang trước
+          </Action>
+        )}
+        {(query.data?.total ?? 0) > page * 10 && (
+          <Action secondary onPress={() => setPage((v) => v + 1)}>
+            Trang sau
+          </Action>
+        )}
+      </Box>
+    );
+  }
   return (
     <Box>
       <Heading
@@ -43,13 +102,15 @@ export function TenantSettlementReceivables() {
           {source.receivables.map((r) => (
             <Box key={r.charge.id}>
               <Text variant="titleSmall">
-                {r.charge.kind === 'TenantDamage'
-                  ? r.charge.assetId
-                    ? 'Thiệt hại tài sản'
-                    : 'Thiệt hại phòng'
-                  : r.charge.kind === 'FinalUtility'
-                    ? 'Điện/nước cuối kỳ'
-                    : 'Khoản phải thu cuối kỳ'}
+                {r.charge.kind === 'MoveOutSettlement'
+                  ? 'Hóa đơn quyết toán trả phòng'
+                  : r.charge.kind === 'TenantDamage'
+                    ? r.charge.assetId
+                      ? 'Thiệt hại tài sản'
+                      : 'Thiệt hại phòng'
+                    : r.charge.kind === 'FinalUtility'
+                      ? 'Điện/nước cuối kỳ'
+                      : 'Khoản phải thu cuối kỳ'}
               </Text>
               <Text>{r.charge.description}</Text>
               {r.charge.fixedCharge && (
@@ -62,9 +123,9 @@ export function TenantSettlementReceivables() {
               )}
               {r.charge.utility && (
                 <Text>
-                  Mốc đã ghi nhận {formatBillingDecimal(r.charge.utility.baseline.value)} → chỉ số
-                  chốt {formatBillingDecimal(r.charge.utility.final.value)} · Phần tăng thêm{' '}
-                  {formatBillingDecimal(r.charge.utility.quantity)}
+                  Mốc đã ghi nhận {formatMeterReading(r.charge.utility.baseline.value)} → chỉ số
+                  chốt {formatMeterReading(r.charge.utility.final.value)} · Phần tăng thêm{' '}
+                  {formatMeterReading(r.charge.utility.quantity)}
                 </Text>
               )}
               <Text>Phải thu: {formatContractMoney(r.charge.amount)}</Text>

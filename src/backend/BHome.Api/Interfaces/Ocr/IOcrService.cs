@@ -1,6 +1,6 @@
 namespace BHome.Application.Ocr;
 
-public enum OcrInputKind { MeterReading, IdentityCard }
+public enum OcrInputKind { IdentityCard = 1 }
 public sealed record OcrProposal(IReadOnlyDictionary<string, string> ProposedFields, string EngineVersion)
 {
     public IReadOnlyList<string> Warnings { get; init; } = [];
@@ -9,10 +9,9 @@ public sealed record OcrProposal(IReadOnlyDictionary<string, string> ProposedFie
     public bool RequiresConfirmation => true;
     public bool ManualEntryAvailable => true;
     public bool IsFallback { get; init; }
-    [System.Text.Json.Serialization.JsonIgnore]
-    public string? SourceImageHash { get; init; }
     public override string ToString() => "OCR proposal (sensitive fields omitted)";
 }
+
 
 public interface IOcrService
 {

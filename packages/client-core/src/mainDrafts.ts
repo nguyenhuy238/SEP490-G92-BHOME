@@ -1,5 +1,6 @@
 import type { PreviewDocument as ContractDocumentView } from './contracts';
 import { formatBillingDecimal } from './invoices';
+import type { AdvanceRentSummary } from './advanceRent';
 export function formatDraftMoney(value: string): string {
   const amount = formatBillingDecimal(value);
   return amount === '—' ? amount : amount + ' ₫';
@@ -15,6 +16,17 @@ export interface MainDraftInput {
   tenantPlaceOfIssue: string;
   tenantEmail?: string | null;
   expectedVersion: number;
+  rentPaymentPeriods?: number;
+}
+export interface MainFinancialSummary {
+  kind: string;
+  status: string;
+  monthlyRent: string;
+  contractDeposit: string;
+  sharedCoverage: string | null;
+  holdingCredit: string;
+  outstanding: string | null;
+  clause: string;
 }
 export interface MainDraftPreparation {
   roomId: string;
@@ -39,13 +51,34 @@ export interface MainDraftPreparation {
   paymentTerms: string | null;
   ownerName: string | null;
   blockers: string[];
+  advanceRent?: AdvanceRentSummary | null;
+  holdingConversion?: {
+    requiredDeposit: string;
+    eligibleCredit: string;
+    remainingDeposit: string;
+  } | null;
+  initialFinancialSummary?: MainFinancialSummary | null;
 }
 export interface MainDraftView {
+  contractCode?: string | null;
   id: string;
   status: string;
   version: number;
   input: MainDraftInput;
   preparation: MainDraftPreparation;
+  appendices?: MainDraftAppendix[] | null;
+}
+export interface MainDraftAppendix {
+  fileId: string;
+  name: string;
+  sourceHash: string;
+  fileHash: string;
+  pageCount: number;
+  length: number;
+}
+export interface MainDraftAppendixChange {
+  version: number;
+  appendices: MainDraftAppendix[];
 }
 export interface MainDraftFiles {
   docx: ContractDocumentView;
@@ -97,7 +130,8 @@ export function mainDraftClient(request: MainDraftRequest) {
       input: Pick<
         MainDraftInput,
         'roomId' | 'representativeResidentId' | 'residentIds' | 'startDate'
-      >,
+      > &
+        Pick<MainDraftInput, 'rentPaymentPeriods'> & { endDate?: string; contractId?: string },
       signal?: AbortSignal,
     ) {
       const query = new URLSearchParams({
@@ -105,6 +139,10 @@ export function mainDraftClient(request: MainDraftRequest) {
         representativeResidentId: input.representativeResidentId,
         effectiveOn: input.startDate,
       });
+      if (input.endDate) query.set('endDate', input.endDate);
+      if (input.contractId) query.set('contractId', input.contractId);
+      if (input.rentPaymentPeriods != null)
+        query.set('rentPaymentPeriods', String(input.rentPaymentPeriods));
       input.residentIds.forEach((id) => query.append('residentIds', id));
       return request<MainDraftPreparation>(`${base}/preparation?${query}`, { signal });
     },
@@ -118,6 +156,27 @@ export function mainDraftClient(request: MainDraftRequest) {
       }),
     generate: (id: string, signal?: AbortSignal) =>
       request<MainDraftFiles>(`${base}/${id}/documents`, { method: 'POST', signal }),
+    addAppendix: (id: string, expectedVersion: number, file: File, key: string) => {
+      const body = new FormData();
+      body.append('expectedVersion', String(expectedVersion));
+      body.append('file', file);
+      return request<MainDraftAppendixChange>(`${base}/${id}/appendices`, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': key },
+        body,
+      });
+    },
+    removeAppendix: (id: string, fileId: string, expectedVersion: number, key: string) =>
+      request<MainDraftAppendixChange>(
+        `${base}/${id}/appendices/${fileId}?expectedVersion=${expectedVersion}`,
+        { method: 'DELETE', headers: { 'Idempotency-Key': key } },
+      ),
+    appendixFile: (id: string, fileId: string, expectedVersion: number) =>
+      request<Uint8Array<ArrayBuffer>>(
+        `${base}/${id}/appendices/${fileId}?expectedVersion=${expectedVersion}`,
+        {},
+        'bytes',
+      ),
     signingReview: (id: string, signal?: AbortSignal) =>
       request<ContractDocumentView>(`${base}/${id}/signing-review`, { method: 'POST', signal }),
     release: (id: string, input: MainDraftReleaseInput, key: string) =>
@@ -147,6 +206,17 @@ export function mainDraftClient(request: MainDraftRequest) {
   };
 }
 export const mainDraftMessages: Record<string, string> = {
+  advance_rent_period_already_paid:
+    'Một kỳ đã được thanh toán theo nghĩa vụ chung của phòng. Hãy tải lại các kỳ hợp lệ trước khi đăng ký.',
+  advance_rent_amount_out_of_range:
+    'Tổng tiền thuê trả trước vượt giới hạn được hỗ trợ. Hãy chọn ít kỳ hơn.',
+  advance_rent_terms_immutable:
+    'Thỏa thuận đã ràng buộc hoặc đã có thanh toán. Không thể sửa các kỳ trả trước.',
+  advance_rent_runtime_unavailable:
+    'Máy chủ chưa hỗ trợ đăng ký trả trước nhiều kỳ. Hãy thử lại sau.',
+  advance_rent_periods_invalid: 'Chọn số kỳ tiền thuê nguyên trong giới hạn hợp đồng.',
+  advance_rent_contract_end_exceeded: 'Các kỳ trả trước không được vượt ngày kết thúc hợp đồng.',
+  advance_rent_batch_open: 'Phòng đang có đợt trả trước chưa xử lý xong. Không thể đăng ký thêm.',
   room_capacity_exceeded:
     'Số người ở vượt sức chứa của phòng. Hãy bớt người ở hoặc chọn phòng khác.',
   verified_contract_signer_required:
@@ -193,10 +263,18 @@ export const mainDraftMessages: Record<string, string> = {
     'Bản nháp đã thay đổi hoặc không còn ở trạng thái Draft. Hãy tải lại.',
   draft_configuration_changed_save_again:
     'Cấu hình đã thay đổi. Tải lại giá và lưu nháp trước khi tạo tài liệu.',
+  rent_periods_save_again:
+    'Kỳ tiền thuê đã được tính lại theo thời hạn thuê. Lưu lại bản nháp và tạo lại tài liệu trước khi ký.',
   contract_pdf_converter_unavailable:
     'Máy chủ chưa cấu hình LibreOffice để tạo PDF. Bản nháp đã được giữ lại.',
   contract_pdf_conversion_failed:
     'Chuyển DOCX sang PDF chưa thành công. Bản nháp vẫn được giữ lại.',
   contract_pdf_conversion_timeout: 'Tạo PDF quá thời gian chờ. Bản nháp vẫn được giữ lại.',
   draft_document_outdated: 'Tài liệu thuộc phiên bản cũ. Hãy tạo lại bản xem trước.',
+  draft_appendix_invalid_pdf: 'Phụ lục phải là PDF hợp lệ, không được mã hóa.',
+  draft_appendix_invalid_name: 'Tên tệp phụ lục không hợp lệ.',
+  draft_appendix_limit:
+    'Phụ lục vượt giới hạn: tối đa 3 tệp, 5 trang mỗi tệp, tổng 10 trang và 5 MiB.',
+  draft_appendix_duplicate: 'Phụ lục này đã được thêm vào hợp đồng.',
+  draft_appendix_bundle_limit: 'PDF hợp đồng kèm phụ lục vượt 20 trang hoặc 10 MiB.',
 };

@@ -143,6 +143,47 @@ it('opens the QR preview through the Sandbox API without simulating a signature'
   );
   expect(request.mock.calls.some(([path]) => path.endsWith('/simulation/signatures'))).toBe(false);
 });
+it('requires the signing flow before QR for a configured Holding policy', async () => {
+  render(<Harness contract={{ ...c, holdingDays: 15, approvedAt: null }} />);
+  await screen.findByText('Chờ hoàn tất chữ ký');
+  expect(screen.queryByRole('button', { name: 'Bỏ qua ký: xem QR kiểm thử' })).toBeNull();
+  expect(await screen.findByRole('button', { name: 'Mô phỏng người giữ chỗ đã ký' })).toBeTruthy();
+  expect(request.mock.calls.some(([path]) => path.endsWith('/transfer-instructions'))).toBe(false);
+});
+it('keeps verified payment available for backend activation review without reopening an expired QR', async () => {
+  state = {
+    ...state,
+    tenantSimulated: true,
+    canShowQr: false,
+    depositVerified: true,
+    verified: state.required,
+    contractStatus: 'PendingActivation',
+  };
+  render(<Harness contract={{ ...c, holdingDays: 15, status: 'PendingActivation' }} />);
+  await screen.findByText('Backend đã xác minh đủ tiền cọc.');
+  expect(screen.queryByText('QR chuyển khoản · Test Mode')).toBeNull();
+  expect(request.mock.calls.some(([path]) => path.endsWith('/transfer-instructions'))).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Hoàn tất giữ chỗ (Test Mode)' }));
+  await screen.findByText('Giữ chỗ thành công · Test Mode');
+});
+it('shows unavailable payment rather than requesting new signatures after signed Holding loses QR access', async () => {
+  state = {
+    ...state,
+    tenantSimulated: true,
+    canShowQr: false,
+    depositVerified: false,
+    contractStatus: 'PendingActivation',
+  };
+  render(<Harness contract={{ ...c, holdingDays: 15, status: 'PendingActivation' }} />);
+  await screen.findByText('Trạng thái thanh toán');
+  expect(screen.queryByText('Chờ hoàn tất chữ ký')).toBeNull();
+  expect(screen.queryByText('QR chuyển khoản · Test Mode')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Hoàn tất giữ chỗ (Test Mode)' })).toHaveProperty(
+    'disabled',
+    true,
+  );
+  expect(request.mock.calls.some(([path]) => path.endsWith('/transfer-instructions'))).toBe(false);
+});
 it('allows Tenant simulation after Owner confirmation without a separate approval', async () => {
   render(<Harness contract={{ ...c, approvedAt: null }} />);
   const button = await screen.findByRole('button', { name: 'Mô phỏng người giữ chỗ đã ký' });

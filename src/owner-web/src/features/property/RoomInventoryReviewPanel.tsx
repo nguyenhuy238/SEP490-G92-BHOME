@@ -1,4 +1,5 @@
 import { ValidatedInput } from '../../components/common/ValidatedForm';
+import { LocalSamplePhotoButton } from '../../components/common/LocalSamplePhotoButton';
 import { TextField } from '../../components/common/ValidatedForm';
 import { useEffect, useState } from 'react';
 import {
@@ -396,6 +397,10 @@ export function RoomInventoryReviewPanel({
           }}
         />
       </Button>
+      <LocalSamplePhotoButton
+        disabled={!allowUpload || uploading || evidence.length >= 5 || busy}
+        onSelect={(file) => void upload(roomId, itemId, [file])}
+      />
       {evidence.length > 0 && (
         <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', gap: 0.5 }}>
           {evidence.map((item, index) => (
@@ -881,6 +886,7 @@ export function RoomInventoryReviewPanel({
                   setRawError(null);
                   setError('');
                 }}
+                reloadableCodes={['inventory_review_state_changed']}
               />
             </Stack>
           </DialogContent>

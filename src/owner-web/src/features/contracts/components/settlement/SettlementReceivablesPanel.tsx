@@ -276,6 +276,9 @@ export function SettlementReceivablesPanel({
               <Alert key={r.charge.id} severity={r.status === 'Paid' ? 'success' : 'warning'}>
                 {r.charge.description} · Phải thu {formatContractMoney(r.charge.amount)} · Đã phân
                 bổ {formatContractMoney(r.allocated)} · Còn nợ {formatContractMoney(r.outstanding)}
+                {r.prepaidRentApplied && !/^0(?:\.0+)?$/.test(r.prepaidRentApplied) && (
+                  <> · Tiền thuê đã trả trước {formatContractMoney(r.prepaidRentApplied)}</>
+                )}
               </Alert>
             ))}
             {damageOutstanding !== null && damageOutstanding !== '0' && (

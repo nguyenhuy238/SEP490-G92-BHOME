@@ -22,6 +22,8 @@ internal sealed class InvoiceRepository(BHomePersistenceContext db) : IInvoiceRe
     private readonly Dictionary<Guid, (BillingSchedule Schedule, int? Version)> nativeSchedules = [];
     private readonly List<InvoiceIssuedEvent> nativeIssued = [];
     private readonly List<SecurityAuditRecord> nativeAudits = [];
+    public Task<decimal> PrepaidRentAsync(Invoice invoice, CancellationToken t) =>
+        BHome.Infrastructure.PaymentsDebt.AdvanceRentUsage.ReadInvoiceAmountAsync(db, invoice, t);
     public async Task<BillingSchedule?> ScheduleAsync(Guid locationId, CancellationToken t)
     {
         if (db is Compact24DbContext compact)
@@ -90,6 +92,7 @@ internal sealed class InvoiceRepository(BHomePersistenceContext db) : IInvoiceRe
     {
         db.ChangeTracker.Clear();
         await using var transaction = await db.Database.BeginTransactionAsync(t);
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(hashtextextended('bhome-payment-ledger-v1',0))", t);
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({locationId.ToString()}, 0))", t);
         if (!await LocationExistsAsync(locationId, t)) throw new InvoiceException(404, "billing_location_not_found");
         try
@@ -103,8 +106,12 @@ internal sealed class InvoiceRepository(BHomePersistenceContext db) : IInvoiceRe
                         await NativeBillingAutomationPersistence.SaveScheduleAsync(compact, schedule, originalVersion, t);
                 foreach (var (invoice, originalVersion) in nativeInvoices!.Values)
                     if (originalVersion is null || invoice.Version != originalVersion)
+                    {
                         await NativeInvoicePersistence.SaveAsync(compact, invoice, originalVersion,
                             originalVersion is not null && invoice.Status == InvoiceStatus.Draft, t);
+                        if (invoice.Status == InvoiceStatus.Final)
+                            await BHome.Infrastructure.PaymentsDebt.AdvanceRentUsage.ApplyInvoiceAsync(db, invoice.Id, t);
+                    }
                 foreach (var issued in nativeIssued)
                     await NativeInvoicePersistence.WriteIssuedAsync(compact, issued, t);
                 foreach (var audit in nativeAudits)

@@ -2,7 +2,7 @@ namespace BHome.Application.Ocr;
 
 public enum OcrDocumentKind
 {
-    IdentityFront, IdentityBack, MechanicalElectricity, MechanicalWater, DigitalElectricity, DigitalWater
+    IdentityFront, IdentityBack
 }
 
 public sealed record OcrLine(string Text, float Confidence)

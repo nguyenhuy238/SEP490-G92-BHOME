@@ -35,6 +35,10 @@ export const screenRoles = {
   'owner-payment-detail': ['Owner'],
   'owner-announcements': ['Owner'],
   'owner-finance': ['Owner'],
+  'owner-rooms': ['Owner'],
+  'owner-inventory': ['Owner'],
+  'owner-invoices': ['Owner'],
+  'owner-staff': ['Owner'],
   'owner-residence': ['Owner'],
   'owner-location-records': ['Owner'],
   'owner-tax-records': ['Owner'],
@@ -55,6 +59,7 @@ export const screenRoles = {
   checklist: ['Tenant'],
   profile: ['Owner', 'Staff', 'Tenant'],
   'profile-edit': ['Owner', 'Staff', 'Tenant'],
+  'staff-employments': ['Staff'],
   notifications: ['Owner', 'Staff', 'Tenant'],
   'send-notification': ['Staff'],
   'staff-assets': ['Staff'],
@@ -69,12 +74,9 @@ export const screenRoles = {
 export type WorkspaceScreen = keyof typeof screenRoles;
 // Legacy deep links stay valid without mounting management forms on mobile.
 export const ownerWebOnlyScreens: Partial<Record<WorkspaceScreen, string>> = {
-  'owner-adjustments': 'Quản lý điều chỉnh hóa đơn',
-  'owner-adjustment-detail': 'Điều chỉnh hóa đơn',
   'owner-payments': 'Đối soát giao dịch ngân hàng',
   'owner-payment-detail': 'Đối soát giao dịch ngân hàng',
   'owner-announcements': 'Quản lý thông báo toàn cơ sở',
-  'owner-finance': 'Báo cáo tài chính, vốn đầu tư và chi phí chi tiết',
 };
 export function isWorkspaceScreen(value: string): value is WorkspaceScreen {
   return Object.hasOwn(screenRoles, value);
@@ -152,7 +154,8 @@ export function activeWorkspaceTab(role: MobileRole, screen: WorkspaceScreen): W
     return 'tenant-home';
   }
   if (role === 'Staff') {
-    if (['profile', 'security', 'preferences'].includes(screen)) return 'profile';
+    if (['profile', 'security', 'preferences', 'staff-employments'].includes(screen))
+      return 'profile';
     if (
       [
         'work-orders',
@@ -191,6 +194,12 @@ export function activeWorkspaceTab(role: MobileRole, screen: WorkspaceScreen): W
       'owner-payment-detail',
       'owner-announcements',
       'owner-finance',
+      'owner-rooms',
+      'owner-inventory',
+      'owner-invoices',
+      'owner-staff',
+      'owner-location-records',
+      'owner-tax-records',
       'owner-residence',
     ].includes(screen)
   )
@@ -201,7 +210,13 @@ export function activeWorkspaceTab(role: MobileRole, screen: WorkspaceScreen): W
       'owner-payment-detail',
     ].includes(screen)
       ? 'approvals'
-      : screen === 'owner-finance'
+      : [
+            'owner-finance',
+            'owner-rooms',
+            'owner-inventory',
+            'owner-invoices',
+            'owner-staff',
+          ].includes(screen)
         ? 'owner-home'
         : 'operations';
   if (['contract', 'checklist', 'residence', 'contract-request'].includes(screen))

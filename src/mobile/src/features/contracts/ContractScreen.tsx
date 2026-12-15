@@ -1,3 +1,4 @@
+import { ContractTerms } from './main/ContractTerms';
 import { ContractNotice } from './ContractNotice';
 import { RentalContractFlow } from './main/RentalContractFlow';
 import { isTenantActiveContract, TenantActiveContract } from './main/TenantActiveContract';
@@ -19,11 +20,13 @@ import {
   mutationKeys,
   text,
   type ContractPage,
+  type TerminationReview,
 } from '../../../../../packages/client-core/src/contracts';
 import { useContractDetail } from '../../../../../packages/client-core/src/useContractDetail';
 import { formatInstant } from '../../../../../packages/client-core/src/localization';
 import { useSession } from '../../lib/SessionProvider';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
+import { useWorkspaceQuery } from '../workspace/useWorkspaceQuery';
 import { Action, Box, Heading, Pill, Row, ui } from '../../components/WorkspaceKit';
 import { ChoiceField } from '../../components/WorkflowControls';
 import { ContractActionForm } from './ContractActionForm';
@@ -40,6 +43,7 @@ import { ContractEvidence } from './ContractEvidence';
 import { ContractWorkflowPanel } from './ContractWorkflowPanel';
 import { ContractHandoverPanel } from './handover/ContractHandoverPanel';
 import { MoveInDraftHandoverPanel } from './handover/MoveInDraftHandoverPanel';
+import { OwnerMoveInReview } from './handover/OwnerMoveInReview';
 import { ContractLifecyclePanel } from './ContractLifecyclePanel';
 import { ContractExpiryPanel } from './ContractExpiryPanel';
 import { ContractProgress } from './ContractProgress';
@@ -47,6 +51,7 @@ import {
   contractSections,
   contractActionSection,
   groupContracts,
+  ownerMoveOutAction,
   type ContractSection,
 } from './contractSections';
 import { StaffContractsList } from './StaffContractsList';
@@ -56,7 +61,10 @@ import { mobileContractActions } from './contractSections';
 import { OwnerMainContractFlow } from '../owner/OwnerMainContractFlow';
 import { OwnerWebNotice } from '../../components/OwnerWebNotice';
 import { ContractLoading } from './ContractLoading';
-import { useTenantCurrentRental } from '../tenant/room/TenantCurrentRentalContext';
+import {
+  useTenantCurrentRental,
+  useTenantRentalRefresh,
+} from '../tenant/room/TenantCurrentRentalContext';
 
 export function ContractScreen({
   prepare = false,
@@ -78,6 +86,7 @@ export function ContractScreen({
     residentIds?: string;
     kind?: string;
     origin?: string;
+    locationId?: string;
   }>();
   const [mainDraftId, setMainDraftId] = useState('');
   const [createHolding, setCreateHolding] = useState(params.kind === 'Holding');
@@ -86,6 +95,10 @@ export function ContractScreen({
   const [page, setPage] = useState(1),
     [filter, setFilter] = useState(''),
     [revision, setRevision] = useState(0);
+  const [locationId, setLocationId] = useState(role === 'Owner' ? (params.locationId ?? '') : '');
+  const locations = useWorkspaceQuery<{ id: string; label: string }[]>(
+    role === 'Owner' && session?.roles.includes('Owner') ? '/api/v1/capture/locations' : null,
+  );
   const [listing, setListing] = useState<{
     data: ContractPage | null;
     error: string;
@@ -102,7 +115,12 @@ export function ContractScreen({
     async function load() {
       setListing({ data: null, error: '', loading: true });
       try {
-        const data = await client!.list(page, filter, '', controller.signal);
+        const data = await client!.list(
+          page,
+          filter,
+          role === 'Owner' ? locationId : '',
+          controller.signal,
+        );
         if (!controller.signal.aborted) setListing({ data, error: '', loading: false });
       } catch (e) {
         if (!controller.signal.aborted) {
@@ -114,7 +132,7 @@ export function ContractScreen({
     }
     void load();
     return () => controller.abort();
-  }, [client, page, filter, revision, role, tenantHandoverOnly]);
+  }, [client, page, filter, revision, role, tenantHandoverOnly, locationId]);
   let deepId = '';
   if (params.contractId) {
     try {
@@ -374,8 +392,36 @@ export function ContractScreen({
         title="Hợp đồng & Vòng đời"
         detail="Theo dõi hợp đồng trong phạm vi tài khoản của bạn."
       />
-      {['Owner', 'Tenant'].includes(role) && (
-        <ContractExpiryPanel api={client} onOpen={setSelected} />
+      {['Owner', 'Tenant'].includes(role) && !locationId && (
+        <ContractExpiryPanel
+          api={client}
+          onOpen={(contractId) => {
+            if (role === 'Owner')
+              router.setParams({ contractId, section: 'lifecycle', mainDraftId: '', roomId: '' });
+            else setSelected(contractId);
+          }}
+        />
+      )}
+      {role === 'Owner' && (
+        <>
+          <ChoiceField
+            label="Cơ sở"
+            value={locationId}
+            options={[
+              { id: '', label: 'Tất cả cơ sở' },
+              ...(Array.isArray(locations.data) ? locations.data : []),
+            ]}
+            onChange={(value) => {
+              setLocationId(value);
+              setPage(1);
+            }}
+          />
+          {!!locations.error && (
+            <Action secondary onPress={locations.reload}>
+              Tải lại danh sách cơ sở
+            </Action>
+          )}
+        </>
       )}
       <ChoiceField
         label="Trạng thái hợp đồng"
@@ -470,6 +516,12 @@ function LiveContractDetail({
     role === 'Tenant' && !tenantHandoverOnly && ['overview', 'signing'].includes(section);
   const detail = useContractDetail(api, id, role, 5000, section !== 'handover', tenantOverview);
   const currentContract = detail.data?.contract;
+  const refreshRental = useTenantRentalRefresh();
+  useEffect(() => {
+    // Only a server-confirmed termination can prompt the root access gate to
+    // recheck all active contracts. A paid invoice alone cannot revoke access.
+    if (role === 'Tenant' && currentContract?.status === 'Terminated') refreshRental?.();
+  }, [role, currentContract?.status, refreshRental]);
   const simpleTenantDetail = tenantOverview && isTenantActiveContract(currentContract, role);
   const [handoverRevision, setHandoverRevision] = useState(0);
   const reload = detail.reload;
@@ -502,7 +554,22 @@ function LiveContractDetail({
     role === 'Owner' || (role === 'Tenant' && !!currentContract && !simpleTenantDetail),
   );
   const [selectedAction, setSelectedAction] = useState('');
+  const [returnSubmitted, setReturnSubmitted] = useState<string | null>(null);
+  const [decisionSubmitted, setDecisionSubmitted] = useState<number | null>(null);
+  const review = useWorkspaceQuery<TerminationReview>(
+    role === 'Owner' &&
+      section === 'lifecycle' &&
+      detail.data?.moveOut &&
+      ['Requested', 'Rejected'].includes(detail.data.moveOut.status)
+      ? '/api/v1/contracts/' + id + '/move-out/review'
+      : null,
+  );
   const [terminationRequested, setTerminationRequested] = useState(false);
+  const [paidMoveOut, setPaidMoveOut] = useState<string | null>(null);
+  const onMoveOutPaymentStatus = useCallback(
+    (paid: boolean) => setPaidMoveOut(paid ? id : null),
+    [id],
+  );
   const [keys] = useState(() => mutationKeys(randomUUID));
   const [evidence, setEvidence] = useState<string[]>([]);
   const [evidenceText, setEvidenceText] = useState(''),
@@ -619,8 +686,22 @@ function LiveContractDetail({
     c.initialPaymentRequired &&
     ['overview', 'signing'].includes(section);
   const availableEvidence = [...new Set([...(m?.evidenceIds ?? []), ...evidence])];
+  const returnIdentity = m ? m.id + ':' + m.version : 'new';
+  const returnAction =
+    !detail.refreshError && returnSubmitted !== returnIdentity
+      ? ownerMoveOutAction(c, m, role)
+      : undefined;
   const actions = mobileContractActions(c, m, role, actorId, signingMethods?.methods).filter(
     (item) =>
+      (item.operation !== 'forced-move-out' ||
+        (!detail.refreshError && returnSubmitted !== returnIdentity)) &&
+      (!['move-out/approve', 'move-out/reject'].includes(item.operation) ||
+        (decisionSubmitted !== review.data?.version &&
+          !detail.refreshError &&
+          !review.fetching &&
+          !review.error &&
+          review.data?.status === 'Requested' &&
+          review.data.version === m?.version)) &&
       (!holding ||
         ![
           'holding-approval',
@@ -634,7 +715,10 @@ function LiveContractDetail({
         item.operation !== 'deposit-verifications' ||
         (!!c.approvedAt && !!r && !r.blockers.includes('verified_signature_evidence_required'))),
   );
-  const action = actions.find((a) => a.operation === selectedAction);
+  const action =
+    selectedAction === returnAction?.operation
+      ? returnAction
+      : actions.find((a) => a.operation === selectedAction);
   const terminationAction = actions.find((a) => a.operation === 'termination-requests');
   const sectionActions = actions.filter(
     (a) =>
@@ -779,6 +863,11 @@ function LiveContractDetail({
           onChanged={detail.reload}
         />
       )}
+      {returnAction && ['overview', 'lifecycle'].includes(section) && !selectedAction && (
+        <Action secondary onPress={() => setSelectedAction(returnAction.operation)}>
+          Trả phòng
+        </Action>
+      )}
       {holding && (section === 'overview' || section === 'signing') && (
         <HoldingContractFlow
           key={c.id}
@@ -821,9 +910,15 @@ function LiveContractDetail({
             </Text>
             {c.kind === 'Holding' && (
               <>
-                <Text>
-                  Hạn giữ chỗ: {c.holdingExpiresAt ? formatInstant(c.holdingExpiresAt) : '—'}
-                </Text>
+                {c.holdingDays != null && (
+                  <Text>Thời gian giữ phòng: {c.holdingDays} ngày kể từ khi kích hoạt</Text>
+                )}
+                {(c.holdingDays == null || c.status !== 'PendingActivation') && (
+                  <Text>
+                    {c.holdingDays != null && !c.activatedAt ? 'Hạn hoàn tất ký' : 'Hạn giữ chỗ'}:{' '}
+                    {c.holdingExpiresAt ? formatInstant(c.holdingExpiresAt) : '—'}
+                  </Text>
+                )}
                 <Text>Owner: {c.approvedAt ? 'Đã duyệt' : 'Chờ duyệt'}</Text>
                 <Text>
                   Giá thuê được máy chủ xác định theo chính sách phòng. Hệ thống tự động giữ phòng
@@ -845,7 +940,7 @@ function LiveContractDetail({
           </Box>
           <Box>
             <Heading title="Điều khoản đưa đi ký" />
-            <Text selectable>{c.terms}</Text>
+            <ContractTerms terms={c.terms} />
           </Box>
         </>
       )}
@@ -911,13 +1006,16 @@ function LiveContractDetail({
           'Superseded',
         ].includes(c.status) &&
         (role === 'Owner' ? (
-          ['Active', 'Terminated', 'Superseded'].includes(c.status) ? (
-            <ContractHandoverPanel api={api} contract={c} role={role} />
-          ) : (
-            <Box>
-              <Text>Chủ trọ kiểm tra và duyệt biên bản bàn giao nháp tại Web Chủ cơ sở.</Text>
-            </Box>
-          )
+          <OwnerMoveInReview
+            api={api}
+            contract={c}
+            onChanged={detail.reload}
+            legacyFallback={
+              ['Active', 'Terminated', 'Superseded'].includes(c.status) ? (
+                <ContractHandoverPanel api={api} contract={c} role={role} />
+              ) : undefined
+            }
+          />
         ) : (
           <MoveInDraftHandoverPanel
             api={api}
@@ -1007,7 +1105,9 @@ function LiveContractDetail({
             detail={
               m.pendingReason === 'personal_termination_scheduled'
                 ? 'Đã duyệt · Chờ ngày chấm dứt'
-                : text(m.status)
+                : role === 'Tenant' && paidMoveOut === id
+                  ? 'Đã thanh toán'
+                  : text(m.status)
             }
           />
           <Text>Ngày chấm dứt dự kiến: {displayContractDate(m.proposedDate)}</Text>
@@ -1017,8 +1117,14 @@ function LiveContractDetail({
               Hợp đồng sẽ tự chấm dứt vào ngày đã duyệt. Các hợp đồng khác trong phòng vẫn tiếp tục.
             </Text>
           )}
-          {m.isForced && (
-            <Text>Hồ sơ kiểm tra hiện trạng, không xác nhận quyết toán hoặc thanh toán.</Text>
+          {m.isForced && role !== 'Tenant' && (
+            <Text>
+              {m.status === 'Requested'
+                ? 'Yêu cầu trả phòng bắt buộc đang chờ Owner phê duyệt.'
+                : m.status === 'Rejected'
+                  ? 'Yêu cầu trả phòng bắt buộc đã bị từ chối.'
+                  : 'Staff kiểm tra trả phòng; Owner xử lý quyết toán và hoàn tất hồ sơ mà không cần người thuê phản hồi.'}
+            </Text>
           )}
           {role !== 'Tenant' && m.inspectionScheduledAt && (
             <Text>Lịch kiểm tra: {formatInstant(m.inspectionScheduledAt)} (giờ Việt Nam)</Text>
@@ -1044,6 +1150,39 @@ function LiveContractDetail({
             ))}
         </Box>
       )}
+      {section === 'lifecycle' &&
+        role === 'Owner' &&
+        m &&
+        ['Requested', 'Rejected'].includes(m.status) && (
+          <Box>
+            <Heading title="Xét duyệt yêu cầu kết thúc hợp đồng" />
+            {review.loading || review.fetching ? <Text>Đang tải yêu cầu từ máy chủ…</Text> : null}
+            {!!review.error && <ContractNotice message={review.error} />}
+            {review.data && !review.error && (
+              <>
+                <Text>Người thuê: {review.data.tenantName || 'Chưa có thông tin'}</Text>
+                <Text>Ngày bàn giao: {displayContractDate(review.data.proposedDate)}</Text>
+                <Text>Lý do: {review.data.reason}</Text>
+                {!!review.data.rejectionReason && (
+                  <Text>Lý do từ chối: {review.data.rejectionReason}</Text>
+                )}
+                {!!review.data.decidedBy && <Text>Người quyết định: {review.data.decidedBy}</Text>}
+                {review.data.version !== m.version && (
+                  <Text>Yêu cầu đã thay đổi. Hãy tải lại trước khi quyết định.</Text>
+                )}
+              </>
+            )}
+            <Action
+              secondary
+              onPress={() => {
+                review.reload();
+                detail.reload();
+              }}
+            >
+              Tải lại yêu cầu kết thúc
+            </Action>
+          </Box>
+        )}
       {section === 'lifecycle' && role === 'Staff' && m?.status === 'Approved' && !personalOnly && (
         <Box>
           <Heading
@@ -1120,18 +1259,24 @@ function LiveContractDetail({
             ))}
           </Box>
         )}
-      {section === 'lifecycle' && m && !personalOnly && !tenantAwaitingMoveOutApproval && (
-        <ContractLifecyclePanel
-          api={api}
-          id={id}
-          role={role}
-          moveOut={m}
-          onChanged={() => {
-            setEvidence([]);
-            detail.reload();
-          }}
-        />
-      )}
+      {section === 'lifecycle' &&
+        m &&
+        !personalOnly &&
+        !tenantAwaitingMoveOutApproval &&
+        !(role === 'Owner' && ['Requested', 'Rejected', 'AwaitingConsent'].includes(m.status)) && (
+          <ContractLifecyclePanel
+            api={api}
+            id={id}
+            role={role}
+            moveOut={m}
+            initialPaymentRequired={c.initialPaymentRequired}
+            onPaymentStatusChanged={onMoveOutPaymentStatus}
+            onChanged={() => {
+              setEvidence([]);
+              detail.reload();
+            }}
+          />
+        )}
       {!ownerMain && !(rental && section === 'signing') && sectionActions.length > 0 && (
         <Box>
           <Heading title="Thao tác theo trạng thái" />
@@ -1154,18 +1299,42 @@ function LiveContractDetail({
       )}
       {action && (
         <ContractActionForm
-          key={action.operation}
+          key={
+            action.operation +
+            (['move-out/approve', 'move-out/reject'].includes(action.operation)
+              ? ':' + review.data?.version
+              : '')
+          }
           api={api}
           action={action}
           contract={c}
           keys={keys}
+          expectedVersion={review.data?.version}
+          terminationReview={review.data}
+          onConflict={() => {
+            detail.reload();
+            review.reload();
+          }}
           onCancel={() => {
             setSelectedAction('');
             detail.reload();
           }}
           onSuccess={(next) => {
+            const forcedRequest = ['owner-move-out', 'forced-move-out'].includes(action.operation);
+            if (forcedRequest) {
+              setReturnSubmitted(returnIdentity);
+              setSection('lifecycle');
+            }
+            if (['move-out/approve', 'move-out/reject'].includes(action.operation)) {
+              setDecisionSubmitted(review.data?.version ?? null);
+              review.reload();
+            }
             setSelectedAction('');
-            setNotice('Máy chủ đã ghi nhận thao tác. Trạng thái đang được đồng bộ tự động.');
+            setNotice(
+              forcedRequest
+                ? 'Đã gửi yêu cầu trả phòng bắt buộc. Chờ phê duyệt.'
+                : 'Máy chủ đã ghi nhận thao tác. Trạng thái đang được đồng bộ tự động.',
+            );
             detail.reload();
             if (next) onNext(next);
           }}

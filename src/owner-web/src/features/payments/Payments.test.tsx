@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -54,6 +54,69 @@ it('pages verified payment history independently of the debt invoice page', asyn
   await screen.findByText('Trang lịch sử 2 · 41 thanh toán');
   expect(mocks.api.history.mock.calls.at(-1)?.[0].page).toBe(2);
   expect(mocks.api.debts.mock.calls.at(-1)?.[0].page).toBe(1);
+});
+it('does not claim empty payment history while the first read is pending', async () => {
+  mocks.api.debts.mockResolvedValue({ items: [], totalCount: 0 });
+  let resolveHistory!: (page: { items: never[]; totalCount: number }) => void;
+  mocks.api.history.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveHistory = resolve;
+      }),
+  );
+  mount(<PaymentManagementPage debtOnly />);
+  fireEvent.click(screen.getByRole('button', { name: 'Xem lịch sử thu tiền' }));
+  await waitFor(() => expect(mocks.api.history).toHaveBeenCalledTimes(1));
+  expect(screen.queryByText('Chưa có thanh toán đã phân bổ trong phạm vi đã chọn.')).toBeNull();
+  expect(screen.queryByText(/Trang lịch sử 1 · 0 thanh toán/)).toBeNull();
+  await act(async () => resolveHistory({ items: [], totalCount: 0 }));
+  expect(
+    await screen.findByText('Chưa có thanh toán đã phân bổ trong phạm vi đã chọn.'),
+  ).toBeVisible();
+  expect(screen.getByText('Trang lịch sử 1 · 0 thanh toán')).toBeInTheDocument();
+});
+it('hides cached verified payment rows on refetch failure and restores only successful data', async () => {
+  mocks.api.debts.mockResolvedValue({ items: [], totalCount: 0 });
+  const verifiedPayment = {
+    id: 'synthetic-allocated',
+    locationName: 'Cơ sở tổng hợp',
+    roomNumber: 'A-01',
+    billingPeriod: '2026-10-01',
+    paidAt: '2026-11-01T00:00:00Z',
+    amount: '100000',
+    bankReference: 'SYN-HISTORY-001',
+  };
+  let rejectRefresh!: (error: Error) => void;
+  mocks.api.history
+    .mockResolvedValueOnce({ items: [verifiedPayment], totalCount: 1 })
+    .mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          rejectRefresh = reject;
+        }),
+    )
+    .mockResolvedValueOnce({ items: [], totalCount: 0 });
+  mount(<PaymentManagementPage debtOnly />);
+  fireEvent.click(screen.getByRole('button', { name: 'Xem lịch sử thu tiền' }));
+  expect(await screen.findByText('SYN-HISTORY-001')).toBeInTheDocument();
+  expect(screen.getByText('Tham chiếu: SYN-HISTORY-001')).toBeInTheDocument();
+  expect(screen.getByRole('table', { name: 'Lịch sử thanh toán đã xác minh' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Làm mới dữ liệu' }));
+  await waitFor(() => expect(mocks.api.history).toHaveBeenCalledTimes(2));
+  expect(screen.queryByText('SYN-HISTORY-001')).toBeNull();
+  expect(screen.queryByText('Tham chiếu: SYN-HISTORY-001')).toBeNull();
+  expect(screen.queryByText('Trang lịch sử 1 · 1 thanh toán')).toBeNull();
+  await act(async () => rejectRefresh(new Error('synthetic history unavailable')));
+  const retry = await screen.findByRole('button', { name: 'Thử lại' });
+  expect(retry).toBeEnabled();
+  expect(screen.queryByRole('table', { name: 'Lịch sử thanh toán đã xác minh' })).toBeNull();
+  expect(screen.queryByText('Tham chiếu: SYN-HISTORY-001')).toBeNull();
+  expect(screen.queryByText('Chưa có thanh toán đã phân bổ trong phạm vi đã chọn.')).toBeNull();
+  expect(screen.queryByText(/Trang lịch sử 1 · 0 thanh toán/)).toBeNull();
+  fireEvent.click(retry);
+  expect(await screen.findByText('Trang lịch sử 1 · 0 thanh toán')).toBeInTheDocument();
+  expect(screen.getByText('Chưa có thanh toán đã phân bổ trong phạm vi đã chọn.')).toBeVisible();
+  expect(mocks.api.history).toHaveBeenCalledTimes(3);
 });
 it('returns to page one of bank transfers when changing the visible billing period', async () => {
   mocks.api.transfers.mockResolvedValue({ items: [], totalCount: 41 });

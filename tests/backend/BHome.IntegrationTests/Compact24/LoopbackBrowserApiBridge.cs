@@ -58,10 +58,10 @@ internal sealed class LoopbackBrowserApiBridge : IAsyncDisposable
                 if (header.Key.Equals("Transfer-Encoding", StringComparison.OrdinalIgnoreCase) || header.Key.Equals("Content-Length", StringComparison.OrdinalIgnoreCase)) continue;
                 foreach (var value in header.Value) context.Response.Headers.Add(header.Key, value);
             }
-            await response.Content.CopyToAsync(context.Response.OutputStream, stop.Token);
+            await using var body = await response.Content.ReadAsStreamAsync(stop.Token);
+            await CopyResponseBodyAsync(body, context.Response.OutputStream, stop.Token);
         }
         catch (Exception) when (stop.IsCancellationRequested) { }
-        catch (HttpListenerException e) when (e.NativeErrorCode is 64 or 995 or 1229) { /* Browser disconnected/cancelled its read. */ }
         catch { context.Response.StatusCode = 502; throw; }
         finally
         {
@@ -70,6 +70,19 @@ internal sealed class LoopbackBrowserApiBridge : IAsyncDisposable
             try { context.Response.Close(); }
             catch (HttpListenerException) { }
             catch (ObjectDisposedException) when (stop.IsCancellationRequested) { }
+        }
+    }
+    internal static async Task CopyResponseBodyAsync(Stream body, Stream browser, CancellationToken token)
+    {
+        var buffer = new byte[81920];
+        int count;
+        while ((count = await body.ReadAsync(buffer.AsMemory(), token)) != 0)
+        {
+            // Only a browser-side write may be ignored. On Linux HttpListener can
+            // wrap a socket disconnect with an IOException HResult, not errno.
+            // Upstream reads stay outside this catch so API failures still surface.
+            try { await browser.WriteAsync(buffer.AsMemory(0, count), token); }
+            catch (HttpListenerException) { return; }
         }
     }
     public async ValueTask DisposeAsync()

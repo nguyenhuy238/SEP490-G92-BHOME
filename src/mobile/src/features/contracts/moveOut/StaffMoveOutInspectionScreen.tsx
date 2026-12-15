@@ -42,7 +42,7 @@ import { Action, Box, Heading, Pill, Row, ui } from '../../../components/Workspa
 import { CameraCapture } from '../../../components/CameraCapture';
 import { FloatingDemoPhotoButton } from '../../../components/FloatingDemoPhotoButton';
 import { Input } from '../../../components/WorkflowControls';
-import { canUseLocalMeterDemo, meterDemoJpegBytes } from '../../../lib/meterDemoCapture';
+import { useLocalSamplePhoto, samplePhotoBytes } from '../../../lib/localSamplePhoto';
 import { ContractInitialMeterTasks } from '../handover/ContractInitialMeterTasks';
 import { ContractEvidence } from '../ContractEvidence';
 import { MeterProcessingOverlay, MeterTaskScreen } from '../../../app/meter';
@@ -56,7 +56,34 @@ import { showSuccess } from '../../../lib/toast';
 import { colors } from '../../../theme/theme';
 import { operationalTasks, type OperationalTask } from '../../../services/operationalTasks';
 import { draftToLocal, type InspectionDraft, type DraftPatch } from './moveOutInspectionDraft';
-import { StaffAbandonMoveOutButton } from './StaffAbandonMoveOutButton';
+import { useWorkspaceInlineHeader } from '../../../components/WorkspaceHeaderContext';
+import { queryPolicies } from '../../../lib/queryPolicies';
+
+function MoveOutHeading({
+  roomNumber,
+  onBack,
+  disabled = false,
+}: {
+  roomNumber?: string;
+  onBack: () => void;
+  disabled?: boolean;
+}) {
+  useWorkspaceInlineHeader(true);
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+      <IconButton
+        icon="arrow-left"
+        accessibilityLabel="Quay lại"
+        disabled={disabled}
+        onPress={onBack}
+        style={{ margin: 0 }}
+      />
+      <Text variant="titleMedium" style={[wizardStyles.compactTitle, { flex: 1 }]}>
+        Kiểm tra trả phòng{roomNumber ? ` · phòng ${roomNumber}` : ''}
+      </Text>
+    </View>
+  );
+}
 
 const guidPattern = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 const sections = [
@@ -78,21 +105,7 @@ const assetStatuses = [
 
 // Local-development artwork only; it must never be presented as real evidence.
 function moveOutDemoJpeg(): Uint8Array<ArrayBuffer> {
-  const canvas = document.createElement('canvas');
-  canvas.width = 960;
-  canvas.height = 540;
-  const context = canvas.getContext('2d');
-  if (!context) throw new Error('Không tạo được ảnh mẫu trên trình duyệt.');
-  context.fillStyle = '#f1f5f9';
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.fillStyle = '#172b4d';
-  context.font = 'bold 45px sans-serif';
-  context.fillText('BHOME - ANH MAU DEV', 35, 195);
-  context.font = '28px sans-serif';
-  context.fillText('KHONG PHAI HIEN TRANG THUC TE', 35, 270);
-  context.font = '24px sans-serif';
-  context.fillText('Chi dung de thu thao tac tai anh tra phong', 35, 345);
-  return meterDemoJpegBytes(canvas.toDataURL('image/jpeg', 0.86));
+  return samplePhotoBytes();
 }
 type Assignment = {
   contractId: string;
@@ -248,17 +261,17 @@ export function StaffMoveOutInspectionScreen() {
     allowed && selectedId && selectedTaskId
       ? `/api/v1/operational-tasks/${encodeURIComponent(selectedTaskId)}`
       : null,
-    { notifyError: false },
+    { notifyError: false, cache: queryPolicies.tasks },
   );
   const assignments = useWorkspaceQuery<Assignment[]>(
     allowed && staffLocationId ? '/api/v1/contracts/move-out-assignments' : null,
-    { notifyError: false },
+    { notifyError: false, cache: queryPolicies.contracts },
   );
   const rooms = useWorkspaceQuery<Named[]>(
     allowed && staffLocationId
       ? `/api/v1/capture/locations/${encodeURIComponent(staffLocationId)}/rooms`
       : null,
-    { notifyError: false },
+    { notifyError: false, cache: queryPolicies.rooms },
   );
   const client = useMemo(
     () => (api ? contractClient((path, init, type) => api.request(path, init, type)) : null),
@@ -270,7 +283,14 @@ export function StaffMoveOutInspectionScreen() {
   const startLock = useRef(false);
   const [startKeys] = useState(() => mutationKeys(randomUUID));
   const beginWork = async () => {
-    if (startLock.current || !validTask || workOrder?.status !== 'Assigned' || !taskClient) return;
+    if (
+      startLock.current ||
+      !validTask ||
+      workOrder?.status !== 'Assigned' ||
+      workOrder.notYetDue ||
+      !taskClient
+    )
+      return;
     const body = { version: workOrder.version, note: '', evidenceIds: [] as string[] };
     const scope = 'staff-move-out-start';
     startLock.current = true;
@@ -447,12 +467,32 @@ export function StaffMoveOutInspectionScreen() {
         </Action>
       </Box>
     );
+  if (workOrder.notYetDue)
+    return (
+      <Box>
+        <MoveOutHeading
+          roomNumber={assigned.roomNumber}
+          onBack={() => go('staff-handovers', { tab: 'MoveOut' })}
+        />
+        <Pill tone="neutral">Chưa đến ngày làm nhiệm vụ</Pill>
+        <Text style={ui.muted}>
+          {workOrder.availableOn
+            ? `Có thể bắt đầu từ ${workOrder.availableOn.split('-').reverse().join('/')}.`
+            : 'Vui lòng quay lại khi đến ngày làm nhiệm vụ.'}
+        </Text>
+        <Action secondary onPress={() => go('staff-handovers', { tab: 'MoveOut' })}>
+          Về danh sách trả phòng
+        </Action>
+      </Box>
+    );
   if (workOrder.status !== 'InProgress')
     return (
       <Box>
-        <Text variant="titleMedium" style={wizardStyles.compactTitle}>
-          Kiểm tra trả phòng · phòng {assigned.roomNumber}
-        </Text>
+        <MoveOutHeading
+          roomNumber={assigned.roomNumber}
+          disabled={startBusy}
+          onBack={() => go('staff-handovers', { tab: 'MoveOut' })}
+        />
         <Pill
           tone={
             workOrder.status === 'Assigned'
@@ -480,16 +520,9 @@ export function StaffMoveOutInspectionScreen() {
             {startError}
           </Text>
         )}
-        {workOrder.status !== 'Assigned' && (
-          <StaffAbandonMoveOutButton contractId={selectedId} onChanged={task.reload} />
-        )}
-        {workOrder.status === 'Assigned' ? (
+        {workOrder.status === 'Assigned' && (
           <Action disabled={startBusy} onPress={() => void beginWork()}>
             Bắt đầu công việc
-          </Action>
-        ) : (
-          <Action secondary onPress={() => go('task-detail', { taskId: selectedTaskId })}>
-            Xem chi tiết nhiệm vụ
           </Action>
         )}
       </Box>
@@ -533,7 +566,7 @@ function InspectionForm({
   refresh: () => void;
 }) {
   const { contract, moveOut, preparation } = data;
-  const { resetScroll } = useWorkspace();
+  const { resetScroll, go } = useWorkspace();
   const { width } = useWindowDimensions();
   const compactPhone = width < 540;
   const [step, setStep] = useState<number | null>(null);
@@ -861,12 +894,7 @@ function InspectionForm({
       setBusy(false);
     }
   }
-  const canUseSample = canUseLocalMeterDemo(
-    typeof __DEV__ !== 'undefined' && __DEV__,
-    Platform.OS,
-    globalThis.location?.hostname,
-    globalThis.location?.port,
-  );
+  const canUseSample = useLocalSamplePhoto() && Platform.OS === 'web';
   const fieldErrors = showItemErrors && activeItem ? validateItem(activeItem) : {};
   function inlineError(field: InspectionErrorField) {
     const message = fieldErrors[field];
@@ -886,6 +914,7 @@ function InspectionForm({
         </Text>
         <CameraCapture
           label="Chụp ảnh"
+          samplePhoto={!canUseSample}
           presentation="evidence"
           reviewBeforeSubmit
           reviewActionLabel="Dùng ảnh này"
@@ -1245,7 +1274,8 @@ function InspectionForm({
       const saved = await writeDraftPatch(patch);
       if (saved) {
         setLatestFinalReadings(fresh.finalReadings);
-        refresh();
+        // The confirmed patch and fresh eligibility projection already contain
+        // the new reading. Reloading the parent task here resets the active section.
       }
     } catch (cause) {
       setError(
@@ -1377,7 +1407,10 @@ function InspectionForm({
   if (!canLoadDraft)
     return (
       <Box>
-        <Heading title={`Kiểm tra trả phòng · phòng ${contract.roomNumber}`} />
+        <MoveOutHeading
+          roomNumber={contract.roomNumber}
+          onBack={() => go('staff-handovers', { tab: 'MoveOut' })}
+        />
         <Text accessibilityRole="status">
           Nhiệm vụ đã bắt đầu. Bạn có thể kiểm tra từ ngày trả phòng đã duyệt:{' '}
           {displayContractDate(moveOut.proposedDate)}.
@@ -1406,18 +1439,16 @@ function InspectionForm({
   return (
     <Box style={compactPhone ? wizardStyles.phoneRoot : undefined}>
       <View style={wizardStyles.section}>
-        {compactPhone ? (
-          <Text variant="titleMedium" style={wizardStyles.compactTitle}>
-            Kiểm tra trả phòng · phòng {contract.roomNumber}
-          </Text>
-        ) : (
-          <Heading title={`Kiểm tra trả phòng · phòng ${contract.roomNumber}`} />
-        )}
+        <MoveOutHeading
+          roomNumber={contract.roomNumber}
+          disabled={busy || meterBusy}
+          onBack={() => go('staff-handovers', { tab: 'MoveOut' })}
+        />
         <View style={wizardStyles.compactSummary}>
           <Pill tone={isSubmitted ? 'green' : 'amber'}>
             {moveOut.status === 'Inspected'
               ? moveOut.isForced
-                ? 'Đã lưu đối soát'
+                ? 'Đã gửi Owner quyết toán'
                 : 'Chờ chủ trọ duyệt'
               : 'Đang kiểm tra trả phòng'}
           </Pill>

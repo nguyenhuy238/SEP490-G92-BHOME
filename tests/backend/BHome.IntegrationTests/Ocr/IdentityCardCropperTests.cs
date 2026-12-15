@@ -150,7 +150,7 @@ public sealed class IdentityCardCropperTests
     }
 
     [Fact]
-    public void DarkCardIsLiftedWithoutChangingBrightCardsOrMeters()
+    public void DarkCardIsLiftedWithoutChangingBrightCards()
     {
         using var dark = new Mat(500, 800, MatType.CV_8UC3, new Scalar(45, 60, 75));
         using var bright = new Mat(500, 800, MatType.CV_8UC3, new Scalar(160, 180, 200));
@@ -158,13 +158,11 @@ public sealed class IdentityCardCropperTests
         using var identity = processor.Prepare(dark.ImEncode(".png"), OcrDocumentKind.IdentityFront);
         using var back = processor.Prepare(dark.ImEncode(".png"), OcrDocumentKind.IdentityBack);
         using var unchanged = processor.Prepare(bright.ImEncode(".png"), OcrDocumentKind.IdentityFront);
-        using var meter = processor.Prepare(dark.ImEncode(".png"), OcrDocumentKind.DigitalWater);
         Assert.True(Cv2.Mean(identity.Image).Val1 > 70);
         Assert.True(Cv2.Mean(back.Image).Val1 > 70);
         var pixel = identity.Image.At<Vec3b>(100, 100);
         Assert.True(pixel.Item0 < pixel.Item1 && pixel.Item1 < pixel.Item2);
         Assert.Equal(180, Cv2.Mean(unchanged.Image).Val1, 1);
-        Assert.Equal(60, Cv2.Mean(meter.Image).Val1, 1);
     }
 
     [Fact]
@@ -195,17 +193,15 @@ public sealed class IdentityCardCropperTests
     [Theory]
     [InlineData(1600, 1200)]
     [InlineData(800, 800)]
-    public void SmallIdentityIsResampledWithinConfiguredLimitButMeterIsNot(int limit, int expectedWidth)
+    public void SmallIdentityFrontIsResampledWithinConfiguredLimit(int limit, int expectedWidth)
     {
         using var source = new Mat(375, 600, MatType.CV_8UC3, Scalar.White);
         var options = new OcrOptions { MaxDimension = limit };
         var processor = new ImagePreprocessor(options);
         using var identity = processor.Prepare(source.ImEncode(".png"), OcrDocumentKind.IdentityFront);
         using var back = processor.Prepare(source.ImEncode(".png"), OcrDocumentKind.IdentityBack);
-        using var meter = processor.Prepare(source.ImEncode(".png"), OcrDocumentKind.DigitalWater);
         Assert.Equal(expectedWidth, identity.Image.Width);
         Assert.Equal(600, back.Image.Width);
-        Assert.Equal(600, meter.Image.Width);
     }
 
     [Fact]
@@ -263,7 +259,6 @@ public sealed class IdentityCardCropperTests
         var ordered = IdentityTextRegionOrder.Prioritize(regions, new(1400, 880), OcrDocumentKind.IdentityFront);
         Assert.Equal(new[] { nameLabel, name, dateLabel, date }, ordered.Take(4));
         Assert.Equal(regions.Count, ordered.Distinct().Count());
-        Assert.Same(regions, IdentityTextRegionOrder.Prioritize(regions, new(1400, 880), OcrDocumentKind.DigitalWater));
         Assert.Same(regions, IdentityTextRegionOrder.Prioritize(regions, new(1500, 500), OcrDocumentKind.IdentityFront));
     }
 
@@ -322,11 +317,11 @@ public sealed class IdentityCardCropperTests
     }
 
     [Fact]
-    public void IdentityLocalizationDoesNotCropMeterInputs()
+    public void IdentityNeutralPreprocessingDoesNotLocalizeCard()
     {
         using var scene = Scene();
         Cv2.Rectangle(scene, new Rect(500, 1140, 1400, 880), Scalar.White, -1);
-        using var prepared = new ImagePreprocessor(new OcrOptions()).Prepare(scene.ImEncode(".png"), OcrDocumentKind.DigitalWater);
+        using var prepared = new ImagePreprocessor(new OcrOptions()).PrepareUnclassified(scene.ImEncode(".png"));
         Assert.Equal(1280, prepared.Image.Width);
         Assert.Equal(1600, prepared.Image.Height);
     }

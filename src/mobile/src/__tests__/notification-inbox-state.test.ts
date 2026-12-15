@@ -1,5 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { appendInbox, inboxPath, type InboxData } from '../services/notificationInbox';
+import {
+  appendInbox,
+  inboxPath,
+  notificationDestination,
+  type InboxData,
+} from '../services/notificationInbox';
+import type { MobileApi } from '../lib/api';
 import { notificationRefresh } from '../services/notificationRefresh';
 import type { NotificationItem } from '../../../../packages/client-core/src/notifications';
 afterEach(() => {
@@ -46,3 +52,18 @@ it('builds only the existing pagination/filter query parameters', () => {
     '/api/v1/notifications?page=2&pageSize=20&category=Invoice&unread=true',
   );
 });
+
+it.each(['CONTRACT_MOVE_OUT_REQUESTED', 'CONTRACT_EXPIRY_REMINDER'])(
+  'opens the exact Owner lifecycle section for %s',
+  async (eventType) => {
+    const id = 'a1000000-0000-4000-8000-000000000001';
+    const request = vi.fn().mockResolvedValue({ objectType: 'Contract', objectId: id });
+    const api = { request } as unknown as MobileApi;
+    expect(
+      await notificationDestination(api, 'Owner', id, new AbortController().signal, eventType),
+    ).toEqual({ screen: 'signing', params: { contractId: id, section: 'lifecycle' } });
+    expect(
+      await notificationDestination(api, 'Tenant', id, new AbortController().signal, eventType),
+    ).toEqual({ screen: 'contract', params: { contractId: id } });
+  },
+);

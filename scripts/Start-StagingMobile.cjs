@@ -6,6 +6,8 @@ async function startStagingMobile(args = process.argv.slice(2), launch = main) {
   // Keep staging independent of any workstation-specific .env.local or shell settings.
   process.env.EXPO_PUBLIC_API_BASE_URL = STAGING_API_URL;
   delete process.env.EXPO_PUBLIC_DEV_API_BASE_URL;
+  process.env.EXPO_PUBLIC_DEV_LOCAL_HTTP = 'false';
+  process.env.EXPO_PUBLIC_DEV_SAMPLE_PHOTOS = 'false';
   delete process.env.EXPO_PUBLIC_DEV_SERVER_ID;
   process.env.EXPO_NO_DOTENV = '1';
   delete process.env.EXPO_PUBLIC_PRODUCT_WEB_PROXY;

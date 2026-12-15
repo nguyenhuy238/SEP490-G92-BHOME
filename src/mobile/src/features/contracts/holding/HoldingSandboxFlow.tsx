@@ -14,6 +14,7 @@ import {
   type ContractClient,
   type ContractView,
 } from '../../../../../../packages/client-core/src/contracts';
+import { formatInstant } from '../../../../../../packages/client-core/src/localization';
 import { Heading, ui } from '../../../components/WorkspaceKit';
 import { HoldingProgress } from './HoldingProgress';
 import { HoldingSigningConfirmation } from './HoldingSigningConfirmation';
@@ -86,6 +87,11 @@ export function HoldingSandboxFlow({
   const state = sandbox.data!;
   const [requestedQr, setShowQr] = useState(state.canShowQr);
   const showQr = requestedQr && state.canShowQr;
+  const configuredPendingActivation =
+    c.holdingDays != null && state.contractStatus === 'PendingActivation';
+  const paymentUnavailableAfterSigning = configuredPendingActivation && !state.canShowQr;
+  const showPayment =
+    showQr || (configuredPendingActivation && (state.depositVerified || !state.canShowQr));
   const [qr, setQr] = useState<HoldingSandboxQr | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -135,7 +141,7 @@ export function HoldingSandboxFlow({
   }
   return (
     <>
-      <HoldingProgress current={state.onHold ? 7 : showQr ? 6 : c.approvedAt ? 5 : 4} />
+      <HoldingProgress current={state.onHold ? 7 : showPayment ? 6 : c.approvedAt ? 5 : 4} />
       <HoldingSectionCard title="Thông tin giữ chỗ">
         <Heading title={`Phòng ${c.roomNumber || '—'}`} detail={c.locationName} />
         <HoldingStatusBadge label="SePay Test Mode · Chỉ dùng kiểm thử" tone="warning" />
@@ -145,24 +151,36 @@ export function HoldingSandboxFlow({
         />
         <HoldingInfoRow
           label="Thời hạn giữ chỗ"
-          value={`${displayContractDate(c.startDate)} – ${displayContractDate(c.endDate)}`}
+          value={
+            c.holdingDays != null
+              ? `${c.holdingDays} ngày kể từ khi kích hoạt`
+              : `${displayContractDate(c.startDate)} – ${displayContractDate(c.endDate)}`
+          }
         />
+        {c.holdingDays != null && c.holdingExpiresAt && c.status !== 'PendingActivation' && (
+          <HoldingInfoRow
+            label={c.activatedAt ? 'Hạn giữ chỗ' : 'Hạn hoàn tất ký'}
+            value={formatInstant(c.holdingExpiresAt)}
+          />
+        )}
         <HoldingInfoRow label="Tiền giữ chỗ" value={formatContractMoney(state.required)} />
       </HoldingSectionCard>
-      {!showQr && !state.onHold && (
+      {!showPayment && !state.onHold && (
         <HoldingSectionCard title="Chờ hoàn tất chữ ký">
           <HoldingStatusBadge label="Cần đủ chữ ký Owner và Tenant" tone="warning" />
           <Text style={ui.muted}>
             Owner xem và ký hợp đồng trên Web. Owner hoặc Tenant đều có thể ký trước.
           </Text>
-          <Button
-            mode="contained"
-            contentStyle={{ minHeight: 44 }}
-            disabled={busy}
-            onPress={() => void run('skip-preview').catch(() => {})}
-          >
-            Bỏ qua ký: xem QR kiểm thử
-          </Button>
+          {c.holdingDays == null && (
+            <Button
+              mode="contained"
+              contentStyle={{ minHeight: 44 }}
+              disabled={busy}
+              onPress={() => void run('skip-preview').catch(() => {})}
+            >
+              Bỏ qua ký: xem QR kiểm thử
+            </Button>
+          )}
           <Button
             mode="outlined"
             contentStyle={{ minHeight: 44 }}
@@ -175,7 +193,7 @@ export function HoldingSandboxFlow({
           <Text style={ui.muted}>Trạng thái cũng tự cập nhật mỗi 10 giây.</Text>
         </HoldingSectionCard>
       )}
-      {!showQr && !state.onHold && (
+      {!showPayment && !state.onHold && (
         <HoldingSigningConfirmation
           key={`${c.id}:${c.snapshotHash}`}
           api={api}
@@ -224,7 +242,7 @@ export function HoldingSandboxFlow({
           )}
         </HoldingSectionCard>
       )}
-      {showQr && !state.onHold && (
+      {showPayment && !state.onHold && (
         <HoldingSectionCard title="Trạng thái thanh toán">
           <HoldingInfoRow label="Đã xác minh" value={formatContractMoney(state.verified)} />
           <HoldingStatusBadge
@@ -234,7 +252,9 @@ export function HoldingSandboxFlow({
           <Text style={state.depositVerified ? ui.green : ui.muted}>
             {state.depositVerified
               ? 'Backend đã xác minh đủ tiền cọc.'
-              : 'Chờ SePay xác minh giao dịch. Bấm kiểm tra không ghi nhận tiền.'}
+              : paymentUnavailableAfterSigning
+                ? 'Backend hiện không cho phép tạo QR. Không chuyển khoản; hãy kiểm tra lại trạng thái hoặc liên hệ Owner.'
+                : 'Chờ SePay xác minh giao dịch. Bấm kiểm tra không ghi nhận tiền.'}
           </Text>
           <Button
             mode="outlined"

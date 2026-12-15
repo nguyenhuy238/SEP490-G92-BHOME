@@ -1,0 +1,152 @@
+[
+  {
+    "file": "01_Main_co_so.docx",
+    "kind": "Main",
+    "sha256": "953b9b81e84a9e33a80d9c95b69c183d9fd529aa96d6463ac66319a406d61c7d"
+  },
+  {
+    "file": "02_Holding_co_so.docx",
+    "kind": "Holding",
+    "sha256": "86d4245d8ee8417e05c1d3ab89ff208670425f37caeb9560471a7ddb8a50bac2"
+  },
+  {
+    "file": "03_Phong_tro_don_gian.docx",
+    "kind": "Main",
+    "sha256": "953b9b81e84a9e33a80d9c95b69c183d9fd529aa96d6463ac66319a406d61c7d"
+  },
+  {
+    "file": "04_Hop_dong_nhieu_trang.docx",
+    "kind": "Main",
+    "sha256": "03a37e6065707ca31ce51ea36bacf9d145efe6e08edbbb9acefad5799ce6c5cf"
+  },
+  {
+    "file": "05_Nha_nguyen_can.docx",
+    "kind": "Main",
+    "sha256": "228b46ecd26705c7d1fe55636aa7f2ca8c7eed82057a09ebd80b47f879d62e89"
+  },
+  {
+    "file": "06_Can_ho.docx",
+    "kind": "Main",
+    "sha256": "a2a5077dd1b61a481935d47fce5ea03f2876480e029db7d5166f793caa31cdbd"
+  },
+  {
+    "file": "07_Nhieu_nguoi_thue.docx",
+    "kind": "Main",
+    "sha256": "e03c492dea6df5222d5a5f69326710ad42bd5f836197960ed2afceb0e5fa9939"
+  },
+  {
+    "file": "08_Giu_cho_pho_bien.docx",
+    "kind": "Holding",
+    "sha256": "86d4245d8ee8417e05c1d3ab89ff208670425f37caeb9560471a7ddb8a50bac2"
+  },
+  {
+    "file": "09_Nhieu_truong_cung_dong.docx",
+    "kind": "Main",
+    "sha256": "308b313a4a836ed53c479eeb930435332b162112b47a8205c04c0bdbf8d5ec45"
+  },
+  {
+    "file": "10_Dau_cham.docx",
+    "kind": "Main",
+    "sha256": "d3ba45867a96109827f9343e8a788d0b20571cf86975f6ef6df2e80b7a8b9e9f"
+  },
+  {
+    "file": "11_Gach_duoi.docx",
+    "kind": "Main",
+    "sha256": "459fc5bac6d3729599e828f9aeffdb6415b2bbab01c8f6d5c0cd2d49f1748ae7"
+  },
+  {
+    "file": "12_Tab_khoang_trang.docx",
+    "kind": "Main",
+    "sha256": "0efc7f3b13da85efb410b6669c62f316c1e521f3ad60f5c9521e2e93c452c496"
+  },
+  {
+    "file": "13_Ngay_phan_doan.docx",
+    "kind": "Main",
+    "sha256": "148af5c71f58ba4a13fe69987574ad7733f279d514182585a189a269841d652c"
+  },
+  {
+    "file": "14_Ngay_bang_chu.docx",
+    "kind": "Main",
+    "sha256": "3a63a5dc16ef63a28218096ba4a031cd2a687de7ba98e614e1a537c849b134b2"
+  },
+  {
+    "file": "15_Bang_Word.docx",
+    "kind": "Main",
+    "sha256": "7463e6ca6db5d59510a55e3a0d3645eb5c032c2d59bc9211a3215ed06c7ed857"
+  },
+  {
+    "file": "16_Nhieu_Word_Run.docx",
+    "kind": "Main",
+    "sha256": "b223742ae3dbc8c7e855ee80d81c720e1d5453d438b223b0abc5edd39a179c82"
+  },
+  {
+    "file": "17_Nhan_dong_nghia.docx",
+    "kind": "Main",
+    "sha256": "43311c34bf5ae6d82488e343e68eb2483034d8402702f8b5696cf4c518145aac"
+  },
+  {
+    "file": "18_Cach_goi_hai_ben.docx",
+    "kind": "Main",
+    "sha256": "ece69651a8c37d5a8a73eb150804aeb06d8c3891e286877bcf8a1a5f8f527e42"
+  },
+  {
+    "file": "19_Thoi_diem_ban_giao.docx",
+    "kind": "Main",
+    "sha256": "d6564adb94033b660a6bebf4b7b8286c06754806912a2df3285286260d83d828"
+  },
+  {
+    "file": "20_Truong_bo_sung.docx",
+    "kind": "Main",
+    "sha256": "52a5cca1c189d1497fbb5e5b99d53ef2557c0471ac18520ef4544e2eb0e6bcbb"
+  },
+  {
+    "file": "21_Thieu_ben_thue.docx",
+    "kind": "Main",
+    "sha256": "891b638d16bb70e136271b11b9f48c24835d06f1fe670bb2d22e6cac555443c8"
+  },
+  {
+    "file": "22_Dieu_khoan_tinh.docx",
+    "kind": "Main",
+    "sha256": "a7c8414627504d3719faf4110165a29f8cb11bbca76024fd7fc55130229cae3c"
+  },
+  {
+    "file": "23_Phu_phi_don_vi.docx",
+    "kind": "Main",
+    "sha256": "28d9899647b31246fcb7e17636afbf437f37a3b530da1a474b6108abcff21f4f"
+  },
+  {
+    "file": "24_Nguoi_bao_lanh.docx",
+    "kind": "Main",
+    "sha256": "5d301d2ffaf4b31460b69cf7d9b2446f6d3fcc22b0e96aa55f99980c254ed0a4"
+  },
+  {
+    "file": "25_Chu_ky_trong_bang.docx",
+    "kind": "Main",
+    "sha256": "cd2323ecef5659eefbd13e3ff5aa1e8eb3c97ce862bbdba29d364532bfe02d6d"
+  },
+  {
+    "file": "26_DOCX_rong.docx",
+    "kind": "Main",
+    "sha256": "1d0622d4bdd5944af42e4034cbdb221f2b0febca95b629acf3443427fdd43690"
+  },
+  {
+    "file": "27_File_gia_DOCX.docx",
+    "kind": "Main",
+    "sha256": "7b8f2ae5d95cf61f1593ad9e73a736d4b51a681ae3784236bc7508311163e7db"
+  },
+  {
+    "file": "28_Anh_scan.docx",
+    "kind": "Main",
+    "sha256": "7c64dfd3b301b935a88cfde14207e189efab66d377ef0f298981ff22af86c241"
+  },
+  {
+    "file": "29_ZIP_hong.docx",
+    "kind": "Main",
+    "sha256": "48a511eda602319907ee56aecbde4b7da8401ac1ab3c611ae4ad951161151213"
+  },
+  {
+    "file": "30_Truong_de_nham.docx",
+    "kind": "Main",
+    "sha256": "c446b40f7bf2ce4450cf511f0148a9ecf901421484b95e51869199a09c2deb8b"
+  }
+]

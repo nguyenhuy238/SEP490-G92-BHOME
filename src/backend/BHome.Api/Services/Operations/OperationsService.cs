@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Reflection;
+using System.Security.Cryptography;
 using BHome.Application.Common;
 using BHome.Application.IdentityAccess;
 using BHome.Domain.IdentityAccess;
@@ -143,15 +144,17 @@ public sealed partial class OperationsService(IOperationsRepository repository, 
     public async Task<OperationsPage<ResidenceTaskView>> ResidenceAsync(ResidenceQuery query, CancellationToken t)
     {
         Validate(query); Page(query.Page, query.PageSize);
-        if (query.LocationId == Guid.Empty || query.Status is not (null or "Pending" or "InProgress" or "Completed"))
+        if (query.LocationId == Guid.Empty || query.ContractId == Guid.Empty || query.Status is not (null or "Pending" or "InProgress" or "Completed"))
             throw OperationsException.Invalid("invalid_residence_filter");
-        if (user.IsInRole(Roles.Owner)) return await repository.ResidenceAsync(query, null, t);
+        if (user.IsInRole(Roles.Owner)) { query.OwnerId = Actor; return await repository.ResidenceAsync(query, null, t); }
         if (user.IsInRole(Roles.Tenant)) return await repository.ResidenceAsync(query, Actor, t);
         throw OperationsException.Forbidden();
     }
 
     public async Task<ResidenceTaskView> ResidenceAsync(Guid contractId, Guid residentId, CancellationToken t)
     {
+        if (user.IsInRole(Roles.Owner) && !await repository.OwnsResidenceAsync(Actor, contractId, residentId, t))
+            throw OperationsException.Missing();
         Guid? tenant = user.IsInRole(Roles.Owner) ? null : user.IsInRole(Roles.Tenant) ? Actor : throw OperationsException.Forbidden();
         return await repository.ResidenceAsync(contractId, residentId, tenant, t) ?? throw OperationsException.Missing();
     }
@@ -175,6 +178,7 @@ public sealed partial class OperationsService(IOperationsRepository repository, 
         if (!user.IsInRole(Roles.Owner)) throw OperationsException.Forbidden();
         Validate(input);
         if (string.IsNullOrWhiteSpace(input.Note)) throw OperationsException.Invalid("confirmation_note_required");
+        _ = await ResidenceAsync(contractId, residentId, t);
         return await repository.ConfirmResidenceAsync(Actor, contractId, residentId,
             input with { Note = input.Note.Trim() }, Now, t);
     }
@@ -186,6 +190,7 @@ public sealed partial class OperationsService(IOperationsRepository repository, 
         Validate(input);
         if (string.IsNullOrWhiteSpace(input.Note) || string.IsNullOrWhiteSpace(input.ExpectedReference))
             throw OperationsException.Invalid("confirmation_note_and_reference_required");
+        _ = await ResidenceAsync(contractId, residentId, t);
         return await repository.ConfirmAccommodationAsync(Actor, contractId, residentId,
             input with { Note = input.Note.Trim() }, Now, t);
     }
@@ -203,7 +208,7 @@ public sealed partial class OperationsService(IOperationsRepository repository, 
         try
         {
             var result = await repository.AttachResidenceEvidenceAsync(Actor, contractId, residentId,
-                new(key, type, content.LongLength, current.Reference), Now, t);
+                new(key, type, content.LongLength, current.Reference, Guid.NewGuid()), Now, t);
             return result;
         }
         catch
@@ -220,8 +225,20 @@ public sealed partial class OperationsService(IOperationsRepository repository, 
     }
     public async Task<BHome.Application.Storage.AuthorizedImageSource> ResidenceEvidenceSourceAsync(Guid contractId, Guid residentId, CancellationToken t)
     {
+        _ = await ResidenceAsync(contractId, residentId, t);
         Guid? tenant = user.IsInRole(Roles.Owner) ? null : user.IsInRole(Roles.Tenant) ? Actor : throw OperationsException.Forbidden();
         var file = await repository.ResidenceEvidenceAsync(contractId, residentId, tenant, t) ?? throw OperationsException.Missing();
+        return new(file.ObjectKey, file.ContentType, (output, token) => files.CopyAsync(file.ObjectKey, output, token));
+    }
+
+    public async Task<BHome.Application.Storage.AuthorizedImageSource> ResidenceEvidenceSourceAsync(Guid contractId,
+        Guid residentId, string evidenceId, CancellationToken t)
+    {
+        if (!Guid.TryParse(evidenceId, out _) && !System.Text.RegularExpressions.Regex.IsMatch(evidenceId, "^[a-f0-9]{32}$"))
+            throw OperationsException.Missing();
+        _ = await ResidenceAsync(contractId, residentId, t);
+        Guid? tenant = user.IsInRole(Roles.Owner) ? null : user.IsInRole(Roles.Tenant) ? Actor : throw OperationsException.Forbidden();
+        var file = await repository.ResidenceEvidenceAsync(contractId, residentId, evidenceId, tenant, t) ?? throw OperationsException.Missing();
         return new(file.ObjectKey, file.ContentType, (output, token) => files.CopyAsync(file.ObjectKey, output, token));
     }
 
@@ -259,6 +276,43 @@ public sealed partial class OperationsService(IOperationsRepository repository, 
         return await repository.ManagedRoomsAsync(locationId, t);
     }
 
+    public async Task<PublicContentSuggestions> PublicSuggestionsAsync(Guid locationId, CancellationToken t)
+    {
+        Require(Permissions.PublicContent.Publish);
+        if (locationId == Guid.Empty) throw OperationsException.Missing();
+        return await repository.PublicSuggestionsAsync(locationId, Today, t);
+    }
+
+    public async Task<PublicRoomTypeOverrideView> PublicRoomTypeOverrideAsync(Guid locationId, Guid typeId,
+        CancellationToken t)
+    {
+        Require(Permissions.PublicContent.Publish);
+        if (locationId == Guid.Empty || typeId == Guid.Empty) throw OperationsException.Missing();
+        return await repository.PublicRoomTypeOverrideAsync(locationId, typeId, t);
+    }
+
+    public async Task<PublicRoomTypeOverrideView> UpdatePublicRoomTypeOverrideAsync(Guid locationId, Guid typeId,
+        PublicRoomTypeOverrideWrite input, CancellationToken t)
+    {
+        Require(Permissions.PublicContent.Publish);
+        Validate(input);
+        ValidateAmenities(input.Amenities);
+        if (locationId == Guid.Empty || typeId == Guid.Empty) throw OperationsException.Missing();
+        return await repository.UpdatePublicRoomTypeOverrideAsync(Actor, locationId, typeId,
+            new(input.Description.Trim(), NormalizeAmenities(input.Amenities), input.IndicativePrice),
+            input.ExpectedVersion, Now, t);
+    }
+
+    public async Task<PublicRoomTypeOverrideView> ClearPublicRoomTypeOverrideAsync(Guid locationId, Guid typeId,
+        int expectedVersion, CancellationToken t)
+    {
+        Require(Permissions.PublicContent.Publish);
+        if (locationId == Guid.Empty || typeId == Guid.Empty) throw OperationsException.Missing();
+        if (expectedVersion < 1) throw OperationsException.Invalid("public_version_required");
+        return await repository.UpdatePublicRoomTypeOverrideAsync(Actor, locationId, typeId,
+            null, expectedVersion, Now, t);
+    }
+
     private static void ValidateBulkPublicRooms(PublicRoomBulkRequest input)
     {
         Validate(input);
@@ -280,7 +334,7 @@ public sealed partial class OperationsService(IOperationsRepository repository, 
     {
         Require(Permissions.PublicContent.Publish);
         ValidateBulkPublicRooms(input);
-        return await repository.PreviewPublicRoomBulkAsync(locationId, input, t);
+        return await repository.PreviewPublicRoomBulkAsync(locationId, input, Today, t);
     }
 
     public async Task<PublicRoomBulkResult> ApplyPublicRoomBulkAsync(Guid locationId, PublicRoomBulkRequest input, CancellationToken t)
@@ -288,7 +342,9 @@ public sealed partial class OperationsService(IOperationsRepository repository, 
         Require(Permissions.PublicContent.Publish);
         ValidateBulkPublicRooms(input);
         if (string.IsNullOrWhiteSpace(input.PreviewHash)) throw OperationsException.Invalid("public_bulk_preview_required");
-        return await repository.ApplyPublicRoomBulkAsync(Actor, locationId, input, Now, t);
+        var result = await repository.ApplyPublicRoomBulkAsync(Actor, locationId, input, Now, Today, t);
+        await TryCleanupPublicPhotosAsync(locationId, t);
+        return result;
     }
 
     public async Task<LocationPublicContent> UpdateLocationContentAsync(Guid id, LocationPublicContentWrite input, CancellationToken t)
@@ -310,58 +366,135 @@ public sealed partial class OperationsService(IOperationsRepository repository, 
         { Description = input.Description.Trim(), Amenities = NormalizeAmenities(input.Amenities) }, Now, t);
     }
 
-    public async Task<LocationPublicContent> PublishLocationAsync(Guid id, bool publish, CancellationToken t)
+    public async Task<LocationPublicContent> PublishLocationAsync(Guid id, bool publish, CancellationToken t,
+        int expectedVersion = 0)
     {
         Require(Permissions.PublicContent.Publish);
-        return await repository.PublishLocationAsync(Actor, id, publish, Now, t);
+        if (expectedVersion < 0) throw OperationsException.Invalid("invalid_public_version");
+        var result = await repository.PublishLocationAsync(Actor, id, publish, Now, t, expectedVersion);
+        await TryCleanupPublicPhotosAsync(id, t);
+        return result;
     }
 
-    public async Task<RoomPublicContent> PublishRoomAsync(Guid id, bool publish, CancellationToken t)
+    public async Task<RoomPublicContent> PublishRoomAsync(Guid id, bool publish, CancellationToken t,
+        int expectedVersion = 0)
     {
         Require(Permissions.PublicContent.Publish);
-        return await repository.PublishRoomAsync(Actor, id, publish, Now, t);
+        if (expectedVersion < 0) throw OperationsException.Invalid("invalid_public_version");
+        var result = await repository.PublishRoomAsync(Actor, id, publish, Now, t, expectedVersion);
+        await TryCleanupPublicPhotosAsync(result.LocationId, t);
+        return result;
     }
 
-    public async Task<LocationPublicContent> UploadLocationPhotoAsync(Guid id, Stream input, CancellationToken t)
+    public async Task<LocationPublicContent> UploadLocationPhotoAsync(Guid id, Stream input, CancellationToken t, Guid? requestKey = null)
     {
         Require(Permissions.PublicContent.Publish);
         return await UploadPublicPhotoAsync("location", id, input,
-            (file, token) => repository.AttachLocationPhotoAsync(Actor, id, file, Now, token), t);
+            (file, token) => repository.AttachLocationPhotoAsync(Actor, id, file, Now, token), t, requestKey);
     }
 
-    public async Task<RoomPublicContent> UploadRoomPhotoAsync(Guid id, Stream input, CancellationToken t)
+    public async Task<RoomPublicContent> UploadRoomPhotoAsync(Guid id, Stream input, CancellationToken t, Guid? requestKey = null)
     {
         Require(Permissions.PublicContent.Publish);
         return await UploadPublicPhotoAsync("room", id, input,
-            (file, token) => repository.AttachRoomPhotoAsync(Actor, id, file, Now, token), t);
+            (file, token) => repository.AttachRoomPhotoAsync(Actor, id, file, Now, token), t, requestKey);
     }
 
-    public async Task RemovePublicPhotoAsync(string target, Guid id, int index, CancellationToken t)
+    public async Task<RoomPublicContent> ReuseRoomPublicPhotoAsync(Guid roomId,
+        PublicRoomPhotoReuse input, CancellationToken t)
     {
         Require(Permissions.PublicContent.Publish);
-        if (target is not ("location" or "room") || index < 0) throw OperationsException.Invalid("invalid_public_photo");
+        Validate(input);
+        if (roomId == Guid.Empty || input.SourceRoomId == Guid.Empty || input.RequestKey == Guid.Empty)
+            throw OperationsException.Invalid("invalid_public_photo_reuse");
+        return await repository.ReuseRoomPublicPhotoAsync(Actor, roomId, input, Now, t);
+    }
+
+    public async Task RemovePublicPhotoAsync(string target, Guid id, int index, CancellationToken t,
+        int expectedVersion = 0)
+    {
+        Require(Permissions.PublicContent.Publish);
+        if (target is not ("location" or "room") || index < 0 || expectedVersion < 0)
+            throw OperationsException.Invalid("invalid_public_photo");
+        var locationId = target == "location" ? id :
+            (await repository.RoomContentAsync(id, false, t) ?? throw OperationsException.Missing()).LocationId;
         var file = target == "location"
-            ? await repository.RemoveLocationPhotoAsync(Actor, id, index, Now, t)
-            : await repository.RemoveRoomPhotoAsync(Actor, id, index, Now, t);
+            ? await repository.RemoveLocationPhotoAsync(Actor, id, index, Now, t, expectedVersion)
+            : await repository.RemoveRoomPhotoAsync(Actor, id, index, Now, t, expectedVersion);
         if (file is null) throw OperationsException.Missing();
-        await files.DeleteAsync(file.ObjectKey, t);
+        await TryCleanupPublicPhotosAsync(locationId, t);
+    }
+
+    // A committed edit must succeed if object deletion temporarily fails. The storage
+    // key stays in location.public_profile.photoCleanupKeys and is retried next time.
+    private async Task TryCleanupPublicPhotosAsync(Guid locationId, CancellationToken t)
+    {
+        try
+        {
+            await repository.CleanupPublicPhotosAsync(locationId, files.DeleteAsync, t);
+        }
+        catch (Exception) when (!t.IsCancellationRequested)
+        {
+            // Cleanup is best-effort and can be retried after committed content changes.
+        }
     }
 
     private async Task<T> UploadPublicPhotoAsync<T>(string target, Guid id, Stream input,
-        Func<OperationsFile, CancellationToken, Task<T>> attach, CancellationToken t)
+        Func<OperationsFile, CancellationToken, Task<PublicPhotoAttachment<T>>> attach, CancellationToken t,
+        Guid? requestKey)
     {
         var content = await ReadImageAsync(input, t); var type = files.ValidateImage(content);
-        var location = target == "location" ? id :
+        var location = target == "location"
+            ? (await repository.LocationContentAsync(id, false, t) ?? throw OperationsException.Missing()).LocationId :
             (await repository.RoomContentAsync(id, false, t) ?? throw OperationsException.Missing()).LocationId;
         var key = BHome.Application.Storage.PrivateImageKeys.Evidence(location, target == "room" ? id : null,
             "public-photos", id, Guid.NewGuid());
-        await files.PutAsync(key, content, type, t);
-        try { return await attach(new(key, type, content.LongLength), t); }
-        catch { await files.DeleteAsync(key, CancellationToken.None); throw; }
+        try
+        {
+            await files.PutAsync(key, content, type, t);
+            var result = await attach(new(key, type, content.LongLength, RequestKey: requestKey,
+                Sha256: requestKey.HasValue ? Convert.ToHexString(SHA256.HashData(content)) : null), t);
+            if (!result.Attached) await QueueAndCleanupPublicPhotoCandidateAsync(location, key);
+            return result.Content;
+        }
+        catch
+        {
+            // Attach can commit and then fail while reading the response or when a
+            // client disconnects. Never delete the newly stored object without
+            // checking both draft and published references under the Location lock.
+            await QueueAndCleanupPublicPhotoCandidateAsync(location, key);
+            throw;
+        }
+    }
+
+    private async Task QueueAndCleanupPublicPhotoCandidateAsync(Guid locationId, string key)
+    {
+        try
+        {
+            // Use a new token: a cancelled upload request must still attempt to
+            // persist this key for retry without masking the original exception.
+            await repository.QueuePublicPhotoCandidateCleanupAsync(locationId, key, CancellationToken.None);
+            await repository.CleanupPublicPhotosAsync(locationId, files.DeleteAsync, CancellationToken.None);
+        }
+        catch
+        {
+            // If the DB is unavailable the object may remain orphaned; retaining
+            // it is safer than deleting a possibly committed publication.
+        }
     }
 
     public Task<IReadOnlyList<LocationPublicContent>> PublishedLocationsAsync(CancellationToken t) =>
         repository.PublishedLocationsAsync(t);
+    public Task<PublicRoomSearchPage> SearchPublishedRoomsAsync(PublicRoomSearchQuery query, CancellationToken t)
+    {
+        Validate(query);
+        Page(query.Page, query.PageSize);
+        if (query.LocationId == Guid.Empty || query.MinPrice > query.MaxPrice ||
+            query.MinArea > query.MaxArea || query.Sort is not ("available" or "priceAsc" or "priceDesc" or "areaDesc") ||
+            query.Vacancy is not (null or "Available" or "OnHold" or "Occupied" or "Unavailable"))
+            throw OperationsException.Invalid("invalid_public_room_filter");
+        return repository.SearchPublishedRoomsAsync(query, t);
+    }
     public Task<IReadOnlyList<RoomPublicContent>> PublishedRoomsAsync(Guid locationId, CancellationToken t)
     {
         if (locationId == Guid.Empty) throw OperationsException.Missing();

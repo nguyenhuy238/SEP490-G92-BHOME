@@ -1,0 +1,30 @@
+{
+  "productionFilesVerified": 2273,
+  "productionChanged": 0,
+  "originalDocxVerified": 30,
+  "existingBeforeFilesMissing": 0,
+  "beforeFilesEdited": [
+    ".gitignore",
+    "scripts/Test-ContractTemplateTask3.mjs",
+    "scripts/Test-ContractTemplateValidationUx.mjs",
+    "src/owner-web/src/features/contract-templates/OwnerTemplateGuidance.test.tsx"
+  ],
+  "newlyIgnoredBeforeFiles": 603,
+  "allNewlyIgnoredBackedUpByExactSha256": true,
+  "indexUnchanged": true,
+  "oraclesConsolidatedWithoutValueChanges": 28,
+  "physicalFilesDeleted": 0,
+  "scope": "Phase 2 snapshot above; latest verification under closureVerification",
+  "closureVerification": {
+    "productionSnapshotFilesVerified": 2273,
+    "protectedSourceTestFixtureScriptFilesVerified": 2776,
+    "protectedFilesChanged": [],
+    "originalsSha256Verified": 30,
+    "wordFilesUnchanged": 10,
+    "gitIndexUnchanged": true,
+    "approvedBuildDirectoriesRemoved": 2,
+    "approvedBuildFilesRemoved": 896,
+    "noOtherRepositoryFileDeletion": true,
+    "retainedInputAndEssentialDocHashesVerified": 101
+  }
+}

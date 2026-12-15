@@ -136,3 +136,31 @@ it('shows a blocked template without fabricating a review file', async () => {
   expect(mock.file).not.toHaveBeenCalled();
   expect(screen.queryByTitle('PDF được chọn để đưa đi ký')).not.toBeInTheDocument();
 });
+
+it.each([
+  'placeholder_data_required',
+  'document_data_conflict',
+  'placeholder_data_would_be_omitted',
+])('explains template runtime %s before signing without releasing a document', async (code) => {
+  mock.signingReview.mockRejectedValue({ status: 409, code: `contract_template_${code}` });
+  const done = mount();
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo và xem PDF đưa đi ký' }));
+  await waitFor(() =>
+    expect(
+      screen
+        .getAllByRole('alert')
+        .some((alert) =>
+          alert.textContent?.includes(
+            code === 'placeholder_data_required'
+              ? 'chưa có dữ liệu đã chốt'
+              : code === 'document_data_conflict'
+                ? 'không phù hợp với dữ liệu'
+                : 'chưa có vùng phù hợp',
+          ),
+        ),
+    ).toBe(true),
+  );
+  expect(mock.file).not.toHaveBeenCalled();
+  expect(mock.release).not.toHaveBeenCalled();
+  expect(done).not.toHaveBeenCalled();
+});

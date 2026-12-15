@@ -11,6 +11,7 @@ import { Action, Filters } from '../components/WorkspaceKit';
 import { Pagination } from '../components/WorkspaceQueryState';
 import { ChoiceField } from '../components/WorkflowControls';
 import { useWorkspace } from '../features/workspace/WorkspaceProvider';
+import { TaskWorkForm } from './OperationalTaskScreens';
 import { useWorkspaceQuery } from '../features/workspace/useWorkspaceQuery';
 import { useWorkspaceHeaderRefresh } from '../components/WorkspaceHeaderContext';
 import { useSession } from '../lib/SessionProvider';
@@ -60,14 +61,23 @@ const states: Record<string, { id: string; label: string }[]> = {
   ].map((id) => ({ id, label: contractText(id) })),
 };
 
-export function OwnerOperationsScreen({ initialSection = 'Sự cố' }: { initialSection?: string }) {
+export function OwnerOperationsScreen({
+  initialSection = 'Sự cố',
+  initialLocationId = '',
+}: {
+  initialSection?: string;
+  initialLocationId?: string;
+}) {
   const { session } = useSession();
   const { go } = useWorkspace();
   const owner = !!session?.roles.includes('Owner');
-  const [section, setSection] = useState(initialSection);
+  const [section, setSection] = useState(
+    sections.includes(initialSection) ? initialSection : 'Sự cố',
+  );
   const [status, setStatus] = useState('');
-  const [locationId, setLocationId] = useState('');
+  const [locationId, setLocationId] = useState(initialLocationId);
   const [page, setPage] = useState(1);
+  const [createTask, setCreateTask] = useState(false);
   const locations = useWorkspaceQuery<Named[]>(owner ? '/api/v1/capture/locations' : null, {
     cache: queryPolicies.rooms,
   });
@@ -95,9 +105,26 @@ export function OwnerOperationsScreen({ initialSection = 'Sự cố' }: { initia
   }, [reloadQuery, reloadLocations]);
   useWorkspaceHeaderRefresh(refresh, query.fetching || locations.fetching, { title: 'Vận hành' });
   if (!owner) return null;
+  if (createTask)
+    return (
+      <TaskWorkForm
+        initialLocationId={locationId}
+        onCancel={() => setCreateTask(false)}
+        onSaved={(task) => {
+          setCreateTask(false);
+          refresh();
+          go('task-detail', { taskId: task.id });
+        }}
+      />
+    );
   return (
     <>
       <DashboardSummary title="Vận hành" detail="Theo dõi tiến độ và kiểm tra kết quả tại cơ sở" />
+      {section === 'Công việc' && (
+        <Action icon="plus" onPress={() => setCreateTask(true)}>
+          Tạo công việc
+        </Action>
+      )}
       <Action secondary onPress={() => go('owner-location-records')}>
         Hồ sơ và thiết bị cơ sở
       </Action>
@@ -137,70 +164,71 @@ export function OwnerOperationsScreen({ initialSection = 'Sự cố' }: { initia
       />
       {query.loading && <OwnerLoading />}
       {!!query.error && <OwnerFailure retry={reloadQuery} busy={query.fetching} />}
-      {!!query.data && <Text>{query.data.totalCount} mục</Text>}
-      {query.data?.items.map((item) => {
-        const title =
-          item.title ||
-          item.description ||
-          item.expectedOutcome ||
-          (item.roomNumber ? `Hợp đồng phòng ${item.roomNumber}` : 'Hợp đồng');
-        const date = item.dueAt || item.targetCompletionAt || item.createdAt;
-        return (
-          <OwnerRecordRow
-            key={item.id}
-            title={title}
-            status={
-              item.isOverdue
-                ? 'Quá hạn'
-                : `${item.severity === 'Emergency' ? 'Khẩn cấp · ' : ''}${states[section].find((state) => state.id === item.status)?.label || 'Đang theo dõi'}`
-            }
-            urgent={
-              item.isOverdue ||
-              (item.severity === 'Emergency' && ['Submitted', 'InProgress'].includes(item.status))
-            }
-            detail={
-              date
-                ? `${item.dueAt || item.targetCompletionAt ? 'Hạn' : 'Ghi nhận'}: ${formatInstant(date)}`
-                : undefined
-            }
-            action={item.onboardingDraft ? 'Xem trạng thái hồ sơ' : 'Xem chi tiết'}
-            onPress={() =>
-              go(
-                root === 'contracts'
-                  ? 'signing'
-                  : root === 'work-orders'
-                    ? 'maintenance-detail'
-                    : root === 'operational-tasks'
-                      ? 'task-detail'
-                      : 'incident-detail',
-                {
-                  [root === 'contracts'
-                    ? 'contractId'
+      {!query.error && !!query.data && <Text>{query.data.totalCount} mục</Text>}
+      {!query.error &&
+        query.data?.items.map((item) => {
+          const title =
+            item.title ||
+            item.description ||
+            item.expectedOutcome ||
+            (item.roomNumber ? `Hợp đồng phòng ${item.roomNumber}` : 'Hợp đồng');
+          const date = item.dueAt || item.targetCompletionAt || item.createdAt;
+          return (
+            <OwnerRecordRow
+              key={item.id}
+              title={title}
+              status={
+                item.isOverdue
+                  ? 'Quá hạn'
+                  : `${item.severity === 'Emergency' ? 'Khẩn cấp · ' : ''}${states[section].find((state) => state.id === item.status)?.label || 'Đang theo dõi'}`
+              }
+              urgent={
+                item.isOverdue ||
+                (item.severity === 'Emergency' && ['Submitted', 'InProgress'].includes(item.status))
+              }
+              detail={
+                date
+                  ? `${item.dueAt || item.targetCompletionAt ? 'Hạn' : 'Ghi nhận'}: ${formatInstant(date)}`
+                  : undefined
+              }
+              action={item.onboardingDraft ? 'Xem trạng thái hồ sơ' : 'Xem chi tiết'}
+              onPress={() =>
+                go(
+                  root === 'contracts'
+                    ? 'signing'
                     : root === 'work-orders'
-                      ? 'workOrderId'
+                      ? 'maintenance-detail'
                       : root === 'operational-tasks'
-                        ? 'taskId'
-                        : 'incidentId']: item.id,
-                },
-              )
-            }
-          >
-            <OwnerPlaceLabel item={item} />
-            {(root === 'work-orders' || root === 'operational-tasks') && (
-              <OwnerStaffName
-                staffId={item.assignedStaffId || item.currentResponsibleStaffUserId}
-              />
-            )}
-          </OwnerRecordRow>
-        );
-      })}
-      {query.data?.items.length === 0 && (
+                        ? 'task-detail'
+                        : 'incident-detail',
+                  {
+                    [root === 'contracts'
+                      ? 'contractId'
+                      : root === 'work-orders'
+                        ? 'workOrderId'
+                        : root === 'operational-tasks'
+                          ? 'taskId'
+                          : 'incidentId']: item.id,
+                  },
+                )
+              }
+            >
+              <OwnerPlaceLabel item={item} />
+              {(root === 'work-orders' || root === 'operational-tasks') && (
+                <OwnerStaffName
+                  staffId={item.assignedStaffId || item.currentResponsibleStaffUserId}
+                />
+              )}
+            </OwnerRecordRow>
+          );
+        })}
+      {!query.error && query.data?.items.length === 0 && (
         <OwnerEmpty
           title="Chưa có mục phù hợp"
           detail="Thay đổi cơ sở hoặc trạng thái để xem các hồ sơ khác."
         />
       )}
-      {!!query.data && query.data.totalCount > 12 && (
+      {!query.error && !!query.data && query.data.totalCount > 12 && (
         <Pagination
           page={page}
           pageSize={12}

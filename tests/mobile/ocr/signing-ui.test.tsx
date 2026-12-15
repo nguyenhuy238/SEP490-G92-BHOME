@@ -11,6 +11,7 @@ import {
 
 type ButtonProps = { children: React.ReactNode; onPress: () => void; disabled?: boolean };
 vi.mock('react-native', () => ({
+  StyleSheet: { create: (styles: unknown) => styles },
   View: ({
     children,
     accessibilityLabel,

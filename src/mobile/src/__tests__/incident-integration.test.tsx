@@ -228,19 +228,29 @@ vi.mock('../components/WorkflowControls', () => ({
     value,
     onChange,
     disabled,
+    multiline,
   }: {
     label: string;
     value: string;
     onChange: (v: string) => void;
     disabled: boolean;
-  }) => (
-    <input
-      aria-label={label}
-      value={value}
-      disabled={disabled}
-      onChange={(e) => onChange(e.target.value)}
-    />
-  ),
+    multiline?: boolean;
+  }) =>
+    multiline ? (
+      <textarea
+        aria-label={label}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    ) : (
+      <input
+        aria-label={label}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    ),
 }));
 vi.mock('../components/CameraCapture', () => ({
   CameraCapture: ({
@@ -581,6 +591,8 @@ const actionLabels: Record<string, string> = {
   'plan-decision': 'Quyết định phương án',
   'emergency-actions': 'Ghi hành động khẩn cấp',
   'emergency-response/submit': 'Gửi kết quả ứng phó khẩn cấp',
+  'cost-decision': 'Quyết định chi phí khẩn cấp',
+  'emergency-response/decision': 'Quyết định kết quả ứng phó',
   start: 'Bắt đầu sửa chữa',
   acknowledge: 'Tiếp nhận khẩn cấp',
   rework: 'Yêu cầu làm lại',
@@ -1185,6 +1197,33 @@ it('refreshes all Owner maintenance detail sections through the shared pull-to-r
     s.request.mock.calls.filter(([path]) => path.endsWith('/evidence')).length,
   ).toBeGreaterThanOrEqual(2);
 });
+it('refreshes a fresh cached Owner order after another Staff session resubmits', async () => {
+  s.role = 'Owner';
+  s.params = { workOrderId: wid };
+  report.status = 'InProgress';
+  work = { ...work, status: 'InProgress', assignmentMode: 'DirectExecution', directCostLimit: 0 };
+  let action: WorkspaceHeaderAction | undefined;
+  const register = (value: WorkspaceHeaderAction) => {
+    action = value;
+    return () => {};
+  };
+  render(
+    <WorkspaceHeaderContext.Provider value={register}>
+      <MaintenanceDetailScreen />
+    </WorkspaceHeaderContext.Provider>,
+  );
+  await screen.findByText('Chi tiết lệnh sửa chữa');
+  await waitFor(() => expect(action?.disabled).toBe(false));
+  expect(screen.queryByRole('button', { name: 'Nghiệm thu hoàn thành' })).toBeNull();
+  const detailPath = '/api/v1/work-orders/' + wid;
+  const before = s.request.mock.calls.filter(([path]) => path === detailPath).length;
+  work = { ...work, status: 'PendingVerification', version: 8, result: 'Kết quả gửi lại' };
+  await act(async () => action?.onRefresh());
+  await screen.findByRole('button', { name: 'Nghiệm thu hoàn thành' });
+  expect(screen.getByText(/Kết quả gửi lại/)).toBeTruthy();
+  expect(s.request.mock.calls.filter(([path]) => path === detailPath)).toHaveLength(before + 1);
+  expect(mutations()).toHaveLength(0);
+});
 
 it('sends one confirmed Owner plan decision with the current version and idempotency key', async () => {
   s.role = 'Owner';
@@ -1554,7 +1593,7 @@ it('allows direct execution to start without a proposal and displays the authori
 });
 
 it.each(['Submitted', 'InProgress'] as const)(
-  'Owner receives Web guidance for incident management while status is %s',
+  'Owner receives state-gated emergency actions while status is %s',
   (status) => {
     s.role = 'Owner';
     report.status = status;
@@ -1564,13 +1603,90 @@ it.each(['Submitted', 'InProgress'] as const)(
         report={report}
         role="Owner"
         emergencyActions={[{ id: eid, activityId: wid, requestedCost: 50000, costApproved: null }]}
+        ownerContext={{
+          noOpenWork: true,
+          emergencyLoaded: true,
+          evidenceLoaded: true,
+          hasWork: false,
+          fetching: false,
+        }}
       />,
     );
-    expect(screen.getByText('Thực hiện trên Owner Web')).toBeTruthy();
+    expect(screen.queryByText('Thực hiện trên Owner Web')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Phân loại sự cố' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Quyết định chi phí khẩn cấp' })).toBeNull();
+    choose('Chọn thao tác', 'cost-decision');
+    expect(screen.getByRole('button', { name: 'Quyết định chi phí khẩn cấp' })).toBeTruthy();
     expect(mutations()).toHaveLength(0);
     expect(s.success).not.toHaveBeenCalled();
+  },
+);
+it.each(['true', 'false'])(
+  'Owner decides the selected emergency cost (%s) even when another request has the same amount',
+  async (approve) => {
+    s.role = 'Owner';
+    report.severity = 'Emergency';
+    const entries = [
+      { id: eid, activityId: wid, requestedCost: 50000, costApproved: null },
+      { id: rid, activityId: id, requestedCost: 50000, costApproved: null },
+      { id: lid, activityId: actor, requestedCost: 50000, costApproved: true },
+    ];
+    render(
+      <IncidentActionPanel
+        report={report}
+        role="Owner"
+        emergencyActions={entries}
+        emergencyHistory={[
+          {
+            id: wid,
+            workOrderId: null,
+            action: 'emergency_action',
+            note: 'Mua van nước',
+            occurredAt: report.createdAt,
+            actorId: actor,
+            dataJson: null,
+          },
+          {
+            id,
+            workOrderId: null,
+            action: 'emergency_action',
+            note: 'Mua ống nước',
+            occurredAt: report.createdAt,
+            actorId: actor,
+            dataJson: null,
+          },
+        ]}
+        ownerContext={{
+          noOpenWork: false,
+          emergencyLoaded: true,
+          evidenceLoaded: true,
+          hasWork: true,
+          fetching: false,
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Quyết định chi phí khẩn cấp' }));
+    expect(screen.getByText(/Khoản 1 .*Mua van nước/)).toBeTruthy();
+    expect(screen.getByText(/Khoản 2 .*Mua ống nước/)).toBeTruthy();
+    expect(screen.queryByText(/Khoản 3/)).toBeNull();
+    choose('Khoản chi phí chờ duyệt', rid);
+    choose('Quyết định phê duyệt', approve);
+    choose('Lý do quyết định', 'Đã đối chiếu chứng từ của khoản thứ hai');
+    confirm();
+    fireEvent.click(screen.getByRole('button', { name: 'Quyết định chi phí khẩn cấp' }));
+    expect(screen.getByRole('dialog').textContent).toContain('Mua ống nước');
+    expect(mutations()).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận gửi' }));
+    await waitFor(() => expect(mutations()).toHaveLength(1));
+    expect(mutations()[0][0]).toBe(
+      `/api/v1/incidents/${id}/emergency-actions/${rid}/cost-decision`,
+    );
+    expect(JSON.parse(mutations()[0][1].body)).toEqual({
+      version: 4,
+      approve: approve === 'true',
+      reason: 'Đã đối chiếu chứng từ của khoản thứ hai',
+    });
+    expect(mutations()[0][1].headers['Idempotency-Key']).toMatch(/^[\da-f-]{36}$/i);
+    await waitFor(() => expect(s.success).toHaveBeenCalledTimes(1));
   },
 );
 it('does not offer Owner mutations after an Incident is resolved', () => {
@@ -1590,4 +1706,235 @@ it('Staff emergency acknowledgement uses its authorized endpoint and current rep
   await waitFor(() => expect(mutations()).toHaveLength(1));
   expect(mutations()[0][0]).toBe(`/api/v1/incidents/${id}/acknowledge`);
   expect(JSON.parse(mutations()[0][1].body)).toEqual({ version: 4 });
+});
+
+it('Owner edits the global fast repair policy only after confirmation and sends the exact current version', async () => {
+  s.role = 'Owner';
+  s.request.mockImplementation(async (path, init) => {
+    if (path === '/api/v1/work-orders/fast-repair-policy' && !init?.method)
+      return {
+        version: 3,
+        activeCategories: ['Kiểm tra thiết bị'],
+        maximumCost: 0,
+        materialsAllowed: false,
+      };
+    return respond(path, init);
+  });
+  render(<MaintenanceListScreen />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Chính sách sửa nhanh' }));
+  await screen.findByText('Phiên bản 3');
+  choose('Nhóm sửa nhanh (mỗi dòng một nhóm)', 'Kiểm tra thiết bị\nKhởi động lại');
+  expect(
+    (screen.getByRole('button', { name: 'Lưu chính sách sửa nhanh' }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(true);
+  fireEvent.click(
+    screen.getByRole('checkbox', { name: 'Tôi xác nhận cập nhật chính sách toàn hệ thống' }),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu chính sách sửa nhanh' }));
+  await waitFor(() => expect(mutations()).toHaveLength(1));
+  expect(mutations()[0][0]).toBe('/api/v1/work-orders/fast-repair-policy');
+  expect(JSON.parse(mutations()[0][1].body)).toEqual({
+    version: 3,
+    activeCategories: ['Kiểm tra thiết bị', 'Khởi động lại'],
+  });
+  await waitFor(() => expect(screen.queryByText('Phiên bản 3')).toBeNull());
+});
+
+it('Staff cannot open the global policy editor', async () => {
+  render(<MaintenanceListScreen />);
+  await screen.findByText('Xử lý sự cố & Bảo trì');
+  expect(screen.queryByRole('button', { name: 'Chính sách sửa nhanh' })).toBeNull();
+  expect(
+    s.request.mock.calls.some(([path]) => path === '/api/v1/work-orders/fast-repair-policy'),
+  ).toBe(false);
+});
+
+it('Owner reads compensation with exact money and history; invoice and deduction writes remain on Web', async () => {
+  s.role = 'Owner';
+  s.params = { workOrderId: wid };
+  work = { ...work, status: 'Verified', actualCost: 100000, roomId: rid };
+  const compensation = {
+    id: eid,
+    workOrderId: wid,
+    contractId: id,
+    collectionMethod: 'Deposit',
+    status: 'DepositPending',
+    amount: '90000',
+    actualRepairCost: '100000',
+    reason: 'Hư hỏng có bằng chứng',
+    invoiceId: null,
+    decidedAt: '2026-11-06T01:00:00Z',
+    deductedAt: null,
+    decidedById: actor,
+    version: 2,
+  };
+  s.request.mockImplementation(async (path, init) => {
+    if (path === '/api/v1/work-orders/' + wid + '/compensation') return compensation;
+    if (path === '/api/v1/work-orders/' + wid + '/compensation/history')
+      return [{ ...compensation, version: 1, reason: 'Quyết định trước đó' }];
+    return respond(path, init);
+  });
+  render(<MaintenanceDetailScreen />);
+  await screen.findByText('Chờ khấu trừ khi quyết toán trả phòng');
+  expect(screen.getByText(/Mức bồi thường: 90[.\s,]000/)).toBeTruthy();
+  expect(screen.getByText('Thực hiện trên Owner Web')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Xem lịch sử quyết định bồi thường' }));
+  await screen.findByText('Lý do: Quyết định trước đó');
+  expect(screen.queryByRole('button', { name: 'Khấu trừ khi quyết toán' })).toBeNull();
+  expect(mutations()).toHaveLength(0);
+});
+
+it('does not fetch compensation for Staff even on a verified paid-cost room work order', async () => {
+  s.params = { workOrderId: wid };
+  work = { ...work, status: 'Verified', actualCost: 100000 };
+  render(<MaintenanceDetailScreen />);
+  await screen.findByText('Thông tin công việc');
+  expect(screen.queryByText('Bồi thường thiệt hại phòng')).toBeNull();
+  expect(s.request.mock.calls.some(([path]) => path.includes('/compensation'))).toBe(false);
+});
+
+it('filters reassign to active employment and current location assignments and sends exact version', async () => {
+  s.role = 'Owner';
+  const eligible = {
+    userId: eid,
+    fullName: 'Staff hợp lệ',
+    email: '',
+    isActive: true,
+    employment: { status: 'Active', startDate: '2020-01-01', endDate: null },
+  };
+  const inactive = {
+    ...eligible,
+    userId: rid,
+    fullName: 'Staff đã nghỉ',
+    employment: { ...eligible.employment, status: 'Terminated' },
+  };
+  const outside = { ...eligible, userId: lid, fullName: 'Staff khác cơ sở' };
+  s.request.mockImplementation(async (path, init) => {
+    if (path === '/api/v1/staff?page=1&pageSize=100') return page([eligible, inactive, outside]);
+    if (path === '/api/v1/staff-location-assignments?locationId=' + lid)
+      return [eid, rid].map((staffUserId) => ({
+        staffUserId,
+        startDate: '2020-01-01',
+        endDate: '2099-01-01',
+      }));
+    return respond(path, init);
+  });
+  render(<IncidentActionPanel report={report} work={work} role="Owner" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Đổi nhân viên' }));
+  await screen.findByRole('option', { name: 'Staff hợp lệ' });
+  expect(screen.queryByRole('option', { name: 'Staff đã nghỉ' })).toBeNull();
+  expect(screen.queryByRole('option', { name: 'Staff khác cơ sở' })).toBeNull();
+  choose('Nhân viên tại cơ sở', eid);
+  choose('Lý do quyết định', 'Điều phối lại cho nhân viên hợp lệ');
+  confirm();
+  fireEvent.click(screen.getByRole('button', { name: 'Đổi nhân viên' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận gửi' }));
+  await waitFor(() => expect(mutations()).toHaveLength(1));
+  expect(mutations()[0][0]).toBe('/api/v1/work-orders/' + wid + '/reassign');
+  expect(JSON.parse(mutations()[0][1].body)).toEqual({
+    version: 7,
+    staffId: eid,
+    reason: 'Điều phối lại cho nhân viên hợp lệ',
+  });
+});
+
+it('assigns one eligible responsible Staff with Web-compatible exact decimal limit', async () => {
+  s.role = 'Owner';
+  s.request.mockImplementation(async (path, init) => {
+    if (path === '/api/v1/work-orders/assignment?locationId=' + lid)
+      return { staffId: eid, available: true };
+    return respond(path, init);
+  });
+  render(
+    <IncidentActionPanel
+      report={report}
+      role="Owner"
+      ownerContext={{
+        noOpenWork: true,
+        emergencyLoaded: true,
+        evidenceLoaded: true,
+        hasWork: false,
+        fetching: false,
+      }}
+    />,
+  );
+  fireEvent.click(await screen.findByRole('button', { name: 'Giao lệnh sửa chữa' }));
+  choose('Nội dung công việc', 'Kiểm tra và sửa đường ống');
+  choose('Kết quả yêu cầu', 'Đường ống không còn rò');
+  choose('Hạn hoàn thành (dd/MM/yyyy HH:mm)', '01/01/2099 09:30');
+  choose('Cách giao việc', 'DirectExecution');
+  choose('Hạn mức chi phí được duyệt (VND)', '999999999999999999');
+  confirm();
+  fireEvent.click(screen.getByRole('button', { name: 'Giao lệnh sửa chữa' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận gửi' }));
+  await waitFor(() => expect(mutations()).toHaveLength(1));
+  expect(mutations()[0][0]).toBe('/api/v1/incidents/' + id + '/work-orders');
+  expect(JSON.parse(mutations()[0][1].body)).toEqual({
+    version: 4,
+    description: 'Kiểm tra và sửa đường ống',
+    expectedOutcome: 'Đường ống không còn rò',
+    targetCompletionAt: '2099-01-01T09:30:00+07:00',
+    assignmentMode: 'DirectExecution',
+    directCostLimit: '999999999999999999',
+  });
+});
+
+it('Owner can close a safe contained emergency after its repair order has stopped, using only incident version and reason', async () => {
+  s.role = 'Owner';
+  report = {
+    ...report,
+    status: 'InProgress',
+    severity: 'Emergency',
+    emergencyResponseStatus: 'Contained',
+    emergencyResponseDecision: 'ConfirmAndRepair',
+    emergencySafetyStatus: 'Safe',
+  };
+  render(
+    <IncidentActionPanel
+      report={report}
+      role="Owner"
+      ownerContext={{
+        noOpenWork: true,
+        emergencyLoaded: true,
+        evidenceLoaded: true,
+        hasWork: true,
+        fetching: false,
+      }}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Thao tác khác' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Đóng sự cố' }));
+  choose('Lý do quyết định', 'Đã an toàn và không cần tiếp tục sửa chữa');
+  confirm();
+  fireEvent.click(screen.getByRole('button', { name: 'Đóng sự cố' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận gửi' }));
+  await waitFor(() => expect(mutations()).toHaveLength(1));
+  expect(mutations()[0][0]).toBe('/api/v1/incidents/' + id + '/resolve');
+  expect(JSON.parse(mutations()[0][1].body)).toEqual({
+    version: 4,
+    reason: 'Đã an toàn và không cần tiếp tục sửa chữa',
+  });
+});
+
+it('does not allow rejection, duplicate marking or ordinary close when verified work exists', () => {
+  s.role = 'Owner';
+  render(
+    <IncidentActionPanel
+      report={report}
+      role="Owner"
+      ownerContext={{
+        noOpenWork: true,
+        emergencyLoaded: true,
+        evidenceLoaded: true,
+        hasWork: true,
+        hasVerifiedWork: true,
+        fetching: false,
+      }}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Thao tác khác' }));
+  expect(screen.queryByRole('button', { name: 'Từ chối báo cáo' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Đánh dấu báo cáo trùng' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Đóng sự cố' })).toBeNull();
 });

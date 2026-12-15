@@ -210,7 +210,7 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
             return new EmploymentPeriodView(e.Id, e.ContractNumber,
                 string.IsNullOrEmpty(employmentType) ? null : employmentType, e.StartDate,
                 e.EndDate, e.SalaryType, e.BaseRate, e.Status,
-                e.History.Deserialize<List<EmploymentHistoryEntry>>(Json) ?? []);
+                EmploymentDocumentHistory.EmploymentChanges(e.History), EmploymentDocumentHistory.Views(e.History));
         }).ToArray();
     }
 
@@ -376,15 +376,26 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
         await using var command = Command("""
             UPDATE contract_residents cr SET registration_evidence_key=@key,
                 owner_confirmed_by_user_id=NULL,owner_confirmed_at=NULL,
-                history=cr.history||jsonb_build_array(jsonb_build_object('action','EvidenceUploaded','actorId',@actor,
-                  'occurredAt',@now,'contentType',@type,'length',@length,'objectKey',@key))
+                history=cr.history||CASE WHEN cr.registration_evidence_key IS NOT NULL AND NOT EXISTS
+                    (SELECT 1 FROM jsonb_array_elements(cr.history) h WHERE h->>'action'='EvidenceUploaded')
+                    THEN jsonb_build_array(jsonb_build_object('action','EvidenceUploaded','actorId',@actor,
+                      'occurredAt',@now,'contentType','image/jpeg','length',0,'objectKey',cr.registration_evidence_key,
+                      'evidenceId',md5(cr.registration_evidence_key))) ELSE '[]'::jsonb END
+                  ||jsonb_build_array(jsonb_build_object('action','EvidenceUploaded','actorId',@actor,
+                  'occurredAt',@now,'contentType',@type,'length',@length,'objectKey',@key,'evidenceId',@evidenceId))
             FROM residents r,contracts c WHERE cr.contract_id=@contract AND cr.resident_id=@resident
               AND r.id=cr.resident_id AND (r.user_id=@actor OR c.tenant_user_id=@actor) AND c.id=cr.contract_id AND c.status=3
+              AND (SELECT count(*) FROM jsonb_array_elements(cr.history) h WHERE h->>'action'='EvidenceUploaded')
+                  + CASE WHEN cr.registration_evidence_key IS NOT NULL AND NOT EXISTS
+                      (SELECT 1 FROM jsonb_array_elements(cr.history) h WHERE h->>'action'='EvidenceUploaded') THEN 1 ELSE 0 END < 5
+              AND (cr.registration_evidence_key IS NULL OR EXISTS(SELECT 1 FROM jsonb_array_elements(cr.history) h WHERE h->>'action'='EvidenceUploaded'))
               AND (@reference::text IS NULL OR md5(cr.history::text)=@reference)
             """);
         command.Parameters.AddWithValue("key", file.ObjectKey); command.Parameters.AddWithValue("actor", actorId); command.Parameters.AddWithValue("now", now);
         command.Parameters.AddWithValue("reference", NpgsqlDbType.Text, (object?)file.ExpectedReference ?? DBNull.Value);
         command.Parameters.AddWithValue("type", file.ContentType); command.Parameters.AddWithValue("length", file.Length);
+        command.Parameters.AddWithValue("evidenceId", file.RequestKey?.ToString() ??
+            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(file.ObjectKey))));
         command.Parameters.AddWithValue("contract", contractId); command.Parameters.AddWithValue("resident", residentId);
         if (await command.ExecuteNonQueryAsync(t) != 1) throw OperationsException.Missing();
     });
@@ -393,13 +404,33 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
     {
         await Open(t); await using var command = Command("""
             SELECT cr.registration_evidence_key,
-              COALESCE((SELECT h->>'contentType' FROM jsonb_array_elements(cr.history) h WHERE h->>'action'='EvidenceUploaded' ORDER BY (h->>'occurredAt')::timestamptz DESC LIMIT 1),'image/jpeg'),
-              COALESCE((SELECT (h->>'length')::bigint FROM jsonb_array_elements(cr.history) h WHERE h->>'action'='EvidenceUploaded' ORDER BY (h->>'occurredAt')::timestamptz DESC LIMIT 1),0)
+              COALESCE((SELECT h->>'contentType' FROM jsonb_array_elements(cr.history) h WHERE h->>'action'='EvidenceUploaded'
+                AND h->>'objectKey'=cr.registration_evidence_key ORDER BY (h->>'occurredAt')::timestamptz DESC LIMIT 1),'image/jpeg'),
+              COALESCE((SELECT (h->>'length')::bigint FROM jsonb_array_elements(cr.history) h WHERE h->>'action'='EvidenceUploaded'
+                AND h->>'objectKey'=cr.registration_evidence_key ORDER BY (h->>'occurredAt')::timestamptz DESC LIMIT 1),0)
             FROM contract_residents cr JOIN residents r ON r.id=cr.resident_id JOIN contracts c ON c.id=cr.contract_id
             WHERE cr.contract_id=@contract AND cr.resident_id=@resident AND cr.registration_evidence_key IS NOT NULL
               AND (@tenant IS NULL OR r.user_id=@tenant OR c.tenant_user_id=@tenant)
             """); command.Parameters.AddWithValue("contract", contractId); command.Parameters.AddWithValue("resident", residentId); AddNullableUuid(command, "tenant", tenantUserId);
         await using var reader = await command.ExecuteReaderAsync(t); return await reader.ReadAsync(t) ? new(reader.GetString(0), reader.GetString(1), reader.GetInt64(2)) : null;
+    }
+
+    public async Task<OperationsFile?> ResidenceEvidenceAsync(Guid contractId, Guid residentId, string evidenceId,
+        Guid? tenantUserId, CancellationToken t)
+    {
+        await Open(t); await using var command = Command("""
+            SELECT h->>'objectKey',COALESCE(h->>'contentType','image/jpeg'),COALESCE((h->>'length')::bigint,0)
+            FROM contract_residents cr JOIN residents r ON r.id=cr.resident_id JOIN contracts c ON c.id=cr.contract_id
+            CROSS JOIN LATERAL jsonb_array_elements(cr.history) h
+            WHERE cr.contract_id=@contract AND cr.resident_id=@resident AND h->>'action'='EvidenceUploaded'
+              AND COALESCE(h->>'evidenceId',md5(h->>'objectKey'))=@evidenceId
+              AND h->>'objectKey' IS NOT NULL AND (@tenant IS NULL OR r.user_id=@tenant OR c.tenant_user_id=@tenant)
+            LIMIT 1
+            """);
+        command.Parameters.AddWithValue("contract", contractId); command.Parameters.AddWithValue("resident", residentId);
+        command.Parameters.AddWithValue("evidenceId", evidenceId); AddNullableUuid(command, "tenant", tenantUserId);
+        await using var reader = await command.ExecuteReaderAsync(t);
+        return await reader.ReadAsync(t) ? new(reader.GetString(0), reader.GetString(1), reader.GetInt64(2)) : null;
     }
 
     public async Task<OperationsPage<RoomOccupancyView>> OccupancyAsync(OccupancyQuery query, Guid? staffUserId, DateOnly today, CancellationToken t)
@@ -458,10 +489,31 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
     public async Task<IReadOnlyList<LocationPublicContent>> PublishedLocationsAsync(CancellationToken t)
     {
         await Open(t); await using var command = Command("""
-            SELECT id,name,address,COALESCE(public_profile->'published',public_profile)::text,published_at,public_profile ? 'published' FROM locations
-            WHERE is_active AND published_at IS NOT NULL ORDER BY name,id
-            """); var result = new List<LocationPublicContent>(); await using var reader = await command.ExecuteReaderAsync(t);
-        while (await reader.ReadAsync(t)) result.Add(LocationContent(reader)); return result;
+            SELECT l.id,l.name,l.address,COALESCE(l.public_profile->'published',l.public_profile)::text,
+                   l.published_at,l.public_profile ? 'published',l.version,
+                   aggregate.available_count,aggregate.min_price,aggregate.max_price
+            FROM locations l
+            LEFT JOIN LATERAL (
+              SELECT COUNT(*) FILTER (WHERE r.status=0)::integer AS available_count,
+                     MIN(CASE WHEN jsonb_typeof(COALESCE(r.public_profile->'published',r.public_profile)->'indicativePrice')='number'
+                              THEN (COALESCE(r.public_profile->'published',r.public_profile)->>'indicativePrice')::numeric END) AS min_price,
+                     MAX(CASE WHEN jsonb_typeof(COALESCE(r.public_profile->'published',r.public_profile)->'indicativePrice')='number'
+                              THEN (COALESCE(r.public_profile->'published',r.public_profile)->>'indicativePrice')::numeric END) AS max_price
+              FROM rooms r WHERE r.location_id=l.id AND r.published_at IS NOT NULL
+            ) aggregate ON true
+            WHERE l.is_active AND l.published_at IS NOT NULL ORDER BY l.name,l.id
+            """);
+        var result = new List<LocationPublicContent>();
+        await using var reader = await command.ExecuteReaderAsync(t);
+        while (await reader.ReadAsync(t))
+            result.Add(LocationContent(reader) with
+            {
+                Version = 0,
+                AvailableRoomCount = reader.GetInt32(7),
+                MinPrice = reader.IsDBNull(8) ? null : reader.GetDecimal(8),
+                MaxPrice = reader.IsDBNull(9) ? null : reader.GetDecimal(9)
+            });
+        return result;
     }
 
     public async Task<IReadOnlyList<RoomPublicContent>> PublishedRoomsAsync(Guid locationId, CancellationToken t)
@@ -480,6 +532,7 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
     public Task<LocationPublicContent> UpdateLocationContentAsync(Guid actorId, Guid locationId,
         LocationPublicContentWrite input, DateTimeOffset now, CancellationToken t) => PublicLocationMutation(actorId, locationId, now, t, async profile =>
     {
+        await CheckPublicVersion("locations", locationId, input.ExpectedVersion, t);
         var next = profile with { Summary = input.Summary, Amenities = input.Amenities, ContactPhone = input.ContactPhone, ContactEmail = input.ContactEmail, Photos = OrderPhotos(profile.Photos, input.PhotoOrder) };
         await UpdatePublicProfile("locations", locationId, next, actorId, now, "PublicContentUpdated", t);
     });
@@ -487,13 +540,15 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
     public Task<RoomPublicContent> UpdateRoomContentAsync(Guid actorId, Guid roomId,
         RoomPublicContentWrite input, DateTimeOffset now, CancellationToken t) => PublicRoomMutation(actorId, roomId, now, t, async profile =>
     {
+        await CheckPublicVersion("rooms", roomId, input.ExpectedVersion, t);
         var next = profile with { Description = input.Description, Amenities = input.Amenities, IndicativePrice = input.IndicativePrice, Photos = OrderPhotos(profile.Photos, input.PhotoOrder) };
         await UpdatePublicProfile("rooms", roomId, next, actorId, now, "PublicContentUpdated", t);
     });
 
     public Task<LocationPublicContent> PublishLocationAsync(Guid actorId, Guid locationId, bool publish,
-        DateTimeOffset now, CancellationToken t) => PublicLocationMutation(actorId, locationId, now, t, async profile =>
+        DateTimeOffset now, CancellationToken t, int expectedVersion = 0) => PublicLocationMutation(actorId, locationId, now, t, async profile =>
     {
+        await CheckPublicVersion("locations", locationId, expectedVersion, t);
         if (publish && (string.IsNullOrWhiteSpace(profile.Summary) || string.IsNullOrWhiteSpace(profile.ContactPhone) && string.IsNullOrWhiteSpace(profile.ContactEmail)))
             throw OperationsException.Conflict("public_location_incomplete");
         if (publish)
@@ -511,8 +566,9 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
     });
 
     public Task<RoomPublicContent> PublishRoomAsync(Guid actorId, Guid roomId, bool publish,
-        DateTimeOffset now, CancellationToken t) => PublicRoomMutation(actorId, roomId, now, t, async profile =>
+        DateTimeOffset now, CancellationToken t, int expectedVersion = 0) => PublicRoomMutation(actorId, roomId, now, t, async profile =>
     {
+        await CheckPublicVersion("rooms", roomId, expectedVersion, t);
         if (publish && string.IsNullOrWhiteSpace(profile.Description)) throw OperationsException.Conflict("public_room_incomplete");
         if (publish)
         {
@@ -522,48 +578,97 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
         await Publish("rooms", roomId, actorId, publish, now, t);
     });
 
-    public Task<LocationPublicContent> AttachLocationPhotoAsync(Guid actorId, Guid locationId,
-        OperationsFile file, DateTimeOffset now, CancellationToken t) => PublicLocationMutation(actorId, locationId, now, t, async profile =>
+    public async Task<PublicPhotoAttachment<LocationPublicContent>> AttachLocationPhotoAsync(Guid actorId, Guid locationId,
+        OperationsFile file, DateTimeOffset now, CancellationToken t)
     {
-        if ((profile.Photos?.Count ?? 0) >= 20) throw OperationsException.Conflict("public_photo_limit");
-        await UpdatePublicProfile("locations", locationId, profile with { Photos = [.. StablePhotos(profile.Photos), new(file.ObjectKey, file.ContentType, file.Length, NextPhotoIndex(profile.Photos, profile.NextPhotoIndex))], NextPhotoIndex = NextPhotoIndex(profile.Photos, profile.NextPhotoIndex) + 1 }, actorId, now, "PublicPhotoAdded", t);
-    });
+        var inserted = false;
+        var content = await PublicLocationMutation(actorId, locationId, now, t, async profile =>
+        {
+            if (PhotoReplay(profile.Photos, profile.RevokedPhotoRequests, file)) return;
+            if ((profile.Photos?.Count ?? 0) >= 20) throw OperationsException.Conflict("public_photo_limit");
+            await UpdatePublicProfile("locations", locationId, profile with { Photos = [.. StablePhotos(profile.Photos), new(file.ObjectKey, file.ContentType, file.Length, NextPhotoIndex(profile.Photos, profile.NextPhotoIndex), file.RequestKey, file.Sha256)], NextPhotoIndex = NextPhotoIndex(profile.Photos, profile.NextPhotoIndex) + 1 }, actorId, now, "PublicPhotoAdded", t);
+            inserted = true;
+        }, () => inserted);
+        return new(content, inserted);
+    }
 
-    public Task<RoomPublicContent> AttachRoomPhotoAsync(Guid actorId, Guid roomId,
-        OperationsFile file, DateTimeOffset now, CancellationToken t) => PublicRoomMutation(actorId, roomId, now, t, async profile =>
+    public async Task<PublicPhotoAttachment<RoomPublicContent>> AttachRoomPhotoAsync(Guid actorId, Guid roomId,
+        OperationsFile file, DateTimeOffset now, CancellationToken t)
     {
-        if ((profile.Photos?.Count ?? 0) >= 20) throw OperationsException.Conflict("public_photo_limit");
-        await UpdatePublicProfile("rooms", roomId, profile with { Photos = [.. StablePhotos(profile.Photos), new(file.ObjectKey, file.ContentType, file.Length, NextPhotoIndex(profile.Photos, profile.NextPhotoIndex))], NextPhotoIndex = NextPhotoIndex(profile.Photos, profile.NextPhotoIndex) + 1 }, actorId, now, "PublicPhotoAdded", t);
-    });
+        var inserted = false;
+        var content = await PublicRoomMutation(actorId, roomId, now, t, async profile =>
+        {
+            if (PhotoReplay(profile.Photos, profile.RevokedPhotoRequests, file)) return;
+            if ((profile.Photos?.Count ?? 0) >= 20) throw OperationsException.Conflict("public_photo_limit");
+            await UpdatePublicProfile("rooms", roomId, profile with { Photos = [.. StablePhotos(profile.Photos), new(file.ObjectKey, file.ContentType, file.Length, NextPhotoIndex(profile.Photos, profile.NextPhotoIndex), file.RequestKey, file.Sha256)], NextPhotoIndex = NextPhotoIndex(profile.Photos, profile.NextPhotoIndex) + 1 }, actorId, now, "PublicPhotoAdded", t);
+            inserted = true;
+        }, () => inserted);
+        return new(content, inserted);
+    }
+
+    private static bool PhotoReplay(IReadOnlyList<StoredPhoto>? photos, IReadOnlyList<Guid>? revoked, OperationsFile file)
+    {
+        if (file.RequestKey is not { } key) return false;
+        if (revoked?.Contains(key) == true) throw OperationsException.Conflict("public_photo_idempotency_revoked");
+        var existing = photos?.FirstOrDefault(photo => photo.RequestKey == key);
+        if (existing is null) return false;
+        if (existing.SourceRoomId is not null || existing.SourcePhotoIndex is not null ||
+            !string.Equals(existing.Sha256, file.Sha256, StringComparison.Ordinal))
+            throw OperationsException.Conflict("public_photo_idempotency_mismatch");
+        return true;
+    }
 
     public Task<OperationsFile?> RemoveLocationPhotoAsync(Guid actorId, Guid locationId, int index,
-        DateTimeOffset now, CancellationToken t) => RemovePublicPhoto("locations", actorId, locationId, index, now, t);
+        DateTimeOffset now, CancellationToken t, int expectedVersion = 0) =>
+        RemovePublicPhoto("locations", actorId, locationId, index, now, t, expectedVersion);
     public Task<OperationsFile?> RemoveRoomPhotoAsync(Guid actorId, Guid roomId, int index,
-        DateTimeOffset now, CancellationToken t) => RemovePublicPhoto("rooms", actorId, roomId, index, now, t);
+        DateTimeOffset now, CancellationToken t, int expectedVersion = 0) =>
+        RemovePublicPhoto("rooms", actorId, roomId, index, now, t, expectedVersion);
 
     private async Task<OperationsFile?> RemovePublicPhoto(string table, Guid actor, Guid id, int index,
-        DateTimeOffset now, CancellationToken t)
+        DateTimeOffset now, CancellationToken t, int expectedVersion)
     {
         await using var tx = await db.Database.BeginTransactionAsync(t); await Open(t);
+        Guid locationId = id;
+        if (table == "rooms")
+        {
+            await using var parent = Command("SELECT l.id FROM locations l JOIN rooms r ON r.location_id=l.id WHERE r.id=@id FOR UPDATE OF l");
+            parent.Parameters.AddWithValue("id", id);
+            locationId = (Guid)(await parent.ExecuteScalarAsync(t) ?? throw OperationsException.Missing());
+        }
         if (table == "locations")
         {
             var profile = await LockedProfile<LocationProfile>(table, id, t) ?? throw OperationsException.Missing();
+            await CheckPublicVersion(table, id, expectedVersion, t);
             var photos = StablePhotos(profile.Photos).ToList();
             var removed = photos.FirstOrDefault(p => p.Index == index); if (removed is null) return null;
             photos.Remove(removed);
-            await RevokePublishedPhoto(table, id, removed.ObjectKey, t);
-            await UpdatePublicProfile(table, id, profile with { Photos = photos, NextPhotoIndex = NextPhotoIndex(profile.Photos, profile.NextPhotoIndex) }, actor, now, "PublicPhotoRemoved", t);
+            await UpdatePublicProfile(table, id, profile with
+            {
+                Photos = photos,
+                NextPhotoIndex = NextPhotoIndex(profile.Photos, profile.NextPhotoIndex),
+                RevokedPhotoRequests = removed.RequestKey is { } key
+                    ? [.. profile.RevokedPhotoRequests ?? [], key] : profile.RevokedPhotoRequests
+            }, actor, now, "PublicPhotoRemoved", t);
+            await QueuePublicPhotoCleanupAsync(locationId, [removed.ObjectKey], t);
             await Audit(actor, "PublicPhotoRemoved", "Location", id, now, t); await tx.CommitAsync(t);
             return new(removed.ObjectKey, removed.ContentType, removed.Length);
         }
         else
         {
             var profile = await LockedProfile<RoomProfile>(table, id, t) ?? throw OperationsException.Missing();
+            await CheckPublicVersion(table, id, expectedVersion, t);
             var photos = StablePhotos(profile.Photos).ToList();
             var removed = photos.FirstOrDefault(p => p.Index == index); if (removed is null) return null;
             photos.Remove(removed);
-            await RevokePublishedPhoto(table, id, removed.ObjectKey, t);
-            await UpdatePublicProfile(table, id, profile with { Photos = photos, NextPhotoIndex = NextPhotoIndex(profile.Photos, profile.NextPhotoIndex) }, actor, now, "PublicPhotoRemoved", t);
+            await UpdatePublicProfile(table, id, profile with
+            {
+                Photos = photos,
+                NextPhotoIndex = NextPhotoIndex(profile.Photos, profile.NextPhotoIndex),
+                RevokedPhotoRequests = removed.RequestKey is { } key
+                    ? [.. profile.RevokedPhotoRequests ?? [], key] : profile.RevokedPhotoRequests
+            }, actor, now, "PublicPhotoRemoved", t);
+            await QueuePublicPhotoCleanupAsync(locationId, [removed.ObjectKey], t);
             await Audit(actor, "PublicPhotoRemoved", "Room", id, now, t); await tx.CommitAsync(t);
             return new(removed.ObjectKey, removed.ContentType, removed.Length);
         }
@@ -639,7 +744,7 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
 
     private async Task<OperationsPage<ResidenceTaskView>> ResidencePage(ResidenceQuery query, Guid? tenant, CancellationToken t)
     {
-        await Open(t); var where = "c.status=3 AND COALESCE(cr.actual_residence_from,cr.residence_from)<=(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AND cr.actual_move_out_date IS NULL AND (@location IS NULL OR l.id=@location) AND (@status IS NULL OR COALESCE(cr.registration_status,'Pending')=@status) AND (@tenant IS NULL OR r.user_id=@tenant OR c.tenant_user_id=@tenant)";
+        await Open(t); var where = "c.status=3 AND COALESCE(cr.actual_residence_from,cr.residence_from)<=(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AND cr.actual_move_out_date IS NULL AND (@location IS NULL OR l.id=@location) AND (@contract IS NULL OR c.id=@contract) AND (@owner IS NULL OR c.owner_signer_id=@owner) AND (@status IS NULL OR COALESCE(cr.registration_status,'Pending')=@status) AND (@tenant IS NULL OR r.user_id=@tenant OR c.tenant_user_id=@tenant)";
         await using var count = Command("SELECT count(*) FROM contract_residents cr JOIN contracts c ON c.id=cr.contract_id JOIN rooms rm ON rm.id=c.room_id JOIN locations l ON l.id=rm.location_id JOIN residents r ON r.id=cr.resident_id WHERE " + where);
         ResidenceParameters(count, query, tenant); var total = Convert.ToInt32(await count.ExecuteScalarAsync(t), CultureInfo.InvariantCulture);
         await using var command = Command(ResidenceSelect + " WHERE " + where + " ORDER BY cr.residence_from DESC,cr.contract_id,cr.resident_id OFFSET @skip LIMIT @take");
@@ -664,22 +769,26 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
     }
 
     private async Task<LocationPublicContent> PublicLocationMutation(Guid actor, Guid id, DateTimeOffset now, CancellationToken t,
-        Func<LocationProfile, Task> mutation)
+        Func<LocationProfile, Task> mutation, Func<bool>? changed = null)
     {
         await using var tx = await db.Database.BeginTransactionAsync(t); await Open(t);
         var profile = await LockedProfile<LocationProfile>("locations", id, t) ?? throw OperationsException.Missing();
-        await mutation(profile); await Audit(actor, "PublicContentChanged", "Location", id, now, t); await tx.CommitAsync(t);
+        await mutation(profile);
+        if (changed?.Invoke() != false) await Audit(actor, "PublicContentChanged", "Location", id, now, t);
+        await tx.CommitAsync(t);
         return (await LocationContent(id, false, t))!;
     }
 
     private async Task<RoomPublicContent> PublicRoomMutation(Guid actor, Guid id, DateTimeOffset now, CancellationToken t,
-        Func<RoomProfile, Task> mutation)
+        Func<RoomProfile, Task> mutation, Func<bool>? changed = null)
     {
         await using var tx = await db.Database.BeginTransactionAsync(t); await Open(t);
         await using (var parent = Command("SELECT l.id FROM locations l JOIN rooms r ON r.location_id=l.id WHERE r.id=@id FOR UPDATE OF l"))
         { parent.Parameters.AddWithValue("id", id); await parent.ExecuteScalarAsync(t); }
         var profile = await LockedProfile<RoomProfile>("rooms", id, t) ?? throw OperationsException.Missing();
-        await mutation(profile); await Audit(actor, "PublicContentChanged", "Room", id, now, t); await tx.CommitAsync(t);
+        await mutation(profile);
+        if (changed?.Invoke() != false) await Audit(actor, "PublicContentChanged", "Room", id, now, t);
+        await tx.CommitAsync(t);
         return (await RoomContent(id, false, t))!;
     }
 
@@ -694,6 +803,16 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
         return JsonSerializer.Deserialize<T>(value, Json) ?? throw new InvalidOperationException("Invalid public profile.");
     }
 
+    private async Task CheckPublicVersion(string table, Guid id, int expectedVersion, CancellationToken t)
+    {
+        // Existing callers may omit expectedVersion; new Owner screens send it to reject stale drafts.
+        if (expectedVersion == 0) return;
+        await using var command = Command($"SELECT version FROM {table} WHERE id=@id");
+        command.Parameters.AddWithValue("id", id);
+        if (await command.ExecuteScalarAsync(t) is not int current || current != expectedVersion)
+            throw OperationsException.Conflict("stale_public_content_version");
+    }
+
     private async Task UpdatePublicProfile<T>(string table, Guid id, T profile, Guid actor, DateTimeOffset now, string action, CancellationToken t)
     {
         await using var command = Command($"UPDATE {table} SET public_profile=CAST(@profile AS jsonb) || CASE WHEN public_profile ? 'published' THEN jsonb_build_object('published',public_profile->'published') ELSE '{{}}'::jsonb END,version=version+1,history=history||jsonb_build_array(jsonb_build_object('action',@action,'actorId',@actor,'occurredAt',@now)) WHERE id=@id");
@@ -704,7 +823,13 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
 
     private async Task Publish(string table, Guid id, Guid actor, bool publish, DateTimeOffset now, CancellationToken t)
     {
-        await using var command = Command($"UPDATE {table} SET public_profile=CASE WHEN @publisher IS NOT NULL THEN jsonb_set(public_profile,'{{published}}',public_profile - 'published') ELSE public_profile END,published_at=@published,published_by_user_id=@publisher,version=version+1,history=history||jsonb_build_array(jsonb_build_object('action',@action,'actorId',@actor,'occurredAt',@now)) WHERE id=@id");
+        if (publish)
+        {
+            var oldKeys = await PublishedPhotoKeysAsync(table, [id], t);
+            var locationId = table == "locations" ? id : await RoomLocationIdAsync(id, t);
+            await QueuePublicPhotoCleanupAsync(locationId, oldKeys, t);
+        }
+        await using var command = Command($"UPDATE {table} r SET public_profile=CASE WHEN @publisher IS NOT NULL THEN jsonb_set(public_profile,'{{published}}',(public_profile - 'published') || {(table == "rooms" ? RoomPublicationMetadataSql : "'{}'::jsonb")}) ELSE public_profile END,published_at=@published,published_by_user_id=@publisher,version=version+1,history=history||jsonb_build_array(jsonb_build_object('action',@action,'actorId',@actor,'occurredAt',@now)) WHERE id=@id");
         command.Parameters.Add(new NpgsqlParameter("published", NpgsqlDbType.TimestampTz) { Value = publish ? now : DBNull.Value });
         command.Parameters.Add(new NpgsqlParameter("publisher", NpgsqlDbType.Uuid) { Value = publish ? actor : DBNull.Value });
         command.Parameters.AddWithValue("action", publish ? "Published" : "Unpublished"); command.Parameters.AddWithValue("actor", actor);
@@ -713,9 +838,10 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
 
     private async Task<LocationPublicContent?> LocationContent(Guid id, bool publishedOnly, CancellationToken t)
     {
-        await Open(t); await using var command = Command("SELECT id,name,address,(CASE WHEN @published THEN COALESCE(public_profile->'published',public_profile) ELSE public_profile END)::text,published_at,public_profile ? 'published' FROM locations WHERE id=@id AND (NOT @published OR (is_active AND published_at IS NOT NULL))");
+        await Open(t); await using var command = Command("SELECT id,name,address,(CASE WHEN @published THEN COALESCE(public_profile->'published',public_profile) ELSE public_profile END)::text,published_at,public_profile ? 'published',version FROM locations WHERE id=@id AND (NOT @published OR (is_active AND published_at IS NOT NULL))");
         command.Parameters.AddWithValue("id", id); command.Parameters.AddWithValue("published", publishedOnly);
-        await using var reader = await command.ExecuteReaderAsync(t); return await reader.ReadAsync(t) ? LocationContent(reader) : null;
+        await using var reader = await command.ExecuteReaderAsync(t);
+        return await reader.ReadAsync(t) ? LocationContent(reader) with { Version = publishedOnly ? 0 : reader.GetInt32(6) } : null;
     }
 
     private async Task<RoomPublicContent?> RoomContent(Guid id, bool publishedOnly, CancellationToken t)
@@ -736,7 +862,7 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
         var profile = JsonSerializer.Deserialize<LocationProfile>(reader.IsDBNull(3) ? "{}" : reader.GetString(3), Json) ?? new();
         return new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), profile.Summary, profile.Amenities ?? [],
             profile.ContactPhone, profile.ContactEmail, Photos("location", reader.GetGuid(0), profile.Photos),
-            !reader.IsDBNull(4), reader.IsDBNull(4) ? null : reader.GetFieldValue<DateTimeOffset>(4), !reader.IsDBNull(4) ? "Published" : reader.GetBoolean(5) ? "Hidden" : "Draft");
+            !reader.IsDBNull(4), reader.IsDBNull(4) ? null : reader.GetFieldValue<DateTimeOffset>(4), !reader.IsDBNull(4) ? "Published" : reader.GetBoolean(5) ? "Hidden" : "Draft", reader.GetInt32(6));
     }
 
     private static RoomPublicContent RoomContent(NpgsqlDataReader reader)
@@ -744,7 +870,8 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
         var profile = JsonSerializer.Deserialize<RoomProfile>(reader.IsDBNull(6) ? "{}" : reader.GetString(6), Json) ?? new();
         return new(reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3),
             reader.GetInt16(4), profile.Description, profile.Amenities ?? [], profile.IndicativePrice, Vacancy(reader.GetInt16(5)),
-            Photos("room", reader.GetGuid(0), profile.Photos), !reader.IsDBNull(7), reader.IsDBNull(7) ? null : reader.GetFieldValue<DateTimeOffset>(7), !reader.IsDBNull(7) ? "Published" : reader.GetBoolean(8) ? "Hidden" : "Draft", reader.GetInt32(9));
+            Photos("room", reader.GetGuid(0), profile.Photos), !reader.IsDBNull(7), reader.IsDBNull(7) ? null : reader.GetFieldValue<DateTimeOffset>(7), !reader.IsDBNull(7) ? "Published" : reader.GetBoolean(8) ? "Hidden" : "Draft", reader.GetInt32(9),
+            RoomType: profile.RoomType, AreaM2: profile.AreaM2);
     }
 
     private static IReadOnlyList<StoredPhoto> StablePhotos(IReadOnlyList<StoredPhoto>? photos) =>
@@ -760,20 +887,6 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
         if (order.Length != stable.Count || order.Distinct().Count() != order.Length ||
             order.Any(i => !stable.Any(p => p.Index == i))) throw OperationsException.Invalid("invalid_public_photo_order");
         return order.Select(i => stable.Single(p => p.Index == i)).ToArray();
-    }
-
-    private async Task RevokePublishedPhoto(string table, Guid id, string key, CancellationToken t)
-    {
-        await using var command = Command($$"""
-            UPDATE {{table}} SET public_profile=jsonb_set(public_profile,'{published,photos}',
-              COALESCE((SELECT jsonb_agg(p - 'ordinal' ORDER BY n) FROM
-                (SELECT p || jsonb_build_object('index',COALESCE((p->>'index')::int,(n-1)::int)) AS p,n
-                 FROM jsonb_array_elements(public_profile->'published'->'photos') WITH ORDINALITY x(p,n)) stable
-                WHERE p->>'objectKey'<>@key),'[]'::jsonb))
-            WHERE id=@id AND public_profile ? 'published'
-            """);
-        command.Parameters.AddWithValue("id", id); command.Parameters.AddWithValue("key", key);
-        await command.ExecuteNonQueryAsync(t);
     }
 
     private async Task<OperationsFile?> PublicPhotoFile(string table, Guid id, int index, bool publishedOnly, CancellationToken t)
@@ -1005,7 +1118,26 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
         r.IsDBNull(12) ? null : r.GetFieldValue<DateTimeOffset>(12), !r.IsDBNull(13), r.IsDBNull(14) ? null : r.GetFieldValue<DateTimeOffset>(14),
         ParseResidenceHistory(r.GetString(15)), r.GetString(16), r.GetBoolean(17),
         r.IsDBNull(18) ? null : r.GetFieldValue<DateOnly>(18), r.GetBoolean(19),
-        r.IsDBNull(20) ? null : r.GetFieldValue<DateOnly>(20), r.GetBoolean(21), r.GetBoolean(22));
+        r.IsDBNull(20) ? null : r.GetFieldValue<DateOnly>(20), r.GetBoolean(21), r.GetBoolean(22), r.GetString(23),
+        ParseResidenceEvidence(r.GetString(15)));
+
+    private static IReadOnlyList<ResidenceEvidenceView> ParseResidenceEvidence(string json)
+    {
+        using var document = JsonDocument.Parse(json); var evidence = new List<ResidenceEvidenceView>();
+        foreach (var item in document.RootElement.EnumerateArray())
+        {
+            if (!item.TryGetProperty("action", out var action) || action.GetString() != "EvidenceUploaded" ||
+                !item.TryGetProperty("objectKey", out var key) || key.ValueKind != JsonValueKind.String ||
+                !item.TryGetProperty("occurredAt", out var occurred) ||
+                !DateTimeOffset.TryParse(occurred.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)) continue;
+            var id = item.TryGetProperty("evidenceId", out var storedId) && Guid.TryParse(storedId.GetString(), out var parsed)
+                ? parsed.ToString() : Convert.ToHexString(MD5.HashData(System.Text.Encoding.UTF8.GetBytes(key.GetString()!))).ToLowerInvariant();
+            var contentType = item.TryGetProperty("contentType", out var type) && type.GetString() == "image/png" ? "image/png" : "image/jpeg";
+            var length = item.TryGetProperty("length", out var size) && size.TryGetInt64(out var parsedLength) ? parsedLength : 0;
+            evidence.Add(new(id, contentType, length, at));
+        }
+        return evidence.OrderBy(x => x.UploadedAt).ToArray();
+    }
 
     private static IReadOnlyList<ResidenceHistoryView> ParseResidenceHistory(string json)
     {
@@ -1038,6 +1170,8 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
         AddNullableUuid(command, "location", query.LocationId);
         command.Parameters.Add(new NpgsqlParameter("status", NpgsqlDbType.Varchar)
         { Value = (object?)query.Status ?? DBNull.Value });
+        AddNullableUuid(command, "contract", query.ContractId);
+        AddNullableUuid(command, "owner", query.OwnerId);
         AddNullableUuid(command, "tenant", tenant);
     }
     private static void OccupancyParameters(NpgsqlCommand command, OccupancyQuery query, Guid? staff, DateOnly today)
@@ -1052,11 +1186,16 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
     private async Task Open(CancellationToken t) { if (db.Database.GetDbConnection().State != ConnectionState.Open) await db.Database.OpenConnectionAsync(t); }
     private NpgsqlCommand Command(string sql) => db.CreateSqlCommand(sql);
 
-    private sealed record StoredPhoto(string ObjectKey, string ContentType, long Length, int? Index = null);
+    private sealed record StoredPhoto(string ObjectKey, string ContentType, long Length, int? Index = null,
+        Guid? RequestKey = null, string? Sha256 = null, Guid? SourceRoomId = null, int? SourcePhotoIndex = null);
     private sealed record LocationProfile(string Summary = "", IReadOnlyList<string>? Amenities = null,
-        string? ContactPhone = null, string? ContactEmail = null, IReadOnlyList<StoredPhoto>? Photos = null, int NextPhotoIndex = 0);
+        string? ContactPhone = null, string? ContactEmail = null, IReadOnlyList<StoredPhoto>? Photos = null, int NextPhotoIndex = 0,
+        IReadOnlyList<Guid>? RevokedPhotoRequests = null,
+        IReadOnlyDictionary<Guid, PublicRoomTypeOverride>? RoomTypeOverrides = null,
+        IReadOnlyList<string>? PhotoCleanupKeys = null);
     private sealed record RoomProfile(string Description = "", IReadOnlyList<string>? Amenities = null,
-        decimal? IndicativePrice = null, IReadOnlyList<StoredPhoto>? Photos = null, int NextPhotoIndex = 0);
+        decimal? IndicativePrice = null, IReadOnlyList<StoredPhoto>? Photos = null, int NextPhotoIndex = 0,
+        string? RoomType = null, decimal? AreaM2 = null, IReadOnlyList<Guid>? RevokedPhotoRequests = null);
 
     private const string ResidenceSelect = """
         SELECT cr.contract_id,cr.resident_id,l.id,rm.id,rm.room_number,r.display_label,cr.resident_role,r.user_id,
@@ -1077,7 +1216,7 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
             AND member.actual_residence_from IS NOT NULL AND member.actual_move_out_date IS NULL
             AND COALESCE((SELECT (h.value->>'registrationRequired')::boolean FROM jsonb_array_elements(member.history) WITH ORDINALITY h(value,seq)
               WHERE h.value->>'action'='TrackingConfigured' ORDER BY h.seq DESC LIMIT 1),true)
-            AND (COALESCE(member.registration_status,'Pending')<>'Completed' OR member.owner_confirmed_at IS NULL))
+            AND (COALESCE(member.registration_status,'Pending')<>'Completed' OR member.owner_confirmed_at IS NULL)),l.name
         FROM contract_residents cr JOIN contracts c ON c.id=cr.contract_id JOIN rooms rm ON rm.id=c.room_id
         JOIN locations l ON l.id=rm.location_id JOIN residents r ON r.id=cr.resident_id
         """;

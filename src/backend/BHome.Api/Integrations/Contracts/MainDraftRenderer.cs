@@ -7,7 +7,7 @@ using Microsoft.Extensions.Configuration;
 namespace BHome.Infrastructure.Contracts;
 
 // Edit paragraph slots in the supplied OOXML package. All untouched clauses, styles and relationships survive.
-internal sealed class MainDraftRenderer(IConfiguration configuration, TimeProvider clock) : IMainDraftRenderer
+internal sealed class MainDraftRenderer(IConfiguration configuration, TimeProvider clock, DynamicMainTemplateBinding? dynamicTemplates = null) : IMainDraftRenderer
 {
     public bool SigningReviewAvailable => true;
     public bool CanUseSigningReview(BHome.Domain.TenantContracts.Contract contract) => true;
@@ -15,7 +15,7 @@ internal sealed class MainDraftRenderer(IConfiguration configuration, TimeProvid
     // Live documents use the supplied template without an environment/hash approval gate.
     public bool IsProductionSigningTemplate(BHome.Domain.TenantContracts.Contract contract) =>
         !contract.IsDevelopmentDemo && !ContractPaymentModes.IsTest(contract);
-    public int DocumentVersion => 5;
+    public int DocumentVersion => 6;
     public string TemplateHash
     {
         get { using var stream = typeof(MainDraftRenderer).Assembly.GetManifestResourceStream("BHome.Contracts.main-tenancy-original.docx") ?? throw new ContractException(503, "contract_template_not_found"); return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream)); }
@@ -32,9 +32,11 @@ internal sealed class MainDraftRenderer(IConfiguration configuration, TimeProvid
         for (var i = 0; i < lines.Length; i++) { if (i > 0) run.Add(new XElement(W + "br")); run.Add(new XElement(W + "t", new XAttribute(XNamespace.Xml + "space", "preserve"), lines[i])); }
         p.Add(run);
     }
-    public Task<byte[]> DocxAsync(MainDraftRenderData data, CancellationToken t)
+    public async Task<byte[]> DocxAsync(MainDraftRenderData data, CancellationToken t)
     {
         t.ThrowIfCancellationRequested();
+        if (dynamicTemplates is not null && await dynamicTemplates.ProcessAsync(data, t) is { } processed)
+            return ContractTermsPresentation.FormatDocx(TemplateEngine.MainFinancialClauseDocx.Insert(processed.Bytes, data.State.FinancialClause ?? ContractChargeSnapshot.DocumentFinancial(data.Contract)));
         var owner = data.Settings.Owner; var tenant = data.Tenant;
         if (tenant.DateOfIssue is null || string.IsNullOrWhiteSpace(tenant.ResidentialAddress)) throw ContractException.Conflict("tenant_issue_date_and_address_required");
         using var source = typeof(MainDraftRenderer).Assembly.GetManifestResourceStream("BHome.Contracts.main-tenancy-original.docx") ?? throw new ContractException(503, "contract_template_not_found");
@@ -68,7 +70,7 @@ internal sealed class MainDraftRenderer(IConfiguration configuration, TimeProvid
                 else if (original.StartsWith("Số điện thoại:")) replacement = $"Số điện thoại: {(side == 1 ? owner.Phone : data.State.Input.TenantPhone)}";
                 else if (original.StartsWith("Bên A đồng ý")) replacement = $"Bên A đồng ý cho bên B thuê 01 phòng {data.RoomNumber}, cơ sở {data.LocationName}, tại địa chỉ: {data.Address}";
                 else if (original.StartsWith("Giá thuê:")) replacement = $"Giá thuê: {Money(data.Contract.RentAmount)} đ/tháng";
-                else if (original.StartsWith("Hình thức thanh toán:")) replacement = $"Hình thức thanh toán: {data.Settings.PaymentTerms}";
+                else if (original.StartsWith("Hình thức thanh toán:")) replacement = $"Hình thức thanh toán: {data.State.ResolvedPaymentTerms ?? data.Settings.PaymentTerms}";
                 else if (original.StartsWith("Tiền điện")) replacement = $"Tiền điện: {Money(Rate("ELECTRICITY"))} đ/kWh tính theo chỉ số công tơ, thanh toán vào cuối các tháng.";
                 else if (original.StartsWith("Tiền nước:")) replacement = $"Tiền nước: {Money(Rate("WATER"))} đ/m³ theo chỉ số đồng hồ, thanh toán vào đầu các tháng.";
                 else if (original.StartsWith("Tiền đặt cọc:")) replacement = $"Tiền đặt cọc: {Money(data.Contract.RequiredDeposit)} đ.";
@@ -79,9 +81,8 @@ internal sealed class MainDraftRenderer(IConfiguration configuration, TimeProvid
                 if (original == "TRÁCH NHIỆM CỦA CÁC BÊN")
                 {
                     var extra = charges.Where(c => c.ChargeCode is not ("RENT" or "ELECTRICITY" or "WATER")).Select(c => $"{c.Name}: {Money(c.Rate)} đ/{(c.Method == BHome.Domain.PropertyManagement.ChargingMethod.FixedPerPersonPerMonth ? "người/tháng (tính theo sức chứa phòng)" : "phòng/tháng")}.");
-                    var occupants = data.Occupants is { Length: > 0 } ? "Thành viên cùng ở: " + string.Join(", ", data.Occupants) : "";
-                    var terms = System.Text.RegularExpressions.Regex.Replace(data.Contract.Terms,
-                        @"(?m)^NỘI QUY ĐƯỢC THỎA THUẬN [0-9a-fA-F-]{36} / phiên bản [0-9]+ / SHA256 [a-fA-F0-9]{64}\r?\n", "");
+                    var occupants = data.State.Household is null && data.Occupants is { Length: > 0 } ? "Thành viên cùng ở: " + string.Join(", ", data.Occupants) : "";
+                    var terms = ContractTermsPresentation.ForDocument(data.Contract.Terms);
                     var text = string.Join("\n", extra.Append(occupants).Append(terms).Where(x => !string.IsNullOrWhiteSpace(x)));
                     if (text.Length > 0)
                     {
@@ -97,24 +98,42 @@ internal sealed class MainDraftRenderer(IConfiguration configuration, TimeProvid
                     !data.SigningReview)
                 {
                     var notice = new XElement(p);
-                    Text(notice, data.SigningReview ? "TÀI LIỆU KIỂM THỬ – MẪU CHƯA ĐƯỢC DUYỆT CHO PRODUCTION" : $"BẢN NHÁP – {data.Contract.Id}");
+                    Text(notice, data.SigningReview ? "TÀI LIỆU KIỂM THỬ – MẪU CHƯA ĐƯỢC DUYỆT CHO PRODUCTION" : $"BẢN NHÁP – {ContractDisplayCode.For(data.Contract)}");
                     p.AddAfterSelf(notice);
                 }
                 if (original == "HỢP ĐỒNG THUÊ PHÒNG TRỌ")
                 {
                     var number = new XElement(p);
-                    Text(number, $"Mã hợp đồng: {data.Contract.Id:D}");
+                    Text(number, $"Mã hợp đồng: {ContractDisplayCode.For(data.Contract)}");
                     p.AddAfterSelf(number);
                 }
             }
             if (mapped != 16) throw new ContractException(503, "contract_template_slots_changed");
             ContractDocxLayout.Apply(xml);
+            if (data.State.Household is { } household) TemplateEngine.ContractHouseholdDocx.ApplyLegacy(xml, new(household));
             using var stream = entry.Open(); stream.SetLength(0); xml.Save(stream, SaveOptions.DisableFormatting);
         }
-        return Task.FromResult(output.ToArray());
+        return ContractTermsPresentation.FormatDocx(TemplateEngine.MainFinancialClauseDocx.Insert(output.ToArray(), data.State.FinancialClause ?? ContractChargeSnapshot.DocumentFinancial(data.Contract)));
     }
     public async Task<byte[]> PdfAsync(byte[] docx, CancellationToken t)
-        => MainTemplateSignatureSlots.Add(await ConvertPdfAsync(configuration, docx, t));
+    {
+        using var zip = new ZipArchive(new MemoryStream(docx));
+        using var reader = new StreamReader(zip.GetEntry("word/document.xml")!.Open());
+        if ((await reader.ReadToEndAsync(t)).Contains(TemplateEngine.DocxPlaceholderProcessor.OwnerMarker, StringComparison.Ordinal))
+            try
+            {
+                var source = await TemplateEngine.ContractTemplatePdfProof.RenderAsync(configuration, new(docx, []), t);
+                using var output = new MemoryStream();
+                using (var pdf = new iText.Kernel.Pdf.PdfDocument(new iText.Kernel.Pdf.PdfReader(new MemoryStream(source)), new iText.Kernel.Pdf.PdfWriter(output)))
+                {
+                    pdf.GetDocumentInfo().SetMoreInfo(MainTemplateSignatureSlots.SourceTemplate, MainTemplateSignatureSlots.TemplateId);
+                    pdf.GetDocumentInfo().SetMoreInfo("BHomeRenderer", "dynamic-main-v1");
+                }
+                return output.ToArray();
+            }
+            catch (TemplateEngine.TemplateEngineException error) { throw ContractException.Conflict("contract_template_" + error.Errors[0].Code); }
+        return MainTemplateSignatureSlots.Add(await ConvertPdfAsync(configuration, docx, t));
+    }
 
     internal static async Task<byte[]> ConvertPdfAsync(IConfiguration configuration, byte[] docx, CancellationToken t)
     {

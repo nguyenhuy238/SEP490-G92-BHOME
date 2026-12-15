@@ -40,6 +40,10 @@ internal sealed class HoldingSettingsData(BHomePersistenceContext db) : IHolding
         if (ownerId.Length != 1) throw ContractException.Conflict("holding_owner_scope_unavailable");
         if (!await db.Database.SqlQuery<Guid>($"SELECT id AS \"Value\" FROM public.locations WHERE id={locationId} AND is_active").AnyAsync(t))
             throw ContractException.Missing();
+        // During draft creation, serialize the policy read against Owner updates.
+        // Preview requests remain read-only without holding a transaction open.
+        if (db.Database.CurrentTransaction is not null)
+            await db.Database.SqlQuery<Guid>($"SELECT id AS \"Value\" FROM public.users WHERE id={ownerId[0]} FOR SHARE").ToArrayAsync(t);
         return await GetForOwnerAsync(ownerId[0], t);
     }
 
@@ -58,13 +62,20 @@ internal sealed class HoldingSettingsData(BHomePersistenceContext db) : IHolding
         if (locked == Guid.Empty) throw ContractException.Missing();
         var current = await GetForOwnerAsync(ownerUserId, t);
         if ((current?.Version ?? 0) != input.ExpectedVersion) throw ContractException.Conflict("holding_settings_changed_reload");
-        if (current is not null && current.Terms == input.Terms)
+        var maxDays = input.MaxHoldingDays ?? current?.MaxHoldingDays;
+        var minPercent = input.MinDepositPercent ?? current?.MinDepositPercent;
+        var dailyPercent = input.DailyDepositPercent ?? current?.DailyDepositPercent;
+        var hours = input.PaymentDeadlineHours ?? current?.PaymentDeadlineHours;
+        if (current is not null && current.Terms == input.Terms &&
+            current.MaxHoldingDays == maxDays && current.MinDepositPercent == minPercent &&
+            current.DailyDepositPercent == dailyPercent && current.PaymentDeadlineHours == hours)
         {
             await tx.CommitAsync(t);
             return;
         }
 
-        var settings = new HoldingSettings(ownerUserId, 1, 1m, input.Terms, input.ExpectedVersion + 1, now, actor);
+        var settings = new HoldingSettings(ownerUserId, 1, 1m, input.Terms, input.ExpectedVersion + 1, now, actor,
+            maxDays, minPercent, dailyPercent, hours);
         var versions = await HistoryForOwnerAsync(ownerUserId, t);
         var history = versions.Append(settings).OrderBy(x => x.Version).ToArray();
         var policy = JsonSerializer.Serialize(new { current = settings, versions = history }, JsonOptions);

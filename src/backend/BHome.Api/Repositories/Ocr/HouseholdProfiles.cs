@@ -182,7 +182,16 @@ internal sealed class HouseholdProfiles(Compact24DbContext db, CaptureScope scop
             var previousIds = draft.Residents.Select(r => r.ResidentId).ToArray();
             var state = drafts.Unprotect(draft);
             var ids = new[] { id }.Concat(keep.Order()).ToArray();
-            state = state with { Input = state.Input with { ResidentIds = ids, ExpectedVersion = draft.DraftVersion + 1 } };
+            state = state with
+            {
+                Input = state.Input with { ResidentIds = ids, ExpectedVersion = draft.DraftVersion + 1 },
+                Household = keep.Count == 0 ? null : new ContractHouseholdSnapshot(1, id,
+                    changes.Where(change => keep.Contains(change.Resident.Id)).OrderBy(change => change.Resident.Id).Select(change =>
+                    {
+                        var profile = Profile(change.Resident);
+                        return new ContractHouseholdMember(change.Resident.Id, profile.FullName, profile.DateOfBirth, profile.CitizenNumber);
+                    }).ToArray())
+            };
             foreach (var removed in draft.Residents.Where(r => !ids.Contains(r.ResidentId)).ToArray()) draft.Residents.Remove(removed);
             foreach (var resident in ids.Where(resident => draft.Residents.All(r => r.ResidentId != resident)))
                 draft.Residents.Add(new ContractResident

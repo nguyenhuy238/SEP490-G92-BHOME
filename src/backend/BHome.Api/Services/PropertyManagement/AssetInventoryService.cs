@@ -121,8 +121,20 @@ public sealed class AssetInventoryService(ISetupWorkspaceStore store, ICurrentUs
                     if (!await Store.EligibleRoomAsync(room, t)) return "SkippedNotEligible";
                     var desiredId = Key($"desired:{room}:{doc.Id}:{doc.Version}");
                     if (await Store.GetAsync(desiredId, "DesiredAssets", t) is null)
+                    {
+                        var previous = (await Store.ListAsync(doc.LocationId, "DesiredAssets", t))
+                            .Where(document =>
+                            {
+                                var data = Read<DesiredAssets>(document);
+                                return data.RoomId == room && data.TemplateId == doc.Id && data.TemplateVersion < doc.Version;
+                            })
+                            .OrderByDescending(document => Read<DesiredAssets>(document).TemplateVersion)
+                            .ThenByDescending(document => document.RecordedAt).FirstOrDefault();
+                        await RetireRemovedAssetsAsync(doc.LocationId, room, previous, input.Items,
+                            $"Đồng bộ mẫu tài sản phòng: {input.Name}", t);
                         await Store.SaveAsync(desiredId, doc.LocationId, "DesiredAssets", "PendingVerification",
                         new DesiredAssets(doc.Id, doc.Version, room, input.Items, "PendingVerification"), 0, Actor, t);
+                    }
                     return "Applied";
                 }, t);
                 results.Add(new(room, status));
@@ -142,6 +154,131 @@ public sealed class AssetInventoryService(ISetupWorkspaceStore store, ICurrentUs
     {
         var asset = await Store.AssetAsync(id, t) ?? throw new PropertyException(404, "resource_not_found");
         await Scope(asset.LocationId, false, t); return await Store.AssetHistoryAsync(id, t);
+    }
+
+    public async Task<AssetDto> RestoreAsync(Guid id, AssetRestore input, CancellationToken t)
+    {
+        Owner();
+        if (input is null || input.ExpectedVersion < 1) throw new PropertyException(400, "invalid_asset_restore");
+        var reason = Text(input.Reason, 500);
+        var initial = await Store.AssetAsync(id, t) ?? throw new PropertyException(404, "resource_not_found");
+        await Scope(initial.LocationId, true, t);
+        return await Store.TransactionAsync(initial.LocationId, async () =>
+        {
+            var asset = await Store.AssetAsync(id, t) ?? throw new PropertyException(404, "resource_not_found");
+            if (asset.Version != input.ExpectedVersion) throw new PropertyException(409, "stale_version");
+            if (asset.Status != AssetStatus.Retired) throw new PropertyException(409, "asset_not_retired");
+
+            var metadata = (await Store.AssetMetadataAsync([id], t)).GetValueOrDefault(id)
+                ?? throw new PropertyException(409, "asset_metadata_missing");
+            await EnsureRestoreConfigurationAsync(asset, metadata, t);
+            if ((await Store.AssetsWithOpenWorkflowsAsync(asset.LocationId, [id], t)).Contains(id))
+                throw new PropertyException(409, "asset_workflow_controlled");
+
+            asset.Status = AssetStatus.Active;
+            asset.Version++;
+            await Store.SaveAssetAsync(asset, Actor, reason, t);
+            return new AssetDto(asset.Id, asset.LocationId, asset.RoomId, asset.CommonArea, asset.Code,
+                asset.Name, asset.Category, asset.Condition, asset.Status, asset.Version,
+                metadata.TrackingMode, metadata.Quantity, metadata.Unit);
+        }, t);
+    }
+
+    private async Task EnsureRestoreConfigurationAsync(Asset asset, AssetMetadata metadata, CancellationToken t)
+    {
+        if (asset.RoomId is { } roomId)
+        {
+            if (await Store.RoomLocationAsync(roomId, t) != asset.LocationId)
+                throw new PropertyException(409, "asset_restore_scope_conflict");
+            if (await Store.RoomConfigurationLockReasonAsync(roomId, t) is { } locked)
+                throw new PropertyException(409, locked);
+            var inventory = await InventoryAsync(roomId, t);
+            var desired = inventory.CurrentDesiredId is { } desiredId
+                ? inventory.Desired.SingleOrDefault(document => document.Id == desiredId)
+                : null;
+            if (desired is null) throw new PropertyException(409, "asset_restore_not_configured");
+            var configuration = Read<DesiredAssets>(desired);
+            var currentItemIds = configuration.Items.Select(item => item.Id).ToHashSet();
+            var verifications = await Store.ListAsync(asset.LocationId, "AssetVerification", t);
+            var linkedItemIds = verifications.Where(document => document.Status == "Verified" &&
+                    document.Data.TryGetProperty("roomId", out var mappedRoom) && mappedRoom.TryGetGuid(out var room) && room == roomId &&
+                    document.Data.TryGetProperty("assetId", out var mappedAsset) && mappedAsset.TryGetGuid(out var assetId) && assetId == asset.Id &&
+                    document.Data.TryGetProperty("itemId", out var mappedItem) && mappedItem.TryGetGuid(out var itemId) && currentItemIds.Contains(itemId))
+                .Select(document => document.Data.GetProperty("itemId").GetGuid()).Distinct().ToArray();
+            if (linkedItemIds.Length == 0) throw new PropertyException(409, "asset_restore_not_configured");
+            if (linkedItemIds.Length != 1) throw new PropertyException(409, "asset_restore_configuration_ambiguous");
+            var item = configuration.Items.Single(item => item.Id == linkedItemIds[0]);
+            if (!SameText(asset.Name, item.Name) || !SameText(asset.Category, item.Category) ||
+                metadata.Quantity != item.Quantity || metadata.TrackingMode != item.TrackingMode ||
+                item.Unit is not null && !SameText(metadata.Unit, item.Unit))
+                throw new PropertyException(409, "asset_restore_configuration_mismatch");
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(asset.CommonArea))
+        {
+            var requirements = await Store.GetAsync(LocationSetupKeys.CommonAssets(asset.LocationId), "CommonAssetRequirements", t);
+            if (requirements is null) throw new PropertyException(409, "asset_restore_not_configured");
+            var items = Read<CommonAssetRequirementsWrite>(requirements).Items;
+            var itemIds = items.Select(item => item.Id).ToHashSet();
+            var verifications = await Store.ListAsync(asset.LocationId, "CommonAssetInventoryVerification", t);
+            var linkedItemIds = verifications.Where(document => document.Status == "Verified" &&
+                    document.Data.TryGetProperty("assetId", out var mappedAsset) && mappedAsset.TryGetGuid(out var assetId) && assetId == asset.Id &&
+                    document.Data.TryGetProperty("itemId", out var mappedItem) && mappedItem.TryGetGuid(out var itemId) && itemIds.Contains(itemId))
+                .Select(document => document.Data.GetProperty("itemId").GetGuid()).Distinct().ToArray();
+            if (linkedItemIds.Length == 0) throw new PropertyException(409, "asset_restore_not_configured");
+            if (linkedItemIds.Length != 1) throw new PropertyException(409, "asset_restore_configuration_ambiguous");
+            var item = items.Single(item => item.Id == linkedItemIds[0]);
+            if (!SameText(asset.Name, item.Name) || !SameText(asset.Category, item.Category) ||
+                !SameText(asset.CommonArea, item.CommonArea) || metadata.Quantity != item.Quantity ||
+                metadata.TrackingMode != item.TrackingMode ||
+                item.Unit is not null && !SameText(metadata.Unit, item.Unit))
+                throw new PropertyException(409, "asset_restore_configuration_mismatch");
+            return;
+        }
+
+        throw new PropertyException(409, "asset_restore_not_configured");
+    }
+
+    private static bool SameText(string? left, string? right) =>
+        string.Equals(left?.Trim(), right?.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    private async Task<SetupDocument?> CurrentDesiredDocumentAsync(Guid room, CancellationToken t)
+    {
+        var inventory = await InventoryAsync(room, t);
+        return inventory.CurrentDesiredId is { } id
+            ? inventory.Desired.SingleOrDefault(document => document.Id == id)
+            : null;
+    }
+
+    private async Task RetireRemovedAssetsAsync(Guid location, Guid room, SetupDocument? previousDocument,
+        AssetTemplateItem[] nextItems, string reason, CancellationToken t)
+    {
+        if (previousDocument is null) return;
+        var previous = Read<DesiredAssets>(previousDocument);
+        var verifications = await Store.ListAsync(location, "AssetVerification", t);
+        var candidates = AssetInventoryRules.AssetsRemovedFromConfiguration(room, previous, nextItems, verifications);
+        if (candidates.Length == 0) return;
+        if ((await Store.AssetsWithOpenWorkflowsAsync(location, candidates, t)).Count > 0)
+            throw new PropertyException(409, "asset_workflow_controlled");
+
+        var physical = (await Store.AssetsAsync(room, t)).ToDictionary(asset => asset.Id);
+        foreach (var id in candidates)
+        {
+            if (!physical.TryGetValue(id, out var asset))
+            {
+                var missing = await Store.AssetAsync(id, t);
+                if (missing is null) continue;
+                asset = missing;
+                if (asset.LocationId != location || asset.RoomId != room)
+                    throw new PropertyException(409, "asset_mapping_scope_conflict");
+            }
+            if (asset.Status == AssetStatus.Retired) continue;
+            if (asset.Status != AssetStatus.Active) throw new PropertyException(409, "asset_workflow_controlled");
+            asset.Status = AssetStatus.Retired;
+            asset.Version++;
+            await Store.SaveAssetAsync(asset, Actor, Text(reason, 500), t);
+        }
     }
     public async Task<AssetInventory> InventoryAsync(Guid room, CancellationToken t)
     {
@@ -337,24 +474,26 @@ public sealed class AssetInventoryService(ISetupWorkspaceStore store, ICurrentUs
     }
 
     internal async Task AssignRequirementsAsync(Guid location, Guid room, SetupDocument? template, int expectedVersion,
-        CancellationToken t)
+        string reason, CancellationToken t)
     {
         Owner();
         if (await Store.RoomLocationAsync(room, t) != location) throw new PropertyException(404, "resource_not_found");
-        if (await Store.RoomConfigurationLockReasonAsync(room, t) is { } reason) throw new PropertyException(409, reason);
-        var assignment = new AssetTemplateAssignment(template?.Id, expectedVersion);
+        if (await Store.RoomConfigurationLockReasonAsync(room, t) is { } locked) throw new PropertyException(409, locked);
+        var data = template is null ? null : Read<AssetTemplateWrite>(template);
+        if (template is not null && (template.LocationId != location || template.Status != "Published" ||
+            data!.ScopeRoomId is { } scopedRoom && scopedRoom != room))
+            throw new PropertyException(400, "template_scope_invalid");
+        var previous = await CurrentDesiredDocumentAsync(room, t);
+        await RetireRemovedAssetsAsync(location, room, previous, data?.Items ?? [], Text(reason, 500), t);
+        var assignment = new AssetTemplateAssignment(template?.Id, expectedVersion, Text(reason, 500));
         await Store.SaveAsync(Key($"asset-template-assignment:{room}"), location, "AssetTemplateAssignment",
             template is null ? "None" : "Assigned", assignment, expectedVersion, Actor, t);
         if (template is not null)
         {
-            var data = Read<AssetTemplateWrite>(template);
-            if (template.LocationId != location || template.Status != "Published" ||
-                data.ScopeRoomId is { } scopedRoom && scopedRoom != room)
-                throw new PropertyException(400, "template_scope_invalid");
             var desiredId = Key($"desired:{room}:{template.Id}:{template.Version}");
             if (await Store.GetAsync(desiredId, "DesiredAssets", t) is null)
                 await Store.SaveAsync(desiredId, location, "DesiredAssets", "PendingVerification",
-                    new DesiredAssets(template.Id, template.Version, room, data.Items, "PendingVerification"), 0, Actor, t);
+                    new DesiredAssets(template.Id, template.Version, room, data!.Items, "PendingVerification"), 0, Actor, t);
         }
     }
 
@@ -363,7 +502,8 @@ public sealed class AssetInventoryService(ISetupWorkspaceStore store, ICurrentUs
         var location = await RoomScope(room, true, t);
         return await Store.TransactionAsync(location, async () =>
         {
-            if (await Store.RoomConfigurationLockReasonAsync(room, t) is { } reason) throw new PropertyException(409, reason);
+            if (await Store.RoomConfigurationLockReasonAsync(room, t) is { } locked) throw new PropertyException(409, locked);
+            var previous = await CurrentDesiredDocumentAsync(room, t);
             SetupDocument? template = null;
             if (input.TemplateId is { } id)
             {
@@ -372,9 +512,13 @@ public sealed class AssetInventoryService(ISetupWorkspaceStore store, ICurrentUs
                     Read<AssetTemplateWrite>(template).ScopeRoomId is { } scopedRoom && scopedRoom != room)
                     throw new PropertyException(400, "template_scope_invalid");
             }
-            var doc = await Store.SaveAsync(Key($"asset-template-assignment:{room}"), location, "AssetTemplateAssignment", input.TemplateId is null ? "Default" : "Assigned", input, input.ExpectedVersion, Actor, t);
             if (template is null && await Store.GetAsync(LocationSetupKeys.RoomProvenance(room), "RoomProvenance", t) is null)
                 template = (await Store.ListAsync(location, "AssetTemplate", t)).Where(IsLocationDefault).OrderByDescending(d => d.RecordedAt).ThenBy(d => d.Id).FirstOrDefault();
+            var reason = string.IsNullOrWhiteSpace(input.Reason) ? "Thay đổi cấu hình tài sản phòng" : Text(input.Reason, 500);
+            var nextItems = template is null ? [] : Read<AssetTemplateWrite>(template).Items;
+            await RetireRemovedAssetsAsync(location, room, previous, nextItems, reason, t);
+            var doc = await Store.SaveAsync(Key($"asset-template-assignment:{room}"), location, "AssetTemplateAssignment",
+                input.TemplateId is null ? "Default" : "Assigned", input with { Reason = reason }, input.ExpectedVersion, Actor, t);
             if (template is not null) await Sync(template, t, room);
             return doc;
         }, t);
@@ -433,7 +577,7 @@ public sealed class AssetInventoryService(ISetupWorkspaceStore store, ICurrentUs
         {
             asset = await Store.AssetAsync(id, t) ?? throw new PropertyException(404, "resource_not_found");
             if (asset.Version != input.ExpectedVersion || asset.Status is AssetStatus.UnderRepair or AssetStatus.Retired ||
-                await Store.HasOpenAssetWorkAsync(id, t))
+                (await Store.AssetsWithOpenWorkflowsAsync(asset.LocationId, [id], t)).Contains(id))
                 throw new PropertyException(409, "asset_workflow_controlled");
             asset.Status = AssetStatus.Retired; asset.Version++; await Store.SaveAssetAsync(asset, Actor, input.Reason, t);
             var next = new Asset

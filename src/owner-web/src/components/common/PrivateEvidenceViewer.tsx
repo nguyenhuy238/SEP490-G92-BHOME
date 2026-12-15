@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   Alert,
   Box,
@@ -109,6 +109,8 @@ export interface PrivateEvidenceViewerProps {
   inlineThumbnail?: boolean;
   /** Opt in to a separate download action alongside an inline image. */
   inlineDownload?: boolean;
+  /** Optional read-only structured fields for manual document comparison. */
+  comparison?: ReactNode;
 }
 
 // Avoid starting dozens of private MinIO downloads when an inspection contains
@@ -227,6 +229,7 @@ export function PrivateEvidenceViewer({
   showDownload = true,
   inlineThumbnail = false,
   inlineDownload = false,
+  comparison,
 }: PrivateEvidenceViewerProps) {
   const dialogTitleId = useId();
   const [open, setOpen] = useState(false);
@@ -639,58 +642,75 @@ export function PrivateEvidenceViewer({
         }}
       >
         <DialogTitle id={dialogTitleId}>Xem {label}</DialogTitle>
-        <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-          {busy === 'preview' && (
-            <Stack spacing={1} role="status">
-              <LinearProgress />
-              <Typography variant="body2">Đang tải chứng từ riêng tư…</Typography>
-            </Stack>
-          )}
-          {error && (
-            <Alert
-              severity="error"
-              action={
-                <Button onClick={() => void fetchFile(failedAction)} disabled={!!busy}>
-                  Thử lại
-                </Button>
-              }
-            >
-              {error}
-            </Alert>
-          )}
-          {unsupported && (
-            <Alert severity="info">
-              {showDownload === false
-                ? 'Tệp này không hỗ trợ xem trực tiếp.'
-                : 'Tệp này không hỗ trợ xem trực tiếp. Hãy tải xuống để mở bằng ứng dụng phù hợp.'}
-            </Alert>
-          )}
-          {preview?.type.startsWith('image/') && (
-            <Box
-              component="img"
-              src={preview.url}
-              alt={label}
-              sx={{
-                display: 'block',
-                maxWidth: '100%',
-                maxHeight: '100%',
-                objectFit: 'contain',
-                mx: 'auto',
-              }}
-            />
-          )}
-          {preview?.type === 'application/pdf' && (
-            <Box
-              component="iframe"
-              src={preview.url}
-              title={`Nội dung PDF: ${label}`}
-              // Chrome's built-in PDF viewer is a separate browser extension/
-              // plugin. An empty iframe sandbox blocks that viewer entirely.
-              // This path embeds only a signature-checked application/pdf Blob;
-              // unsupported/HTML/SVG data never reaches the frame.
-              referrerPolicy="no-referrer"
-              sx={{ width: '100%', flex: 1, minHeight: 280, border: 0 }}
-            />
+        <DialogContent
+          dividers
+          sx={{
+            display: 'flex',
+            flexDirection: { xs: 'column', md: comparison ? 'row' : 'column' },
+            minHeight: 0,
+            gap: comparison ? 2 : 0,
+          }}
+        >
+          <Box
+            sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0 }}
+          >
+            {busy === 'preview' && (
+              <Stack spacing={1} role="status">
+                <LinearProgress />
+                <Typography variant="body2">Đang tải chứng từ riêng tư…</Typography>
+              </Stack>
+            )}
+            {error && (
+              <Alert
+                severity="error"
+                action={
+                  <Button onClick={() => void fetchFile(failedAction)} disabled={!!busy}>
+                    Thử lại
+                  </Button>
+                }
+              >
+                {error}
+              </Alert>
+            )}
+            {unsupported && (
+              <Alert severity="info">
+                {showDownload === false
+                  ? 'Tệp này không hỗ trợ xem trực tiếp.'
+                  : 'Tệp này không hỗ trợ xem trực tiếp. Hãy tải xuống để mở bằng ứng dụng phù hợp.'}
+              </Alert>
+            )}
+            {preview?.type.startsWith('image/') && (
+              <Box
+                component="img"
+                src={preview.url}
+                alt={label}
+                sx={{
+                  display: 'block',
+                  maxWidth: '100%',
+                  maxHeight: '100%',
+                  objectFit: 'contain',
+                  mx: 'auto',
+                }}
+              />
+            )}
+            {preview?.type === 'application/pdf' && (
+              <Box
+                component="iframe"
+                src={preview.url}
+                title={`Nội dung PDF: ${label}`}
+                // Chrome's built-in PDF viewer is a separate browser extension/
+                // plugin. An empty iframe sandbox blocks that viewer entirely.
+                // This path embeds only a signature-checked application/pdf Blob;
+                // unsupported/HTML/SVG data never reaches the frame.
+                referrerPolicy="no-referrer"
+                sx={{ width: '100%', flex: 1, minHeight: 280, border: 0 }}
+              />
+            )}
+          </Box>
+          {comparison && (
+            <Box sx={{ width: { xs: '100%', md: 280 }, flexShrink: 0, overflowY: 'auto' }}>
+              {comparison}
+            </Box>
           )}
         </DialogContent>
         <DialogActions sx={{ gap: 1, px: 2, py: 1.5 }}>

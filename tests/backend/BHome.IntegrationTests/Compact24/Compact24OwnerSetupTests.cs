@@ -481,6 +481,13 @@ public sealed partial class Compact24OwnerSetupTests : IClassFixture<Compact24Fi
             Assert.Equal("Contract", entry.GetProperty("recordType").GetString());
             Assert.Equal(amendment.ToString(), entry.GetProperty("recordKey").GetString());
             Assert.Contains(policy.Id.ToString(), entry.GetProperty("state").GetProperty("operatingPolicySnapshot").GetString()!);
+            var amendmentTerms = entry.GetProperty("state").GetProperty("terms").GetString()!;
+            Assert.Contains("NỘI QUY CƠ SỞ ĐƯỢC THỎA THUẬN", amendmentTerms);
+            Assert.Contains("Synthetic amendment rules", amendmentTerms);
+            Assert.Contains("Synthetic changed obligation", amendmentTerms);
+            Assert.DoesNotContain(policy.Id.ToString(), amendmentTerms);
+            Assert.DoesNotContain("SHA256", amendmentTerms);
+            Assert.DoesNotContain("phiên bản", amendmentTerms, StringComparison.OrdinalIgnoreCase);
             var runtime = persisted.ServiceProvider.GetRequiredService<Compact24DbContext>();
             var member = await runtime.Set<BHome.Domain.TenantContracts.ContractResident>().AsNoTracking().SingleAsync(r => r.ContractId == amendment);
             Assert.Equal(Today, member.ResidenceFrom);

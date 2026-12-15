@@ -49,6 +49,24 @@ public sealed class ContractPdfRendererTests
     internal static string Text(PdfDocument pdf) => string.Join("\n", Enumerable.Range(1, pdf.GetNumberOfPages())
         .Select(page => PdfTextExtractor.GetTextFromPage(pdf.GetPage(page))));
 
+    [Fact]
+    public async Task ApprovedDisplayCodeAppearsInPdfWhileTechnicalIdRemainsInMetadata()
+    {
+        var input = Seal(Snapshot() with { ContractCode = "ST - P.201 - 07/12/2026 - THUE - 001" });
+        using var backend = Backend();
+        var bytes = await backend.GetRequiredService<IContractDocumentRenderer>().RenderAsync(input, default);
+        using var pdf = new PdfDocument(new PdfReader(new MemoryStream(bytes)));
+        Assert.Contains(input.ContractCode!, Text(pdf));
+        Assert.Equal(input.ContractId.ToString(), pdf.GetDocumentInfo().GetMoreInfo("BHomeContractId"));
+        var preview = Environment.GetEnvironmentVariable("BHOME_CONTRACT_CODE_PDF_PREVIEW");
+        if (!string.IsNullOrWhiteSpace(preview))
+        {
+            await File.WriteAllBytesAsync(preview, bytes);
+            await File.WriteAllBytesAsync(Path.ChangeExtension(preview, ".png"),
+                backend.GetRequiredService<IContractSigningPages>().RenderPage(bytes, 1, 1000));
+        }
+    }
+
     [Theory]
     [InlineData("Development")]
     [InlineData("Testing")]
@@ -103,6 +121,30 @@ public sealed class ContractPdfRendererTests
         Assert.Null(pdf.GetDocumentInfo().GetMoreInfo(ContractSignatureSlots.Owner));
         Assert.Null(pdf.GetDocumentInfo().GetMoreInfo(ContractSignatureSlots.Tenant));
         Assert.Empty(new iText.Signatures.SignatureUtil(pdf).GetSignatureNames());
+    }
+
+    [Fact]
+    public async Task LegacyPolicyBindingMetadataIsRenderedAsPolicyContentNotTechnicalIdentifiers()
+    {
+        using var backend = Backend();
+        using var scope = backend.CreateScope();
+        var policyId = Guid.NewGuid();
+        var policyHash = new string('C', 64);
+        var input = Seal(Snapshot() with
+        {
+            Terms = $"Điều khoản bổ sung.\nNỘI QUY ĐƯỢC THỎA THUẬN {policyId:D} / phiên bản 2 / SHA256 {policyHash}\n" +
+                "NQ-02 – Quy định sử dụng tiện ích\nKhông tự ý di chuyển tài sản khu vực chung."
+        });
+        var bytes = await scope.ServiceProvider.GetRequiredService<IContractDocumentRenderer>().RenderAsync(input, default);
+        using var pdf = new PdfDocument(new PdfReader(new MemoryStream(bytes)));
+        var text = Text(pdf);
+
+        Assert.Contains("NỘI QUY CƠ SỞ ĐƯỢC THỎA THUẬN", text);
+        Assert.Contains("NQ-02 – Quy định sử dụng tiện ích", text);
+        Assert.Contains("Không tự ý di chuyển tài sản khu vực chung.", text);
+        Assert.DoesNotContain(policyId.ToString(), text);
+        Assert.DoesNotContain(policyHash, text);
+        Assert.DoesNotContain("phiên bản 2", text, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

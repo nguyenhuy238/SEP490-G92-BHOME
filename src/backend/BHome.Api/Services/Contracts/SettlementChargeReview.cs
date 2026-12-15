@@ -37,6 +37,8 @@ public sealed partial class SettlementReceivablesService
         var source = await repository.ChargeReviewAsync(id, token); var missing = new List<string>();
         if (!source.Context.InspectionConfirmed) missing.Add("owner_confirmed_inspection_required");
         if (source.Context.HasLegacyDeductions) missing.Add("legacy_deduction_requires_migration_review");
+        if (source.Context.TenantEarlyTermination && source.Context.View.AvailableDeposit > 0)
+            missing.Add("early_termination_deposit_requires_proposal");
         if (source.Context.IsDevelopmentDemo && mode?.AllowDevelopmentDemo != true && mode?.AllowSandboxReceivingAccounts != true) throw ContractException.Conflict("development_payment_unavailable");
         foreach (var utility in await PreviewFinalUtilitiesAsync(id, token))
         {

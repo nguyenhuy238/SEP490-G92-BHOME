@@ -90,6 +90,7 @@ vi.mock('../services/operationalTasks', () => ({
   operationalTasks: () => ({ imageBytes: state.imageBytes }),
 }));
 import { InventoryPhotoCapture } from '../components/InventoryPhotoCapture';
+import * as localSample from '../lib/localSamplePhoto';
 
 afterEach(() => {
   cleanup();
@@ -143,6 +144,7 @@ it('has only a camera action, appends immediate image previews, caps at 5 and re
 });
 
 it('floats outside the inventory form and adds only local draft photos up to the limit', () => {
+  vi.spyOn(localSample, 'useLocalSamplePhoto').mockReturnValue(true);
   vi.stubGlobal('__DEV__', true);
   vi.stubGlobal('location', { hostname: 'localhost', port: '8081' });
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({

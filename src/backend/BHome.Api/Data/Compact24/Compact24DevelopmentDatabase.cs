@@ -72,7 +72,7 @@ public static class Compact24DevelopmentDatabase
                     throw new DevelopmentDatabaseException("runtime_migration_requires_explicit_command");
                 }
             }
-            if (tables.Length == 24 && tables.Contains("locations") && tables.Contains("billing_policies"))
+            if ((tables.Length == 24 || tables.Length == Compact24Schema.CurrentTableCount) && tables.Contains("locations") && tables.Contains("billing_policies"))
             {
                 await using var lifecycle = new NpgsqlCommand("SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='residents' AND column_name='contact_email')", target);
                 if ((bool)(await lifecycle.ExecuteScalarAsync(token))!)

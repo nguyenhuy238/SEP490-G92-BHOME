@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
@@ -10,6 +11,36 @@ spec.loader.exec_module(guard)
 
 
 class BackendTrxTests(unittest.TestCase):
+    def test_committed_move_out_inventory_requires_each_reviewed_settlement_row(self):
+        project = 'BHome.IntegrationTests'
+        cls = project + '.Contracts.ContractLifecycleApiTests'
+        method = 'TenantAcceptedVerifiedMoveOutQuotePostsOnlyNetMoneyAndSePaySettlesOnce'
+        # Measured in PR #216, CI run 46816671389, after three scenario flags were added.
+        rows = [
+            (3500000, 'Payable', 500000, False, 'c1bfb857-3217-a02b-e40f-5e4dca08baea'),
+            (2800000, 'RefundEligible', 200000, False, '231374ac-3e48-b778-83f3-12489ba92fb9'),
+            (3000000, 'Settled', 0, False, '4ed41a5c-5cfe-3e8f-23c7-81834e9f7441'),
+            (655000, 'Payable', 655000, True, '0a0c285d-97ea-f168-e071-d574969a0680'),
+        ]
+        actual = {}
+        for fee, status, amount, early, test_id in rows:
+            display = (f'{cls}.{method}(proposedFee: {fee}, expectedStatus: "{status}", '
+                       f'expectedAmount: {amount}, recoverPreviousConsent: False, '
+                       f'earlyTermination: {early}, verifiedInitialRent: False, '
+                       f'sharedDeposit: False, revisedUnavailable: False)')
+            actual[guard.identity_key(cls, method, display)] = [test_id]
+        path = Path(__file__).resolve().parents[1] / 'backend/ci-test-inventory.json'
+        committed = json.loads(path.read_text(encoding='utf-8'))[project]['cases']
+        for key, ids in actual.items():
+            self.assertEqual(committed.get(key), ids)
+        expected = {'count': len(rows), 'cases': {key: committed[key] for key in actual}}
+        guard.require_inventory(project, expected, actual)
+        for key in actual:
+            with self.subTest(missing=key), self.assertRaisesRegex(ValueError, 'missing test identity'):
+                guard.require_inventory(project, expected, {k: v for k, v in actual.items() if k != key})
+            with self.subTest(changed=key), self.assertRaisesRegex(ValueError, 'changed test ID'):
+                guard.require_inventory(project, expected, dict(actual, **{key: ['replacement-id']}))
+
     def test_current_discovery_requires_new_methods_and_static_theory_rows(self):
         project = guard.PROJECTS[0]
         actual = [(project + '.Class', 'Old', project + '.Class.Old')]
@@ -84,6 +115,37 @@ class BackendTrxTests(unittest.TestCase):
             path.write_text(path.read_text().replace(guard.ALLOWED_SKIPS[name], 'different-id'))
             with self.assertRaisesRegex(ValueError, 'unexpectedly skipped test'):
                 guard.verify(directory)
+
+    def test_retired_meter_ocr_skips_are_rejected(self):
+        project = 'BHome.IntegrationTests'
+        local_cases = {
+            '.LabMechanicalWheelTests.ExistingVerifiedWaterDigitModelKeepsItsPositiveControlInLab': 'fdd5dba8-32fc-5cbd-845a-ca567fc3565c',
+            '.LabMechanicalWheelTests.RealPinnedRecognizerComparesSyntheticAndPublicWheelCrops': '78c87c99-1714-17cc-ba59-37423ef13588',
+            '.LocalOcrTests.MeterLabRealModelsIgnoreEverythingOutsideSelectedRegion': '69a22a82-c5a1-d5da-6645-7c90e68fe3cf',
+            '.MeterTrainingTests.ConfirmedSamplesAutomaticallyTrainPredictAndFineTuneOnlyTheSameProfile': '5354d169-82bd-9d87-f95a-3848b0af4b70',
+            '.MeterTrainingTests.ImportedPpModelIsPrimaryForLocalLabAndRetainsNewPhotoCount': 'df175a2c-c92f-b3c0-6f0d-7b69983aba3d',
+            '.MeterTrainingTests.RealPpOcrElectricityTrainingAndDotNetCandidateComparisonOnSyntheticSixWheelImages': '7a035f85-9565-d3ec-54ad-1f26ee527515',
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            self.complete(directory)
+            for suffix, test_id in local_cases.items():
+                name = project + '.Ocr' + suffix
+                with self.subTest(name=name):
+                    self.assertNotIn(name, guard.ALLOWED_SKIPS)
+                    report = self.report(directory, project, ('Passed', 'NotExecuted'), skip_name=name)
+                    # Even the formerly approved exact ID must no longer permit a skip.
+                    report.write_text(report.read_text().replace('test-1', test_id))
+                    with self.assertRaisesRegex(ValueError, 'unexpectedly skipped test'):
+                        guard.verify(directory)
+            for method in ('LocalOcrTests.ModelFailureReturnsManualFallbackWithoutVerifiedFields',
+                           'LocalOcrTests.BadHeadersAndDecompressionBombsAreRejectedBeforeInference',
+                           'MeterCaptureRegressionTests.ConfirmationAndReplay',
+                           'MeterCaptureRegressionTests.ConfirmedReadingCorrection',
+                           'MeterCaptureRegressionTests.StorageFailure'):
+                with self.subTest(mandatory=method):
+                    self.report(directory, project, ('Passed', 'NotExecuted'), skip_name=project + '.Ocr.' + method)
+                    with self.assertRaisesRegex(ValueError, 'unexpectedly skipped test'):
+                        guard.verify(directory)
 
     def test_vstest_zero_skip_counter_and_inventory(self):
         with tempfile.TemporaryDirectory() as directory:

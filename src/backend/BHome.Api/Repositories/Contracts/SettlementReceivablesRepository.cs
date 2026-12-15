@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using BHome.Application.Contracts;
+using BHome.Application.PaymentsDebt;
 using BHome.Domain.Billing;
 using BHome.Domain.PaymentsDebt;
 using BHome.Domain.TenantContracts;
@@ -33,7 +34,7 @@ internal static class SettlementChargeRecords
 }
 
 internal sealed partial class SettlementReceivablesRepository(BHomePersistenceContext db, IContractRepository contracts,
-    IContractDepositPosition deposits, TimeProvider clock) : ISettlementReceivablesRepository
+    IContractDepositPosition deposits, TimeProvider clock, IMainInitialPaymentLedger? initialPayments = null) : ISettlementReceivablesRepository
 {
     public async Task<T> TransactionAsync<T>(Guid id, Func<Task<T>> work, CancellationToken token)
     {
@@ -111,10 +112,25 @@ internal sealed partial class SettlementReceivablesRepository(BHomePersistenceCo
             if (paid < 0 || paid > c.Amount) throw ContractException.Conflict("settlement_ledger_integrity_failed");
             return new SettlementReceivableBalance(c, paid, c.Amount - paid, paid == c.Amount ? "Paid" : paid == 0 ? "Unpaid" : "PartiallyPaid");
         }).ToArray();
-        var position = await deposits.ReadAsync([chain[^1].Id], token) ?? throw new ContractException(503, "deposit_position_unavailable");
+        for (var index = 0; index < balances.Length; index++)
+        {
+            var row = balances[index];
+            var prepaid = await AdvanceRentUsage.SettlementPaidAsync(db, id, row.Charge.Id, token);
+            if (prepaid == 0) continue;
+            var paid = row.Allocated + prepaid;
+            if (paid > row.Charge.Amount) throw ContractException.Conflict("settlement_ledger_integrity_failed");
+            balances[index] = new(row.Charge, paid, row.Charge.Amount - paid, paid == row.Charge.Amount ? "Paid" : "PartiallyPaid", prepaid);
+        }
+        // Use the same shared room deposit anchor as the authoritative
+        // settlement ledger. A continuing member must not spend or reserve
+        // another resident's still-shared deposit.
+        var (depositOwner, deferred) = await ContractSettlementLedger.ResolveDepositAsync(db, initialPayments, contract, chain[^1], token);
+        var depositRoot = depositOwner.Id;
+        var depositIds = deferred ? [] : chain.Select(c => c.Id).Append(depositRoot).Distinct().ToArray();
+        var position = await deposits.ReadAsync(depositIds, token) ?? throw new ContractException(503, "deposit_position_unavailable");
         var available = position.Received - position.Allocated - position.Refunded - position.Reserved;
-        var depositRoot = chain[^1].Id;
-        available -= (await NativeSettlementReads.CompensationsAsync(db, depositRoot, token)).Sum(c => c.Amount);
+        if (!deferred)
+            available -= (await NativeSettlementReads.CompensationsAsync(db, depositRoot, token)).Sum(c => c.Amount);
         if (available < 0) throw ContractException.Conflict("deposit_ledger_reconciliation_required");
         var incurred = observed?.Date ?? contract.ActualEndDate ?? contract.EndDate;
         var capturedAt = inspection?.InspectedAt ?? DateTimeOffset.MinValue;
@@ -156,6 +172,9 @@ internal sealed partial class SettlementReceivablesRepository(BHomePersistenceCo
             invoiceBalances,
             Legacy = legacy?.Id
         })));
+        if (depositRoot != chain[^1].Id || deferred)
+            reference = "CHARGE-" + Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+                new { reference, depositRoot, deferred })));
         var baselineAssets = (baseline?.Assets ?? []).ToDictionary(a => a.Id);
         var issueAssets = (observed?.Assets ?? []).Where(a =>
                 HandoverChecklist.NewDamageAgainstBaseline(a, baselineAssets.GetValueOrDefault(a.Id)))
@@ -175,12 +194,16 @@ internal sealed partial class SettlementReceivablesRepository(BHomePersistenceCo
         // ownership from the overall evidence pool.
         var verifiedEvidenceIds = (observed?.EvidenceHashes?.Keys ?? [])
             .Concat(observed?.EvidenceIds ?? []).Distinct().ToArray();
-        return new(new(id, contract.RoomId, reference, available, balances, offsets, contract.Room.RoomNumber, invoiceBalances, payers), chain[^1].Id,
+        return new(new(id, contract.RoomId, reference, available, balances, offsets, contract.Room.RoomNumber, invoiceBalances, payers), depositRoot,
             inspection?.Id ?? Guid.Empty, inspection?.Version ?? 0,
             contract.Kind is ContractKind.Main or ContractKind.Renewal && contract.Status is ContractStatus.Active or ContractStatus.Terminated && move?.ApprovedAt != null && inspection?.OwnerDecision == "Confirmed",
             inspection?.NoAdditionalCharges ?? true, issueAssets.Keys.ToArray(), verifiedEvidenceIds, recipients,
             legacy is not null, ContractPaymentModes.IsTest(contract), issueAssets, issueRoomChecks,
-            observed?.RoomChecks is { Length: > 0 }, position.Received);
+            observed?.RoomChecks is { Length: > 0 }, position.Received,
+            MoveOutProposalSettlementRules.IsTenantEarlyTermination(contract.TenantUserId, move?.RequestedByUserId,
+                move?.ApprovedAt is not null, observed?.Date, contract.EndDate),
+            move is not null && ContractService.Forced(move),
+            TerminationDepositApproval.Read(move, await contracts.MoveOutHistoryAsync(id, token)));
     }
     private async Task<T?> OperationAsync<T>(Guid actor, Guid key, string kind, CancellationToken token)
     {
@@ -199,9 +222,29 @@ internal sealed partial class SettlementReceivablesRepository(BHomePersistenceCo
     public async Task<SettlementFinancialClose?> LatestFinancialCloseAsync(Guid contractId, CancellationToken token) =>
         (await SettlementChargeRecords.ReadAsync<SettlementFinancialClose>(db, contractId,
             SettlementChargeRecords.FinancialCloseKind, token)).OrderByDescending(c => c.ApprovedAt).FirstOrDefault();
-    public async Task<SettlementChargeReviewContext> ChargeReviewAsync(Guid id, CancellationToken token)
+    public async Task<SettlementPaymentStatusSnapshot?> PaymentStatusAsync(Guid id, Guid chargeId, Guid actor, bool owner, CancellationToken token)
     {
-        var context = await ContextAsync(id, token);
+        if (db is not Compact24DbContext) throw new ContractException(503, "settlement_receivables_unavailable");
+        // One statement reads the immutable obligation and authoritative allocation
+        // total in the same database snapshot, without loading the deposit chain.
+        return await db.Database.SqlQuery<SettlementPaymentStatusSnapshot>($"""
+            SELECT (h->'state'->>'amount')::numeric AS "Amount",
+                COALESCE((SELECT SUM(a.amount) FROM payment_allocations a
+                    WHERE a.target_settlement_contract_id=c.id AND a.settlement_receivable_id={chargeId}),0)
+                + COALESCE((SELECT SUM(u.amount) FROM advance_rent_usages u
+                    WHERE u.settlement_contract_id=c.id AND u.settlement_receivable_id={chargeId}),0) AS "Allocated",
+                bhome24_contract_payment_mode(c.id)='Test' AS "IsDevelopmentDemo"
+            FROM contracts c CROSS JOIN LATERAL jsonb_array_elements(c.history) h
+            WHERE c.id={id} AND h->>'recordType'={SettlementChargeRecords.ChargeKind}
+                AND h->'state'->>'id'={chargeId.ToString()}
+                AND ({owner} OR h->'state'->'recipientUserIds' @> jsonb_build_array({actor.ToString()}))
+            """).SingleOrDefaultAsync(token);
+    }
+    public async Task<SettlementChargeReviewContext> ChargeReviewAsync(Guid id, CancellationToken token) =>
+        await ChargeReviewAsync(id, await ContextAsync(id, token), token);
+    public async Task<SettlementChargeReviewContext> ChargeReviewAsync(Guid id, SettlementChargeContext context, CancellationToken token)
+    {
+        if (context.View.ContractId != id) throw ContractException.Conflict("settlement_ledger_integrity_failed");
         var inspection = await NativeSettlementReads.InspectionAsync(db, id, token);
         var reference = SettlementChargeReviewRules.Reference(id, inspection, context.View.Receivables.Select(r => r.Charge));
         var latest = (await SettlementChargeRecords.ReadAsync<SettlementChargeReview>(db, id, SettlementChargeRecords.ReviewKind, token)).OrderByDescending(r => r.ApprovedAt).FirstOrDefault();
@@ -256,11 +299,15 @@ internal sealed partial class SettlementReceivablesRepository(BHomePersistenceCo
     }
     public async Task SaveChargeAsync(SettlementReceivable charge, CancellationToken token)
     {
-        if ((charge.Utility?.PricePolicyId ?? charge.FixedCharge?.PolicyId) is { } policyId)
+        if (charge.Lines is not null && !MoveOutProposalSettlementRules.ValidConsolidatedCharge(charge))
+            throw ContractException.Conflict("settlement_ledger_integrity_failed");
+        foreach (var line in charge.ChargeLines().DistinctBy(line =>
+            (line.Utility?.PricePolicyId ?? line.FixedCharge?.PolicyId, line.Utility?.PricePolicyVersion ?? line.FixedCharge?.PolicyVersion)))
         {
+            if ((line.Utility?.PricePolicyId ?? line.FixedCharge?.PolicyId) is not { } policyId) continue;
             var native = (Compact24DbContext)db;
             var row = await native.Set<BHome.Domain.PropertyManagement.BillingPolicy>().AsNoTracking().SingleAsync(p => p.Id == policyId, token);
-            if (row.Version != (charge.Utility?.PricePolicyVersion ?? charge.FixedCharge?.PolicyVersion)) throw ContractException.Conflict("settlement_policy_changed");
+            if (row.Version != (line.Utility?.PricePolicyVersion ?? line.FixedCharge?.PolicyVersion)) throw ContractException.Conflict("settlement_policy_changed");
             if (row.FirstUsedAt is null)
             {
                 var policy = NativePolicyPersistence.Read(row);
@@ -270,6 +317,7 @@ internal sealed partial class SettlementReceivablesRepository(BHomePersistenceCo
         }
         await AppendAsync(charge.ContractId, charge.Id, SettlementChargeRecords.ChargeKind, charge, charge.ApprovedByUserId, charge.ApprovedAt, token);
         await db.SaveChangesAsync(token);
+        await AdvanceRentUsage.ApplySettlementChargeAsync(db, charge, token);
         await NotifyAsync(charge, "settlement-charge:" + charge.Id, "Có khoản phải thu chuyển ra", "Owner đã duyệt khoản phải thu theo kết quả kiểm tra. Mở hóa đơn và khoản phải thu để kiểm tra.", token);
     }
     public async Task SaveOffsetAsync(DepositOffsetApproval approval, CancellationToken token)

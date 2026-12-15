@@ -13,14 +13,15 @@ export const identityCaptureMaxDimension = 16000;
 export class IdentityCaptureTooLargeError extends Error {}
 
 export async function prepareCapture(
-  picture: PictureRef,
+  picture: PictureRef | { sourceUri: string; width: number; height: number },
   current: () => boolean,
   purpose: 'ocr' | 'identity' | 'evidence' = 'ocr',
+  browserMeter = false,
 ): Promise<string> {
   const { width, height } = picture;
   if (!Number.isFinite(width * height) || width <= 0 || height <= 0)
     throw new Error('Invalid capture dimensions.');
-  const context = ImageManipulator.manipulate(picture);
+  const context = ImageManipulator.manipulate('sourceUri' in picture ? picture.sourceUri : picture);
   const evidence = purpose === 'evidence';
   // Keep enough detail to localize the card before the server resizes its crop.
   // Identity keeps all pixels allowed by the API. Try a bounded high-quality
@@ -53,6 +54,22 @@ export async function prepareCapture(
           compress: evidence ? 0.85 : purpose === 'identity' ? identityQualities[attempt]! : 0.95,
         });
         uri = output.uri;
+        if (browserMeter) {
+          if (!uri.startsWith('blob:')) throw new Error('Invalid temporary browser image.');
+          const blob = await (await fetch(uri)).blob();
+          if (
+            current() &&
+            blob.type === 'image/jpeg' &&
+            blob.size > 0 &&
+            blob.size <= captureMaxBytes
+          ) {
+            const owned = uri;
+            uri = '';
+            return owned;
+          }
+          scale *= Math.min(0.85, Math.sqrt(captureMaxBytes / Math.max(1, blob.size)) * 0.95);
+          continue;
+        }
         const file = new File(uri);
         if (current() && file.size > 0 && file.size <= captureMaxBytes) {
           const owned = ownCapture(uri);
@@ -63,7 +80,8 @@ export async function prepareCapture(
           scale *= Math.min(0.85, Math.sqrt(captureMaxBytes / Math.max(1, file.size)) * 0.95);
       } finally {
         try {
-          if (uri) {
+          if (uri && browserMeter) URL.revokeObjectURL(uri);
+          else if (uri) {
             const file = new File(uri);
             if (file.exists) file.delete();
           }

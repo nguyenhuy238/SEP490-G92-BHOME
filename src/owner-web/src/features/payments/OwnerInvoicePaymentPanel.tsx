@@ -1,4 +1,5 @@
 import { ValidatedInput } from '../../components/common/ValidatedForm';
+import { LocalSamplePhotoButton } from '../../components/common/LocalSamplePhotoButton';
 import { TextField, ValidatedForm } from '../../components/common/ValidatedForm';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -598,6 +599,13 @@ export function RecordTransferForm({
                 }}
               />
             </Button>
+            <LocalSamplePhotoButton
+              disabled={busy}
+              onSelect={(file) => {
+                replaceEvidence(file);
+                setEvidenceError('');
+              }}
+            />
             {evidence && (
               <Stack spacing={1} sx={{ mt: 1.5, minWidth: 0 }}>
                 <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>

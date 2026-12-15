@@ -1,4 +1,12 @@
 import type { ContractRequest } from './contracts';
+import type { AdvanceRentSummary } from './advanceRent';
+export function isInitialPaymentUnavailable(error: unknown): boolean {
+  const value = error as { status?: number; code?: string; problem?: { code?: string } } | null;
+  return (
+    value?.status === 409 &&
+    (value.code ?? value.problem?.code) === 'initial_payment_not_enabled_for_contract'
+  );
+}
 export interface MainInitialPayment {
   contractId: string;
   availability: string;
@@ -20,6 +28,7 @@ export interface MainInitialPayment {
   accountHolder: string | null;
   qrImageDataUri: string | null;
   isDevelopmentDemo: boolean;
+  advanceRent?: AdvanceRentSummary | null;
 }
 export function mainInitialPaymentClient(request: ContractRequest, id: string) {
   const root = `/api/v1/contracts/${encodeURIComponent(id)}/initial-payment`;

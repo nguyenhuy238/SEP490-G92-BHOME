@@ -1,0 +1,3567 @@
+[
+  {
+    "path": "docs/contract-template-field-audit/CONTRACT_TEMPLATE_AUDIT_REPORT.md",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/DATA_AVAILABILITY_MATRIX.csv",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-field-audit/FIELD_DATA_SOURCE_MATRIX.csv",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/OWNER_FIELD_SUPPORT_CATALOG.json",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/SUMMARY.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-field-audit/TASK_2_RECOMMENDATIONS.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-field-audit/UNSUPPORTED_FIELDS_REPORT.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-field-audit/VALIDATION_RUNTIME_TEST_RESULTS.csv",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-01-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-01-library-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-01-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-01-runtime.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-01-runtime.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-01-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-02-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-02-library-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-02-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-02-runtime.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-02-runtime.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-02-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-03-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-03-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-04-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-04-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-05-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-05-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-06-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-06-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-07-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-07-library-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-07-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-07-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-08-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-08-library-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-08-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-08-runtime.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-08-runtime.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-08-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-09-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-09-library-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-09-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-09-runtime.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-09-runtime.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-09-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-10-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-10-library-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-10-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-10-runtime.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-10-runtime.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-10-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-11-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-11-library-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-11-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-11-runtime.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-11-runtime.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-11-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-12-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-12-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-13-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-13-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-14-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-14-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-15-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-15-library-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-15-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-15-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-16-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-16-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-17-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-17-library-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-17-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-17-runtime.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-17-runtime.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-17-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-18-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-18-library-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-18-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-18-runtime.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-18-runtime.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-18-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-19-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-19-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-20-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-20-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-21-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-21-library-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-21-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-21-runtime.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-21-runtime.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-21-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-22-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-22-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-23-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-23-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-24-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-24-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-25-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-25-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-26-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-26-library-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-26-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-26-runtime.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-26-runtime.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-26-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-27-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-27-runtime.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-27-runtime.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/TC-27-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/catalog-raw.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/http-results.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-01-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-01-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-01-runtime.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-01-source.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-02-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-02-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-02-runtime.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-02-source.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-03-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-03-source.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-04-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-04-source.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-05-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-05-source.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-06-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-06-source.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-07-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-07-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-07-source.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-08-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-08-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-08-runtime.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-08-source.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-09-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-09-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-09-runtime.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-09-source.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-10-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-10-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-10-runtime.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-10-source.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-11-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-11-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-11-runtime.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-11-source.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-12-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-12-source.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-13-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-13-source.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-14-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-14-source.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-15-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-15-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-15-source.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-16-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-16-source.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-17-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-17-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-17-runtime.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-17-source.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-18-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-18-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-18-runtime.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-18-source.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-19-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-19-source.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-20-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-20-source.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-21-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-21-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-21-runtime.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-21-source.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-22-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-22-source.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-23-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-23-source.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-24-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-24-source.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-25-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-25-source.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-26-checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-26-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-26-runtime.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/TC-26-source.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/catalog-raw.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/http-results.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/label-probes.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/probe-results.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/initial-tight-signature-layout/runtime-pdf-results.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/label-probes.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/probe-results.json",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/runtime-pdf-results.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/separate-pages-appendix-after-signatures/http-results.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/separate-pages-appendix-after-signatures/runtime-pdf-results.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-field-audit/evidence/source-hashes.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/BEFORE_AFTER_COMPARISON.csv",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/E2E_LIFECYCLE_RESULTS.csv",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/FINAL_ACCEPTANCE_REPORT.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/FINAL_METRICS.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/LEGACY_TEMPLATE_AUDIT.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/ORIGINAL_30_TEMPLATES_RESULTS.csv",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/OWNER_REPAIR_RESULTS.csv",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/RELEASE_BLOCKERS.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/application-source-before.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/application-source-integrity.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/financial-checks/STATIC-DEPOSIT-CONFLICT/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/financial-checks/STATIC-MATCH/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/financial-checks/STATIC-RENT-CONFLICT/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/followup-retry/01-guided-copy.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/followup-retry/01-guided-copy.docx.guidance.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/followup-retry/01-guided-copy.edit.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/followup-retry/03-guided-copy.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/followup-retry/03-guided-copy.docx.guidance.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/followup-retry/03-guided-copy.edit.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/followup-retry/10-guided-copy.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/followup-retry/10-guided-copy.docx.guidance.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/followup-retry/10-guided-copy.edit.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/followup-retry/NEGATIVE-HOLDING-SEMANTIC/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/followup-retry/NEGATIVE-HOLDING-SEMANTIC/runtime-pdf-text.txt",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/followup-retry/NEGATIVE-HOLDING-SEMANTIC/runtime.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/followup-retry/browser-task4.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/fresh-lifecycle-exports.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/frozen-slot-comparison.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/negative-semantic-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/original-manifest.json",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/01/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/01/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/01/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/02/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/02/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/02/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/03/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/03/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/03/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/04/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/04/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/04/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/05/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/05/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/05/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/06/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/06/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/06/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/07/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/07/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/07/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/08/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/08/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/08/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/09/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/09/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/09/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/10/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/10/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/10/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/11/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/11/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/11/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/12/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/12/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/12/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/13/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/13/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/13/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/14/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/14/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/14/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/15/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/15/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/15/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/16/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/16/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/16/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/17/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/17/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/17/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/18/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/18/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/18/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/19/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/19/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/19/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/20/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/20/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/20/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/21/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/21/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/21/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/22/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/22/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/22/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/23/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/23/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/23/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/24/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/24/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/24/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/25/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/25/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/25/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/26/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/26/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/26/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/27/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/27/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/27/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/28/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/28/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/28/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/29/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/29/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/29/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/30/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/30/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/30/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/CONTROL-Holding/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/CONTROL-Holding/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/CONTROL-Holding/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/CONTROL-Main/checklist.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/CONTROL-Main/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/CONTROL-Main/recognition.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-final-acceptance/evidence/pipeline/browser-task4.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-hardening/conditional-financial-clause/CONDITIONAL_FINANCIAL_CLAUSE_FINAL_ACCEPTANCE.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/conditional-financial-clause/CONDITIONAL_FINANCIAL_CLAUSE_REPORT.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/conditional-financial-clause/CORPUS_REGRESSION.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/conditional-financial-clause/EXECUTED_TEST_COUNTS.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/conditional-financial-clause/REQUIREMENTS_INTEGRITY.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/corpus-analysis/AUDITED_SOURCE_HASHES.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/corpus-analysis/BUSINESS_DECISIONS.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/corpus-analysis/CASE_DETAILS.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/corpus-analysis/CORPUS_ANALYSIS.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/corpus-analysis/EXECUTED_CHECKS.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/corpus-analysis/EXECUTED_TESTS.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/corpus-analysis/FIELD_CATALOG_AUDIT.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/corpus-analysis/IMPLEMENTATION_PLAN.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/corpus-analysis/METRICS.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/corpus-analysis/POLICY_PROBES.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/corpus-analysis/ROOT_CAUSE_EVIDENCE.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/corpus-analysis/ROOT_CAUSE_INTERPRETATION.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/corpus-analysis/SOURCE_HASHES.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/corpus-analysis/TEMPLATE_TEST_RESULTS.csv",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/phase-1/BASELINE_VERIFICATION.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/phase-1/DEFECT_REPORT.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/phase-1/FIELD_SUPPORT_MATRIX.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/phase-1/INPUT_MANIFEST.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/phase-1/METRICS.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/phase-1/PHASE_1_TEST_REPORT.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/phase-1/PHASE_2_RECOMMENDATIONS.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/phase-1/SLOT_RECONCILIATION.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/phase-1/TEST_CASE_RESULTS.csv",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/phase-1/UX_ERROR_EVIDENCE.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/phase-1/UX_ERROR_REVIEW.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/phase-2/BEFORE_AFTER_TEST_RESULTS.csv",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/phase-2/BUSINESS_DECISIONS_REQUIRED.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/phase-2/FIELD_SUPPORT_MATRIX_UPDATED.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/phase-2/IMPLEMENTATION_PLAN.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/phase-2/METRICS.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/phase-2/PHASE_3_RECOMMENDATIONS.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/phase-2/RECOGNITION_RULES.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/phase-2/REMAINING_LIMITATIONS.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/phase-2/ROOT_CAUSE_FIXES.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/phase-2/SLOT_RECONCILIATION_UPDATED.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/phase-2/SOURCE_HASH_VERIFICATION.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-1/BHOME_CONTRACT_TEMPLATE_STANDARD.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-1/CORRECTION_ACTIONS.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-1/Holding-tested-standard.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-1/Main-tested-standard.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-1/OWNER_CORRECTION_TEST_RESULTS.csv",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-1/OWNER_TEMPLATE_GUIDE.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-1/REPAIR_PHASE_1_REPORT.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-1/REPAIR_PHASE_2_PLAN.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-1/REQUIREMENTS_INTEGRITY.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-1/RESULT_SUMMARY.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-1/TEMPLATE_ERROR_GUIDANCE_MATRIX.csv",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-1/corrected/01_Main_co_so.docx",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-1/corrected/03_Phong_tro_don_gian.docx",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-1/corrected/04_Hop_dong_nhieu_trang.docx",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-1/corrected/09_Nhieu_truong_cung_dong.docx",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-1/corrected/10_Dau_cham.docx",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-1/corrected/11_Gach_duoi.docx",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-1/corrected/13_Ngay_phan_doan.docx",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-1/corrected/14_Ngay_bang_chu.docx",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-1/corrected/15_Bang_Word.docx",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-1/corrected/16_Nhieu_Word_Run.docx",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-1/corrected/17_Nhan_dong_nghia.docx",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-1/corrected/22_Dieu_khoan_tinh.docx",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-1/corrected/25_Chu_ky_trong_bang.docx",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-1/sample-render/_render_skill.py",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-2/CORPUS_REGRESSION_RESULTS.csv",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-2/EXECUTED_CHECKS.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-2/Holding-tested-standard.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-2/INPUT_HASHES.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-2/Main-tested-standard.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-2/OWNER_CORRECTION_REGRESSION.csv",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-2/PDF_SIGNATURE_ROOT_CAUSE.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-2/RECOGNITION_FIX_EVIDENCE.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-2/REPAIR_PHASE_2_REPORT.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-2/REPAIR_PHASE_3_PLAN.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-2/REQUIREMENTS_INTEGRITY.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-2/RESULT_SUMMARY.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-2/SIGNATURE_GEOMETRY_TEST_RESULTS.csv",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-2/owner-correction/18_Cach_goi_hai_ben.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-2/required-corrected/12_Tab_khoang_trang.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-hardening/repair-phase-2/required-corrected/18_Cach_goi_hai_ben.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/EXISTING_TEMPLATE_IMPACT_REPORT.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-task2/TASK_2_BEFORE_AFTER_RESULTS.csv",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-task2/TASK_2_IMPLEMENTATION_REPORT.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-task2/TASK_2_REGRESSION_RESULTS.csv",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-task2/TASK_3_UI_RECOMMENDATIONS.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-01-checklist.json",
+    "class": "A (consolidated unchanged oracle)",
+    "reason": "Exact JSON values now in tests/fixtures/contract-template-guidance/backend-cases.json"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-01-library-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-01-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-01-runtime.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-01-runtime.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-01-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-02-checklist.json",
+    "class": "A (consolidated unchanged oracle)",
+    "reason": "Exact JSON values now in tests/fixtures/contract-template-guidance/backend-cases.json"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-02-library-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-02-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-02-runtime.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-02-runtime.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-02-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-03-checklist.json",
+    "class": "A (consolidated unchanged oracle)",
+    "reason": "Exact JSON values now in tests/fixtures/contract-template-guidance/backend-cases.json"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-03-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-04-checklist.json",
+    "class": "A (consolidated unchanged oracle)",
+    "reason": "Exact JSON values now in tests/fixtures/contract-template-guidance/backend-cases.json"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-04-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-05-checklist.json",
+    "class": "A (consolidated unchanged oracle)",
+    "reason": "Exact JSON values now in tests/fixtures/contract-template-guidance/backend-cases.json"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-05-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-06-checklist.json",
+    "class": "A (consolidated unchanged oracle)",
+    "reason": "Exact JSON values now in tests/fixtures/contract-template-guidance/backend-cases.json"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-06-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-07-checklist.json",
+    "class": "A (consolidated unchanged oracle)",
+    "reason": "Exact JSON values now in tests/fixtures/contract-template-guidance/backend-cases.json"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-07-library-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-07-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-07-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-08-checklist.json",
+    "class": "A (consolidated unchanged oracle)",
+    "reason": "Exact JSON values now in tests/fixtures/contract-template-guidance/backend-cases.json"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-08-library-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-08-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-08-runtime.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-08-runtime.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-08-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-09-checklist.json",
+    "class": "A (consolidated unchanged oracle)",
+    "reason": "Exact JSON values now in tests/fixtures/contract-template-guidance/backend-cases.json"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-09-library-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-09-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-09-runtime.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-09-runtime.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-09-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-10-checklist.json",
+    "class": "A (consolidated unchanged oracle)",
+    "reason": "Exact JSON values now in tests/fixtures/contract-template-guidance/backend-cases.json"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-10-library-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-10-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-10-runtime.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-10-runtime.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-10-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-11-checklist.json",
+    "class": "A (consolidated unchanged oracle)",
+    "reason": "Exact JSON values now in tests/fixtures/contract-template-guidance/backend-cases.json"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-11-library-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-11-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-11-runtime.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-11-runtime.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-11-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-12-checklist.json",
+    "class": "A (consolidated unchanged oracle)",
+    "reason": "Exact JSON values now in tests/fixtures/contract-template-guidance/backend-cases.json"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-12-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-13-checklist.json",
+    "class": "A (consolidated unchanged oracle)",
+    "reason": "Exact JSON values now in tests/fixtures/contract-template-guidance/backend-cases.json"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-13-library-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-13-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-13-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-14-checklist.json",
+    "class": "A (consolidated unchanged oracle)",
+    "reason": "Exact JSON values now in tests/fixtures/contract-template-guidance/backend-cases.json"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-14-library-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-14-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-14-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-15-checklist.json",
+    "class": "A (consolidated unchanged oracle)",
+    "reason": "Exact JSON values now in tests/fixtures/contract-template-guidance/backend-cases.json"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-15-library-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-15-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-15-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-16-checklist.json",
+    "class": "A (consolidated unchanged oracle)",
+    "reason": "Exact JSON values now in tests/fixtures/contract-template-guidance/backend-cases.json"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-16-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-17-checklist.json",
+    "class": "A (consolidated unchanged oracle)",
+    "reason": "Exact JSON values now in tests/fixtures/contract-template-guidance/backend-cases.json"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-17-library-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-17-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-17-runtime.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-17-runtime.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-17-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-18-checklist.json",
+    "class": "A (consolidated unchanged oracle)",
+    "reason": "Exact JSON values now in tests/fixtures/contract-template-guidance/backend-cases.json"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-18-library-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-18-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-18-runtime.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-18-runtime.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-18-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-19-checklist.json",
+    "class": "A (consolidated unchanged oracle)",
+    "reason": "Exact JSON values now in tests/fixtures/contract-template-guidance/backend-cases.json"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-19-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-20-checklist.json",
+    "class": "A (consolidated unchanged oracle)",
+    "reason": "Exact JSON values now in tests/fixtures/contract-template-guidance/backend-cases.json"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-20-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-21-checklist.json",
+    "class": "A (consolidated unchanged oracle)",
+    "reason": "Exact JSON values now in tests/fixtures/contract-template-guidance/backend-cases.json"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-21-library-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-21-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-21-runtime.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-21-runtime.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-21-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-22-checklist.json",
+    "class": "A (consolidated unchanged oracle)",
+    "reason": "Exact JSON values now in tests/fixtures/contract-template-guidance/backend-cases.json"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-22-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-23-checklist.json",
+    "class": "A (consolidated unchanged oracle)",
+    "reason": "Exact JSON values now in tests/fixtures/contract-template-guidance/backend-cases.json"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-23-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-24-checklist.json",
+    "class": "A (consolidated unchanged oracle)",
+    "reason": "Exact JSON values now in tests/fixtures/contract-template-guidance/backend-cases.json"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-24-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-25-checklist.json",
+    "class": "A (consolidated unchanged oracle)",
+    "reason": "Exact JSON values now in tests/fixtures/contract-template-guidance/backend-cases.json"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-25-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-26-checklist.json",
+    "class": "A (consolidated unchanged oracle)",
+    "reason": "Exact JSON values now in tests/fixtures/contract-template-guidance/backend-cases.json"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-26-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-27-checklist.json",
+    "class": "A (consolidated unchanged oracle)",
+    "reason": "Exact JSON values now in tests/fixtures/contract-template-guidance/backend-cases.json"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-27-library-preview.pdf",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-27-preview.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-27-runtime.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-27-runtime.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/TC-27-source.docx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/catalog-raw.json",
+    "class": "A (consolidated unchanged oracle)",
+    "reason": "Exact JSON values now in tests/fixtures/contract-template-guidance/backend-cases.json"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/fixture-equivalence.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/http-results.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/label-probes.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/probe-results.json",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/runtime-pdf-results.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task2/evidence/source-hashes.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task3/OWNER_VALIDATION_MESSAGE_MAPPING.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-task3/TASK_3_IMPLEMENTATION_REPORT.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-task3/TASK_3_UI_TEST_RESULTS.csv",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-task3/evidence/before/ContractTemplatesPage.tsx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task3/evidence/before/MainDraftDetailPanel.tsx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task3/evidence/before/TemplateChecklistView.tsx",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task3/evidence/before/validationResultModel.ts",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task3/evidence/source-hashes.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task3/evidence/task2-source-integrity.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task3/evidence/task3-ui-complete-unit.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task3/evidence/task3-ui-download-verification.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task3/evidence/task3-ui-final-unit.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task3/evidence/task3-ui-final-verification.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task3/evidence/task3-ui-unit.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task3/evidence/task3-ui-verified-unit.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task3/evidence/verification-summary.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task3/screenshots/results-confirmation.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-task3/screenshots/results.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-task5/FINAL_REGRESSION_RESULTS.csv",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-task5/LEGACY_AUDIT_RUNBOOK.md",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task5/LEGACY_TEMPLATE_INVENTORY.csv",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-task5/OWNER_UAT_GUIDE.md",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task5/RB01_BEFORE_AFTER_EVIDENCE.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-task5/REMAINING_RELEASE_BLOCKERS.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-task5/SEMANTIC_VALIDATION_MATRIX.csv",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-task5/TASK_5_IMPLEMENTATION_REPORT.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-task5/TASK_5_METRICS.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-task5/TRACEABILITY_AND_PLAN.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/audit-tool-self-check/manifest.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/audit-tool-self-check/result.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/before-http/followup-retry/NEGATIVE-HOLDING-SEMANTIC/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/before/source-hashes.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/followup-retry/NEGATIVE-HOLDING-SEMANTIC/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/followup-retry/NEGATIVE-HOLDING-SEMANTIC/legacy-boundaries.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/01/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/02/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/03/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/04/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/05/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/06/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/07/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/08/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/09/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/10/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/11/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/12/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/13/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/14/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/15/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/16/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/17/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/18/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/19/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/20/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/21/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/22/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/23/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/24/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/25/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/26/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/27/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/28/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/29/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/30/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/CONTROL-Holding/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-http/pipeline/CONTROL-Main/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-probes/catalog-raw.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-probes/label-probes.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-probes/probe-results.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/final-runtime-pdf/pinned-legacy-semantic.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/impeccable-detector.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/original-30-comparison.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/single-owner-scope-evidence.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/task4-fixture-hashes.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/ui-runtime-capture-confirmation/missing-calendar-ui/api-evidence.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/ui-runtime-verified/missing-calendar-ui/api-evidence.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/ui-tests-final.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task5/evidence/ui-tests.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/CONTRACT_TEMPLATE_SUPPORTED_SCOPE.md",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task6/FINAL_RELEASE_DECISION.md",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task6/FINAL_SCOPE_ACCEPTANCE.md",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task6/LEGACY_AUDIT_FINAL_STATUS.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-task6/OWNER_REPAIR_EXPANDED_RESULTS.csv",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-task6/OWNER_UAT_RESULTS.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-task6/SCOPE_DECISION_RECORD.md",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task6/TASK_6_METRICS.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/original-acceptance-checks.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/original-hash-verification.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/pdf-content-checks.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/production-source-before.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/production-source-integrity.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/repair-plan.json",
+    "class": "A",
+    "reason": "Runtime/HTTP input or retained essential documentation"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run1/pipeline/browser-task4.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/04-guided-copy.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/04-guided-copy.docx.guidance.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/04-guided-copy.edit.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/04-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/09-guided-copy.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/09-guided-copy.docx.guidance.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/09-guided-copy.edit.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/09-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/11-guided-copy.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/11-guided-copy.docx.guidance.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/11-guided-copy.edit.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/11-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/12-guided-copy.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/12-guided-copy.docx.guidance.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/12-guided-copy.edit.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/12-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/13-guided-copy.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/13-guided-copy.docx.guidance.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/13-guided-copy.edit.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/13-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/14-guided-copy.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/14-guided-copy.docx.guidance.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/14-guided-copy.edit.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/14-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/15-guided-copy.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/15-guided-copy.docx.guidance.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/15-guided-copy.edit.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/15-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/16-guided-copy.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/16-guided-copy.docx.guidance.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/16-guided-copy.edit.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/16-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/17-guided-copy.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/17-guided-copy.docx.guidance.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/17-guided-copy.edit.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/17-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/22-guided-copy.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/22-guided-copy.docx.guidance.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/22-guided-copy.edit.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/22-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/25-guided-copy.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/25-guided-copy.docx.guidance.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/25-guided-copy.edit.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/25-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run2/pipeline/browser-task4.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/01/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/02/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/03/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/04/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/05/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/06/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/07/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/08/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/09/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/10/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/11/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/12/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/13/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/14/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/15/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/16/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/17/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/18-guided-copy.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/18-guided-copy.docx.guidance.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/18-guided-copy.edit.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/18-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/18/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/19/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/20/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/21-guided-copy.docx",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/21-guided-copy.docx.guidance.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/21-guided-copy.edit.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/21-preview.pdf",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/21/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/22/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/23/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/24/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/25/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/26/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/27/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/28/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/29/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/30/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/CONTROL-Holding/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/CONTROL-Main/execution.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/browser-task4.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-task6/evidence/run3/pipeline/private-access-checks.json",
+    "class": "C",
+    "reason": "Regeneratable output; historical reporter needs archived run"
+  },
+  {
+    "path": "docs/contract-template-ux/REPORT.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-ux/e2e-result.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-ux/screenshots/results.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-validation-ui/REPORT.md",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/contract-template-validation-ui/screenshots/results.json",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/mau-hop-dong-thue-nha-tro-ngan-gon.docm",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/mau-hop-dong-thue-nha-tro-ngan-gon.docx.tmp",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/reports/BHOME_Report-1_Project_Introduction (3).docm",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/reports/BHOME_Report-2_Project_Management_Plan (3).docm",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/reports/BHome_Report-3_Software Requirement Specification.docm",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/reports/Report-4_Software Design Specification (1).docm",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/testing/BHOME_Postman_Test_Execution_Plan.docm",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/testing/BHOME_Report-5.1_Login_Test_Execution_Guide.docm",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "docs/testing/BHOME_Report-5.1_Login_Test_Execution_Guide_EN.docm",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  },
+  {
+    "path": "tests/fixtures/contract-template-repair/02_dang_bang.docm",
+    "class": "B",
+    "reason": "Historical reports/provenance; restore matching run before historical report scripts"
+  }
+]

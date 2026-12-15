@@ -14,6 +14,12 @@ namespace BHome.Infrastructure.Contracts;
 
 internal sealed class MainDraftData(BHomePersistenceContext db, IIdentityProtection protection) : IMainDraftData
 {
+    public async Task<ContractPaymentSchedule?> PaymentScheduleAsync(Guid locationId, DateOnly on, CancellationToken t)
+    {
+        var period = new DateOnly(on.Year, on.Month, 1);
+        var calendar = await BHome.Infrastructure.Modules.Billing.Persistence.BillingAutomationSchedules.ResolveCalendarAsync(db, locationId, period, t);
+        return calendar is null ? null : new(locationId, on, calendar.DueDay, calendar.DueMonthOffset, calendar.Version);
+    }
     private sealed record StoredSettings(Guid OwnerId, DateOnly From, DateOnly? To, int Version, EncryptedIdentity Envelope);
     private static IdentityProtectionScope OwnerSettingsScope(Guid owner) => new(owner, new Guid(SHA256.HashData(Encoding.UTF8.GetBytes("contract-lessor-owner-wide-v1"))[..16]));
     private T Decode<T>(EncryptedIdentity value, IdentityProtectionScope scope)

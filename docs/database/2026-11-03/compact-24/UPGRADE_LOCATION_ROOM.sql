@@ -4,8 +4,9 @@ SET LOCAL lock_timeout='5s';
 LOCK TABLE locations,rooms,billing_policies,operational_tasks,incident_reports IN ACCESS EXCLUSIVE MODE;
 DO $guard$
 DECLARE expected_columns integer := current_setting('bhome.property_upgrade_column_count',true)::integer;
+    expected_tables integer := current_setting('bhome.property_upgrade_table_count',true)::integer;
 BEGIN
-    IF (SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE')<>24 OR
+    IF expected_tables IS NULL OR (SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE')<>expected_tables OR
        expected_columns IS NULL OR
        (SELECT count(*) FROM information_schema.columns WHERE table_schema='public') NOT IN (expected_columns,expected_columns+3) OR
        (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND

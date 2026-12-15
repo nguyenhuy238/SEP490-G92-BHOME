@@ -15,7 +15,7 @@ import { FilterToolbar, PageHeader } from '../../../components/common/PortalUI';
 import { isMockMode } from '../../../services/config';
 import { NotificationManagement } from '../NotificationManagement';
 import { NotificationDetail, NotificationRows, NotificationSkeleton } from '../NotificationRows';
-import { useNotificationActions } from '../useNotificationActions';
+import { hasNotificationTarget, useNotificationActions } from '../useNotificationActions';
 export default function NotificationsPage() {
   return isMockMode ? (
     <ResourcePage kind="notifications" variant="notifications" />
@@ -43,6 +43,8 @@ export function LiveNotificationsPage() {
     refetchInterval: composing ? false : 30000,
   });
   const viewDetail = (item: NotificationItem) => void actions.read(item, () => setDetail(item));
+  const openItem = (item: NotificationItem) =>
+    hasNotificationTarget(item) ? void actions.open(item) : viewDetail(item);
   return (
     <>
       <PageHeader title={composing ? 'Soạn và quản lý thông báo' : 'Trung tâm thông báo'} />
@@ -172,7 +174,7 @@ export function LiveNotificationsPage() {
                   items={list.data.items}
                   busy={actions.busy}
                   selectedId={detail?.id}
-                  onOpen={viewDetail}
+                  onOpen={openItem}
                   onDetail={viewDetail}
                   onRead={(item) => void actions.read(item)}
                 />

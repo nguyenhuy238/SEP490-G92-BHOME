@@ -21,6 +21,14 @@ public sealed class MainDraftDocumentRegressionTests(PropertyContractDockerFixtu
     public Task ConfigurationChangeRequiresExplicitSave() =>
         new MainDraftApiTests(fixture.Contracts).ConfigurationChangeBlocksGenerationUntilExplicitDraftSave();
 
+    [Fact]
+    public Task IndependentAppendixIsIncludedInReviewedAndReleasedPdf() =>
+        new MainDraftApiTests(fixture.Contracts).AppendixMutationInvalidatesReviewAndReleasedPdfIncludesExactReviewedPages();
+
+    [Fact]
+    public Task LocationSettingsCompatibilityAndRentPreparation() =>
+        new MainDraftApiTests(fixture.Contracts).LegacyLocationSettingsValidateLocationAndPreparationUsesEffectiveRent();
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

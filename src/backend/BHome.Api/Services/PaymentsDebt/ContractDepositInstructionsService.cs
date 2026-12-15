@@ -33,7 +33,7 @@ public sealed class ContractDepositInstructionsService(ContractService contracts
         if (!options.For(mode).Enabled)
             throw new PaymentException(409, "sepay_environment_mismatch");
         var remaining = Math.Max(0, c.RequiredDeposit - await contractData.DepositTotalAsync(id, t));
-        if (remaining > 0 && (c.HoldingExpiryAt is null || c.HoldingExpiryAt <= clock.GetUtcNow()))
+        if (remaining > 0 && !HoldingPaymentDeadline.CanPay(c, clock.GetUtcNow()))
             throw new PaymentException(409, "holding_expired");
         var account = await codes.AccountAsync("Deposit", id, c.Room.LocationId, t) ?? await payments.ReceivingAccountForModeAsync(c.Room.LocationId, mode, t);
         if (account is null || !account.Enabled || account.IsDevelopmentDemo != (mode == "Test") ||

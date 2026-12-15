@@ -32,6 +32,7 @@ export interface VerifiedPayment {
   verifiedAt: string;
 }
 export interface InvoicePayment {
+  prepaidRentAmount?: string;
   invoiceId: string;
   paymentMode?: PaymentMode | null;
   paymentStatus: 'NotIssued' | 'Paid' | 'Unpaid';

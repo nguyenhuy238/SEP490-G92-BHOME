@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using BHome.Application.Common;
 using BHome.Application.Contracts;
 using BHome.Domain.Billing;
 using BHome.Domain.PaymentsDebt;
@@ -186,13 +187,17 @@ public sealed class SePayService(ISePayRepository repository, IPaymentRepository
             if (contract is null || contract.Kind is not (ContractKind.Main or ContractKind.Holding) || contract.PreviousContractId is not null ||
                 contract.Status is not (ContractStatus.Draft or ContractStatus.PendingSigning or ContractStatus.PendingActivation or ContractStatus.Active))
                 return await Review("deposit_not_payable");
+            if (contract.Kind == ContractKind.Main && contract.Status != ContractStatus.Active && contract.HoldingContractId is { } source &&
+                !HoldingConversionRules.ValidSource(contract, await payments.HoldingAsync(source, token), clock.BusinessUtcNow()))
+                return await Review("source_holding_not_convertible");
             if (ContractPaymentModes.IsTest(contract) != receipt.IsDevelopmentDemo) return await Review("sepay_environment_mismatch");
             outstanding = Math.Max(0, contract.RequiredDeposit - await payments.DepositAllocatedAsync(contract.Id, token));
             if (outstanding <= 0) return await Review("deposit_already_satisfied");
             if (receipt.Amount != outstanding) return await Review("payment_amount_requires_review");
             if (contract.Kind == ContractKind.Holding)
             {
-                if ((contract.ApprovedAt is null && !BHome.Application.Contracts.AnonymousContractSigningService.HoldingOwnerHasSigned(contract)) || contract.HoldingExpiryAt is null || contract.HoldingExpiryAt <= clock.GetUtcNow())
+                if ((contract.ApprovedAt is null && !BHome.Application.Contracts.AnonymousContractSigningService.HoldingOwnerHasSigned(contract)) || !HoldingPaymentDeadline.CanPay(contract, clock.GetUtcNow()) ||
+                    !HoldingPaymentDeadline.ReceiptWithinWindow(contract, receipt.OccurredAt, receipt.ReceiptVerifiedAt))
                     return await Review("holding_deposit_requires_manual_review");
                 // The native contract mutation flushes inside this ledger transaction.
                 // Reject a previously credited bank reference before locking the Holding price.

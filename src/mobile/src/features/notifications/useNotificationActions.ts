@@ -7,7 +7,7 @@ import { useWorkspace } from '../workspace/WorkspaceProvider';
 import { hasNotificationTarget, notificationDestination } from '../../services/notificationInbox';
 import { notificationRefresh } from '../../services/notificationRefresh';
 import { MobileApiError } from '../../lib/api';
-import { showError, showInfo, showSuccess, showWarning } from '../../lib/toast';
+import { showError, showInfo, showWarning } from '../../lib/toast';
 
 type Sync = {
   confirmRead: (id?: string) => void;
@@ -64,9 +64,11 @@ export function useNotificationActions({ confirmRead, refresh, refreshCount }: S
           if (controller.signal.aborted) return;
           if (!destination) {
             showInfo(
-              role === 'Owner'
-                ? 'Hồ sơ này được xem trên Owner Web.'
-                : 'Thông báo này chưa có màn hình chi tiết trên mobile.',
+              role === 'Staff' && item.relatedObjectType === 'Debt'
+                ? 'Theo dõi công nợ chưa sẵn sàng trên mobile. Vui lòng phối hợp với chủ nhà.'
+                : role === 'Owner'
+                  ? 'Hồ sơ này được xem trên Owner Web.'
+                  : 'Thông báo này chưa có màn hình chi tiết trên mobile.',
             );
             return;
           }
@@ -105,7 +107,6 @@ export function useNotificationActions({ confirmRead, refresh, refreshCount }: S
       ).readAll();
       if (!controller.signal.aborted) {
         synchronize();
-        showSuccess('Đã đánh dấu tất cả thông báo là đã đọc.');
       }
     } catch {
       if (!controller.signal.aborted)

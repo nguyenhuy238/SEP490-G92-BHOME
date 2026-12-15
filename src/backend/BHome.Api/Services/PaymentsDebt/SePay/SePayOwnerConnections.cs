@@ -16,5 +16,5 @@ public interface ISePayOwnerConnections
     Task<SePayConnectionCheck> CheckAsync(Guid ownerId, string mode, CancellationToken token);
     Task ApplyOwnerAsync(Guid ownerId, CancellationToken token);
     Task ApplyLocationAsync(Guid locationId, CancellationToken token);
-    Task<IReadOnlyList<SePayOwnerProfile>> ProfilesAsync(CancellationToken token);
+    Task<IReadOnlyList<SePayOwnerProfile>> ProfilesAsync(CancellationToken token, bool requireApiToken = true);
 }

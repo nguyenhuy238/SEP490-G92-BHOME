@@ -52,6 +52,9 @@ internal sealed class AdjustmentRepository(BHomePersistenceContext db) : IAdjust
                 }
                 foreach (var decision in nativeDecisions)
                     await NativeAdjustmentPersistence.InsertDecisionAsync(context, decision, t);
+                foreach (var invoice in nativeDecisions.Where(d => d.Outcome == "Approved" && d.InvoiceStatus == InvoiceStatus.Final)
+                    .Select(d => d.InvoiceId).Distinct())
+                    await BHome.Infrastructure.PaymentsDebt.AdvanceRentUsage.ApplyInvoiceAsync(db, invoice, t);
                 foreach (var command in nativeCommands)
                     await NativeAdjustmentPersistence.InsertCommandAsync(context, command, t);
                 foreach (var @event in nativeEvents)

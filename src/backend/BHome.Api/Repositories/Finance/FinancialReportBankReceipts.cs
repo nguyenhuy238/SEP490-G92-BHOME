@@ -21,8 +21,8 @@ public sealed partial class FinancialReportRepository
     private IQueryable<BankReceiptData> BankReceiptRows(DateTimeOffset start, DateTimeOffset end) =>
         db.Database.SqlQuery<BankReceiptData>($"""
             SELECT p.id AS "Id", p.received_at AS "ReceivedAt", p.transaction_reference AS "Reference",
-              p.amount AS "Amount", COALESCE(a.allocated,0) AS "Allocated",
-              p.amount-COALESCE(a.allocated,0) AS "GrossUnallocated"
+              p.amount AS "Amount", COALESCE(a.allocated,0)-bhome24_advance_rent_released(p.id) AS "Allocated",
+              p.amount-COALESCE(a.allocated,0)+bhome24_advance_rent_released(p.id) AS "GrossUnallocated"
             FROM payments p LEFT JOIN LATERAL (
               SELECT sum(amount) allocated FROM payment_allocations WHERE source_payment_id=p.id
             ) a ON true

@@ -13,6 +13,10 @@ import { useWorkspace } from '../workspace/WorkspaceProvider';
 import { useSession } from '../../lib/SessionProvider';
 import { useWorkspaceHeaderRefresh } from '../../components/WorkspaceHeaderContext';
 import { useOwnerAttention } from './useOwnerAttention';
+import { useWorkspaceQuery } from '../workspace/useWorkspaceQuery';
+import { ChoiceField } from '../../components/WorkflowControls';
+import { queryPolicies } from '../../lib/queryPolicies';
+import type { Named } from '../../lib/api';
 import { OwnerPlaceLabel } from './OwnerPlaceLabel';
 import {
   attentionPageSize,
@@ -25,17 +29,30 @@ export { ownerQueuePolicy } from './ownerQueryPolicy';
 
 const labels: Record<AttentionCategory, string> = {
   emergency: 'Khẩn cấp',
+  incident: 'Sự cố',
   maintenance: 'Bảo trì',
   task: 'Công việc',
   contract: 'Hợp đồng',
+  adjustment: 'Điều chỉnh hóa đơn',
 };
 
-export function OwnerApprovalQueue({ compact = false }: { compact?: boolean }) {
+export function OwnerApprovalQueue({
+  compact = false,
+  initialLocationId = '',
+}: {
+  compact?: boolean;
+  initialLocationId?: string;
+}) {
   const { session } = useSession();
   const { go } = useWorkspace();
   const [page, setPage] = useState(1);
   const [category, setCategory] = useState('Tất cả');
-  const queue = useOwnerAttention(page);
+  const [locationId, setLocationId] = useState(initialLocationId);
+  const locations = useWorkspaceQuery<Named[]>(
+    session?.roles.includes('Owner') && !compact ? '/api/v1/capture/locations' : null,
+    { cache: queryPolicies.rooms },
+  );
+  const queue = useOwnerAttention(page, locationId);
   useWorkspaceHeaderRefresh(queue.reload, queue.fetching, { title: 'Cần xử lý' });
   if (!session?.roles.includes('Owner')) return null;
   const available = Object.entries(labels).filter(([key]) =>
@@ -64,6 +81,20 @@ export function OwnerApprovalQueue({ compact = false }: { compact?: boolean }) {
         />
       )}
       {queue.error && <OwnerFailure retry={queue.reload} busy={queue.fetching} />}
+      {!compact && !!locations.error && (
+        <OwnerFailure retry={locations.reload} busy={locations.fetching} />
+      )}
+      {!compact && Array.isArray(locations.data) && (
+        <ChoiceField
+          label="Cơ sở"
+          value={locationId}
+          options={[{ id: '', label: 'Tất cả cơ sở' }, ...locations.data]}
+          onChange={(value) => {
+            setLocationId(value);
+            setPage(1);
+          }}
+        />
+      )}
       {!compact && available.length > 1 && (
         <Filters
           minTouchSize={48}
@@ -78,6 +109,7 @@ export function OwnerApprovalQueue({ compact = false }: { compact?: boolean }) {
       {queue.loading && !queue.items.length && <OwnerLoading />}
       {visible.slice(0, compact ? 3 : undefined).map(({ item, source }) => {
         const date = item.dueAt || item.targetCompletionAt || item.createdAt;
+        const assetHandover = source.category === 'task' && item.kind === 'LocationAssetHandover';
         return (
           <OwnerRecordRow
             key={`${source.path}:${item.id}`}
@@ -96,11 +128,11 @@ export function OwnerApprovalQueue({ compact = false }: { compact?: boolean }) {
             ]
               .filter(Boolean)
               .join(' · ')}
-            action={source.action}
+            action={assetHandover ? 'Xem kiểm kê và biên bản bàn giao' : source.action}
             onPress={() =>
               go(source.screen, {
                 [source.parameter]: item.id,
-                ...(source.screen === 'signing' ? { section: 'signing' } : {}),
+                ...(source.screen === 'signing' ? { section: source.section ?? 'signing' } : {}),
               })
             }
           >
@@ -143,7 +175,9 @@ export function OwnerApprovalQueue({ compact = false }: { compact?: boolean }) {
       )}
       {compact && queue.totalKnown > 0 && (
         <View>
-          <Button onPress={() => go('approvals')}>Xem tất cả</Button>
+          <Button onPress={() => (locationId ? go('approvals', { locationId }) : go('approvals'))}>
+            Xem tất cả
+          </Button>
         </View>
       )}
     </>

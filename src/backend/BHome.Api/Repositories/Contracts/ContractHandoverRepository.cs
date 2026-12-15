@@ -136,6 +136,7 @@ internal sealed class ContractHandoverRepository(BHomePersistenceContext db, IOp
         if (db is not Compact24DbContext compact) return true;
         var move = await NativeContractMoveOutPersistence.MoveAsync(compact, contractId, t);
         if (move is null || move.Status != MoveOutStatus.Approved || move.PendingReason == ContractService.PersonalTerminationScheduled) return false;
+        if (ContractService.Forced(move) && (move.ApprovedAt is null || move.ApprovedByUserId is null)) return false;
         return !await compact.Set<Contract>().AnyAsync(c => c.Id != contractId && c.Status == ContractStatus.Active &&
             (c.ContractType == ContractKind.Main || c.ContractType == ContractKind.Renewal) &&
             compact.Set<Contract>().Any(target => target.Id == contractId && target.RoomId == c.RoomId), t);
@@ -199,7 +200,7 @@ internal sealed class ContractHandoverRepository(BHomePersistenceContext db, IOp
         task.MeterStatus = MeterTaskStatus.Completed;
         task.CompletedAt = now;
         task.Version++;
-        task.Result = "Nhân viên đã lưu kết quả kiểm tra trả phòng bắt buộc. Chưa có quyết định tài chính.";
+        task.Result = "Nhân viên đã hoàn tất kiểm tra trả phòng bắt buộc. Chờ Owner quyết toán chi phí.";
         await WriteTaskAsync(task, false, new OperationalTaskHistory
         {
             TaskId = task.Id,

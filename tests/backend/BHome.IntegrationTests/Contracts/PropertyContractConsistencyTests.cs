@@ -29,7 +29,10 @@ public sealed partial class ContractLifecycleApiTests
         if (termination) BeginNoticePeriod();
         var w = await Setup();
         await ConfigureProperty(w);
-        var id = await Draft(w); await Signed(w, id); await Deposit(w, id);
+        var id = await Draft(w);
+        // Preserve the historical deposit-only activation and move-out fixture.
+        await RestoreHistoricalDraftAsync(id, Input(w).Terms);
+        await Signed(w, id); await Deposit(w, id);
         if (termination)
         {
             await Success<ContractView>(await Post(w.Owner, Path(id, "activate")));
@@ -100,7 +103,9 @@ public sealed partial class ContractLifecycleApiTests
     internal async Task RemainingContractKeepsRoomOccupiedWithoutVersionBump()
     {
         BeginNoticePeriod();
-        var w = await Setup(); await ConfigureProperty(w); var first = await Active(w);
+        // This occupancy regression starts from historical individual contracts/deposits.
+        // Current shared-payment activation is covered by FinancialClauseFinalAcceptanceTests.
+        var w = await Setup(); await ConfigureProperty(w); var first = await Active(w, historicalDocument: true);
         var tenant = await User(BHome.Domain.IdentityAccess.Roles.Tenant);
         var resident = new Resident
         {
@@ -114,7 +119,7 @@ public sealed partial class ContractLifecycleApiTests
             var db = seed.ServiceProvider.GetFixturePersistence();
             db.Add(resident); await db.SaveChangesAsync();
         }
-        var second = await Active(w with { Tenant = tenant, Resident = resident.Id });
+        var second = await Active(w with { Tenant = tenant, Resident = resident.Id }, historicalDocument: true);
         var before = (await w.Owner.Client.GetFromJsonAsync<RoomDto>($"/api/v1/rooms/{w.Room}"))!;
         Assert.Equal(2, before.Version);
         var due = Today.AddDays(30);
@@ -137,6 +142,8 @@ public sealed partial class ContractLifecycleApiTests
     internal async Task PropertyObligationsDistinguishDraftSignedAndActive(bool paymentOnly)
     {
         var w = await Setup(); await ConfigureProperty(w); var id = await Draft(w);
+        // This regression deliberately varies the order of historical deposit and signing.
+        await RestoreHistoricalDraftAsync(id, Input(w).Terms);
         async Task<RoomObligations> Read()
         {
             await using var scope = fixture.Factory.Services.CreateAsyncScope();

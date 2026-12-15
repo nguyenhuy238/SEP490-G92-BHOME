@@ -12,8 +12,10 @@ public sealed partial class ContractService
     private IContractDocumentRenderer Renderer => renderer ?? throw new ContractException(503, "contract_template_not_configured");
     private bool CompleteSignature(ContractSigning signature, Contract contract) => contract.IsDevelopmentDemo
         ? DemoEnabled && signature.Status == SignatureStatus.Simulated : signature.Status == SignatureStatus.Signed;
-    private void RequireSigningMode(Contract contract)
+    private async Task RequireSigningMode(Contract contract, CancellationToken token)
     {
+        if (contract.Status is ContractStatus.Cancelled or ContractStatus.Expired)
+            throw ContractException.Conflict("contract_not_open_for_signing");
         if (contract.SigningMode == ContractSigningModes.Internal)
         {
             if (Actor != contract.OwnerSignerId || !user.IsInRole(Roles.Owner))
@@ -22,9 +24,13 @@ public sealed partial class ContractService
                 throw ContractException.Conflict("signing_mode_mismatch");
             if (!AnonymousContractSigningService.AllowsEitherSigningOrder(contract) && AnonymousContractSigningService.AcceptedEvidence(contract) is null)
                 throw ContractException.Conflict("tenant_acceptance_required");
+            if (financialClauses is not null && contract.Kind is ContractKind.Main or ContractKind.Renewal)
+                await financialClauses.ValidateAsync(contract, false, token);
             return;
         }
         if (contract.IsDevelopmentDemo != DemoEnabled) throw ContractException.Conflict("signing_mode_mismatch");
+        if (financialClauses is not null && contract.Kind is ContractKind.Main or ContractKind.Renewal)
+            await financialClauses.ValidateAsync(contract, false, token);
     }
 
     public async Task<ContractWorkflowConfiguration> ConfigurationAsync(CancellationToken t)

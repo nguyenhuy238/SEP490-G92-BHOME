@@ -20,6 +20,18 @@ Chỉ dùng `-- --metro-only` khi đã tự chuẩn bị/chạy API; cờ này b
 Expo online/tài khoản. `--check` chỉ kiểm tra Expo, không xác nhận API BHOME sẵn sàng.
 Xem [lỗi đăng nhập do API/TLS/migration](MOBILE_LOGIN_CONNECTION_FIX.md).
 
+### HTTP local tùy chọn cho Expo Go
+
+Nếu Expo Go trên Android không tin CA do người dùng cài đặt, thêm `BHOME_MOBILE_LOCAL_HTTP=true`
+vào file `.env` local (không commit file này), rồi dừng Metro cũ và chạy lại `npm.cmd run mobile:dev`.
+Supervisor vẫn kiểm tra HTTPS bình thường, kiểm tra thêm `/health/ready` trên HTTP cổng 5240,
+và quảng bá đúng IP LAN của máy. Chỉ bản JavaScript Development với cờ opt-in và đúng origin
+do launcher cung cấp được chấp nhận HTTP; release, staging và production vẫn yêu cầu HTTPS.
+Browser localhost mặc định vẫn dùng HTTPS 7240. Chỉ dùng tài khoản và dữ liệu kiểm thử giả lập
+trên LAN tin cậy: HTTP không mã hóa mật khẩu, token hay ảnh. Không bật tunnel hoặc port forwarding.
+Xóa dòng opt-in hoặc đổi thành `false` rồi khởi động lại Metro để trở về HTTPS. Cấu hình hostname
+API tường minh vẫn giữ HTTPS. Không cần thay đổi Backend, chứng chỉ, firewall hay database.
+
 Quét QR hoặc mở URL Expo do terminal in ra trên điện thoại cùng LAN/Wi-Fi. Không nhập IP,
 không sửa `.env.local`, không dùng IP của máy thành viên khác. Giữ terminal này chạy.
 Đăng nhập BHOME bằng email; tài khoản và database thuộc backend đang phục vụ QR đó.
@@ -57,6 +69,19 @@ Xem [hướng dẫn nhiều máy trong team](MOBILE_TEAM_DEVELOPMENT.md) và
 Mất Wi-Fi tạm thời giữ nguyên tiến trình và chờ mạng trở lại.
 Khi dừng launcher, nó chỉ dọn API/Metro do nó tạo, giữ API đang debug từ trước.
 Không chạy thêm một Metro độc lập trên cùng cổng. Tùy chọn `-- -Port 8082` dùng cho phiên riêng.
+
+## Lỗi build C# Dev Kit và readiness 503
+
+Nếu `Test-Database.ps1` báo `MSB4062`, `WriteProjectDataSliceTask` và thiếu
+`System.Runtime, Version=10.0.0.0`, task tạo metadata của C# Dev Kit đang chạy
+trong build CLI dùng .NET 8. `Directory.Build.targets` tắt
+`EnableProjectDataOnBuild` cho CLI; vẫn giữ cấu hình Visual Studio/design-time.
+Không cần nâng phiên bản .NET của ứng dụng hoặc bỏ kiểm tra TLS.
+
+Sau khi build probe thành công, chạy `scripts/Test-Database.ps1` để đọc
+`PendingCompact24Migrations`. Build thành công không đồng nghĩa readiness đã đạt.
+Với migration PA1 còn thiếu, xem [quy trình nâng cấp local](PA1_ADVANCE_RENT.md#database-và-nâng-cấp-local).
+Sao lưu và xin phép trước khi cập nhật database đang dùng; launcher không tự migrate.
 
 ## Đổi giữa Wi-Fi và 4G/5G
 

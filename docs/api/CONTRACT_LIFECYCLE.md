@@ -182,11 +182,19 @@ Mutation JSON cần Idempotency-Key GUID. Auth ở service, object scope lấy t
 
 - GET `{id}/versions`: Owner/Tenant sở hữu, Staff assigned; cùng chain previous/next;
   Staff chỉ dates/status, không rent/terms. Renewal chỉ Active khi ngày hiệu lực và đủ ký/cọc.
-- POST `{id}/termination-requests`: Tenant đề nghị trả phòng sớm (`proposedDate` từ hôm nay đến trước ngày hết hạn), tạo `Requested`.
-  Chỉ sau POST `{id}/move-out/approve` bởi Owner, hồ sơ mới chuyển `Approved` và xuất hiện trong danh sách công việc Staff tại cơ sở.
-- POST `{id}/expiry-move-out`: Owner chủ động lập yêu cầu trả phòng cho hợp đồng Active, với
-  `proposedDate >= hôm nay`, có thể trước, đúng hoặc sau ngày hết hạn. API giữ tên cũ để tương thích,
-  tạo trực tiếp trạng thái `Approved` (ghi nhận Owner và lịch sử), mở việc ngay tại cơ sở.
+- POST `{id}/termination-requests`: Tenant đề nghị trả phòng sớm, tạo `Requested`.
+  Chỉ sau POST `{id}/move-out/approve` bởi Owner, hồ sơ mới chuyển `Approved`.
+  Tenant dùng điều kiện Main/Renewal Active, đã bắt đầu thuê, không có gia hạn đang xử lý,
+  có lý do, ngày đề nghị ít nhất 30 ngày kể từ hôm nay và trước ngày hết hạn. Nếu còn người
+  tiếp tục ở thì lên lịch kết thúc cá nhân; chỉ người cuối mới kiểm tra phòng vật lý.
+- POST `{id}/owner-move-out` (Owner) và `{id}/forced-move-out` (Staff): trả phòng bắt buộc
+  khi người thuê đã rời phòng. Ngày đề nghị là ngày nghiệp vụ hiện tại, có lý do, ghi đúng
+  người khởi tạo. Tạo `Requested`, chưa giao nhiệm vụ; Owner phải duyệt qua `move-out/approve`.
+  Phạm vi hiện tại chỉ hỗ trợ một Main/Renewal Active, không có hợp đồng binding khác hoặc
+  gia hạn đang xử lý. Hồ sơ forced cũ thiếu người duyệt thật không được tự nâng quyền.
+  Các giới hạn phạm vi và ngày hiện tại là lựa chọn triển khai, không phải chính sách mới đã xác nhận.
+- POST `{id}/expiry-move-out`: route tương thích xử lý hợp đồng đã đến hạn, không dùng
+  cho trả phòng trước hạn. JOB-02 tiếp tục tự mở luồng hết hạn tự nhiên.
   Không đổi trạng thái hợp đồng hoặc phòng khi lập yêu cầu. Một hợp đồng chỉ có một hồ sơ trả phòng;
   lặp cùng Idempotency-Key + payload trả về cùng hồ sơ, khóa khác khi đã mở trả 409.
 - POST `{id}/move-out/schedule`: Owner hoặc Staff assigned, `{scheduledAt UTC,staffUserId?,
@@ -202,7 +210,8 @@ expectedVersion?}`. Staff không chỉ định người ngoài assignment Locati
   `expectedVersion` nếu gửi; không tự hoàn tất Contract hoặc quyết toán tài chính.
 - GET `{id}/move-out/history`: Owner/Tenant của Contract hoặc Staff assigned; append-only.
   MoveOut response bổ sung inspectionStaffId/version. Version 1 request, tăng khi approve/schedule.
-  Không thêm reject/cancel termination. Không dùng tenancy của người khác để mở evidence.
+  Owner có thể từ chối yêu cầu bằng `move-out/reject`; lý do được giữ trong lịch sử.
+  Không dùng tenancy của người khác để mở evidence.
 
 GET `{id}/move-out/inspection-preparation`: Owner/Staff lấy confirmed handover snapshot của
 Contract hoặc ancestor renewal và danh sách confirmed Final readings hôm nay đúng Contract.
@@ -222,6 +231,14 @@ không reset baseline hoặc tự tạo phí cho cả phòng khi co-Tenants vẫ
 GET `{id}/move-out/inspections`: so sánh baseline/observed và Owner review, scoped như Contract.
 POST `{id}/move-out/inspection-review`: Owner `{version,confirmed,reason}`; confirmed=false
 yêu cầu reinspection, giữ lần cũ. Mỗi version chỉ một review, không ghi đè snapshot/ảnh.
+
+Riêng forced: Staff submit chuyển Task sang Completed, hồ sơ Inspected chờ Owner quyết toán.
+Owner lấy nguồn chi phí qua GET `{id}/move-out/receivables/proposal` rồi POST
+`{id}/move-out/receivables/forced-close` với expectedReference, inspectionId/version,
+items, note và Idempotency-Key. Không tạo phản hồi Tenant giả. Cọc xác thực được cấn vào
+nghĩa vụ thực tế; khoản còn nợ hoặc cọc còn dư vẫn được ghi nhận, không tự chuyển tiền.
+Owner chọn trạng thái phòng và POST `{id}/move-out/complete` sau khi quyết toán hợp lệ;
+vẫn kiểm tra scope, ledger, evidence và phiên bản. Không đồng nhất đóng phòng với đã thanh toán.
 
 GET `{id}/move-out/settlement-summary`: Owner/Tenant của Contract, Staff 403. Cọc lấy từ
 root Contract của renewal chain, không cộng lại từng phiên bản; shared invoices là context,

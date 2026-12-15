@@ -9,21 +9,37 @@ import {
 } from '../../../../../../packages/client-core/src/contracts';
 import {
   mainInitialPaymentClient,
+  isInitialPaymentUnavailable,
   type MainInitialPayment,
 } from '../../../../../../packages/client-core/src/mainInitialPayment';
 import { ui } from '../../../components/WorkspaceKit';
 import { ContractLoading } from '../ContractLoading';
 import { HoldingInfoRow, HoldingSectionCard, HoldingStatusBadge } from '../holding/HoldingUi';
 import { PaymentStatusCountdown, PAYMENT_STATUS_REFRESH_MS } from '../PaymentStatusCountdown';
+import { AdvanceRentDetails } from './AdvanceRentDetails';
+import { InitialPaymentSummary } from './InitialPaymentSummary';
+
+function FlatPaymentSection({ title, children }: { title?: string; children: React.ReactNode }) {
+  return (
+    <View style={styles.flatSection}>
+      {!!title && <Text style={styles.sectionTitle}>{title}</Text>}
+      {children}
+    </View>
+  );
+}
 
 export function MainInitialPaymentCard({
   api,
   contractId,
   onPaid,
+  roomCheckoutOnly = false,
+  focused = false,
 }: {
   api: ContractClient;
   contractId: string;
   onPaid: () => void;
+  roomCheckoutOnly?: boolean;
+  focused?: boolean;
 }) {
   const service = useMemo(
     () => mainInitialPaymentClient(api.transport, contractId),
@@ -47,10 +63,19 @@ export function MainInitialPaymentCard({
         if (!controller.signal.aborted) {
           setData(result);
           setError('');
-          if (result.paid) onPaid();
+          if (result.paid && !roomCheckoutOnly) onPaid();
         }
       } catch (e) {
-        if (!controller.signal.aborted) setError(contractError(e));
+        if (!controller.signal.aborted) {
+          if (roomCheckoutOnly && isInitialPaymentUnavailable(e)) {
+            setData(null);
+            setQr(null);
+            setError('');
+          } else {
+            setQr(null);
+            setError(contractError(e));
+          }
+        }
       } finally {
         loading = false;
       }
@@ -61,7 +86,7 @@ export function MainInitialPaymentCard({
       controller.abort();
       clearInterval(timer);
     };
-  }, [service, onPaid]);
+  }, [service, onPaid, roomCheckoutOnly]);
   async function generate() {
     if (lock.current) return;
     lock.current = true;
@@ -71,7 +96,7 @@ export function MainInitialPaymentCard({
       const result = await service.qr();
       setData(result);
       setQr(result);
-      if (result.paid) onPaid();
+      if (result.paid && !roomCheckoutOnly) onPaid();
     } catch (e) {
       setQr(null);
       setError(contractError(e));
@@ -81,75 +106,127 @@ export function MainInitialPaymentCard({
     }
   }
   const currentQr =
+    !error &&
     qr?.transferReference &&
     data &&
     data.transferReference === qr.transferReference &&
     qr.outstandingAmount === data.outstandingAmount
       ? qr
       : null;
+  if (
+    roomCheckoutOnly &&
+    !error &&
+    (!data ||
+      (!data.advanceRent &&
+        (!/^\d+(?:\.\d+)?$/.test(data.outstandingAmount) ||
+          /^0+(?:\.0+)?$/.test(data.outstandingAmount))))
+  )
+    return null;
   if (!data && !error) return <ContractLoading compact label="Đang tải thông tin thanh toán…" />;
+  const Section = focused ? FlatPaymentSection : HoldingSectionCard;
   return (
     <>
-      <HoldingSectionCard title="Thanh toán ban đầu">
-        {data && (
-          <>
-            <HoldingStatusBadge
-              label={data.paid ? 'Đã thanh toán đủ' : 'Chờ thanh toán'}
-              tone={data.paid ? 'success' : 'warning'}
-            />
-            {!data.paid &&
-              data.availability !== 'PaymentProviderDisabled' &&
-              data.transferReference && <PaymentStatusCountdown checkedAt={checkedAt} />}
-            <View style={styles.amountBlock}>
-              <HoldingInfoRow
-                label="Tiền cọc yêu cầu"
-                value={formatContractMoney(data.requiredDeposit)}
+      <Section
+        title={
+          focused
+            ? undefined
+            : roomCheckoutOnly
+              ? 'Thanh toán chung của phòng'
+              : 'Thanh toán ban đầu'
+        }
+      >
+        {data &&
+          (focused ? (
+            <>
+              <InitialPaymentSummary data={data} section="status" />
+              {!data.paid &&
+                data.availability !== 'PaymentProviderDisabled' &&
+                data.transferReference && <PaymentStatusCountdown checkedAt={checkedAt} />}
+            </>
+          ) : (
+            <>
+              <HoldingStatusBadge
+                label={
+                  data.paid
+                    ? roomCheckoutOnly
+                      ? 'Đã chốt yêu cầu thanh toán chung'
+                      : 'Đã thanh toán đủ'
+                    : 'Chờ thanh toán'
+                }
+                tone={data.paid ? 'success' : 'warning'}
               />
-              <HoldingInfoRow
-                label="Tiền cọc đã thanh toán"
-                value={formatContractMoney(data.verifiedDeposit)}
-              />
-              <HoldingInfoRow
-                label="Tiền cọc còn thiếu"
-                value={formatContractMoney(data.outstandingDeposit ?? '0')}
-              />
-              <HoldingInfoRow
-                label="Tiền thuê tháng đầu tiên"
-                value={formatContractMoney(data.firstMonthRent)}
-              />
-              <Text style={styles.note}>Tổng số tiền cần thanh toán</Text>
-              <Text selectable style={styles.amount}>
-                {formatContractMoney(data.outstandingAmount)}
-              </Text>
-            </View>
-            {Number(data.holdingCredit) > 0 && (
-              <HoldingInfoRow
-                label="Trong đó có tiền giữ chỗ đã chuyển thành tiền cọc"
-                value={formatContractMoney(data.holdingCredit)}
-              />
-            )}
-            {data.paid ? (
-              <Text style={ui.green}>
-                Thanh toán đã được xác nhận. Tiếp tục bước kích hoạt hợp đồng.
-              </Text>
-            ) : null}
-          </>
-        )}
+              {!data.paid &&
+                data.availability !== 'PaymentProviderDisabled' &&
+                data.transferReference && <PaymentStatusCountdown checkedAt={checkedAt} />}
+              <View style={styles.amountBlock}>
+                <HoldingInfoRow
+                  label="Tiền cọc yêu cầu"
+                  value={formatContractMoney(data.requiredDeposit)}
+                />
+                <HoldingInfoRow
+                  label="Tiền cọc đã thanh toán"
+                  value={formatContractMoney(data.verifiedDeposit)}
+                />
+                <HoldingInfoRow
+                  label="Tiền cọc còn thiếu"
+                  value={formatContractMoney(data.outstandingDeposit ?? '0')}
+                />
+                <HoldingInfoRow
+                  label={
+                    roomCheckoutOnly
+                      ? 'Tiền thuê kỳ đầu trong yêu cầu chung'
+                      : 'Tiền thuê tháng đầu tiên'
+                  }
+                  value={formatContractMoney(data.firstMonthRent)}
+                />
+                {data.advanceRent && <AdvanceRentDetails summary={data.advanceRent} agreement />}
+                <Text style={styles.note}>
+                  {roomCheckoutOnly
+                    ? 'Số tiền còn thiếu của yêu cầu chung'
+                    : 'Tổng số tiền cần thanh toán'}
+                </Text>
+                <Text selectable style={styles.amount}>
+                  {formatContractMoney(data.outstandingAmount)}
+                </Text>
+              </View>
+              {Number(data.holdingCredit) > 0 && (
+                <HoldingInfoRow
+                  label="Trong đó có tiền giữ chỗ đã chuyển thành tiền cọc"
+                  value={formatContractMoney(data.holdingCredit)}
+                />
+              )}
+              {data.paid ? (
+                <Text style={ui.green}>
+                  {roomCheckoutOnly
+                    ? 'Yêu cầu thanh toán chung đã được chốt. Không cần chuyển thêm theo mã này.'
+                    : 'Thanh toán đã được xác nhận. Tiếp tục bước kích hoạt hợp đồng.'}
+                </Text>
+              ) : null}
+            </>
+          ))}
         {!!error && <ContractNotice message={error} />}
-      </HoldingSectionCard>
+      </Section>
       {data && !data.paid && (
-        <HoldingSectionCard title="Thông tin chuyển khoản">
-          <HoldingStatusBadge
-            label={data.isDevelopmentDemo ? 'SePay Test' : 'Chuyển khoản ngân hàng'}
-            tone={data.isDevelopmentDemo ? 'warning' : 'neutral'}
-          />
+        <Section title="Thông tin chuyển khoản">
+          {focused ? (
+            <Text style={styles.note}>
+              {data.isDevelopmentDemo ? 'SePay Test' : 'Chuyển khoản ngân hàng'}
+            </Text>
+          ) : (
+            <HoldingStatusBadge
+              label={data.isDevelopmentDemo ? 'SePay Test' : 'Chuyển khoản ngân hàng'}
+              tone={data.isDevelopmentDemo ? 'warning' : 'neutral'}
+            />
+          )}
           {data.isDevelopmentDemo && <Text style={styles.note}>Không chuyển tiền thật.</Text>}
           {currentQr && (
             <>
               {currentQr.qrImageDataUri ? (
-                <View style={styles.qrFrame}>
+                <View style={[styles.qrFrame, focused && styles.flatQr]}>
                   <Image
-                    accessibilityLabel="QR thanh toán ban đầu"
+                    accessibilityLabel={
+                      roomCheckoutOnly ? 'QR thanh toán chung của phòng' : 'QR thanh toán ban đầu'
+                    }
                     source={{ uri: currentQr.qrImageDataUri }}
                     resizeMode="contain"
                     style={styles.qrImage}
@@ -166,18 +243,22 @@ export function MainInitialPaymentCard({
                 value={currentQr.accountNumber}
               />
               <HoldingInfoRow label="Chủ tài khoản" value={currentQr.accountHolder} />
-              <HoldingInfoRow
-                label="Số tiền chuyển khoản"
-                value={formatContractMoney(currentQr.outstandingAmount)}
-              />
-              <View style={styles.transferReference}>
+              {!focused && (
+                <HoldingInfoRow
+                  label="Số tiền chuyển khoản"
+                  value={formatContractMoney(currentQr.outstandingAmount)}
+                />
+              )}
+              <View style={focused ? styles.flatReference : styles.transferReference}>
                 <Text style={styles.note}>Nội dung chuyển khoản</Text>
                 <Text selectable style={styles.referenceValue}>
                   {currentQr.transferReference}
                 </Text>
               </View>
               <Text style={styles.note}>
-                Chuyển đúng số tiền và nội dung để hệ thống tự đối soát.
+                Chuyển đúng nội dung để hệ thống đối soát. Các kỳ thuê bổ sung là tự nguyện; hệ
+                thống chỉ ghi nhận các kỳ được thanh toán đủ và xử lý phần dư theo quy trình hiện
+                tại.
               </Text>
             </>
           )}
@@ -209,13 +290,26 @@ export function MainInitialPaymentCard({
           >
             {currentQr ? 'Tải lại QR chuyển khoản' : 'Tạo QR thanh toán'}
           </Button>
-        </HoldingSectionCard>
+        </Section>
       )}
+      {focused && data && <InitialPaymentSummary data={data} section="details" />}
     </>
   );
 }
 
 const styles = StyleSheet.create({
+  flatSection: { gap: 10, paddingTop: 12, backgroundColor: '#FFFFFF' },
+  sectionTitle: {
+    fontSize: 16,
+    lineHeight: 22,
+    fontWeight: '600',
+    color: '#193653',
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+    paddingTop: 16,
+  },
+  flatQr: { backgroundColor: '#FFFFFF', borderRadius: 0, padding: 0 },
+  flatReference: { gap: 4, paddingVertical: 8 },
   amountBlock: { gap: 4, paddingVertical: 6 },
   amount: { fontSize: 28, lineHeight: 36, fontWeight: '700', color: '#193653' },
   note: { fontSize: 12, lineHeight: 18, color: '#526581' },

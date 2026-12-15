@@ -12,7 +12,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MobileApi, MobileApiError } from '../../../src/mobile/src/lib/api';
 import { getToastSnapshot } from '../../../src/mobile/src/lib/toast';
-import * as demoCapture from '../../../src/mobile/src/lib/meterDemoCapture';
+import * as demoCapture from '../../../src/mobile/src/lib/localSamplePhoto';
 import type { OperationalTask } from '../../../src/mobile/src/services/operationalTasks';
 
 const mocks = vi.hoisted(() => ({
@@ -28,6 +28,8 @@ const mocks = vi.hoisted(() => ({
   invoiceId: undefined as string | undefined,
   historyTab: undefined as string | undefined,
   returnTo: undefined as string | undefined,
+  contractId: undefined as string | undefined,
+  residentId: undefined as string | undefined,
   setParams: vi.fn(),
   canGoBack: vi.fn(() => false),
   back: vi.fn(),
@@ -55,11 +57,14 @@ vi.mock('expo-router', () => ({
     invoiceId: mocks.invoiceId,
     historyTab: mocks.historyTab,
     returnTo: mocks.returnTo,
+    contractId: mocks.contractId,
+    residentId: mocks.residentId,
   }),
 }));
 vi.mock('expo-crypto', () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock('expo-clipboard', () => ({ setStringAsync: (...args: unknown[]) => mocks.copy(...args) }));
 vi.mock('react-native', () => ({
+  useWindowDimensions: () => ({ width: 390, height: 844 }),
   StyleSheet: { create: (s: unknown) => s },
   Platform: {
     get OS() {
@@ -432,6 +437,7 @@ import {
   TenantResidenceScreen,
 } from '../../../src/mobile/src/features/tenant/TenantServiceScreens';
 import { ProfileScreen } from '../../../src/mobile/src/screens/ProfileScreen';
+import { StaffDebtNoticeScreen } from '../../../src/mobile/src/screens/StaffDebtNoticeScreen';
 import { validateIncidentPhoto } from '../../../src/mobile/src/services/incidents';
 import {
   positiveAmount,
@@ -475,6 +481,8 @@ beforeEach(() => {
   mocks.invoiceId = undefined;
   mocks.historyTab = undefined;
   mocks.returnTo = undefined;
+  mocks.contractId = undefined;
+  mocks.residentId = undefined;
   mocks.setParams.mockReset();
   mocks.canGoBack.mockReset().mockReturnValue(false);
   mocks.back.mockReset();
@@ -953,7 +961,7 @@ it('previews floating DEV samples and excludes deleted photos from the submitted
   mocks.role = 'Tenant';
   mocks.actor = 'tenant';
   mocks.platform = 'web';
-  const allowDemo = vi.spyOn(demoCapture, 'canUseLocalMeterDemo').mockReturnValue(true);
+  const allowDemo = vi.spyOn(demoCapture, 'useLocalSamplePhoto').mockReturnValue(true);
   const fillText = vi.fn();
   const canvas = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
     fillRect: vi.fn(),
@@ -983,18 +991,17 @@ it('previews floating DEV samples and excludes deleted photos from the submitted
     expect(screen.queryByLabelText('Chọn ảnh bằng chứng điều chỉnh')).toBeNull();
     expect(screen.getByText('Chụp ảnh')).toBeTruthy();
     const floating = screen.getByRole('group', { name: 'Công cụ ảnh mẫu DEV' });
-    expect(within(floating).getByText('Ảnh mẫu DEV')).toHaveProperty('disabled', true);
+    expect(within(floating).getByText('Tạo ảnh mẫu')).toHaveProperty('disabled', true);
     fireEvent.click(screen.getByLabelText('Ẩn công cụ ảnh mẫu DEV'));
     fireEvent.click(within(floating).getByText('DEV'));
     fireEvent.click(screen.getByLabelText('Tôi đã kiểm tra ảnh bằng chứng'));
-    fireEvent.click(within(floating).getByText('Ảnh mẫu DEV'));
+    fireEvent.click(within(floating).getByText('Tạo ảnh mẫu'));
     await screen.findByText('Đã tải 1/5 ảnh.');
-    expect(fillText).toHaveBeenCalledWith('BHOME - ẢNH MẪU DEV', 36, 160);
     expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1);
     expect(fetcher.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
     const removedUri = screen.getByAltText('Ảnh bằng chứng 1').getAttribute('src');
     expect(removedUri).toMatch(/^blob:/);
-    fireEvent.click(within(floating).getByText('Ảnh mẫu DEV'));
+    fireEvent.click(within(floating).getByText('Tạo ảnh mẫu'));
     await screen.findByText('Đã tải 2/5 ảnh.');
     expect(screen.getByAltText('Ảnh bằng chứng 2')).toBeTruthy();
     const revoke = vi.spyOn(URL, 'revokeObjectURL');
@@ -1613,7 +1620,16 @@ it('shows Owner verification only after server data loads and sends the matching
   mocks.actor = 'owner';
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
     if (String(url).includes('/history')) return json(page([]));
-    if (String(url).endsWith('/evidence')) return json([]);
+    if (String(url).endsWith('/evidence'))
+      return json([
+        {
+          id: fileId,
+          contentType: 'image/png',
+          length: 8,
+          createdAt: '2026-11-08T10:00:00Z',
+          submissionId: id,
+        },
+      ]);
     if (String(url).includes('/capture/')) return json([]);
     return json({ ...task, status: init?.method === 'POST' ? 'Completed' : 'PendingVerification' });
   });
@@ -1621,6 +1637,8 @@ it('shows Owner verification only after server data loads and sends the matching
   render(<OperationalTaskDetail />);
   await screen.findByText(task.title);
   fireEvent.change(screen.getByLabelText('Thao tác'), { target: { value: 'verify' } });
+  expect((screen.getByText('Xác nhận thao tác') as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Đã kiểm tra kết quả và bằng chứng' }));
   fireEvent.click(screen.getByText('Xác nhận thao tác'));
   expect(screen.getByRole('dialog')).toBeTruthy();
   fireEvent.click(screen.getByText('Xác nhận gửi'));
@@ -1637,6 +1655,38 @@ it('rejects invalid task deep links before loading private data', () => {
   expect(screen.getByText(/Mã công việc không hợp lệ/)).toBeTruthy();
   expect(fetcher).not.toHaveBeenCalled();
 });
+it('does not verify a task from progress photos alone', async () => {
+  mocks.role = 'Owner';
+  mocks.actor = 'owner';
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async (url) => {
+    if (String(url).includes('/history')) return json(page([]));
+    if (String(url).endsWith('/evidence'))
+      return json([
+        {
+          id: fileId,
+          contentType: 'image/png',
+          length: 8,
+          createdAt: '2026-11-08T10:00:00Z',
+          submissionId: null,
+        },
+      ]);
+    if (String(url).includes('/capture/')) return json([]);
+    return json({ ...task, status: 'PendingVerification', evidenceRequired: true });
+  });
+  setApi(fetcher);
+  render(<OperationalTaskDetail />);
+  await screen.findByText('Ảnh tiến độ / chưa nộp');
+  fireEvent.change(screen.getByLabelText('Thao tác'), { target: { value: 'verify' } });
+  expect(
+    (
+      screen.getByRole('checkbox', {
+        name: 'Đã kiểm tra kết quả và bằng chứng',
+      }) as HTMLInputElement
+    ).disabled,
+  ).toBe(true);
+  expect((screen.getByText('Xác nhận thao tác') as HTMLButtonElement).disabled).toBe(true);
+  expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
+});
 
 it('keeps an Owner verification pending until the server responds and prevents duplicate submissions', async () => {
   mocks.role = 'Owner';
@@ -1648,7 +1698,17 @@ it('keeps an Owner verification pending until the server responds and prevents d
         finish = resolve;
       });
     if (String(url).includes('/history')) return json(page([]));
-    if (String(url).endsWith('/evidence') || String(url).includes('/capture/')) return json([]);
+    if (String(url).endsWith('/evidence'))
+      return json([
+        {
+          id: fileId,
+          contentType: 'image/png',
+          length: 8,
+          createdAt: '2026-11-08T10:00:00Z',
+          submissionId: id,
+        },
+      ]);
+    if (String(url).includes('/capture/')) return json([]);
     return json({ ...task, status: 'PendingVerification' });
   });
   setApi(fetcher);
@@ -1657,6 +1717,7 @@ it('keeps an Owner verification pending until the server responds and prevents d
   expect(screen.queryByRole('option', { name: 'Đồng bộ phân công' })).toBeNull();
   expect(screen.queryByText('Sửa yêu cầu & thời hạn')).toBeNull();
   fireEvent.change(screen.getByLabelText('Thao tác'), { target: { value: 'verify' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Đã kiểm tra kết quả và bằng chứng' }));
   fireEvent.click(screen.getByText('Xác nhận thao tác'));
   const send = screen.getByRole('button', { name: 'Xác nhận gửi' });
   fireEvent.click(send);
@@ -1668,8 +1729,15 @@ it('keeps an Owner verification pending until the server responds and prevents d
   expect(screen.queryByText('Máy chủ đã ghi nhận thao tác.')).toBeNull();
   await act(async () => finish(json({ code: 'task_version_conflict' }, 409)));
   await waitFor(() =>
-    expect((screen.getByText('Xác nhận thao tác') as HTMLButtonElement).disabled).toBe(false),
+    expect(
+      (
+        screen.getByRole('checkbox', {
+          name: 'Đã kiểm tra kết quả và bằng chứng',
+        }) as HTMLInputElement
+      ).checked,
+    ).toBe(false),
   );
+  expect((screen.getByText('Xác nhận thao tác') as HTMLButtonElement).disabled).toBe(true);
   expect(screen.queryByText('Máy chủ đã ghi nhận thao tác.')).toBeNull();
   expect(screen.queryByText('task_version_conflict')).toBeNull();
 });
@@ -1730,7 +1798,7 @@ it('renders Tenant contracts from the scoped endpoint without fetching Owner or 
   expect(mocks.go).toHaveBeenLastCalledWith('contract');
   fireEvent.click(screen.getByRole('button', { name: 'Thanh toán' }));
   expect(mocks.go).toHaveBeenLastCalledWith('invoice', { focus: 'payment' });
-  fireEvent.click(screen.getByRole('button', { name: 'Tạm trú VNeID' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Theo dõi tạm trú' }));
   expect(mocks.go).toHaveBeenLastCalledWith('residence');
   expect(screen.queryByRole('button', { name: 'Phê duyệt' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Tiếp nhận người thuê' })).toBeNull();
@@ -1857,7 +1925,7 @@ it('keeps Tenant preview free of fixture finance and preserves all feature desti
     ['Báo sự cố', 'incidents'],
     ['Phòng của tôi', 'tenant-room'],
     ['Hợp đồng', 'contract'],
-    ['Tạm trú VNeID', 'residence'],
+    ['Theo dõi tạm trú', 'residence'],
     ['Lịch sử thanh toán', 'billing-history'],
     ['Yêu cầu của tôi', 'tenant-requests'],
     ['Bàn giao / Chấm dứt hợp đồng', 'checklist'],
@@ -1923,6 +1991,51 @@ it('creates a real task with Vietnam offset and rejects impossible calendar date
   await waitFor(() => expect(saved).toHaveBeenCalled());
   const post = fetcher.mock.calls.find(([, init]) => init?.method === 'POST')!;
   expect(JSON.parse(post[1]!.body as string).work.dueAt).toBe('2027-02-28T09:00:00+07:00');
+});
+it('creates a task with a scoped room and asset and clears the target when location changes', async () => {
+  mocks.role = 'Owner';
+  const saved = vi.fn();
+  const anotherLocation = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
+    if (init?.method === 'POST') return json(task);
+    const path = String(url);
+    if (path.includes('/targets/assets')) return json(page([{ id: fileId, name: 'Quạt' }]));
+    if (path.endsWith('/rooms')) return json([{ id: fileId, label: 'Phòng 101' }]);
+    return json([
+      { id, label: 'Cơ sở A' },
+      { id: anotherLocation, label: 'Cơ sở B' },
+    ]);
+  });
+  setApi(fetcher);
+  render(<TaskWorkForm onCancel={vi.fn()} onSaved={saved} />);
+  await screen.findByText('Cơ sở A');
+  fireEvent.change(screen.getByLabelText('Cơ sở'), { target: { value: anotherLocation } });
+  fireEvent.change(screen.getByLabelText('Phạm vi công việc'), { target: { value: 'room' } });
+  await screen.findByText('Phòng 101');
+  fireEvent.change(screen.getByLabelText('Phòng'), { target: { value: fileId } });
+  await screen.findByText('Quạt');
+  fireEvent.change(screen.getByLabelText('Tài sản (tùy chọn)'), { target: { value: fileId } });
+  fireEvent.change(screen.getByLabelText('Cơ sở'), { target: { value: id } });
+  expect(screen.queryByLabelText('Phòng')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Phạm vi công việc'), { target: { value: 'room' } });
+  await screen.findByText('Phòng 101');
+  fireEvent.change(screen.getByLabelText('Phòng'), { target: { value: fileId } });
+  await screen.findByText('Quạt');
+  fireEvent.change(screen.getByLabelText('Tài sản (tùy chọn)'), { target: { value: fileId } });
+  fireEvent.change(screen.getByLabelText('Tên công việc'), { target: { value: 'Kiểm tra' } });
+  fireEvent.change(screen.getByLabelText('Yêu cầu & kết quả cần đạt'), {
+    target: { value: 'Theo checklist' },
+  });
+  fireEvent.change(screen.getByLabelText('Thời hạn (dd/MM/yyyy HH:mm, giờ Việt Nam)'), {
+    target: { value: '28/02/2027 09:00' },
+  });
+  fireEvent.click(screen.getByText('Lưu công việc'));
+  await waitFor(() => expect(saved).toHaveBeenCalled());
+  const post = fetcher.mock.calls.find(([, init]) => init?.method === 'POST')!;
+  expect(JSON.parse(post[1]!.body as string)).toMatchObject({
+    locationId: id,
+    work: { target: { roomId: fileId, assetId: fileId } },
+  });
 });
 
 it('validates password confirmation and keeps the session when the server rejects the change', async () => {
@@ -2080,7 +2193,6 @@ it('renders the complete compact room summary without a selector or pagination f
   expect(screen.getByText(/^3\.000\.000\s₫$/)).toBeTruthy();
   expect(screen.getByText(/^6\.000\.000\s₫$/)).toBeTruthy();
   expect(screen.getAllByText('01/11/2026').length).toBeGreaterThan(0);
-  expect(screen.queryByText('Hai chìa khóa')).toBeNull();
   expect(screen.queryByText('Chưa có thông tin thành viên.')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Thành viên trong phòng' }));
   expect(screen.getByText('Chưa có thông tin thành viên.')).toBeTruthy();
@@ -2110,6 +2222,7 @@ it('waits for the selected contract and never requests the removed handover prev
   expect(screen.queryByRole('button', { name: 'Thông tin bàn giao' })).toBeNull();
   expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/handover'))).toBe(false);
   expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByText('Chưa có biên bản bàn giao')).toBeNull();
 });
 it.each([403, 404, 401])(
   'keeps contract lookup errors (%s) as errors and never reads handover',
@@ -2280,47 +2393,6 @@ it('shows a real empty Active page without requesting detail or handover', async
   await screen.findByText('Chưa có hợp đồng đang hiệu lực trên trang này.');
   expect(fetcher.mock.calls.every(([url]) => String(url).includes('/contracts?'))).toBe(true);
 });
-it.each([403, 500])(
-  'keeps removed handover endpoint errors (%s) isolated from room details',
-  async (status) => {
-    mocks.role = 'Tenant';
-    setApi(
-      vi
-        .fn<typeof fetch>()
-        .mockImplementation(async (url) =>
-          String(url).includes('/contracts?')
-            ? json(page([tenantContract]))
-            : String(url).endsWith('/handover')
-              ? json({}, status)
-              : json(tenantRoomDetail),
-        ),
-    );
-    render(<TenantRoomScreen />);
-    await screen.findByRole('button', { name: 'Thành viên trong phòng' });
-    expect(screen.queryByRole('button', { name: 'Thông tin bàn giao' })).toBeNull();
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.queryByText('Chưa có biên bản bàn giao')).toBeNull();
-  },
-);
-it('does not render a malformed response from the removed handover preview', async () => {
-  mocks.role = 'Tenant';
-  setApi(
-    vi
-      .fn<typeof fetch>()
-      .mockImplementation(async (url) =>
-        String(url).includes('/contracts?')
-          ? json(page([tenantContract]))
-          : String(url).endsWith('/handover')
-            ? json({ status: 'RAW_UNKNOWN', snapshot: {} })
-            : json(tenantRoomDetail),
-      ),
-  );
-  render(<TenantRoomScreen />);
-  await screen.findByRole('button', { name: 'Thành viên trong phòng' });
-  expect(screen.queryByRole('button', { name: 'Thông tin bàn giao' })).toBeNull();
-  expect(screen.queryByText('RAW_UNKNOWN')).toBeNull();
-  expect(screen.queryByText('Chưa có biên bản bàn giao')).toBeNull();
-});
 it('shows a compact network error and reloads all room queries from the header', async () => {
   mocks.role = 'Tenant';
   let offline = true;
@@ -2481,6 +2553,100 @@ it('uses the residence API empty state without unsupported draft fields', async 
     true,
   );
   expect(fetcher.mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true);
+});
+it('opens the notified Staff debt through the location-scoped API without exposing financial details', async () => {
+  mocks.invoiceId = fileId;
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+    json(
+      page([
+        {
+          invoiceId: fileId,
+          locationId: id,
+          roomId: id,
+          locationName: 'Synthetic location',
+          roomNumber: 'D-101',
+          billingPeriod: '2026-12-01',
+          dueDate: '2026-12-05',
+          outstandingAmount: '120000',
+          overdueDays: 8,
+          paidAmount: 'PRIVATE-FINANCE',
+        },
+        {
+          invoiceId: fileId,
+          locationId: fileId,
+          roomNumber: 'WRONG-LOCATION',
+          outstandingAmount: '999999',
+        },
+      ]),
+    ),
+  );
+  setApi(fetcher);
+  render(<StaffDebtNoticeScreen />);
+  await screen.findByText('Phòng D-101', { exact: false });
+  expect(screen.queryByText(/PRIVATE-FINANCE|WRONG-LOCATION/)).toBeNull();
+  expect(
+    fetcher.mock.calls.some(([url]) => {
+      const u = new URL(String(url));
+      return (
+        u.pathname === '/api/v1/debts' &&
+        u.searchParams.get('locationId') === id &&
+        u.searchParams.get('invoiceIds') === fileId
+      );
+    }),
+  ).toBe(true);
+  expect(fetcher.mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true);
+});
+it('opens a notification residence member outside the first queue page without selecting another member', async () => {
+  mocks.role = 'Tenant';
+  mocks.contractId = id;
+  mocks.residentId = fileId;
+  const target = {
+    contractId: id,
+    residentId: fileId,
+    locationId: id,
+    roomId: id,
+    roomNumber: 'TARGET-101',
+    residentLabel: 'Synthetic target member',
+    residentRole: 'Representative',
+    tenantUserId: 'synthetic-tenant',
+    residenceFrom: '2026-11-01',
+    actualResidenceFrom: '2026-11-01',
+    status: 'Pending',
+    hasEvidence: false,
+    evidence: [],
+    resultAt: null,
+    ownerConfirmed: false,
+    ownerConfirmedAt: null,
+    history: [],
+    reference: 'test-v1',
+  };
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async (url) => {
+    const path = new URL(String(url)).pathname;
+    if (path === `/api/v1/residence-tasks/${id}/${fileId}`) return json(target);
+    return json(page([]));
+  });
+  setApi(fetcher);
+  render(<TenantResidenceScreen />);
+  await screen.findByText('TARGET-101', { exact: false });
+  expect(
+    fetcher.mock.calls.some(([url]) => String(url).endsWith(`/residence-tasks/${id}/${fileId}`)),
+  ).toBe(true);
+  expect(screen.queryByText('Chưa có hồ sơ theo dõi tạm trú.')).toBeNull();
+  expect(fetcher.mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true);
+});
+it('does not fall back to the first residence when a notification member is no longer accessible', async () => {
+  mocks.role = 'Tenant';
+  mocks.contractId = id;
+  mocks.residentId = fileId;
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockImplementation(async (url) =>
+      new URL(String(url)).pathname.endsWith(`/${fileId}`) ? json({}, 404) : json(page([])),
+    );
+  setApi(fetcher);
+  render(<TenantResidenceScreen />);
+  await screen.findByRole('alert');
+  expect(screen.queryByText('Cập nhật kết quả đăng ký')).toBeNull();
 });
 it('uses the account profile endpoint without exposing identifiers and confirms logout', async () => {
   mocks.role = 'Tenant';
@@ -3553,7 +3719,9 @@ it('does not fetch financial features when Tenant Home cannot find an active roo
   await screen.findByText('Chưa có hợp đồng đang hiệu lực');
   // Even a direct Home mount must not request invoices, readings, debts or alerts
   // without an eligible rental; the root navigation gate prevents the mount itself.
-  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(
+    fetcher.mock.calls.filter(([url]) => String(url).includes('/residence-tasks/home')),
+  ).toHaveLength(1);
   expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/contracts?'))).toHaveLength(1);
   expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/invoices?'))).toHaveLength(0);
   expect(
@@ -3561,5 +3729,5 @@ it('does not fetch financial features when Tenant Home cannot find an active roo
   ).toHaveLength(0);
   expect(screen.queryByRole('button', { name: 'Lịch sử hóa đơn' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Báo cáo sự cố' })).toBeNull();
-  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(fetcher).toHaveBeenCalledTimes(2);
 });

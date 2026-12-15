@@ -13,10 +13,6 @@ internal static class SyntheticEvaluation
             { ["citizenIdentityNumber"] = "000000000000", ["fullName"] = "NGƯỜI KIỂM THỬ", ["dateOfBirth"] = "2000-01-01" }),
             new EvaluationCase("identity-back-layout.png", OcrDocumentKind.IdentityBack, new Dictionary<string, string> { ["dateOfIssue"] = "2020-02-01" }),
             new EvaluationCase("identity-back-2024.png", OcrDocumentKind.IdentityBack, new Dictionary<string, string> { ["dateOfIssue"] = "2024-07-01" }),
-            new EvaluationCase("electricity-mechanical.png", OcrDocumentKind.MechanicalElectricity, new Dictionary<string, string> { ["reading"] = "00123.45" }),
-            new EvaluationCase("electricity-digital.png", OcrDocumentKind.DigitalElectricity, new Dictionary<string, string> { ["reading"] = "00123.45" }),
-            new EvaluationCase("water-mechanical.png", OcrDocumentKind.MechanicalWater, new Dictionary<string, string> { ["reading"] = "00123.45" }),
-            new EvaluationCase("water-digital.png", OcrDocumentKind.DigitalWater, new Dictionary<string, string> { ["reading"] = "00123.45" }),
             new EvaluationCase("identity-front-layout.png", OcrDocumentKind.IdentityFront, new Dictionary<string, string>
             {
                 ["citizenIdentityNumber"] = "000000000000", ["fullName"] = "NGƯỜI KIỂM THỬ", ["dateOfBirth"] = "2000-01-01",
@@ -24,14 +20,6 @@ internal static class SyntheticEvaluation
             }),
             new EvaluationCase("identity-back-residence.png", OcrDocumentKind.IdentityBack, new Dictionary<string, string>
             { ["dateOfIssue"] = "2024-07-01", ["residentialAddress"] = "THÔN GIẢ LẬP XÃ KIỂM THỬ, TỈNH MÔ PHỎNG" }),
-            new EvaluationCase("electricity-mechanical-wheels.png", OcrDocumentKind.MechanicalElectricity,
-                new Dictionary<string, string> { ["reading"] = "00456.78" }, DecimalPlaces: 2),
-            new EvaluationCase("water-mechanical-wheels.png", OcrDocumentKind.MechanicalWater,
-                new Dictionary<string, string> { ["reading"] = "00987.654" }, DecimalPlaces: 3),
-            new EvaluationCase("electricity-digital-lcd.png", OcrDocumentKind.DigitalElectricity,
-                new Dictionary<string, string> { ["reading"] = "073219.4" }, DecimalPlaces: 1),
-            new EvaluationCase("water-digital-lcd.png", OcrDocumentKind.DigitalWater,
-                new Dictionary<string, string> { ["reading"] = "000432.1" }, DecimalPlaces: 1)
         };
         var cases = new List<EvaluationCase>();
         foreach (var sample in samples)
@@ -48,7 +36,7 @@ internal static class SyntheticEvaluation
         }
         using var blank = new Mat(400, 600, MatType.CV_8UC3, Scalar.All(200));
         Cv2.ImWrite(Path.Combine(destination, "blank.png"), blank);
-        foreach (var kind in Enum.GetValues<OcrDocumentKind>())
+        foreach (var kind in new[] { OcrDocumentKind.IdentityFront, OcrDocumentKind.IdentityBack })
             cases.Add(new("blank.png", kind, new Dictionary<string, string>(), true));
         File.WriteAllText(Path.Combine(destination, "manifest.json"),
             JsonSerializer.Serialize(new EvaluationManifest("synthetic", cases), OcrEvaluation.Json));

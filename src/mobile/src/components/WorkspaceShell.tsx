@@ -141,7 +141,7 @@ export function WorkspaceShell({
   } = useWorkspace();
   const [locationPickerOpen, setLocationPickerOpen] = useState(false);
   const { width } = useWindowDimensions();
-  const narrowStaff = (role === 'Staff' || role === 'Tenant') && width <= 360;
+  const narrowStaff = width <= 360;
   const insideTabs = useContext(WorkspaceTabsContext);
   const navigation = useNavigation();
   // Navigation focus is mutable external state. React warns when read during
@@ -183,11 +183,25 @@ export function WorkspaceShell({
   if (!role) return null;
   const staff = role === 'Staff';
   const tenant = role === 'Tenant';
-  const lightWorkspace = staff || tenant;
-  const lightHome = (staff && screen === 'staff-home') || (tenant && screen === 'tenant-home');
+  const owner = role === 'Owner' && !preview;
+  const ownerRefreshLabel = owner
+    ? screen === 'maintenance-detail'
+      ? 'Tải lại chi tiết lệnh sửa chữa'
+      : screen === 'incident-detail'
+        ? 'Tải lại chi tiết sự cố'
+        : ['operations', 'owner-incidents', 'owner-maintenance', 'owner-emergencies'].includes(
+              screen,
+            )
+          ? 'Tải lại danh sách vận hành'
+          : undefined
+    : undefined;
+  const lightWorkspace = staff || tenant || owner;
+  const lightHome =
+    (staff && screen === 'staff-home') ||
+    (tenant && screen === 'tenant-home') ||
+    (owner && screen === 'owner-home');
   const staffInspection = staff && ['move-in', 'move-out'].includes(screen) && !preview;
   const webStaffHome = staff && screen === 'staff-home' && !preview && Platform.OS === 'web';
-  const owner = role === 'Owner' && !preview;
   const tenantFeatures = role === 'Tenant' && screen === 'tenant-features';
   const compactContracts = staff && ['signing', 'contract'].includes(screen) && !preview;
   const compactTasks =
@@ -215,6 +229,7 @@ export function WorkspaceShell({
       screen === 'staff-home' ||
       (role === 'Owner' && screen === 'owner-home'));
   const profile = !preview && screen === 'profile';
+  const staffEmployment = staff && !preview && screen === 'staff-employments';
   const profileEdit = screen === 'profile-edit';
   const notificationInbox = screen === 'notifications' && !preview;
   const tenantInvoice =
@@ -235,7 +250,7 @@ export function WorkspaceShell({
             : 'owner-incidents'
         : screen === 'checklist'
           ? 'contract'
-          : ['security', 'preferences', 'profile-edit'].includes(screen)
+          : ['security', 'preferences', 'profile-edit', 'staff-employments'].includes(screen)
             ? 'profile'
             : owner && ['incident-detail', 'maintenance-detail', 'task-detail'].includes(screen)
               ? 'operations'
@@ -281,13 +296,13 @@ export function WorkspaceShell({
               setLocationPickerOpen(true);
               return;
             }
-            go(preview || tenant ? homeScreen[role] : role === 'Owner' ? 'operations' : 'contract');
+            go(preview || tenant || owner ? homeScreen[role] : 'contract');
           }}
           accessibilityRole="button"
           accessibilityLabel={
             staff && !preview
               ? 'Đổi cơ sở'
-              : role === 'Tenant'
+              : role === 'Tenant' || owner
                 ? 'Về trang chủ'
                 : 'Xem cơ sở được phép'
           }
@@ -356,6 +371,18 @@ export function WorkspaceShell({
             </View>
           </View>
         </TouchableRipple>
+        {ownerRefreshLabel && headerAction && (
+          <IconButton
+            icon="refresh"
+            iconColor={s.navy}
+            size={23}
+            style={styles.compactStaffHeaderButton}
+            accessibilityLabel={ownerRefreshLabel}
+            disabled={headerAction.disabled}
+            loading={headerAction.disabled}
+            onPress={headerAction.onRefresh}
+          />
+        )}
         <View style={lightWorkspace ? styles.staffNotificationAction : undefined}>
           <IconButton
             icon="bell-outline"
@@ -368,7 +395,7 @@ export function WorkspaceShell({
           {preview && <Badge size={8} style={styles.badge} />}
           {!preview && <NotificationBadge />}
         </View>
-        {staff && (
+        {(staff || owner) && (
           <IconButton
             icon="account-circle-outline"
             iconColor={s.navy}
@@ -486,6 +513,7 @@ export function WorkspaceShell({
                 tenantRoom ||
                 tenantInvoice ||
                 profile ||
+                staffEmployment ||
                 compactTasks ||
                 compactContracts ||
                 tenantResidence) &&
@@ -559,7 +587,7 @@ export function WorkspaceShell({
                       : tenantRoom
                         ? 'Phòng của tôi'
                         : tenantResidence
-                          ? 'Đăng ký tạm trú'
+                          ? 'Theo dõi tạm trú'
                           : tenantHandovers
                             ? 'Bàn giao / Chấm dứt hợp đồng'
                             : tenantFeatures
@@ -580,7 +608,8 @@ export function WorkspaceShell({
                                         ? 'Ghi chỉ số điện nước'
                                         : (headerAction?.title ?? tenantPageTitle ?? 'Quay lại')}
                   </Text>
-                  {(compactContracts ||
+                  {(staffEmployment ||
+                    compactContracts ||
                     compactTasks ||
                     compactMeter ||
                     staffIncidentList ||
@@ -649,6 +678,7 @@ export function WorkspaceShell({
                 tenantResidence ||
                 tenantInvoice ||
                 profile ||
+                staffEmployment ||
                 profileEdit
                   ? registerHeaderAction
                   : null

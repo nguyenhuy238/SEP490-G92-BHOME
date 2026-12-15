@@ -147,6 +147,10 @@ export function PaymentManagementPage({ debtOnly = false }: { debtOnly?: boolean
     queryFn: ({ signal }) => api.history(historyFilter, signal),
     enabled: debtOnly || section === 2,
   });
+  // React Query keeps the last successful page after a refetch fails. Do not
+  // present that page as the current verified history while it is unavailable.
+  const verifiedHistory =
+    !history.isPending && !history.isFetching && !history.error ? history.data : undefined;
   const showFilters = debtOnly || (section !== 3 && section !== 4);
   const showInvoiceFilters = debtOnly || section === 0;
   const hasCustomFilters = Boolean(
@@ -1150,7 +1154,7 @@ export function PaymentManagementPage({ debtOnly = false }: { debtOnly?: boolean
                   Các khoản đã phân bổ được máy chủ xác nhận, lọc theo cơ sở, phòng và kỳ hóa đơn.
                 </Typography>
               </Box>
-              {history.isPending && <LinearProgress />}
+              {history.isFetching && <LinearProgress />}
               {history.error && (
                 <Alert
                   severity="error"
@@ -1159,10 +1163,10 @@ export function PaymentManagementPage({ debtOnly = false }: { debtOnly?: boolean
                   {paymentError(history.error)}
                 </Alert>
               )}
-              {history.data?.items.length === 0 && (
+              {verifiedHistory?.items.length === 0 && (
                 <Alert severity="info">Chưa có thanh toán đã phân bổ trong phạm vi đã chọn.</Alert>
               )}
-              {!!history.data?.items.length && !history.error && (
+              {!!verifiedHistory?.items.length && (
                 <Box
                   sx={{
                     display: { xs: 'none', md: 'block' },
@@ -1174,7 +1178,7 @@ export function PaymentManagementPage({ debtOnly = false }: { debtOnly?: boolean
                 >
                   <OwnerTable
                     label="Lịch sử thanh toán đã xác minh"
-                    rows={history.data.items}
+                    rows={verifiedHistory.items}
                     id={(item) => item.id}
                     columns={[
                       {
@@ -1189,7 +1193,7 @@ export function PaymentManagementPage({ debtOnly = false }: { debtOnly?: boolean
                   />
                 </Box>
               )}
-              {history.data?.items.map((item) => (
+              {verifiedHistory?.items.map((item) => (
                 <Box
                   key={item.id}
                   sx={{
@@ -1226,27 +1230,25 @@ export function PaymentManagementPage({ debtOnly = false }: { debtOnly?: boolean
                   </Stack>
                 </Box>
               ))}
-              <Stack direction="row" spacing={1}>
-                <Button
-                  disabled={historyPage === 1 || history.isFetching}
-                  onClick={() => setHistoryPage(historyPage - 1)}
-                >
-                  Lịch sử trước
-                </Button>
-                <Typography>
-                  Trang lịch sử {historyPage} · {history.data?.totalCount ?? 0} thanh toán
-                </Typography>
-                <Button
-                  disabled={
-                    history.isFetching ||
-                    !history.data ||
-                    historyPage * 20 >= history.data.totalCount
-                  }
-                  onClick={() => setHistoryPage(historyPage + 1)}
-                >
-                  Lịch sử sau
-                </Button>
-              </Stack>
+              {verifiedHistory && (
+                <Stack direction="row" spacing={1}>
+                  <Button
+                    disabled={historyPage === 1}
+                    onClick={() => setHistoryPage(historyPage - 1)}
+                  >
+                    Lịch sử trước
+                  </Button>
+                  <Typography>
+                    Trang lịch sử {historyPage} · {verifiedHistory.totalCount} thanh toán
+                  </Typography>
+                  <Button
+                    disabled={historyPage * 20 >= verifiedHistory.totalCount}
+                    onClick={() => setHistoryPage(historyPage + 1)}
+                  >
+                    Lịch sử sau
+                  </Button>
+                </Stack>
+              )}
             </Stack>
           </Paper>
         )}

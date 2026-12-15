@@ -1,4 +1,6 @@
 import React, { useCallback } from 'react';
+import { useFocusEffect } from 'expo-router';
+import type { ResidenceHomeTask } from '../../../../../../packages/client-core/src/residence';
 import { queryPolicies } from '../../../lib/queryPolicies';
 import { useWorkspaceHeaderRefresh } from '../../../components/WorkspaceHeaderContext';
 import { useWorkspaceQuery } from '../../workspace/useWorkspaceQuery';
@@ -23,6 +25,18 @@ export function TenantDashboardScreen() {
   const verifiedRental = useTenantCurrentRental();
   const { session } = useSession();
   const allowed = session?.roles.includes('Tenant');
+  const residence = useWorkspaceQuery<ResidenceHomeTask[]>(
+    allowed ? '/api/v1/residence-tasks/home' : null,
+    { cache: queryPolicies.residence },
+  );
+  const reloadResidence = residence.reload;
+  const pollResidence = residence.poll;
+  useFocusEffect(
+    useCallback(() => {
+      const timer = setInterval(pollResidence, 30_000);
+      return () => clearInterval(timer);
+    }, [pollResidence]),
+  );
   const contracts = useWorkspaceQuery<ContractPage>(
     allowed ? '/api/v1/contracts?page=1&pageSize=100&status=Active' : null,
     { cache: queryPolicies.contracts },
@@ -86,13 +100,23 @@ export function TenantDashboardScreen() {
     reloadPeriod();
     reloadReadings();
     reloadPayment();
-  }, [reloadContracts, reloadInvoices, reloadPeriod, reloadReadings, reloadPayment]);
+    reloadResidence();
+  }, [
+    reloadContracts,
+    reloadInvoices,
+    reloadPeriod,
+    reloadReadings,
+    reloadPayment,
+    reloadResidence,
+  ]);
   useWorkspaceHeaderRefresh(
     reload,
-    [contracts, invoices, period, readings, payment].some((query) => query.fetching),
+    [contracts, invoices, period, readings, payment, residence].some((query) => query.fetching),
   );
   return (
     <TenantDashboard
+      residenceTasks={residence.data ?? undefined}
+      residenceState={residence}
       contracts={visibleContracts}
       activeRental={allowed && verifiedRental ? verifiedRental : undefined}
       month={month}

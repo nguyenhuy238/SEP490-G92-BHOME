@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using BHome.Application.Common;
 using BHome.Application.Contracts;
 using BHome.Domain.TenantContracts;
 using BHome.Infrastructure.Persistence.Compact24;
@@ -9,11 +10,15 @@ namespace BHome.Infrastructure.Contracts;
 
 internal sealed partial class SettlementReceivablesRepository
 {
-    public async Task<MoveOutChargeProposalSource> ProposalSourceAsync(Guid id, CancellationToken token)
+    public async Task<MoveOutChargeProposalSource> ProposalSourceAsync(Guid id, CancellationToken token) =>
+        await ProposalSourceAsync(id, await ContextAsync(id, token), token);
+
+    public async Task<MoveOutChargeProposalSource> ProposalSourceAsync(Guid id, SettlementChargeContext context, CancellationToken token)
     {
-        var context = await ContextAsync(id, token);
+        if (context.View.ContractId != id) throw ContractException.Conflict("settlement_ledger_integrity_failed");
         var inspection = await NativeSettlementReads.InspectionAsync(db, id, token);
         var move = await NativeSettlementReads.MoveAsync(db, id, token);
+        var forced = move is not null && ContractService.Forced(move);
         // Staff's successful final submission atomically moves the request to
         // Inspected and persists the matching inspection. An Owner review is
         // a separate financial gate and is NOT required to send a proposal.
@@ -22,8 +27,13 @@ internal sealed partial class SettlementReceivablesRepository
             Status: MoveOutStatus.Inspected,
             InspectedAt: not null,
             InspectedByUserId: not null
-        } && move.PendingReason != "forced_move_out_inspected" && inspection.StaffId == move.InspectedByUserId &&
+        } && (!forced || move.ApprovedAt is not null && move.ApprovedByUserId is not null) && inspection.StaffId == move.InspectedByUserId &&
             inspection.InspectedAt >= move.InspectedAt;
+        if (forced && staffInspectionReady &&
+            (await contracts.HasOtherActiveContractsAsync(context.View.RoomId, id, token) ||
+             await contracts.OpenRenewalAsync(id, token) ||
+             (await contracts.BindingContractsAsync(context.View.RoomId, id, clock.BusinessToday(), DateOnly.MaxValue, token)).Count != 0))
+            staffInspectionReady = false;
         var baseline = inspection is null ? null : JsonSerializer.Deserialize<HandoverSnapshot>(inspection.BaselineSnapshot);
         var observed = inspection is null ? null : JsonSerializer.Deserialize<HandoverSnapshot>(inspection.ObservedSnapshot);
         // The comparison snapshot may include later accepted asset changes. Photos
@@ -32,7 +42,7 @@ internal sealed partial class SettlementReceivablesRepository
         var openingHandover = baseline is null ? null : await NativeSettlementReads.ConfirmedHandoverAsync(db, inspection!.BaselineContractId, token);
         var openingPhotos = openingHandover is null ? null :
             JsonSerializer.Deserialize<HandoverSnapshot>(openingHandover.Snapshot);
-        var existing = context.View.Receivables.Select(row => row.Charge.SourceKey).ToHashSet(StringComparer.Ordinal);
+        var existing = context.View.Receivables.SelectMany(row => row.Charge.ChargeLines()).Select(line => line.SourceKey).ToHashSet(StringComparer.Ordinal);
         // A proposal is a request for Tenant review. The Owner may explicitly
         // price any inspected item with a written reason, even when the opening
         // baseline is missing or Staff marked it good. No liability is inferred
@@ -101,6 +111,23 @@ internal sealed partial class SettlementReceivablesRepository
             inspection?.ObservedSnapshot
         };
         var physicalReference = "PHYSICAL-" + Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(physical)));
+        // Only normalize lifecycle advancement after inspection; all actual
+        // inspection fields and evidence snapshots remain part of the hash.
+        var acceptedInspectionReference = move?.Status is MoveOutStatus.PendingSettlement or MoveOutStatus.Settled or MoveOutStatus.Completed
+            ? "PHYSICAL-" + Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                physical.Id,
+                physical.Version,
+                physical.OwnerDecision,
+                physical.NoAdditionalCharges,
+                Status = (MoveOutStatus?)MoveOutStatus.Inspected,
+                physical.InspectedAt,
+                physical.InspectedByUserId,
+                physical.OpeningHandoverVersion,
+                physical.OpeningHandoverSnapshot,
+                physical.BaselineSnapshot,
+                physical.ObservedSnapshot
+            }))) : physicalReference;
         // Keep the historical proposal reference stable for offers already sent
         // before an automated settlement was introduced.
         var hash = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
@@ -120,7 +147,7 @@ internal sealed partial class SettlementReceivablesRepository
         }));
         return new(context, items.ToArray(), "PROPOSAL-" + Convert.ToHexString(hash),
             staffInspectionReady, openingPhotos is null ? null : openingHandover!.ContractId, physicalReference,
-            Forced: move?.PendingReason == "forced_move_out_inspected");
+            Forced: forced, AcceptedInspectionReference: acceptedInspectionReference);
     }
 
     private static string DescribeAsset(HandoverAsset asset) =>
@@ -203,6 +230,8 @@ internal sealed partial class SettlementReceivablesRepository
             reconciliation.TenantUserId, reconciliation.ReconciledAt, token,
             "MoveOutChargeProposalSettlementReconciled");
         await db.SaveChangesAsync(token);
+        if (reconciliation.Settlement.Status is "Payable" or "RefundEligible" or "Settled")
+            await BHome.Infrastructure.PaymentsDebt.AdvanceRentUsage.ReleaseAtAcceptedRoomEndAsync(db, reconciliation.ContractId, token);
     }
 
     public async Task SaveProposalAsync(MoveOutChargeProposal proposal, CancellationToken token)
@@ -225,6 +254,8 @@ internal sealed partial class SettlementReceivablesRepository
             feedback, feedback.TenantUserId, feedback.RespondedAt, token,
             feedback.Confirmed ? "MoveOutChargeProposalAccepted" : "MoveOutChargeProposalDisputed");
         await db.SaveChangesAsync(token);
+        if (feedback.Confirmed && feedback.Settlement is { Status: "Payable" or "RefundEligible" or "Settled" })
+            await BHome.Infrastructure.PaymentsDebt.AdvanceRentUsage.ReleaseAtAcceptedRoomEndAsync(db, feedback.ContractId, token);
         var contract = await (from c in db.Set<BHome.Domain.TenantContracts.Contract>().AsNoTracking()
                               join r in db.Set<BHome.Domain.PropertyManagement.Room>() on c.RoomId equals r.Id
                               where c.Id == feedback.ContractId

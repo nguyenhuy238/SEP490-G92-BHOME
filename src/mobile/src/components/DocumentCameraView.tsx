@@ -19,6 +19,7 @@ interface Props {
   showSettings: boolean;
   onOpenSettings: () => void;
   onManual: () => void;
+  onUseDemo?: () => void;
 }
 
 // Pure presentation. The shared capture component owns camera resources and temporary files.
@@ -132,6 +133,16 @@ export function DocumentCameraView(props: Props) {
               </TouchableRipple>
             </>
           )
+        )}
+        {props.onUseDemo && !props.preview && (
+          <Button
+            mode="outlined"
+            textColor="#FFFFFF"
+            disabled={props.disabled || props.working || props.requestingPermission}
+            onPress={props.onUseDemo}
+          >
+            Tạo ảnh mẫu
+          </Button>
         )}
         <Button
           textColor="#E2E8F0"

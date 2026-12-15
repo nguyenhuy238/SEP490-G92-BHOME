@@ -23,6 +23,31 @@ function fixture(body = 'Healthy', statusCode = 200, remoteAddress = '192.168.1.
 }
 afterEach(() => vi.useRealTimers());
 
+it('checks only the exact private HTTP listener without a redirect or TLS bypass', async () => {
+  const { get } = fixture();
+  expect(
+    await probeMobileApi({ ...input, address: input.expectedAddress, localHttp: true }, get),
+  ).toBe(true);
+  expect(get).toHaveBeenCalledExactlyOnceWith(
+    new URL('http://192.168.1.8:5240/health/ready'),
+    { family: 4 },
+    expect.any(Function),
+  );
+  expect(await probeMobileApi({ ...input, localHttp: true }, get)).toBe(false);
+  expect(
+    await probeMobileApi(
+      { ...input, address: '8.8.8.8', expectedAddress: '8.8.8.8', localHttp: true },
+      get,
+    ),
+  ).toBe(false);
+  expect(
+    await probeMobileApi(
+      { ...input, address: input.expectedAddress, localHttp: true },
+      fixture('Healthy', 307).get,
+    ),
+  ).toBe(false);
+});
+
 it('requires valid TLS for the expected LAN address and a BHOME readiness body', async () => {
   const { get } = fixture();
   expect(await probeMobileApi(input, get)).toBe(true);

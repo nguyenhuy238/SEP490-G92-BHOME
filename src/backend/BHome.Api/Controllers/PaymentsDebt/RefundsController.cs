@@ -1,4 +1,5 @@
 using BHome.Application.Finance;
+using BHome.Application.Contracts;
 using BHome.Domain.IdentityAccess;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -7,7 +8,7 @@ namespace BHome.Api.Controllers;
 
 [ApiController, Authorize(Roles = Roles.Owner), Route("api/v1")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None), RequestSizeLimit(32768)]
-public sealed class RefundsController(RefundService service) : ControllerBase
+public sealed class RefundsController(RefundService service, ContractService contracts, ILogger<RefundsController> logger) : ControllerBase
 {
     private Guid Key() => Guid.TryParse(Request.Headers["Idempotency-Key"], out var key) ? key : Guid.Empty;
     [HttpGet("payment-transactions/{id:guid}/refunds")]
@@ -25,8 +26,17 @@ public sealed class RefundsController(RefundService service) : ControllerBase
     {
         if (input.Evidence is null) throw new FinanceException(400, "refund_evidence_required");
         await using var file = input.Evidence.OpenReadStream();
-        return await service.ExecuteAsync(id, new(input.ExpectedVersion, input.ExecutedAt, input.ExternalReference, input.Reason,
+        var refund = await service.ExecuteAsync(id, new(input.ExpectedVersion, input.ExecutedAt, input.ExternalReference, input.Reason,
             input.HumanConfirmed), Key(), file, t);
+        // ExecuteAsync has already committed and verified the private proof.
+        // Retrying this exact command safely re-attempts any pending closure.
+        if (refund.VerifiedSettlementContractId is { } contractId)
+        {
+            try { await contracts.TryCompleteAfterVerifiedDepositSettlementAsync(contractId, t); }
+            catch (ContractException error) when (error.Status == 409)
+            { logger.LogWarning("Deposit refund recorded; move-out closure remains blocked: {Code}", error.Code); }
+        }
+        return refund;
     }
     [HttpGet("refund-requests/{id:guid}/evidence")]
     public async Task<IActionResult> Evidence(Guid id, CancellationToken t)

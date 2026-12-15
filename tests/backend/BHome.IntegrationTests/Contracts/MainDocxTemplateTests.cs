@@ -14,6 +14,21 @@ namespace BHome.IntegrationTests.Contracts;
 public sealed class MainDocxTemplateTests
 {
     [Fact]
+    public async Task MainDisplayCodeIsUsedByLegacyAndDynamicTemplates()
+    {
+        var data = TableTemplateRepairTests.Data("P.201");
+        data.Contract.ContractCode = "ST - P.201 - 07/12/2026 - THUE - 001";
+        var renderer = new MainDraftRenderer(new ConfigurationBuilder().Build(), TimeProvider.System);
+        var bytes = await renderer.DocxAsync(data, default);
+        using var archive = new ZipArchive(new MemoryStream(bytes));
+        using var stream = archive.GetEntry("word/document.xml")!.Open();
+        XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        var text = string.Concat(XDocument.Load(stream).Descendants(w + "t").Select(n => n.Value));
+        Assert.Contains("Mã hợp đồng: " + data.Contract.ContractCode, text);
+        Assert.Equal(data.Contract.ContractCode, BHome.Infrastructure.Contracts.TemplateEngine.ContractTemplateData.ForMain(data, data.Contract.StartDate)["Contract.Id"]);
+    }
+
+    [Fact]
     public async Task SuppliedDocxKeepsClausesFillsDatabaseFieldsAndSeparatesOwnerTenantSignatureSlots()
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
@@ -22,7 +37,7 @@ public sealed class MainDocxTemplateTests
         }).Build();
         var renderer = new MainDraftRenderer(configuration, TimeProvider.System);
         Assert.True(renderer.SigningReviewAvailable);
-        Assert.Equal(5, renderer.DocumentVersion);
+        Assert.Equal(6, renderer.DocumentVersion);
         var c = new Contract
         {
             RoomId = Guid.NewGuid(),
@@ -32,7 +47,7 @@ public sealed class MainDocxTemplateTests
             EndDate = new(2027, 11, 18),
             RentAmount = 2300000,
             RequiredDeposit = 2300000,
-            Terms = "Nội quy kiểm thử\nThanh toán đúng hạn."
+            Terms = $"Nội quy kiểm thử\nThanh toán đúng hạn.\nNỘI QUY ĐƯỢC THỎA THUẬN {Guid.NewGuid():D} / phiên bản 1 / SHA256 {new string('B', 64)}\nNQ-01 – Nội quy sinh hoạt chung\nGiữ vệ sinh phòng và khu vực chung."
         };
         var settings = new MainContractSettings(c.OwnerSignerId, c.StartDate, null, "Chuyển khoản hàng tháng", "",
             new("CHỦ NHÀ KIỂM THỬ", new(1980, 1, 1), "000000000001", new(2020, 1, 1), "Cơ quan kiểm thử", "Địa chỉ Owner kiểm thử", "0900000000"), 1);
@@ -54,6 +69,11 @@ public sealed class MainDocxTemplateTests
             Assert.Contains("CHỦ NHÀ KIỂM THỬ", text); Assert.Contains("NGƯỜI THUÊ KIỂM THỬ", text);
             Assert.Contains("TRÁCH NHIỆM CHUNG", text); Assert.Contains("2.300.000", text); Assert.DoesNotContain("9.900.000", text);
             Assert.Contains("ĐẠI DIỆN BÊN B", text); Assert.Contains("ĐẠI DIỆN BÊN A", text);
+            Assert.Contains("NỘI QUY CƠ SỞ ĐƯỢC THỎA THUẬN", text);
+            Assert.Contains("NQ-01 – Nội quy sinh hoạt chung", text);
+            Assert.Contains("Giữ vệ sinh phòng và khu vực chung.", text);
+            Assert.DoesNotContain("SHA256", text);
+            Assert.DoesNotContain("phiên bản", text, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("TÀI LIỆU KIỂM THỬ", text);
         }
         var bytes = await renderer.PdfAsync(docx, default);
@@ -61,6 +81,11 @@ public sealed class MainDocxTemplateTests
         var all = ContractPdfRendererTests.Text(pdf);
         Assert.Contains($"Mã hợp đồng: {c.Id:D}", all);
         Assert.Contains("HỢP ĐỒNG THUÊ PHÒNG TRỌ", all); Assert.Contains("TRÁCH NHIỆM CHUNG", all);
+        Assert.Contains("NỘI QUY CƠ SỞ ĐƯỢC THỎA THUẬN", all);
+        Assert.Contains("NQ-01 – Nội quy sinh hoạt chung", all);
+        Assert.Contains("Giữ vệ sinh phòng và khu vực chung.", all);
+        Assert.DoesNotContain("SHA256", all);
+        Assert.DoesNotContain("phiên bản", all, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("TÀI LIỆU KIỂM THỬ", all);
         Assert.Contains("000000000001", all); Assert.Contains("000000000002", all); Assert.Contains("15/06/2021", all);
         Assert.DoesNotContain("MẪU HỢP ĐỒNG", all);

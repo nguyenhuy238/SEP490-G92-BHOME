@@ -1,5 +1,7 @@
 # OCR tự động một nút chụp — 04/11/2026
 
+> Meter OCR and automatic mixed-document classification were retired on 2026-12-10. Keep identity OCR and mobile connectivity instructions only; historical meter commands, models and endpoints are no longer supported. Current API: [API conventions](../api/API_CONVENTIONS.md).
+
 ## Phạm vi, căn cứ và tiêu chí
 
 Yêu cầu trực tiếp: bỏ chọn sáu profile trước khi chụp trong màn **Thử OCR trực tiếp**;

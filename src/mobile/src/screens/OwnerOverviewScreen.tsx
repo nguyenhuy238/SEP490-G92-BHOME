@@ -1,7 +1,12 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
-import { DashboardCard, DashboardSection, DashboardSummary } from '../components/DashboardKit';
+import { DashboardCard, DashboardSection } from '../components/DashboardKit';
+import { ChoiceField } from '../components/WorkflowControls';
+import { StaffFeatureCard } from '../components/StaffFeatureCard';
+import type { Named } from '../lib/api';
+import { queryPolicies } from '../lib/queryPolicies';
+import type { WorkspaceScreen } from '../features/workspace/navigation';
 import {
   OwnerEmpty,
   OwnerFailure,
@@ -22,11 +27,26 @@ import { colors, staffColors } from '../theme/theme';
 import { typography } from '../theme/typography';
 import { attentionTitle } from '../services/ownerAttention';
 import { OwnerPlaceLabel } from '../features/owner/OwnerPlaceLabel';
-import type { OperationalTask, TaskPage } from '../services/operationalTasks';
-import { taskStatusLabels } from '../services/operationalTasks';
 
-const loadOverview = (api: MobileApi, _path: string, signal: AbortSignal) =>
-  loadOwnerOverview(api, signal);
+const loadOverview = (api: MobileApi, path: string, signal: AbortSignal) =>
+  loadOwnerOverview(api, signal, new URLSearchParams(path.split('?')[1]).get('locationId') || '');
+
+const shortcuts: { title: string; icon: string; screen: WorkspaceScreen; section?: string }[] = [
+  { title: 'Cơ sở & Phòng', icon: 'office-building-outline', screen: 'owner-rooms' },
+  {
+    title: 'Công việc',
+    icon: 'clipboard-check-outline',
+    screen: 'operations',
+    section: 'Công việc',
+  },
+  { title: 'Sự cố', icon: 'tools', screen: 'owner-incidents' },
+  { title: 'Hợp đồng', icon: 'file-document-outline', screen: 'operations', section: 'Hợp đồng' },
+  { title: 'Tạm trú', icon: 'card-account-details-outline', screen: 'owner-residence' },
+  { title: 'Hóa đơn', icon: 'receipt-text-outline', screen: 'owner-invoices' },
+  { title: 'Tài chính', icon: 'chart-line', screen: 'owner-finance' },
+  { title: 'Nhân viên', icon: 'account-group-outline', screen: 'owner-staff' },
+  { title: 'Kiểm kê', icon: 'package-variant-closed', screen: 'owner-inventory' },
+];
 
 function Kpi({ label, value, detail }: { label: string; value: string; detail: string }) {
   return (
@@ -50,37 +70,48 @@ export function OwnerOverviewScreen() {
   const { api, session } = useSession();
   const { go } = useWorkspace();
   const owner = !!api && !!session?.roles.includes('Owner');
-  const state = useWorkspaceQuery(owner ? '/owner-mobile/overview' : null, {
+  const [locationId, setLocationId] = useState('');
+  const locations = useWorkspaceQuery<Named[]>(owner ? '/api/v1/capture/locations' : null, {
+    cache: queryPolicies.rooms,
+  });
+  const scope = locationId ? '?locationId=' + encodeURIComponent(locationId) : '';
+  const destinationScope: Record<string, string> = locationId ? { locationId } : {};
+  const state = useWorkspaceQuery(owner ? '/owner-mobile/overview' + scope : null, {
     cache: ownerQueuePolicy,
     load: loadOverview,
   });
-  const debt = useWorkspaceQuery<DebtSummary>(owner ? '/api/v1/debts/summary' : null, {
+  const debt = useWorkspaceQuery<DebtSummary>(owner ? '/api/v1/debts/summary' + scope : null, {
     cache: ownerQueuePolicy,
   });
-  const recent = useWorkspaceQuery<TaskPage<OperationalTask>>(
-    owner ? '/api/v1/operational-tasks?page=1&pageSize=3' : null,
-    { cache: ownerQueuePolicy },
-  );
-  const attention = useOwnerAttention();
+  const attention = useOwnerAttention(1, locationId);
   const { reload: reloadState } = state,
     { reload: reloadDebt } = debt,
     { reload: reloadAttention } = attention,
-    { reload: reloadRecent } = recent;
+    { reload: reloadLocations } = locations;
   const refresh = useCallback(() => {
     reloadState();
     reloadDebt();
     reloadAttention();
-    reloadRecent();
-  }, [reloadState, reloadDebt, reloadAttention, reloadRecent]);
+    reloadLocations();
+  }, [reloadState, reloadDebt, reloadAttention, reloadLocations]);
   useWorkspaceHeaderRefresh(
     refresh,
-    state.fetching || debt.fetching || attention.fetching || recent.fetching,
+    state.fetching || debt.fetching || attention.fetching || locations.fetching,
     { title: 'Tổng quan' },
   );
   if (!owner) return <Text>Đăng nhập bằng tài khoản chủ cơ sở để xem tổng quan.</Text>;
   return (
     <>
-      <DashboardSummary title="Tổng quan" detail="Nắm nhanh tình hình các cơ sở của bạn" />
+      <ChoiceField
+        label="Cơ sở"
+        value={locationId}
+        options={[
+          { id: '', label: 'Tất cả cơ sở' },
+          ...(Array.isArray(locations.data) ? locations.data : []),
+        ]}
+        onChange={setLocationId}
+      />
+      {!!locations.error && <OwnerFailure retry={reloadLocations} busy={locations.fetching} />}
       {state.loading && <OwnerLoading />}
       {(state.error || debt.error) && (
         <OwnerFailure retry={refresh} busy={state.fetching || debt.fetching} />
@@ -88,23 +119,25 @@ export function OwnerOverviewScreen() {
       <View style={styles.grid}>
         <Kpi
           label="Tổng số phòng"
-          value={state.data ? String(state.data.rooms) : '—'}
-          detail={state.data ? `${state.data.locations} cơ sở` : 'Chưa có dữ liệu'}
+          value={state.data && !state.error ? String(state.data.rooms) : '—'}
+          detail={state.data && !state.error ? `${state.data.locations} cơ sở` : 'Chưa có dữ liệu'}
         />
         <Kpi
           label="Phòng đang ở"
-          value={state.data ? String(state.data.occupiedRooms) : '—'}
+          value={state.data && !state.error ? String(state.data.occupiedRooms) : '—'}
           detail={
-            state.data
+            state.data && !state.error
               ? `Lấp đầy ${state.data.operationalOccupancyRate.toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%`
               : 'Chưa có dữ liệu'
           }
         />
         <Kpi
           label="Còn phải thu"
-          value={debt.data ? formatContractMoney(debt.data.outstandingAmount) : '—'}
+          value={debt.data && !debt.error ? formatContractMoney(debt.data.outstandingAmount) : '—'}
           detail={
-            debt.data ? `${debt.data.overdueInvoiceCount} hóa đơn quá hạn` : 'Chưa có dữ liệu'
+            debt.data && !debt.error
+              ? `${debt.data.overdueInvoiceCount} hóa đơn quá hạn`
+              : 'Chưa có dữ liệu'
           }
         />
         <Kpi
@@ -117,7 +150,7 @@ export function OwnerOverviewScreen() {
         title="Cần xử lý"
         action="Xem tất cả"
         minActionHeight={48}
-        onPress={() => go('approvals')}
+        onPress={() => (locationId ? go('approvals', destinationScope) : go('approvals'))}
       >
         <Text style={{ color: colors.muted }}>
           {attention.complete
@@ -135,7 +168,7 @@ export function OwnerOverviewScreen() {
               onPress={() =>
                 go(source.screen, {
                   [source.parameter]: item.id,
-                  ...(source.screen === 'signing' ? { section: 'signing' } : {}),
+                  ...(source.screen === 'signing' ? { section: source.section ?? 'signing' } : {}),
                 })
               }
             >
@@ -151,33 +184,27 @@ export function OwnerOverviewScreen() {
           />
         )}
       </DashboardSection>
-      <DashboardSection
-        title="Hoạt động vận hành"
-        minActionHeight={48}
-        action="Xem thêm"
-        onPress={() => go('operations')}
-      >
-        {recent.loading && <OwnerLoading />}
-        {!!recent.error && <OwnerFailure retry={reloadRecent} busy={recent.fetching} />}
-        {recent.data?.items.map((task) => (
-          <View key={task.id} style={{ gap: 6 }}>
-            <OwnerRecordRow
-              title={task.title}
-              detail={task.result || task.requirements}
-              status={taskStatusLabels[task.status] || 'Đang theo dõi'}
-              urgent={task.isOverdue}
-              onPress={() => go('task-detail', { taskId: task.id })}
-            >
-              <OwnerPlaceLabel item={task} />
-            </OwnerRecordRow>
-          </View>
-        ))}
-        {recent.data?.items.length === 0 && (
-          <OwnerEmpty
-            title="Chưa có hoạt động vận hành"
-            detail="Công việc mới sẽ xuất hiện khi được giao trên Owner Web."
-          />
-        )}
+      <DashboardSection title="Truy cập nhanh">
+        <View style={styles.grid}>
+          {shortcuts.map((shortcut) => (
+            <View key={shortcut.title} style={styles.shortcut}>
+              <StaffFeatureCard
+                shortcut
+                title={shortcut.title}
+                description=""
+                icon={shortcut.icon}
+                color={staffColors.blue}
+                background={staffColors.blueSoft}
+                onPress={() =>
+                  go(shortcut.screen, {
+                    ...destinationScope,
+                    ...(shortcut.section ? { section: shortcut.section } : {}),
+                  })
+                }
+              />
+            </View>
+          ))}
+        </View>
       </DashboardSection>
     </>
   );
@@ -185,4 +212,5 @@ export function OwnerOverviewScreen() {
 const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   kpi: { flexBasis: '45%', flexGrow: 1, minWidth: 130, gap: 6, padding: 14 },
+  shortcut: { flexBasis: '45%', flexGrow: 1, minWidth: 130 },
 });

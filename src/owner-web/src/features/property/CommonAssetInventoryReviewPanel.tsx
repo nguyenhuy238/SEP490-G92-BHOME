@@ -1,4 +1,5 @@
 import { ValidatedInput } from '../../components/common/ValidatedForm';
+import { LocalSamplePhotoButton } from '../../components/common/LocalSamplePhotoButton';
 import { useState } from 'react';
 import {
   Alert,
@@ -441,6 +442,12 @@ export function CommonAssetInventoryReviewPanel({ locationId }: { locationId: st
                                 }}
                               />
                             </Button>
+                            <LocalSamplePhotoButton
+                              disabled={
+                                busy || item.uploading || !item.checked || item.evidence.length >= 5
+                              }
+                              onSelect={(file) => void upload(item.id, [file])}
+                            />
                             <Typography variant="caption" color="text.secondary">
                               Ảnh tùy chọn, tối đa 5 ảnh
                             </Typography>

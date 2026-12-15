@@ -15,21 +15,22 @@ internal sealed class SePayAutomationWorker(IServiceScopeFactory scopes, IOption
         // Do not hold up Kestrel startup while the first payment/activation
         // scheduling query initializes or waits for external persistence.
         await Task.Yield();
-        var pendingVerifiedMoveOutRecovery = true;
+        var nextVerifiedMoveOutRecovery = DateTimeOffset.MinValue;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
-                if (pendingVerifiedMoveOutRecovery)
+                if (DateTimeOffset.UtcNow >= nextVerifiedMoveOutRecovery)
                 {
                     // A valid payment may have been allocated before this
                     // process version learned to close an accepted move-out.
-                    // Inspect the already-verified local ledger once at start,
+                    // Inspect the already-verified local ledger at startup and
+                    // periodically: closure may have been deferred by the business date.
                     // never poll SePay or manufacture a webhook signature.
-                    pendingVerifiedMoveOutRecovery = false;
+                    nextVerifiedMoveOutRecovery = DateTimeOffset.UtcNow.AddSeconds(30);
                     var recovered = 0;
-                    foreach (var profile in await scope.ServiceProvider.GetRequiredService<ISePayOwnerConnections>().ProfilesAsync(stoppingToken))
+                    foreach (var profile in await scope.ServiceProvider.GetRequiredService<ISePayOwnerConnections>().ProfilesAsync(stoppingToken, requireApiToken: false))
                     {
                         await using var recovery = scopes.CreateAsyncScope();
                         if (profile.OwnerId is { } owner)

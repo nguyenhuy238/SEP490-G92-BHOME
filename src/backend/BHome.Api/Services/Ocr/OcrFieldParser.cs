@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace BHome.Application.Ocr;
 
-// Conservative label-based extraction: never infer nationality, gender, dates or a meter multiplier.
+// Conservative identity label extraction: never infer nationality, gender or dates.
 public static class OcrFieldParser
 {
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(100);
@@ -17,18 +17,7 @@ public static class OcrFieldParser
         var confidence = new Dictionary<string, float>();
         var warnings = text.Warnings.ToList();
         if (kind is not (OcrDocumentKind.IdentityFront or OcrDocumentKind.IdentityBack))
-        {
-            // A truncated page or conflicting orientation has not eliminated other
-            // plausible readings. Never recover a proposal from the surviving subset.
-            var reading = warnings.Any(w => w is "conflicting_reading" or "text_region_limit" or "orientation_uncertain")
-                ? null : MeterReadingParser.Parse(text.Lines, kind, warnings);
-            if (reading is not null)
-            {
-                fields["reading"] = reading.Value.Value;
-                confidence["reading"] = reading.Value.Confidence;
-            }
-        }
-        else
+            throw new OcrInputException("unsupported_profile");
         {
             var lines = IdentityOcrLayout.SplitRows(text.Lines.Select(x => x with { Text = x.Text.Normalize(NormalizationForm.FormC).Trim() }), Labels);
             var identities = lines.Where(x => !x.Text.Contains('<') && !x.Text.StartsWith("IDVNM", StringComparison.OrdinalIgnoreCase))
@@ -126,7 +115,7 @@ public static class OcrFieldParser
         {
             OcrDocumentKind.IdentityFront => new[] { "citizenIdentityNumber", "fullName", "dateOfBirth" },
             OcrDocumentKind.IdentityBack => [], // back layouts vary; no invented required field
-            _ => ["reading"]
+            _ => throw new OcrInputException("unsupported_profile")
         };
         return new(fields, text.EngineVersion)
         {

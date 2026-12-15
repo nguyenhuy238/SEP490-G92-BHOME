@@ -23,6 +23,7 @@ schemas = api['components']['schemas']
 inventory = list(csv.DictReader((ROOT / 'docs/api/BE_API_INVENTORY_2026-11-08.csv').open(encoding='utf-8-sig')))
 report = (ROOT / 'docs/reports/BHOME_BE_BUSINESS_FLOW_API_COVERAGE_2026-11-09.md').read_text(encoding='utf-8')
 descriptions = {(m,p):d for m,p,d in re.findall(r'^\| `(GET|POST|PUT|PATCH|DELETE) ([^`]+)` \| ([^|]+) \|', report, re.M)}
+inventory = [r for r in inventory if not re.search(r'/api/v1/ocr/(meter-(availability|tasks|lab|training)|diagnostics/auto)(?:/|$)', r['Route'])]
 groups = dict.fromkeys(r['Group'] for r in inventory)
 group_for = {(r['Method'],r['Route']):r['Group'] for r in inventory}
 assert {(a['Method'],a['Route']) for a in actions} == set(group_for), 'Refresh report/inventory first.'
@@ -85,7 +86,6 @@ def path_key(route, name):
     if name=='index':return 'publicPhotoIndex'
     if name=='profile':return 'ocrProfile'
     if name=='side':return 'identitySide'
-    if name=='taskId' and '/ocr/meter-tasks/' in route:return 'meterTaskId'
     if name=='fileId':return 'draftFileId' if '/main-drafts/' in route else 'handoverEvidenceId' if '/handover/' in route else 'previewFileId' if '/previews/' in route else 'expenseEvidenceId'
     if name in ['evidenceId','imageId']:return 'incidentEvidenceId' if '/incidents/' in route else 'taskEvidenceId' if '/operational-tasks/' in route else 'adjustmentEvidenceId' if '/invoice-adjustments/' in route else 'moveOutEvidenceId'
     if name=='entryId':return 'emergencyActionId'
@@ -371,7 +371,7 @@ for r in actions:
         folders[group_for[r['Method'],r['Route']]]['item'] += [make(r,'staff'),make(r,'tenant')]
 for folder in folders.values():
     folder['item'].sort(key=lambda x:(0 if 'Đăng nhập và lưu token' in x['name'] else 1,x['name']))
-var('ocrProfile','electricity-mechanical');var('identitySide','front')
+var('ocrProfile','identity-front');var('identitySide','front')
 pre='''// Blank dates are filled once. Existing manual values are never overwritten.
 const today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
 const dates = { dateD0: today, period: today.slice(0,7) + '-01' };

@@ -1,5 +1,7 @@
 # OCR dùng thử trên mobile — triển khai tiếp
 
+> Meter OCR and automatic mixed-document classification were retired on 2026-12-10. Keep identity OCR and mobile connectivity instructions only; historical meter commands, models and endpoints are no longer supported. Current API: [API conventions](../api/API_CONVENTIONS.md).
+
 Trang chủ Staff đã bỏ nút **Test OCR**. Màn thử vẫn mở từ nút **Thử OCR ngay** trong màn hình capture khi chế độ phát triển cho phép. Các mô tả nút trang chủ bên dưới là lịch sử triển khai.
 
 ## Luồng một nút chụp tự động (04/11/2026)

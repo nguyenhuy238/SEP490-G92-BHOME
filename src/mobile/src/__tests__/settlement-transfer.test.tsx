@@ -14,22 +14,21 @@ vi.mock('../components/WorkspaceKit', () => ({
     <button onClick={onPress}>{children}</button>
   ),
 }));
-vi.mock('../features/workspace/useWorkspaceQuery', () => ({
-  useWorkspaceQuery: (path: string | null) => ({
+vi.mock('../features/tenant/billing/useSettlementPayment', () => ({
+  useSettlementPayment: () => ({
     loading: false,
-    error: '',
-    reload: state.reload,
-    data: path
-      ? {
-          availability: state.availability,
-          outstandingAmount: '150000',
-          bankIdentifier: 'SYN',
-          accountNumber: '0000000000',
-          accountHolder: 'SYNTHETIC',
-          transferReference: 'SERVER-REFERENCE',
-          isDevelopmentDemo: false,
-        }
-      : null,
+    error: false,
+    paid: false,
+    retry: state.reload,
+    data: {
+      availability: state.availability,
+      outstandingAmount: '150000',
+      bankIdentifier: 'SYN',
+      accountNumber: '0000000000',
+      accountHolder: 'SYNTHETIC',
+      transferReference: 'SERVER-REFERENCE',
+      isDevelopmentDemo: false,
+    },
   }),
 }));
 import { TenantSettlementTransfer } from '../features/tenant/billing/TenantSettlementTransfer';
