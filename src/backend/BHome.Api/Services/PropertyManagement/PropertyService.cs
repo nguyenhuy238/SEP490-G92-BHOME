@@ -200,7 +200,11 @@ public sealed class PropertyService(IPropertyRepository repository, ICurrentUser
             if (id.HasValue) x.Version++;
             x.RoomNumber = Text(input.RoomNumber); x.Floor = Optional(input.Floor); x.RoomTypeId = input.RoomTypeId;
             x.Capacity = input.Capacity; x.Status = input.Status;
-            if (!id.HasValue) repository.Add(x);
+            if (!id.HasValue)
+            {
+                repository.Add(x);
+                repository.StageDefaultRoomMeters(x.Id, Today, Actor);
+            }
             Audit(l.Id, x, id.HasValue ? "Updated" : "Created", input.Reason, before); return Map(x);
         }, t);
     }

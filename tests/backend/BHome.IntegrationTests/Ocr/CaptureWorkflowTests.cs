@@ -76,7 +76,20 @@ public sealed class CaptureWorkflowTests : IClassFixture<CaptureFixture>
             Assert.Equal(owner.UserId, (await db.Set<Resident>().SingleAsync(r => r.Id == resident)).OwnerUserId);
             Assert.Equal(staff.UserId, (await db.SecurityAudit.SingleAsync(a => a.Event == "ResidentCreated" && a.TargetId == resident)).UserId);
         }
-        var meter = await Create(owner.Client, "meters", new MeterInput(room, "SYNTHETIC-METER", UtilityType.Water, MeterDisplay.Digital, 2, Today.AddDays(-20)));
+        Guid meter;
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetFixturePersistence();
+            var meters = await db.Set<Meter>().Where(m => m.RoomId == room && m.IsActive).ToArrayAsync();
+            Assert.Equal(2, meters.Length);
+            Assert.Single(meters, m => m.UtilityType == UtilityType.Electricity);
+            var water = Assert.Single(meters, m => m.UtilityType == UtilityType.Water);
+            // Historical reading scenarios require a meter installed before their baseline.
+            // Backdate only the disposable fixture, not the production provisioning rule.
+            water.InstalledOn = Today.AddDays(-20);
+            await db.SaveChangesAsync();
+            meter = water.Id;
+        }
         return (owner.Client, staff.Client, owner.UserId, staff.UserId, location, room, resident, meter);
     }
     private static DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, "Asia/Ho_Chi_Minh").DateTime);

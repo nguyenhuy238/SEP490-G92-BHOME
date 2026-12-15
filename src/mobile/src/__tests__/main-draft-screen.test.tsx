@@ -77,6 +77,19 @@ vi.mock('../lib/SessionProvider', () => {
   return { useSession: () => ({ api, session: { roles: state.roles } }) };
 });
 vi.mock('react-native', () => ({
+  Pressable: ({
+    children,
+    onPress,
+    accessibilityLabel,
+  }: {
+    children: React.ReactNode;
+    onPress: () => void;
+    accessibilityLabel?: string;
+  }) => (
+    <button onClick={onPress} aria-label={accessibilityLabel}>
+      {children}
+    </button>
+  ),
   Platform: { OS: 'android' },
   useWindowDimensions: () => ({ width: 360, height: 780 }),
   AppState: { addEventListener: () => ({ remove: vi.fn() }) },
@@ -266,9 +279,7 @@ it('uses the PDF from step 4 to open Staff email signing without regenerating it
       onReleased={released}
     />,
   );
-  await screen.findByText(
-    state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Cơ sở kiểm thử · Phòng 101',
-  );
+  await screen.findByText(state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Phòng 101');
   fill();
   fireEvent.click(saveContractAction());
   await screen.findByText('Bản hợp đồng PDF');
@@ -293,7 +304,7 @@ function setup(initialId?: string) {
 }
 function saveContractAction() {
   return screen.getByRole('button', {
-    name: state.roles.includes('Owner') ? 'Xem trước hợp đồng' : 'Lưu hợp đồng',
+    name: state.roles.includes('Owner') ? 'Xem trước hợp đồng' : 'Xem hợp đồng',
   });
 }
 function fill() {
@@ -346,7 +357,7 @@ it('reopens a legacy draft with six proposed months and saves before Owner previ
     };
   });
   setup('draft-id');
-  const selector = await screen.findByLabelText('Số tháng tiền thuê thanh toán');
+  const selector = await screen.findByLabelText('Số tháng trả trước');
   expect(selector).toHaveProperty('value', '6');
   expect(screen.getAllByRole('option')).toHaveLength(6);
   expect(screen.queryByRole('option', { name: '7 tháng' })).toBeNull();
@@ -388,7 +399,7 @@ it('selects only server eligible advance periods and sends the choice in the sig
     return original(path, init);
   });
   setup();
-  const choice = await screen.findByLabelText('Số kỳ tiền thuê thanh toán');
+  const choice = await screen.findByLabelText('Số tháng trả trước');
   expect((choice as HTMLSelectElement).value).toBe('1');
   expect(screen.queryByRole('option', { name: '4 kỳ' })).toBeNull();
   fireEvent.change(choice, { target: { value: '3' } });
@@ -437,7 +448,7 @@ it('shows V2 month choices after the server confirms the matching draft period',
     return original(path, init);
   });
   setup();
-  const choice = await screen.findByLabelText('Số tháng tiền thuê thanh toán');
+  const choice = await screen.findByLabelText('Số tháng trả trước');
   await waitFor(() => expect(screen.getByRole('option', { name: '3 tháng' })).toBeTruthy());
   expect(screen.queryByRole('option', { name: '3 kỳ' })).toBeNull();
   fireEvent.change(choice, { target: { value: '3' } });
@@ -482,13 +493,15 @@ it('shows existing shared paid dates and their count during MAIN creation withou
   });
   setup();
   await screen.findByText('Các kỳ đã thanh toán chung của phòng');
-  expect(screen.getByText('2 kỳ đã được thanh toán chung')).toBeTruthy();
+  expect(screen.getByText('2 kỳ đã thanh toán chung · 1 kỳ chưa sử dụng')).toBeTruthy();
+  expect(screen.queryByText('01/12/2026 – 31/12/2026')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Các kỳ đã thanh toán chung của phòng' }));
   expect(screen.getByText('01/12/2026 – 31/12/2026')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Chi tiết tính tiền' }));
   expect(screen.getByText('Số kỳ đăng ký').parentElement?.textContent).toContain('1 kỳ');
   expect(screen.getByText('0 kỳ')).toBeTruthy();
-  expect((screen.getByLabelText('Số kỳ tiền thuê thanh toán') as HTMLSelectElement).disabled).toBe(
-    true,
-  );
+  expect(screen.queryByLabelText('Số tháng trả trước')).toBeNull();
+  expect(screen.getByText('Không phát sinh khoản thanh toán trong lần đăng ký này.')).toBeTruthy();
   expect(state.request.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
 });
 it('opens a saved Owner draft for review without editing or releasing before PDF confirmation', async () => {
@@ -530,9 +543,7 @@ it('returns to identity without discarding the in-progress contract form', async
     onList: vi.fn(),
   };
   const page = render(<MainDraftScreen {...props} visible />);
-  await screen.findByText(
-    state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Cơ sở kiểm thử · Phòng 101',
-  );
+  await screen.findByText(state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Phòng 101');
   fill();
   fireEvent.click(screen.getByRole('button', { name: 'Quay lại: CCCD' }));
   expect(previous).toHaveBeenCalledOnce();
@@ -562,9 +573,7 @@ it('recovers an outdated file using the latest draft version and a new document 
     return path.endsWith('/draft-id') && !init?.method ? { ...result, version: 2 } : result;
   });
   setup();
-  await screen.findByText(
-    state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Cơ sở kiểm thử · Phòng 101',
-  );
+  await screen.findByText(state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Phòng 101');
   fill();
   fireEvent.click(saveContractAction());
   await screen.findAllByText('Tài liệu thuộc phiên bản cũ. Hãy tạo lại bản xem trước.');
@@ -588,9 +597,7 @@ it('requires an explicit save after a configuration conflict instead of regenera
       : original(path, init),
   );
   setup();
-  await screen.findByText(
-    state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Cơ sở kiểm thử · Phòng 101',
-  );
+  await screen.findByText(state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Phòng 101');
   fill();
   fireEvent.click(saveContractAction());
   await screen.findAllByText(
@@ -618,9 +625,7 @@ it('shows an Owner document conflict once and clears it after one locked recover
     return original(path, init);
   });
   setup();
-  await screen.findByText(
-    state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Cơ sở kiểm thử · Phòng 101',
-  );
+  await screen.findByText(state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Phòng 101');
   fill();
   fireEvent.click(saveContractAction());
   await screen.findByText('Tải phiên bản mới');
@@ -664,9 +669,7 @@ it('moves an Owner to the current workflow if the contract is released during do
       onReleased={onReleased}
     />,
   );
-  await screen.findByText(
-    state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Cơ sở kiểm thử · Phòng 101',
-  );
+  await screen.findByText(state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Phòng 101');
   fill();
   fireEvent.click(saveContractAction());
   await screen.findByText('Tải phiên bản mới');
@@ -705,9 +708,7 @@ it.each(['Owner', 'Staff'])(
 it('previews an unchanged Owner draft without saving a new version', async () => {
   state.roles = ['Owner'];
   setup('draft-id');
-  await screen.findByText(
-    state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Cơ sở kiểm thử · Phòng 101',
-  );
+  await screen.findByText(state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Phòng 101');
   fireEvent.click(saveContractAction());
   await screen.findByText(
     'Máy chủ chưa cấu hình LibreOffice để tạo PDF. Bản nháp đã được giữ lại.',
@@ -743,15 +744,11 @@ it('aborts the previous resource and ignores a late document generation after th
     onList: vi.fn(),
   };
   const rendered = render(<MainDraftScreen {...props} initialId="first" />);
-  await screen.findByText(
-    state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Cơ sở kiểm thử · Phòng 101',
-  );
+  await screen.findByText(state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Phòng 101');
   fireEvent.click(saveContractAction());
   await waitFor(() => expect(finish).toBeDefined());
   rendered.rerender(<MainDraftScreen {...props} initialId="second" />);
-  await screen.findByText(
-    state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Cơ sở kiểm thử · Phòng 101',
-  );
+  await screen.findByText(state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Phòng 101');
   expect(signal?.aborted).toBe(true);
   fireEvent.click(saveContractAction());
   await screen.findByText('Hiển thị trang kiểm thử');
@@ -764,9 +761,7 @@ it('aborts the previous resource and ignores a late document generation after th
 });
 it('saves draft without collecting or persisting a tenant email', async () => {
   setup();
-  await screen.findByText(
-    state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Cơ sở kiểm thử · Phòng 101',
-  );
+  await screen.findByText(state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Phòng 101');
   fill();
   expect(screen.queryByLabelText('Email người thuê *')).toBeNull();
   fireEvent.click(saveContractAction());
@@ -815,9 +810,7 @@ it('prefills only the authorized representative contact, keeping email when retu
       : original(path, init),
   );
   setup();
-  await screen.findByText(
-    state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Cơ sở kiểm thử · Phòng 101',
-  );
+  await screen.findByText(state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Phòng 101');
   expect(screen.queryByLabelText('Email người thuê *')).toBeNull();
   fill();
   fireEvent.click(saveContractAction());
@@ -827,7 +820,7 @@ it('prefills only the authorized representative contact, keeping email when retu
 });
 it('saves a six-month Staff draft from configured data without manual contact or terms', async () => {
   setup();
-  await screen.findByText('Cơ sở kiểm thử · Phòng 101');
+  await screen.findByText('Phòng 101');
   expect(screen.getByText('Đại diện thuê: NGƯỜI KIỂM THỬ')).toBeTruthy();
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.queryByText(/Mã hợp đồng/)).toBeNull();
@@ -855,9 +848,7 @@ it('saves a six-month Staff draft from configured data without manual contact or
 });
 it('keeps the form after an API failure and retries with the same idempotency key', async () => {
   setup();
-  await screen.findByText(
-    state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Cơ sở kiểm thử · Phòng 101',
-  );
+  await screen.findByText(state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Phòng 101');
   fill();
   const base = state.request.getMockImplementation()!;
   let fail = true;
@@ -884,9 +875,7 @@ it('keeps the form after an API failure and retries with the same idempotency ke
 });
 it('preserves edits across preview, reports missing PDF honestly and exposes no lifecycle actions', async () => {
   setup();
-  await screen.findByText(
-    state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Cơ sở kiểm thử · Phòng 101',
-  );
+  await screen.findByText(state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Phòng 101');
   fill();
   fireEvent.click(saveContractAction());
   await screen.findByText(/Máy chủ chưa cấu hình LibreOffice/);
@@ -913,7 +902,7 @@ it('keeps the stored contact in the save payload without showing it on the Staff
       : original(path, init),
   );
   setup();
-  await screen.findByText('Cơ sở kiểm thử · Phòng 101');
+  await screen.findByText('Phòng 101');
   expect(screen.queryByText(/0000000002/)).toBeNull();
   expect(screen.queryByLabelText('Số điện thoại người thuê')).toBeNull();
   fireEvent.click(saveContractAction());
@@ -925,9 +914,7 @@ it('keeps the stored contact in the save payload without showing it on the Staff
 });
 it('keeps its saved result when promoting reference params to a persisted draft route', async () => {
   const page = setup();
-  await screen.findByText(
-    state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Cơ sở kiểm thử · Phòng 101',
-  );
+  await screen.findByText(state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Phòng 101');
   fill();
   fireEvent.click(saveContractAction());
   await screen.findByText('Xem trước hợp đồng');
@@ -955,9 +942,7 @@ it('does not report a cancelled idempotent replay as a saved draft', async () =>
     return init?.method === 'POST' ? { ...result, status: 'Cancelled' } : result;
   });
   setup();
-  await screen.findByText(
-    state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Cơ sở kiểm thử · Phòng 101',
-  );
+  await screen.findByText(state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Phòng 101');
   fill();
   fireEvent.click(saveContractAction());
   await screen.findByText(/Bản nháp đã thay đổi/);
@@ -976,9 +961,7 @@ it('waits for backend confirmation before showing success and prevents repeated 
     return original(path, init);
   });
   setup();
-  await screen.findByText(
-    state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Cơ sở kiểm thử · Phòng 101',
-  );
+  await screen.findByText(state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Phòng 101');
   fill();
   const save = saveContractAction();
   fireEvent.click(save);
@@ -1008,9 +991,7 @@ it('downloads PDF and DOCX through the authenticated client and cleans private c
     return original(path, init);
   });
   setup();
-  await screen.findByText(
-    state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Cơ sở kiểm thử · Phòng 101',
-  );
+  await screen.findByText(state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Phòng 101');
   fill();
   fireEvent.click(saveContractAction());
   await screen.findByText('Bản hợp đồng PDF');
@@ -1058,9 +1039,7 @@ it('keeps the same saved draft when returning from the PDF to edit', async () =>
     return original(path, init);
   });
   setup();
-  await screen.findByText(
-    state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Cơ sở kiểm thử · Phòng 101',
-  );
+  await screen.findByText(state.roles.includes('Owner') ? 'CCCD: ********0123' : 'Phòng 101');
   fill();
 
   fireEvent.click(saveContractAction());

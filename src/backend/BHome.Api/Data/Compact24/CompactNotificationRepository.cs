@@ -164,6 +164,26 @@ internal sealed class CompactNotificationRepository(Compact24DbContext db, BHome
                 .Select(n => (Guid?)n.ContractId).Distinct().SingleOrDefaultAsync(token);
             return depositContract is { } contract ? scope.Owner ? new("Contract", contract) : new("Refund", related) : null;
         }
+        if (type == "Residence")
+        {
+            // Never guess a tenancy from the first page of a client's queue.
+            // Ambiguous or no-longer-active records require a fresh inbox lookup.
+            command.CommandText = """
+                SELECT DISTINCT c.id FROM contract_residents cr
+                JOIN contracts c ON c.id=cr.contract_id JOIN residents r ON r.id=cr.resident_id
+                WHERE r.id=@target AND c.status=3 AND cr.actual_move_out_date IS NULL
+                  AND c.id::text=(SELECT split_part(n.event_key,':',2) FROM notifications n
+                    WHERE n.id=@id AND split_part(n.event_key,':',1) IN ('residence','residence-date'))
+                  AND ((@owner AND c.owner_signer_id=@actor) OR
+                    (@tenant AND (r.user_id=@actor OR c.tenant_user_id=@actor)))
+                LIMIT 2
+                """;
+            await using var residence = await command.ExecuteReaderAsync(token);
+            if (!await residence.ReadAsync(token)) return null;
+            var contract = residence.GetGuid(0);
+            if (await residence.ReadAsync(token)) return null;
+            return new(type, related, location, ContractId: contract);
+        }
         command.CommandText = type switch
         {
             "SettlementReceivable" => "SELECT EXISTS(SELECT 1 FROM contracts c CROSS JOIN LATERAL jsonb_array_elements(c.history) h WHERE h->>'recordType'='SettlementReceivableV1' AND h->>'recordKey'=@target::text AND (@owner OR (@tenant AND h->'state'->'recipientUserIds' @> jsonb_build_array(@actor::text))))",
@@ -175,7 +195,6 @@ internal sealed class CompactNotificationRepository(Compact24DbContext db, BHome
             "BankTransfer" => "SELECT @owner AND EXISTS(SELECT 1 FROM payments WHERE id=@target)",
             "Account" => "SELECT @target=@actor",
             "Announcement" => "SELECT true",
-            "Residence" => "SELECT EXISTS(SELECT 1 FROM contract_residents cr JOIN residents r ON r.id=cr.resident_id WHERE r.id=@target AND (@owner OR (@tenant AND r.user_id=@actor)))",
             "Incident" => """
                 SELECT EXISTS(SELECT 1 FROM incident_reports i WHERE i.id=@target AND (@owner OR (@tenant AND i.reporter_user_id=@actor)
                 OR (@staff AND EXISTS(SELECT 1 FROM locations l CROSS JOIN LATERAL jsonb_array_elements(l.staff_assignments) a

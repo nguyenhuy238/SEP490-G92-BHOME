@@ -764,6 +764,14 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
         owner.DefaultRequestHeaders.Authorization = new("Bearer", login.AccessToken);
         var staffLogin = await Result<LoginResult>(await assignedStaff.PostAsJsonAsync("/api/v1/auth/login", new { email = "staff.sample@example.invalid", password = WorkflowTestUsers.Password }));
         assignedStaff.DefaultRequestHeaders.Authorization = new("Bearer", staffLogin.AccessToken);
+        if (finalFinancialAcceptance || dynamicMain)
+        {
+            // The current default Main template includes the configured due day.
+            // Seed that prerequisite through the Owner API, as the dynamic Main tests do.
+            var schedule = await owner.PutAsJsonAsync($"/api/v1/billing-automation/{Compact24SampleSeed.Id(10)}/schedule",
+                new BHome.Application.Billing.LocationBillingScheduleWrite(24, 26, 0, 27, 0, 28, 0, 5, 1, 0, 0));
+            Assert.True(schedule.IsSuccessStatusCode, await schedule.Content.ReadAsStringAsync());
+        }
         Guid residentId; int usersBefore;
         var deliveryEmail = LiveRecipient ?? $"holding-{Guid.NewGuid():N}@example.invalid";
         await using (var scope = host.Services.CreateAsyncScope())
@@ -1485,7 +1493,7 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
     {
         using var document = new PdfDocument(new PdfReader(new MemoryStream(bytes)));
         var text = Regex.Replace(string.Join(" ", Enumerable.Range(1, document.GetNumberOfPages())
-            .Select(page => PdfTextExtractor.GetTextFromPage(document.GetPage(page), new SimpleTextExtractionStrategy()))), @"\s+", " ");
+            .Select(page => PdfTextExtractor.GetTextFromPage(document.GetPage(page)))), @"\s+", " ");
         Assert.Contains("Synthetic Internet", text);
         Assert.Contains("50.000", text);
         Assert.True(text.Contains("Synthetic person fee", StringComparison.Ordinal), "Structured conversion PDF text: " + text);

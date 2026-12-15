@@ -2,12 +2,51 @@ using BHome.Application.Contracts;
 using BHome.Application.PaymentsDebt;
 using iText.Kernel.Pdf;
 using Microsoft.Extensions.DependencyInjection;
+using BHome.Infrastructure.Contracts;
+using Microsoft.Extensions.Configuration;
+using System.IO.Compression;
+using System.Xml.Linq;
 
 namespace BHome.IntegrationTests.Contracts;
 
 [Trait("Category", "Unit")]
 public sealed class ContractAdvanceRentPresentationTests
 {
+    [Theory]
+    [InlineData(1)]
+    [InlineData(7)]
+    public async Task MainTemplateFormatsPaymentScheduleAndPreservesTerms(int count)
+    {
+        var data = TableTemplateRepairTests.Data();
+        var quote = new AdvanceRentSummary(count, 0, true, count, 4600000, 0, 4600000, 0, 0, "REGISTERED",
+            AdvanceRentPlan.Create(new(2026, 12, 3), new(2027, 6, 3), 2300000, count));
+        var terms = "Điều khoản trước.\n" + AdvanceRentPlan.Terms(quote) + "\nNỘI QUY CƠ SỞ ĐƯỢC THỎA THUẬN\nĐiều khoản sau.";
+        data.Contract.Terms = terms;
+        var renderer = new MainDraftRenderer(new ConfigurationBuilder().Build(), TimeProvider.System);
+        var bytes = await renderer.DocxAsync(data, default);
+        XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        using var archive = new ZipArchive(new MemoryStream(bytes));
+        using var input = archive.GetEntry("word/document.xml")!.Open();
+        var xml = XDocument.Load(input);
+        string Text(XElement e) => string.Concat(e.Descendants(w + "t").Select(t => t.Value));
+        var schedule = Assert.Single(xml.Descendants(w + "tbl"), e => Text(e).Contains("Số tiền (VNĐ)"));
+        Assert.Equal(count + 1, schedule.Elements(w + "tr").Count());
+        Assert.NotNull(schedule.Descendants(w + "tblHeader").SingleOrDefault());
+        Assert.Contains("2.300.000 VNĐ", Text(schedule));
+        var totals = Assert.Single(xml.Descendants(w + "tbl"), e => Text(e).Contains("Tổng thanh toán"));
+        Assert.Contains("4.600.000 VNĐ", Text(totals));
+        Assert.Contains("0 VNĐ", Text(totals));
+        Assert.All(totals.Elements(w + "tr"), row => Assert.Equal("right",
+            row.Elements(w + "tc").Last().Descendants(w + "jc").Single().Attribute(w + "val")?.Value));
+        Assert.Contains(xml.Descendants(w + "p"), p => Text(p) == "Điều khoản trước.");
+        Assert.Contains(xml.Descendants(w + "p"), p => Text(p) == "NỘI QUY CƠ SỞ ĐƯỢC THỎA THUẬN");
+        Assert.Contains(xml.Descendants(w + "p"), p => Text(p) == "Điều khoản sau.");
+        Assert.Equal(terms, data.Contract.Terms);
+        Assert.Equal(bytes, ContractTermsPresentation.FormatDocx(bytes));
+        var preview = Environment.GetEnvironmentVariable("BHOME_SYNTHETIC_DOCX_PREVIEW");
+        if (!string.IsNullOrWhiteSpace(preview)) await File.WriteAllBytesAsync(preview.Replace(".docx", $"-{count}.docx"), bytes);
+    }
+
     [Fact]
     public async Task StoredScheduleRendersAsRowsWithGroupedAmountsWithoutChangingSnapshot()
     {

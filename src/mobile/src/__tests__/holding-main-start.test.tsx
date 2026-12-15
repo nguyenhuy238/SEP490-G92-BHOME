@@ -109,7 +109,7 @@ it('sends explicitly selected rental dates even when paying only one period', ()
 });
 async function choosePeriod() {
   await screen.findByRole('button', { name: '6 tháng' });
-  await waitFor(() => expect(screen.queryByText('Đang cập nhật các kỳ thanh toán…')).toBeNull());
+  await waitFor(() => expect(screen.queryByText('Đang cập nhật số tháng trả trước…')).toBeNull());
 }
 function setup(
   overrides: Partial<ContractView> = {},
@@ -191,16 +191,16 @@ it('uses V2 month options only with the matching backend quote and resets on ter
   expect(screen.getByRole('option', { name: '1 tháng' })).toBeTruthy();
   expect(screen.getByRole('option', { name: '3 tháng' })).toBeTruthy();
   expect(screen.queryByRole('option', { name: '3 kỳ' })).toBeNull();
-  fireEvent.change(screen.getByLabelText('Số tháng tiền thuê thanh toán'), {
+  fireEvent.change(screen.getByLabelText('Số tháng trả trước'), {
     target: { value: '3' },
   });
   fireEvent.click(screen.getByRole('button', { name: '6 tháng' }));
   fireEvent.click(screen.getByRole('button', { name: '1 năm' }));
   // While the new quote is pending, never display a stale V2 label.
-  expect(screen.getByLabelText('Số kỳ tiền thuê thanh toán')).toHaveProperty('value', '1');
+  expect(screen.getByLabelText('Số tháng trả trước')).toHaveProperty('value', '1');
   expect(screen.getByText('07/12/2026 – 06/12/2027')).toBeTruthy();
   await waitFor(() =>
-    expect(screen.getByLabelText('Số tháng tiền thuê thanh toán')).toHaveProperty('value', '1'),
+    expect(screen.getByLabelText('Số tháng trả trước')).toHaveProperty('value', '1'),
   );
   expect(screen.getByRole('option', { name: '1 tháng' })).toBeTruthy();
 });
@@ -233,8 +233,8 @@ it('uses the same default six-month term and start date as direct rental contrac
 it('resets prepayment and blocks submission while a changed term is being quoted', async () => {
   const r = setup({}, '3000000', false, [], true);
   await choosePeriod();
-  fireEvent.change(screen.getByLabelText('Số kỳ tiền thuê thanh toán'), { target: { value: '3' } });
-  await waitFor(() => expect(screen.queryByText('Đang cập nhật các kỳ thanh toán…')).toBeNull());
+  fireEvent.change(screen.getByLabelText('Số tháng trả trước'), { target: { value: '3' } });
+  await waitFor(() => expect(screen.queryByText('Đang cập nhật số tháng trả trước…')).toBeNull());
   let resolveQuote!: (result: unknown) => void;
   r.transport.mockImplementationOnce(
     () =>
@@ -244,7 +244,7 @@ it('resets prepayment and blocks submission while a changed term is being quoted
   );
   fireEvent.click(screen.getByRole('button', { name: '6 tháng' }));
   fireEvent.click(screen.getByRole('button', { name: '1 năm' }));
-  expect(screen.getByLabelText('Số kỳ tiền thuê thanh toán')).toHaveProperty('value', '1');
+  expect(screen.getByLabelText('Số tháng trả trước')).toHaveProperty('value', '1');
   const button = screen.getByRole('button', { name: 'Tiếp tục tạo hợp đồng chính thức' });
   expect(button).toHaveProperty('disabled', true);
   fireEvent.click(button);
@@ -298,7 +298,7 @@ it('carries multiple rent periods into MAIN and uses the server quote after Hold
   expect(r.transport.mock.calls[0][0]).toContain('contractId=holding');
   await choosePeriod();
   expect(r.transport.mock.calls.at(-1)?.[0]).toContain('endDate=2027-06-06');
-  fireEvent.change(screen.getByLabelText('Số kỳ tiền thuê thanh toán'), { target: { value: '3' } });
+  fireEvent.change(screen.getByLabelText('Số tháng trả trước'), { target: { value: '3' } });
   await waitFor(() =>
     expect(screen.getByText('Khoản thanh toán bắt buộc').parentElement?.textContent).toContain(
       '3.000.000',

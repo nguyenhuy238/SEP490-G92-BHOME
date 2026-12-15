@@ -587,7 +587,7 @@ export function WorkspaceShell({
                       : tenantRoom
                         ? 'Phòng của tôi'
                         : tenantResidence
-                          ? 'Đăng ký tạm trú'
+                          ? 'Theo dõi tạm trú'
                           : tenantHandovers
                             ? 'Bàn giao / Chấm dứt hợp đồng'
                             : tenantFeatures

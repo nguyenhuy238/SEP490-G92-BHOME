@@ -307,7 +307,8 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
             if (operatingPolicies is not null) await operatingPolicies.BindDraftAsync(c, t);
             var state = new MainDraftState(x, preparation.Charges, settings.Version, Hash(settings), renderer.TemplateHash,
                 await data.PaymentScheduleAsync(room.LocationId, x.StartDate, t), ResolvedPaymentTerms: paymentTerms, Appendices: appendices,
-                RentCycle: rentCycle?.Version == AdvanceRentPlan.ContractMonthVersion ? ContractChargeSnapshot.RentCycleOf(c) : null);
+                RentCycle: rentCycle?.Version == AdvanceRentPlan.ContractMonthVersion ? ContractChargeSnapshot.RentCycleOf(c) : null,
+                Household: await ContractHouseholdSnapshot.CaptureAsync(c, repository, data, t));
             if (id is null) await repository.AssignDisplayCodeAsync(c, clock.GetUtcNow(), t);
             if (financialClauses is not null)
             {

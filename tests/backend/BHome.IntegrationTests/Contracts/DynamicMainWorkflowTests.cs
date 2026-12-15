@@ -22,7 +22,7 @@ public sealed partial class MainDraftApiTests
     internal async Task DynamicMainDraftPinsCustomVersionAndUsesRealPdf(int rentPaymentPeriods = 1, string? templatePath = null, bool configureCalendar = false, bool probePinnedLegacy = false)
     {
         var w = await Setup();
-        if (configureCalendar)
+        if (configureCalendar || templatePath is null)
             await Success(await w.Owner.PutAsJsonAsync($"/api/v1/billing-automation/{w.Location}/schedule",
                 new BHome.Application.Billing.LocationBillingScheduleWrite(24, 26, 0, 27, 0, 28, 0, 5, 1, 0, 0)));
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
@@ -195,7 +195,7 @@ public sealed partial class MainDraftApiTests
                 var normalized = System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ");
                 Assert.Contains($"Thanh toán tiền thuê {rentPaymentPeriods} kỳ", normalized);
                 Assert.DoesNotContain("Thanh toán tiền thuê 3 kỳ", normalized);
-                Assert.Contains("15500000 VNĐ", normalized);
+                Assert.Contains("Tổng thanh toán 15.500.000", normalized);
                 Assert.Equal(1, normalized.Split($"Thanh toán tiền thuê {rentPaymentPeriods} kỳ").Length - 1);
             }
             Assert.NotNull(document.GetDocumentInfo().GetMoreInfo("BHomeSignatureSlotOwner")); Assert.NotNull(document.GetDocumentInfo().GetMoreInfo("BHomeSignatureSlotTenant"));
@@ -207,7 +207,7 @@ public sealed partial class MainDraftApiTests
         using (var financialPdf = new iText.Kernel.Pdf.PdfDocument(new iText.Kernel.Pdf.PdfReader(new MemoryStream(reviewedBytes))))
             Assert.Contains(MainContractFinancialClauseBuilder.Heading, ContractPdfRendererTests.Text(financialPdf));
         var secondLocation = await Setup();
-        if (configureCalendar)
+        if (configureCalendar || templatePath is null)
             await Success(await owner.PutAsJsonAsync($"/api/v1/billing-automation/{secondLocation.Location}/schedule",
                 new BHome.Application.Billing.LocationBillingScheduleWrite(24, 26, 0, 27, 0, 28, 0, 5, 1, 0, 0)));
         using var secondStaff = host.CreateClient(); secondStaff.DefaultRequestHeaders.Authorization = secondLocation.Staff.DefaultRequestHeaders.Authorization;

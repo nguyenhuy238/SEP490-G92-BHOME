@@ -595,7 +595,7 @@ export function ContractDraftDialog({
                     )}
                   </TextField>
                   {quote.loading && (
-                    <Typography role="status">Đang cập nhật các kỳ thanh toán…</Typography>
+                    <Typography role="status">Đang cập nhật số tháng trả trước…</Typography>
                   )}
                   {quote.error && <Alert severity="error">{quote.error}</Alert>}
                   {!quote.loading && quote.preparation?.initialFinancialSummary && (

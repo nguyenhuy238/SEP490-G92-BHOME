@@ -20,7 +20,7 @@ internal static class StaticContractFacts
         var pattern = key switch
         {
             "Contract.PaymentDueDay" => @"(?:^|\n)[ \t]*(?:ngay (?:den han )?thanh toan(?: dinh ky)?)[ \t]*[:：][ \t]*(?:ngay[ \t]+)?(?<number>\d{1,2})[ \t]+(?:hang thang|moi thang)(?=[ \t]*[.;]?[ \t]*(?:\r?\n|$))",
-            "Contract.RentPaymentPeriods" => @"(?:^|\n)[ \t]*(?:chu ky thanh toan tien thue|ky thanh toan tien thue)[ \t]*[:：][ \t]*(?<number>\d{1,2})[ \t]+ky(?=[ \t]*[.;]?[ \t]*(?:\r?\n|$))",
+            "Contract.RentPaymentPeriods" => @"(?:^|\n)[ \t]*(?:(?:chu ky thanh toan tien thue|ky thanh toan tien thue)[ \t]*[:：][ \t]*(?<number>\d{1,2})[ \t]+ky|so thang tra truoc[ \t]*[:：][ \t]*(?<number>\d{1,2})[ \t]+thang)(?=[ \t]*[.;]?[ \t]*(?:\r?\n|$))",
             _ => null
         };
         if (pattern is null) return [];

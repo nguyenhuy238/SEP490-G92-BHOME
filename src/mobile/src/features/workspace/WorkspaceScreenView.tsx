@@ -13,6 +13,7 @@ import { StaffEmploymentsScreen } from '../../screens/StaffEmploymentsScreen';
 import { Redirect } from 'expo-router';
 import { TenantInvoicesScreen } from '../tenant/billing/TenantInvoicesScreen';
 import { NotificationsScreen } from '../../screens/NotificationsScreen';
+import { StaffDebtNoticeScreen } from '../../screens/StaffDebtNoticeScreen';
 import { TenantPaymentHistoryScreen } from '../tenant/billing/TenantPaymentHistoryScreen';
 import {
   TenantRefundRequestsScreen,
@@ -258,6 +259,9 @@ export function WorkspaceScreenView({
       content = <ContractScreen key={screen} prepare={screen === 'prepare-contract'} />;
     else
       switch (screen) {
+        case 'debt-follow-up':
+          content = <StaffDebtNoticeScreen />;
+          break;
         case 'invoice':
           content = <TenantInvoicesScreen />;
           break;

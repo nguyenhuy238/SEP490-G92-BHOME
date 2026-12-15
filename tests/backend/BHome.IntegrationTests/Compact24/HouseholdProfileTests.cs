@@ -183,6 +183,11 @@ public sealed partial class Compact24NotificationMvpTests
             Assert.Equal(2, state.Input.ExpectedVersion);
             Assert.Equal(new[] { w.Residents[0], child.ResidentId }, state.Input.ResidentIds);
             Assert.Equal(newHash, MainDraftService.Snapshot(legacy, state));
+            var captured = Assert.Single(state.Household!.Members);
+            Assert.Equal(child.ResidentId, captured.ResidentId);
+            Assert.Equal(name, captured.FullName);
+            Assert.Equal(child.DateOfBirth, captured.DateOfBirth);
+            Assert.Null(captured.CitizenNumber);
         }
         // The existing schema forbids deleting a bound ContractResident. The
         // historical failure must roll back both the roster and encrypted profile.

@@ -132,6 +132,7 @@ public interface IPropertyRepository
     Task<RoomObligations> ObligationsAsync(Guid locationId, Guid? roomId, DateOnly today,
         CancellationToken token);
     void Add<T>(T entity) where T : class;
+    void StageDefaultRoomMeters(Guid roomId, DateOnly installedOn, Guid actorId);
     Task SaveInitialAssetMetadataAsync(Guid assetId, AssetMetadata metadata, CancellationToken token);
     void Audit(PropertyChange change);
 }

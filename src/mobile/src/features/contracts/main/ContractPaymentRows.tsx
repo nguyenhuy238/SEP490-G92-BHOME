@@ -33,9 +33,11 @@ export function ContractPaymentRow({
 export function RentPeriodList({
   periods,
   title = 'Chi tiết các kỳ tiền thuê',
+  showRegistered = false,
 }: {
   periods: AdvanceRentPeriod[];
   title?: string;
+  showRegistered?: boolean;
 }) {
   if (!periods.length) return null;
   return (
@@ -52,7 +54,7 @@ export function RentPeriodList({
           <Text selectable style={styles.date}>
             {displayContractDate(period.startDate)} – {displayContractDate(period.endDate)}
           </Text>
-          {showAdvanceRentStatus(period.status) && (
+          {(showAdvanceRentStatus(period.status) || (showRegistered && !!period.status)) && (
             <Text style={styles.status}>{advanceRentStatus(period.status)}</Text>
           )}
         </View>

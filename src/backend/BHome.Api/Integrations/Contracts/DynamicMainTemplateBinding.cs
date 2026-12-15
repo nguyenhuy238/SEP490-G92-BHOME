@@ -77,7 +77,7 @@ public sealed class DynamicMainTemplateBinding(BHomePersistenceContext db, IObje
         var validation = new DocxTemplateValidator().Validate(bytes, kind);
         if (!validation.IsValid) throw ContractException.Conflict("contract_template_" + validation.Errors[0].Code);
         var defaultId = new Guid(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("bhome-default-contract-template:" + type)).AsSpan(0, 16));
-        var binding = new Binding(assigned?.TemplateId ?? defaultId, assigned?.VersionId ?? defaultId, assigned?.VersionNumber ?? 1,
+        var binding = new Binding(assigned?.TemplateId ?? defaultId, assigned?.VersionId ?? defaultId, assigned?.VersionNumber ?? SystemContractTemplates.Version(type),
             Hash(bytes), 1, 1, assigned is null ? "SystemDefault" : "Custom", locationId, DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(TimeSpan.FromHours(7)).DateTime), type);
         var values = supplied;
         ValidatePresentation(bytes, values, kind);
@@ -119,9 +119,9 @@ public sealed class DynamicMainTemplateBinding(BHomePersistenceContext db, IObje
     }
     internal async Task<ProcessedDocx?> ProcessAsync(MainDraftRenderData render, CancellationToken token)
     {
-        return await ProcessContractAsync(render.Contract, render.SigningReview, token);
+        return await ProcessContractAsync(render.Contract, render.SigningReview, token, render.State);
     }
-    internal async Task<ProcessedDocx?> ProcessContractAsync(Contract contract, bool signingReview, CancellationToken token)
+    internal async Task<ProcessedDocx?> ProcessContractAsync(Contract contract, bool signingReview, CancellationToken token, MainDraftState? draftState = null)
     {
         var binding = await ReadAsync(contract.Id, token); if (binding is null) return null;
         if (binding.ContractType != contract.Kind.ToString()) throw ContractException.Conflict("contract_template_type_invalid");
@@ -133,13 +133,17 @@ public sealed class DynamicMainTemplateBinding(BHomePersistenceContext db, IObje
             values = DecodeRenderValues(plain);
         }
         finally { CryptographicOperations.ZeroMemory(plain); }
+        if (draftState is not null && contract.DraftMetadata != "{}" && JsonSerializer.Serialize(draftState.Household) !=
+            JsonSerializer.Serialize((values.GetValueOrDefault("Occupants.Names") as ContractHouseholdRows)?.Snapshot))
+            throw ContractException.Conflict("draft_configuration_changed_save_again");
         if (contract.Kind == ContractKind.Main) values["Document.DraftNotice"] = signingReview ? "" : $"BẢN NHÁP – {contract.Id}";
         try { return new DocxPlaceholderProcessor().Process(await SourceAsync(binding, token), contract.Kind, values); }
         catch (TemplateEngineException error) { throw ContractException.Conflict("contract_template_" + error.Errors[0].Code); }
     }
     internal static byte[] EncodeRenderValues(IReadOnlyDictionary<string, object?> values) =>
         JsonSerializer.SerializeToUtf8Bytes(values.ToDictionary(x => x.Key,
-            x => x.Key == "Charges.Additional" && x.Value is ContractChargeRows charges ? (object)charges.Snapshot() : x.Value));
+            x => x.Key == "Charges.Additional" && x.Value is ContractChargeRows charges ? (object)charges.Snapshot() :
+                x.Key == "Occupants.Names" && x.Value is ContractHouseholdRows household ? household.Snapshot : x.Value));
 
     internal static Dictionary<string, object?> DecodeRenderValues(byte[] plain)
     {
@@ -155,6 +159,13 @@ public sealed class DynamicMainTemplateBinding(BHomePersistenceContext db, IObje
     private static object? Value(string key, JsonElement value)
     {
         if (value.ValueKind == JsonValueKind.Null) return null;
+        if (key == "Occupants.Names" && value.ValueKind == JsonValueKind.Object)
+        {
+            var snapshot = value.Deserialize<ContractHouseholdSnapshot>() ?? throw new JsonException();
+            var rows = new ContractHouseholdRows(snapshot);
+            if (!rows.IsValid) throw new JsonException();
+            return rows;
+        }
         if (key == "Charges.Additional" && value.ValueKind == JsonValueKind.Object)
         {
             var snapshot = value.Deserialize<ContractChargeRowsSnapshot>();
@@ -178,7 +189,7 @@ public sealed class DynamicMainTemplateBinding(BHomePersistenceContext db, IObje
         if (binding.CatalogVersion != 1 || binding.RendererVersion != 1) throw ContractException.Conflict("contract_template_renderer_version_unsupported");
         var type = binding.ContractType;
         byte[] bytes;
-        if (binding.TemplateSource == "SystemDefault") bytes = await DefaultAsync(type, token);
+        if (binding.TemplateSource == "SystemDefault") bytes = await SystemContractTemplates.ReadAsync(type, token, binding.TemplateVersionNumber);
         else
         {
             var row = await db.Database.SqlQuery<Candidate>($"""
@@ -201,8 +212,7 @@ public sealed class DynamicMainTemplateBinding(BHomePersistenceContext db, IObje
     }
     private static async Task<byte[]> DefaultAsync(string type, CancellationToken token)
     {
-        await using var input = typeof(DocxTemplateValidator).Assembly.GetManifestResourceStream($"BHome.Contracts.Dynamic.{type.ToLowerInvariant()}-standard-v1.docx") ?? throw new ContractException(503, "contract_template_default_unavailable");
-        using var output = new MemoryStream(); await input.CopyToAsync(output, token); return output.ToArray();
+        return await SystemContractTemplates.ReadAsync(type, token);
     }
     private sealed record Stored(string Json);
     private sealed record Candidate(Guid TemplateId, Guid VersionId, int VersionNumber, string Hash, string Key, long Size);

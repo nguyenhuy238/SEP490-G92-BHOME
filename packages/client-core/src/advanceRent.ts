@@ -95,11 +95,11 @@ export function rentPaymentPeriodOptionLabel(
 }
 
 export function rentPaymentPeriodFieldLabel(
-  summary?: Pick<AdvanceRentSummary, 'rentPeriodVersion'> | null,
+  _summary?: Pick<AdvanceRentSummary, 'rentPeriodVersion'> | null,
 ): string {
-  return summary?.rentPeriodVersion === 2
-    ? 'Số tháng tiền thuê thanh toán'
-    : 'Số kỳ tiền thuê thanh toán';
+  // Keep callers compatible; only the caption is independent of snapshot version.
+  void _summary;
+  return 'Số tháng trả trước';
 }
 
 export function advanceRentStatus(status: string): string {

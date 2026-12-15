@@ -35,6 +35,17 @@ internal sealed class AnonymousSigningRepository(BHomePersistenceContext db) : I
             await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"bhome-signing-email:" + email},0))", t);
         if (db is Compact24DbContext native)
         {
+            var main = await db.Set<BHome.Domain.TenantContracts.Contract>().AsNoTracking()
+                .Where(c => c.Id == contractId && c.ContractType == BHome.Domain.TenantContracts.ContractKind.Main && c.RepresentativeResidentId == residentId)
+                .Select(c => new { c.TenantUserId }).SingleOrDefaultAsync(t);
+            if (main is not null)
+            {
+                var residentAccount = await db.Set<BHome.Domain.TenantContracts.Resident>().Where(r => r.Id == residentId)
+                    .Select(r => r.UserId).SingleOrDefaultAsync(t);
+                var linkedAccount = residentAccount ?? main.TenantUserId;
+                if (await db.Users.AnyAsync(u => u.Email != null && u.Email.Trim().ToLower() == email &&
+                    (linkedAccount == null || u.Id != linkedAccount), t)) return true;
+            }
             if (await db.Set<BHome.Domain.TenantContracts.Resident>().AsNoTracking().AnyAsync(r => r.Id != residentId &&
                 r.ContactEmail != null && r.ContactEmail.Trim().ToLower() == email, t)) return true;
             if (await db.Users.AsNoTracking().AnyAsync(u => EF.Property<string[]>(u, "roles").Contains(Roles.Staff) &&
@@ -50,6 +61,17 @@ internal sealed class AnonymousSigningRepository(BHomePersistenceContext db) : I
             return await NativeInvitationPersistence.AcceptedEmailInUseAsync(native, contractId, residentId, email, t);
         }
         // The resident email index also covers profiles without a main contract.
+        var legacyMain = await db.Set<Contract>().AsNoTracking()
+            .Where(c => c.Id == contractId && c.Kind == ContractKind.Main && c.RepresentativeResidentId == residentId)
+            .Select(c => new { c.TenantUserId }).SingleOrDefaultAsync(t);
+        if (legacyMain is not null)
+        {
+            var residentAccount = await db.Set<Resident>().Where(r => r.Id == residentId)
+                .Select(r => r.TenantUserId).SingleOrDefaultAsync(t);
+            var linkedAccount = residentAccount ?? legacyMain.TenantUserId;
+            if (await db.Users.AnyAsync(u => u.Email != null && u.Email.Trim().ToLower() == email &&
+                (linkedAccount == null || u.Id != linkedAccount), t)) return true;
+        }
         if (await db.Set<Resident>().AnyAsync(r => r.Id != residentId &&
             r.ContactEmail != null && r.ContactEmail.Trim().ToLower() == email, t)) return true;
         if (await (from u in db.Users

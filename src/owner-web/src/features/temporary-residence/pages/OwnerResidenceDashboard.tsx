@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import {
   Alert,
   Box,
@@ -90,24 +91,30 @@ function residenceWarnings(task: ResidenceTask, today: string) {
   return warnings;
 }
 export default function OwnerResidenceDashboard() {
+  const [params] = useSearchParams();
   const { session } = useAuth();
   const contracts = useContractsApi();
   const api = useMemo(() => residenceClient(contracts.transport), [contracts.transport]);
   if (!session?.roles.includes('Owner'))
     return (
       <Stack spacing={2}>
-        <PageHeader title="Đăng ký tạm trú" />
+        <PageHeader title="Theo dõi tạm trú" />
         <Alert severity="error">Chỉ Chủ cơ sở được xem và xác nhận hồ sơ này.</Alert>
       </Stack>
     );
   if (isMockMode)
     return (
       <Stack spacing={2}>
-        <PageHeader title="Đăng ký tạm trú" />
+        <PageHeader title="Theo dõi tạm trú" />
         <Alert severity="info">Chuyển sang chế độ API để theo dõi và xác nhận hồ sơ thực tế.</Alert>
       </Stack>
     );
-  return <Dashboard key={session.userId} api={api} />;
+  return (
+    <Dashboard
+      key={`${session.userId}:${params.get('contractId')}:${params.get('residentId')}`}
+      api={api}
+    />
+  );
 }
 const initial: OwnerResidenceQuery = {
   page: 1,
@@ -119,11 +126,34 @@ const initial: OwnerResidenceQuery = {
   sort: 'Priority',
 };
 function Dashboard({ api }: { api: ResidenceClient }) {
+  const [params, setParams] = useSearchParams();
+  const contractId = params.get('contractId') ?? '';
+  const residentId = params.get('residentId') ?? '';
+  const [targetError, setTargetError] = useState('');
+  const [targetLoading, setTargetLoading] = useState(!!(contractId || residentId));
   const [query, setQuery] = useState(initial),
     [search, setSearch] = useState(''),
     [revision, setRevision] = useState(0);
   const [selected, setSelected] = useState<ResidenceTask | null>(null),
     [drawerBusy, setDrawerBusy] = useState(false);
+  useEffect(() => {
+    if (!contractId && !residentId) return;
+    const controller = new AbortController();
+    void Promise.resolve()
+      .then(() => api.get(contractId, residentId, controller.signal))
+      .then(
+        (task) => {
+          if (!controller.signal.aborted) setSelected(task);
+        },
+        (error) => {
+          if (!controller.signal.aborted) setTargetError(residenceError(error));
+        },
+      )
+      .finally(() => {
+        if (!controller.signal.aborted) setTargetLoading(false);
+      });
+    return () => controller.abort();
+  }, [api, contractId, residentId]);
   const [state, setState] = useState<{
     key: string;
     data?: OwnerResidencePage;
@@ -186,13 +216,23 @@ function Dashboard({ api }: { api: ResidenceClient }) {
     { filter: 'Overdue', value: stats?.overdue, icon: CircleAlert, color: 'error.main' },
   ] as const;
   const close = () => {
-    if (!drawerBusy) setSelected(null);
+    if (!drawerBusy) {
+      setSelected(null);
+      if (contractId || residentId) {
+        const next = new URLSearchParams(params);
+        next.delete('contractId');
+        next.delete('residentId');
+        setParams(next, { replace: true });
+      }
+    }
   };
   const filtered = !!(query.locationId || query.roomId || query.filter !== 'All' || search);
   return (
     <Stack spacing={2.5}>
+      {targetLoading && <Typography role="status">Đang mở hồ sơ tạm trú…</Typography>}
+      {targetError && <Alert severity="error">{targetError}</Alert>}
       <PageHeader
-        title="Đăng ký tạm trú"
+        title="Theo dõi tạm trú"
         subtitle="Theo dõi tiến độ, đối chiếu minh chứng và xác nhận kết quả của từng người ở."
         actions={
           <Button startIcon={<RefreshCw size={16} />} disabled={loading} onClick={reload}>

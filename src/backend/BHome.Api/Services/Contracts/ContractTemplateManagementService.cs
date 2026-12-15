@@ -49,7 +49,7 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
     }
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
     private static Guid DefaultId(string type) => new(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("bhome-default-contract-template:" + type)).AsSpan(0, 16));
-    private static string DefaultResource(string type) => $"BHome.Contracts.Dynamic.{type.ToLowerInvariant()}-standard-v1.docx";
+    private static string DefaultResource(string type) => SystemContractTemplates.Resource(type);
 
     private async Task RequireLocation(Guid locationId, CancellationToken token)
     {
@@ -230,7 +230,7 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
     public async Task<TemplateFileDownload> DefaultAsync(string type, CancellationToken token)
     {
         _ = Actor; var bytes = await ReadDefaultAsync(type, token);
-        return new(bytes, type.ToLowerInvariant() + "-standard-v1.docx", DocxType);
+        return new(bytes, SystemContractTemplates.FileName(type), DocxType);
     }
 
     public async Task<ContractTemplateDefaultView> DefaultInfoAsync(string type, CancellationToken token)
@@ -238,7 +238,7 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
         _ = Actor; var kind = Kind(type); var bytes = await ReadDefaultAsync(type, token);
         var issues = Validate(bytes, kind);
         if (issues.Count != 0) throw new ContractException(503, "contract_template_default_invalid");
-        return new(DefaultId(type), type.ToLowerInvariant() + "-standard-v1", type, 1, Hash(bytes), bytes.LongLength, "Confirmed", issues);
+        return new(DefaultId(type), Path.GetFileNameWithoutExtension(SystemContractTemplates.FileName(type)), type, SystemContractTemplates.Version(type), Hash(bytes), bytes.LongLength, "Confirmed", issues);
     }
 
     public async Task<TemplateFileDownload> SourceAsync(Guid versionId, CancellationToken token)

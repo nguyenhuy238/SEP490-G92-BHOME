@@ -16,6 +16,7 @@ export type NotificationTarget = {
   objectId: string;
   locationId?: string | null;
   billingPeriod?: string | null;
+  contractId?: string | null;
 };
 export const notificationCategories = {
   Contract: 'Hợp đồng',
@@ -32,6 +33,17 @@ export const ownerNotificationCategories = {
   Residence: 'Tạm trú',
   Other: 'Khác',
 };
+// Keep original event history; remove only a repeated title from the preview.
+export function notificationPreview(item: Pick<NotificationItem, 'title' | 'summary'>): string {
+  const summary = item.summary.trim();
+  return summary.replace(/[\s.!]+$/g, '').toLocaleLowerCase('vi') ===
+    item.title
+      .trim()
+      .replace(/[\s.!]+$/g, '')
+      .toLocaleLowerCase('vi')
+    ? ''
+    : summary;
+}
 export function notificationClient(request: <T>(path: string, init?: RequestInit) => Promise<T>) {
   return {
     list: (page = 1, category = '', unread = '', signal?: AbortSignal, pageSize = 20) =>
@@ -59,6 +71,10 @@ export function ownerNotificationRoute(t: NotificationTarget): string | null {
       return `/invoice-adjustments?requestId=${t.objectId}`;
     case 'Contract':
       return `/contracts?contractId=${t.objectId}`;
+    case 'Residence':
+      return t.contractId && idPattern.test(t.contractId)
+        ? `/temporary-residence?contractId=${t.contractId}&residentId=${t.objectId}`
+        : null;
     case 'BankTransfer':
       return `/payments?transferId=${t.objectId}`;
     case 'MeterTask':

@@ -2,7 +2,8 @@ import React, { memo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Icon, Text, TouchableRipple } from 'react-native-paper';
 import {
-  notificationCategories,
+  ownerNotificationCategories as notificationCategories,
+  notificationPreview,
   type NotificationItem,
 } from '../../../../../packages/client-core/src/notifications';
 import { formatInstant } from '../../../../../packages/client-core/src/localization';
@@ -56,9 +57,11 @@ export const NotificationRow = memo(function NotificationRow({
           <Text style={[styles.title, !read && { fontFamily: fontFaces.semibold }]}>
             {item.title}
           </Text>
-          <Text style={styles.summary} numberOfLines={2} ellipsizeMode="tail">
-            {item.summary}
-          </Text>
+          {!!notificationPreview(item) && (
+            <Text style={styles.summary} numberOfLines={2} ellipsizeMode="tail">
+              {notificationPreview(item)}
+            </Text>
+          )}
         </View>
       </View>
     </TouchableRipple>

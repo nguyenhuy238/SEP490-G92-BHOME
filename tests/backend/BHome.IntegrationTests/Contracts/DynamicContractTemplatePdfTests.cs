@@ -117,6 +117,11 @@ public sealed class DynamicContractTemplatePdfTests
                         DocxPlaceholderProcessor.Replace(paragraph, match.Index, match.Length, "");
             var anchor = body.Descendants(w + "p").First(p => DocxTemplateValidator.Text(p).Contains("{{Signature.Owner}}", StringComparison.Ordinal));
             var block = anchor.AncestorsAndSelf().First(e => e.Parent == body);
+            // Keep the v2 heading paragraph adjacent to its anchors. Inserting
+            // fee tables between them breaks the PDF signature-heading proof.
+            if (block.ElementsBeforeSelf().LastOrDefault() is { } heading &&
+                heading.Element(w + "pPr")?.Element(w + "keepNext") is not null)
+                block = heading;
             XElement Row(params string[] texts) => new(w + "tr", texts.Select(text => new XElement(w + "tc",
                 new XElement(w + "tcPr", new XElement(w + "tcW", new XAttribute(w + "w", "1800"), new XAttribute(w + "type", "dxa"))),
                 new XElement(w + "p", new XElement(w + "r", new XElement(w + "t", text))))));
@@ -178,6 +183,7 @@ public sealed class DynamicContractTemplatePdfTests
 
     [ConverterTheory]
     [InlineData(ContractKind.Main, "main-standard-v1.docx")]
+    [InlineData(ContractKind.Main, "main-standard-v2.docx")]
     [InlineData(ContractKind.Holding, "holding-standard-v1.docx")]
     public async Task RealConversionRemovesMarkersPreservesGeometryAndWritesReusableSlots(ContractKind kind, string filename)
     {
@@ -210,6 +216,8 @@ public sealed class DynamicContractTemplatePdfTests
             values["Owner.DateOfBirth"] = new DateOnly(1980, 1, 1); values["Tenant.DateOfBirth"] = new DateOnly(2000, 1, 1);
             values["Tenant.IdentityIssuePlace"] = "Cơ quan cấp tổng hợp"; values["Document.DraftNotice"] = "BẢN KIỂM THỬ - DỮ LIỆU GIẢ LẬP, CHƯA KÝ";
             values["Contract.PaymentTerms"] = "Chuyển khoản ngân hàng theo thông tin được backend xác nhận.";
+            values["Contract.PaymentDueDay"] = "Ngày 05 hàng tháng";
+            values["Utilities.WaterUnit"] = "metered";
             values["Utilities.ElectricityRate"] = 3500m; values["Utilities.WaterRate"] = 18000m;
             values["Charges.Additional"] = new[] { "Internet: 100.000 đ/phòng/tháng." };
             values["Occupants.Names"] = new[] { "THÀNH VIÊN TỔNG HỢP A", "THÀNH VIÊN TỔNG HỢP B" };

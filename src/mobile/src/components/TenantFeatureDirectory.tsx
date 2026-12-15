@@ -45,7 +45,7 @@ export const tenantFeatureGroups: {
         params: { section: 'lifecycle' },
       },
       {
-        title: 'Tạm trú VNeID',
+        title: 'Theo dõi tạm trú',
         detail: 'Hướng dẫn & kết quả',
         icon: 'card-account-details-outline',
         screen: 'residence',

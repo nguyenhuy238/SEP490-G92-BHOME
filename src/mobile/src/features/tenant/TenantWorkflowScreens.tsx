@@ -35,7 +35,7 @@ export function ResidenceTracking() {
     );
   return (
     <>
-      <Heading title="Theo dõi đăng ký tạm trú" detail="UC-18 • Chỉ hồ sơ cư trú của bạn" />
+      <Heading title="Theo dõi tạm trú" detail="UC-18 • Chỉ hồ sơ cư trú của bạn" />
       <Box>
         <Pill tone="amber">Chưa có kết quả được đối chiếu • Mẫu</Pill>
         <Heading title="Thông tin chỗ ở để đăng ký" />
