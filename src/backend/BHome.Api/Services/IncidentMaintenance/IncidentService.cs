@@ -61,6 +61,24 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
         if (required && value is null || value is { } v && (v < 0 || v > 999_999_999_999_999_999m || decimal.Truncate(v) != v))
             throw IncidentException.Invalid("invalid_vnd_amount");
     }
+    private static void ValidateCompletionCost(MaintenanceWorkOrder order, decimal actualCost, string? varianceReason)
+    {
+        if (!order.ExecutionAuthorized) throw IncidentException.Conflict("invalid_work_order_transition");
+        if (order.FastRepairPolicyVersion is not null && (actualCost != 0 || order.UsesMaterials))
+            throw IncidentException.Conflict("fast_repair_requires_normal_approval");
+        if (order.DirectExecution && actualCost > (order.DirectCostLimit ?? 0))
+            throw IncidentException.Conflict("direct_cost_limit_exceeded");
+        if (!order.DirectExecution && actualCost > (order.EstimatedCost ?? 0))
+            throw IncidentException.Conflict("approved_cost_limit_exceeded");
+        if (!order.DirectExecution && order.FastRepairPolicyVersion is null && order.PlanApproved &&
+            order.EstimatedCost is { } estimate && estimate != actualCost)
+            _ = Text(varianceReason, 1, 2000);
+        else if (varianceReason is not null)
+            _ = Text(varianceReason, 1, 2000);
+    }
+    private static AssetStatus ValidateAssetOutcome(AssetStatus? status) =>
+        status is AssetStatus.Active or AssetStatus.NeedsRepair or AssetStatus.Retired
+            ? status.Value : throw IncidentException.Invalid("invalid_asset_outcome");
     private static void Key(Guid key) { if (key == Guid.Empty) throw IncidentException.Invalid("idempotency_key_required"); }
     private static void Page(int page, int size)
     { if (page is < 1 or > 1000000 || size is < 1 or > 100) throw IncidentException.Invalid("invalid_pagination"); }
@@ -722,7 +740,7 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
             action == "rework" ? Permissions.WorkOrders.Verify : Permissions.WorkOrders.Execute,
             action != "rework", async (report, order) =>
         {
-            var note = action == "start" ? "" : Text(input.Note);
+            var note = action == "start" ? "" : Text(input.Note, action == "rework" ? 10 : 1, 2000);
             if (action is "start" or "rework" && input.EvidenceIds is { Length: > 0 }) throw IncidentException.Invalid("evidence_not_supported_for_action");
             if (action == "start")
             {
@@ -737,14 +755,47 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
             else if (action == "rework") Transition(order.Rework);
             else if (action is "progress" or "blocker")
             { if (order.Status != WorkOrderStatus.InProgress) throw IncidentException.Conflict("work_order_not_in_progress"); }
-            else if (action != "submit") throw IncidentException.Invalid("unknown_work_order_action");
-            var evidence = await SelectEvidenceAsync(report, order, IncidentEvidenceKind.Completion, input.EvidenceIds ?? [], t);
-            if (action == "submit" && evidence.Count == 0) throw IncidentException.Conflict("completion_evidence_required");
+            else throw IncidentException.Invalid("unknown_work_order_action");
+            var evidence = action is "progress" or "blocker"
+                ? await SelectEvidenceAsync(report, order, IncidentEvidenceKind.Completion, input.EvidenceIds ?? [], t)
+                : Array.Empty<IncidentEvidence>();
             var activity = Activity(report, order, action, note, false, new { input.EvidenceIds, order.Status });
-            if (action == "submit") { order.Result = note; Transition(() => order.Submit(activity.Id)); }
             Link(evidence, activity.Id);
-            var recipients = action is "submit" or "blocker" ? await repository.RecipientsAsync(report.LocationId, Today, false, t) : [order.AssignedStaffId];
+            var recipients = action == "blocker" ? await repository.RecipientsAsync(report.LocationId, Today, false, t) : [order.AssignedStaffId];
             await NotifyAsync(report, activity, recipients, t); return new(report.IncidentId, id);
+        }, t);
+
+    public Task<IncidentCommandResult> SubmitCompletionAsync(Guid id, WorkOrderCompletionSubmission input, Guid key, CancellationToken t) =>
+        WorkMutationAsync(id, input.Version, key, "submit-completion", input, Permissions.WorkOrders.Execute, true, async (report, order) =>
+        {
+            Money(input.ActualCost, true);
+            var result = Text(input.Result);
+            if (order.AssetProposalPending) throw IncidentException.Conflict("asset_proposal_pending");
+            ValidateCompletionCost(order, input.ActualCost!.Value, input.CostVarianceReason);
+            var assetCondition = order.AssetId is null ? null : Text(input.AssetCondition, 1, 1000);
+            AssetStatus? assetStatus = order.AssetId is null ? null : ValidateAssetOutcome(input.AssetStatus);
+            var evidence = await SelectEvidenceAsync(report, order, IncidentEvidenceKind.Completion, input.EvidenceIds, t);
+            if (evidence.Count == 0) throw IncidentException.Conflict("completion_evidence_required");
+
+            order.Result = result;
+            order.ActualCost = input.ActualCost.Value;
+            order.CostVarianceReason = input.CostVarianceReason is null ? null : Text(input.CostVarianceReason, 1, 2000);
+            order.AssetConditionAfter = assetCondition;
+            order.AssetStatusAfter = assetStatus;
+            order.CompletionSubmittedAt = Now;
+            var activity = Activity(report, order, "submit", result, false, new
+            {
+                order.ActualCost,
+                order.CostVarianceReason,
+                order.AssetConditionAfter,
+                order.AssetStatusAfter,
+                order.CompletionSubmittedAt,
+                input.EvidenceIds
+            });
+            Transition(() => order.Submit(activity.Id));
+            Link(evidence, activity.Id);
+            await NotifyAsync(report, activity, await repository.RecipientsAsync(report.LocationId, Today, false, t), t);
+            return new(report.IncidentId, id);
         }, t);
 
     public Task<IncidentCommandResult> ReworkAsync(Guid id, WorkOrderRework input, Guid key, CancellationToken t)
@@ -780,7 +831,12 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
                 order.FastRepairPolicyVersion,
                 order.FastRepairCategory,
                 order.Result,
-                order.CompletionActivityId
+                order.CompletionActivityId,
+                order.ActualCost,
+                order.CostVarianceReason,
+                order.AssetConditionAfter,
+                order.AssetStatusAfter,
+                order.CompletionSubmittedAt
             };
             Transition(order.Rework);
             order.Description = description;
@@ -817,26 +873,32 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
         }, t);
     }
 
-    public Task<IncidentCommandResult> VerifyAsync(Guid id, MaintenanceVerification input, Guid key, CancellationToken t) =>
+    public Task<IncidentCommandResult> VerifyAsync(Guid id, WorkOrderVerification input, Guid key, CancellationToken t) =>
         WorkMutationAsync(id, input.Version, key, "verify", input, Permissions.WorkOrders.Verify, false, async (report, order) =>
         {
-            Money(input.ActualCost, true); var result = Text(input.Result);
+            if (order.ActualCost is not { } actualCost || order.CompletionSubmittedAt is null || order.CompletionActivityId is null)
+                throw IncidentException.Conflict("completion_submission_required");
+            Money(actualCost, true);
             if (order.AssetProposalPending) throw IncidentException.Conflict("asset_proposal_pending");
-            if (order.FastRepairPolicyVersion is not null && (input.ActualCost != 0 || order.UsesMaterials))
-                throw IncidentException.Conflict("fast_repair_requires_normal_approval");
-            if (order.DirectExecution && input.ActualCost > (order.DirectCostLimit ?? 0))
-                throw IncidentException.Conflict("direct_cost_limit_exceeded");
-            if (!order.DirectExecution && input.ActualCost > (order.EstimatedCost ?? 0))
-                throw IncidentException.Conflict("approved_cost_limit_exceeded");
-            if (!order.DirectExecution && order.EstimatedCost != input.ActualCost) _ = Text(input.CostVarianceReason, 1, 2000);
+            ValidateCompletionCost(order, actualCost, order.CostVarianceReason);
+            if (order.AssetId is not null && (order.AssetStatusAfter is null || string.IsNullOrWhiteSpace(order.AssetConditionAfter)))
+                throw IncidentException.Conflict("asset_outcome_required");
             var evidence = (await repository.WorkEvidenceAsync(id, t)).Where(e => e.Kind == IncidentEvidenceKind.Completion &&
                 e.ActivityId != null && e.ActivityId == order.CompletionActivityId).ToArray();
             if (evidence.Length == 0) throw IncidentException.Conflict("completion_evidence_required");
             foreach (var image in evidence) await files.EnsureExistsAsync(image.ObjectKey, t);
-            Transition(() => order.Verify(Actor, Now)); order.ActualCost = input.ActualCost;
-            var activity = Activity(report, order, "verified", result, false, new { input.ActualCost, input.CostVarianceReason, input.AssetStatus });
-            await CompleteAssetAsync(report, order, activity, input.AssetCondition, input.AssetStatus, input.ActualCost!.Value, t);
-            Expense(report, order, null, "WorkOrder", id, input.ActualCost.Value);
+            Transition(() => order.Verify(Actor, Now));
+            var result = Text(order.Result);
+            var activity = Activity(report, order, "verified", result, false, new
+            {
+                order.ActualCost,
+                order.CostVarianceReason,
+                order.AssetConditionAfter,
+                order.AssetStatusAfter,
+                order.CompletionActivityId
+            });
+            await CompleteAssetAsync(report, order, activity, order.AssetConditionAfter, order.AssetStatusAfter ?? AssetStatus.Active, actualCost, t);
+            Expense(report, order, null, "WorkOrder", id, actualCost);
             await TryResolveAsync(report, activity, t);
             await NotifyAsync(report, activity, [order.AssignedStaffId], t); return new(report.IncidentId, id);
         }, t);
@@ -916,8 +978,9 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
         string? condition, AssetStatus outcome, decimal actualCost, CancellationToken t)
     {
         if (outcome is not (AssetStatus.Active or AssetStatus.NeedsRepair or AssetStatus.Retired)) throw IncidentException.Invalid("invalid_asset_outcome");
+        var assetId = order?.AssetId ?? report.AssetId;
         Asset? asset = null; string? beforeCondition = null; string? beforeStatus = null;
-        if (report.AssetId is { } id)
+        if (assetId is { } id)
         {
             asset = await repository.AssetAsync(id, t) ?? throw IncidentException.Missing();
             beforeCondition = asset.Condition; beforeStatus = asset.Status.ToString(); var after = Text(condition, 1, 1000);
@@ -937,7 +1000,7 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
             ActivityId = activity.Id,
             LocationId = report.LocationId,
             RoomId = report.RoomId,
-            AssetId = report.AssetId,
+            AssetId = assetId,
             ConditionBefore = beforeCondition,
             ConditionAfter = asset?.Condition,
             StatusBefore = beforeStatus,
@@ -955,7 +1018,7 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
             IncidentId = report.IncidentId,
             LocationId = report.LocationId,
             RoomId = report.RoomId,
-            AssetId = report.AssetId,
+            AssetId = order?.AssetId ?? report.AssetId,
             WorkOrderId = order?.Id,
             EmergencyActionId = emergency,
             SourceType = sourceType,
@@ -1206,5 +1269,10 @@ public static class IncidentProjection
         w.Source, w.Description, w.CommonArea, w.UsesMaterials, w.FastRepairPolicyVersion, w.FastRepairCategory,
         w.AssetProposalPending, w.ProposedAssetId, w.ProposedAssetName, w.ProposedAssetCategory, w.ProposedAssetCondition,
         AssignmentMode: w.AssignmentMode, ClosureKind: w.ClosureKind ?? (w.Status == WorkOrderStatus.Cancelled ? "Cancelled" : null),
-        DirectCostLimit: financial && w.DirectExecution ? w.DirectCostLimit ?? 0 : null);
+        DirectCostLimit: financial && w.DirectExecution ? w.DirectCostLimit ?? 0 : null,
+        CostVarianceReason: financial ? w.CostVarianceReason : null,
+        AssetConditionAfter: w.AssetConditionAfter,
+        AssetStatusAfter: w.AssetStatusAfter?.ToString(),
+        CompletionSubmittedAt: w.CompletionSubmittedAt,
+        CompletionActivityId: w.CompletionActivityId);
 }

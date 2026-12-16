@@ -8,7 +8,17 @@ BF-07 / FE-06 / UC-26–30; GBR-01–03, GBR-11–14, GBR-18; DBR-09/10/13 theo 
 
 **Route thực tế là `/api/v1/incidents`, không phải `/api/v1/incident-reports` trong yêu cầu/tài liệu cũ.** Work Order dùng `/api/v1/work-orders`, hoàn toàn tách model và API khỏi `/operational-tasks`.
 
-Không đổi backend, database/schema/migration, chính sách khấu trừ, SLA hoặc quy tắc nhắc khẩn cấp. OQ-04 không được tự chốt bằng deadline tự đặt. Owner nhập hạn hoàn thành cho từng lệnh theo DTO có sẵn.
+### Addendum được phê duyệt ngày 16/12/2026
+
+Điều chỉnh này thay thế mô tả payload nghiệm thu trong bản tích hợp ban đầu: Staff submit gửi
+`WorkOrderCompletionSubmission` gồm `version`, `result`, `actualCost`, `costVarianceReason` khi
+khác dự toán đã duyệt, `assetCondition` và một `assetStatus` khi có Asset, cùng ít nhất một ảnh
+Completion. Owner `/verify` chỉ gửi `version`; Owner xem dữ liệu Staff đã gửi ở chế độ chỉ đọc rồi
+xác nhận hoặc yêu cầu làm lại bằng `note` bắt buộc. Owner direct completion vẫn là một bước Owner
+xác nhận riêng, không có Staff/Owner verification thứ hai. Ảnh `Report` chỉ thuộc nội dung báo cáo;
+ảnh Inspection/Progress/Completion thuộc Work Order.
+
+Bản tích hợp gốc không đổi backend/database/schema/migration, chính sách khấu trừ, SLA hoặc quy tắc nhắc khẩn cấp. Addendum 16/12/2026 ở trên là thay đổi backend được phê duyệt riêng cho payload submit/verify/rework; không thêm schema/migration. OQ-04 không được tự chốt bằng deadline tự đặt. Owner nhập hạn hoàn thành cho từng lệnh theo DTO có sẵn.
 
 Tiêu chí kiểm tra: báo cáo dùng dữ liệu thật; đúng multipart/binary; không fake ID/success; không gọi dữ liệu Work Order/chi phí khi Tenant xem; Staff chỉ thực thi lệnh do mình phụ trách; Owner duyệt/nghiệm thu; version/idempotency; loading/error/empty/retry; tải lại sau thành công; file có xác thực; DTO nullable hiển thị an toàn.
 
@@ -66,9 +76,9 @@ T = Tenant, S = Staff, O = Owner. Quyền đọc/ghi còn được service kiể
 | S được giao · Bắt đầu        | POST   | /work-orders/{id}/start                                   | WorkOrderAction                             | IncidentCommandResult           | Đã nối; chỉ khi canStart do backend trả true                                                           |
 | S được giao · Tiến độ        | POST   | /work-orders/{id}/progress                                | WorkOrderAction                             | IncidentCommandResult           | Đã nối; InProgress, note; ảnh Completion tùy chọn                                                      |
 | S được giao · Vướng mắc      | POST   | /work-orders/{id}/blocker                                 | WorkOrderAction                             | IncidentCommandResult           | Đã nối; InProgress, note; không dùng route blockers của OperationalTask                                |
-| S được giao · Gửi nghiệm thu | POST   | /work-orders/{id}/submit                                  | WorkOrderAction                             | IncidentCommandResult           | Đã nối; InProgress, ít nhất 1 ảnh Completion mới, result/note                                          |
-| O · Nghiệm thu               | POST   | /work-orders/{id}/verify                                  | MaintenanceVerification                     | IncidentCommandResult           | Đã nối; PendingVerification; chi phí khác dự toán kể cả null cần lý do; asset outcome khi có tài sản   |
-| O · Làm lại                  | POST   | /work-orders/{id}/rework                                  | WorkOrderAction                             | IncidentCommandResult           | Đã nối; PendingVerification; note; không gửi ảnh                                                       |
+| S được giao · Gửi nghiệm thu | POST   | /work-orders/{id}/submit                                  | WorkOrderCompletionSubmission               | IncidentCommandResult           | InProgress; result, actualCost, variance reason khi khác dự toán, asset outcome khi có Asset và Completion photo |
+| O · Nghiệm thu               | POST   | /work-orders/{id}/verify                                  | WorkOrderVerification                       | IncidentCommandResult           | PendingVerification; version only; xác nhận dữ liệu Staff đã gửi, không nhập lại chi phí/kết quả       |
+| O · Làm lại                  | POST   | /work-orders/{id}/rework                                  | WorkOrderRework (version + note)             | IncidentCommandResult           | PendingVerification; lý do bắt buộc; giữ lịch sử ảnh/activity của lần gửi cũ                           |
 | O · Hủy lệnh                 | POST   | /work-orders/{id}/cancel                                  | IncidentDecision                            | IncidentCommandResult           | Đã nối; lệnh còn mở; asset outcome khi có tài sản                                                      |
 
 ### Lookup bổ sung và tên hiển thị
@@ -133,7 +143,12 @@ TypeScript đều ở `src/mobile/src/services/incidents.ts`; hook `useIncidentQ
 | WorkOrderView            | `approvedById: string \| null`      | WorkDetail / IncidentActionPanel     | Có                 | Chi tiết bảo trì, phương án, kết quả hoặc tham chiếu; định danh/phiên bản dùng ở phần tham chiếu, scope hoặc command.             |
 | WorkOrderView            | `approvedAt: string \| null`        | WorkDetail / IncidentActionPanel     | Có                 | Chi tiết bảo trì, phương án, kết quả hoặc tham chiếu                                                                              |
 | WorkOrderView            | `result: string \| null`            | WorkDetail / IncidentActionPanel     | Có                 | Chi tiết bảo trì, phương án, kết quả hoặc tham chiếu                                                                              |
-| WorkOrderView            | `actualCost: number \| null`        | WorkDetail / IncidentActionPanel     | Có                 | Theo projection backend; chỉ Owner hoặc Staff được giao có dữ liệu tài chính. Null không bị đổi thành 0.                          |
+| WorkOrderView            | `actualCost: number \| null`        | WorkDetail / IncidentActionPanel     | Có                 | Staff gửi tại submit; chỉ Owner hoặc Staff được giao có dữ liệu tài chính. Null không bị đổi thành 0.                              |
+| WorkOrderView            | `completionActivityId: string \| null` | WorkDetail / IncidentActionPanel  | Có                 | Liên kết đúng lần gửi nghiệm thu mới nhất với ảnh Completion của lần đó.                                                           |
+| WorkOrderView            | `completionSubmittedAt: string \| null` | WorkDetail / IncidentActionPanel | Có                 | Thời điểm Staff gửi nghiệm thu; null trước lần gửi đầu tiên.                                                                        |
+| WorkOrderView            | `costVarianceReason: string \| null` | WorkDetail / IncidentActionPanel    | Có                 | Lý do Staff nhập khi chi phí thực tế khác dự toán đã duyệt.                                                                          |
+| WorkOrderView            | `assetConditionAfter: string \| null` | WorkDetail / IncidentActionPanel  | Có                 | Hiện trạng Staff ghi nhận sau xử lý; chỉ có khi Work Order liên kết Asset.                                                         |
+| WorkOrderView            | `assetStatusAfter: string \| null` | WorkDetail / IncidentActionPanel    | Có                 | `Active`, `NeedsRepair` hoặc `Retired`; Owner chỉ đọc, không nhập lại khi nghiệm thu.                                               |
 | WorkOrderView            | `verifiedById: string \| null`      | WorkDetail / IncidentActionPanel     | Có                 | Chi tiết bảo trì, phương án, kết quả hoặc tham chiếu; định danh/phiên bản dùng ở phần tham chiếu, scope hoặc command.             |
 | WorkOrderView            | `verifiedAt: string \| null`        | WorkDetail / IncidentActionPanel     | Có                 | Chi tiết bảo trì, phương án, kết quả hoặc tham chiếu                                                                              |
 | WorkOrderView            | `version: number`                   | WorkDetail / IncidentActionPanel     | Có                 | Chi tiết bảo trì, phương án, kết quả hoặc tham chiếu; định danh/phiên bản dùng ở phần tham chiếu, scope hoặc command.             |
@@ -215,7 +230,8 @@ Tổng **105 trường response** trong các model ở bảng đã đối chiế
 
 - **Tenant:** chọn phòng/tài sản theo reporting lookup, phòng hoặc khu vực chung, Normal/Emergency, mô tả/ảnh, submit multipart; mở report ID thật; danh sách có phân trang/lọc; chi tiết/ảnh/lịch sử public; hủy hoặc bổ sung ảnh khi Submitted chưa phân loại. Điều chỉnh hóa đơn/hợp đồng vẫn điều hướng sang luồng cũ.
 - **Staff:** giữ capture scope hiện hành; gửi report; list relevant incident/Emergency/Work Order; tiếp nhận khẩn cấp; ghi hành động/khoản chi có evidence; đề xuất phương án; bắt đầu khi canStart; note tiến độ/vướng mắc; upload ảnh và gửi nghiệm thu. Không tự duyệt/phê duyệt chi phí hoặc chuyển Verified.
-- **Owner:** list/detail; phân loại; giao/đổi Staff hiện hành; duyệt/từ chối phương án; xem tiến độ/ảnh/history/chi phí; direct completion có evidence; duyệt/từ chối khoản chi khẩn cấp; nghiệm thu/rework; hủy lệnh/báo cáo, đánh dấu trùng và đóng theo backend guard.
+- **Staff:** giữ capture scope hiện hành; gửi report; list relevant incident/Emergency/Work Order; tiếp nhận khẩn cấp; ghi hành động/khoản chi có evidence; đề xuất phương án; bắt đầu khi canStart; note tiến độ/vướng mắc; upload ảnh và gửi kết quả nghiệm thu kèm chi phí thực tế, lý do chênh lệch và trạng thái/hiện trạng tài sản. Không tự duyệt/phê duyệt chi phí hoặc chuyển Verified.
+- **Owner:** list/detail; phân loại; giao/đổi Staff hiện hành; duyệt/từ chối phương án; xem tiến độ/ảnh/history/chi phí; direct completion có evidence; duyệt/từ chối khoản chi khẩn cấp; xem kết quả Staff gửi ở chế độ chỉ đọc rồi xác nhận hoặc yêu cầu làm lại bằng lý do; hủy lệnh/báo cáo, đánh dấu trùng và đóng theo backend guard.
 - **Cả ba:** inbox Incident riêng, đã đọc rồi mở report; loading/empty/error/retry; không coi HTTP lỗi là thành công; command và dữ liệu sau thao tác đồng bộ từ server.
 
 ## 7. Tệp được tạo hoặc sửa trong lượt tích hợp

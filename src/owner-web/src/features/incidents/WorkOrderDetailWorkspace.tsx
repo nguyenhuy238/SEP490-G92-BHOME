@@ -78,6 +78,10 @@ const activityLabels: Record<string, string> = {
   asset_proposed: 'Đã đề xuất liên kết tài sản',
   asset_confirmed: 'Đã xác nhận tài sản',
   asset_rejected: 'Đã từ chối liên kết tài sản',
+  emergency_response_submitted: 'Staff đã gửi kết quả ứng phó',
+  emergency_response_rework: 'Owner yêu cầu ứng phó lại',
+  emergency_response_confirmed_close: 'Owner xác nhận an toàn và đóng sự cố',
+  emergency_response_confirmed_repair: 'Owner xác nhận kiểm soát và chuyển sửa chữa',
 };
 
 function nextAction(work: WorkOrder) {
@@ -307,6 +311,85 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+function WorkOrderSubmissionReview({
+  work,
+  activity,
+  evidence,
+  verificationReady,
+  busy,
+  error,
+  reload,
+}: {
+  work: WorkOrder;
+  activity?: IncidentActivity;
+  evidence: IncidentEvidence[];
+  verificationReady: boolean;
+  busy: boolean;
+  error?: string | null;
+  reload: () => void;
+}) {
+  const assetStatus =
+    work.assetStatusAfter === 'Active'
+      ? 'Hoạt động'
+      : work.assetStatusAfter === 'NeedsRepair'
+        ? 'Cần sửa chữa'
+        : work.assetStatusAfter === 'Retired'
+          ? 'Ngừng sử dụng'
+          : 'Chưa ghi nhận';
+  return (
+    <Stack spacing={1.5}>
+      <Alert severity={verificationReady ? 'info' : 'warning'}>
+        {verificationReady
+          ? 'Đây là thông tin Staff đã gửi. Owner chỉ kiểm tra kết quả, chi phí và ảnh để xác nhận nghiệm thu hoặc yêu cầu làm lại; không cần nhập lại dữ liệu.'
+          : 'Lần gửi này chưa đủ dữ liệu nghiệm thu theo quy trình hiện tại. Owner không thể xác nhận; hãy yêu cầu Staff gửi lại đầy đủ kết quả, chi phí, ảnh và trạng thái tài sản nếu có.'}
+      </Alert>
+      <Section title="Kết quả Staff gửi nghiệm thu">
+        <Fields>
+          <Field label="Kết quả thực hiện">{work.result || 'Chưa có kết quả'}</Field>
+          <Field label="Dự toán đã duyệt">{formatIncidentMoney(work.estimatedCost)}</Field>
+          <Field label="Chi phí thực tế Staff gửi">{formatIncidentMoney(work.actualCost)}</Field>
+          <Field label="Lý do chênh lệch">
+            {work.costVarianceReason || 'Không có chênh lệch so với dự toán.'}
+          </Field>
+          {work.assetId && (
+            <Field label="Trạng thái tài sản sau xử lý">{assetStatus}</Field>
+          )}
+          {work.assetId && (
+            <Field label="Tình trạng tài sản sau xử lý">
+              {work.assetConditionAfter || 'Chưa ghi nhận'}
+            </Field>
+          )}
+          <Field label="Thời điểm gửi nghiệm thu">
+            {work.completionSubmittedAt
+              ? formatInstant(work.completionSubmittedAt)
+              : activity?.occurredAt
+                ? formatInstant(activity.occurredAt)
+                : 'Chưa ghi nhận'}
+          </Field>
+        </Fields>
+      </Section>
+      <Divider />
+      <Section title="Ảnh kết quả sửa chữa">
+        <IncidentActivityTimeline
+          activities={activity ? [activity] : []}
+          evidence={evidence}
+          labels={activityLabels}
+          evidencePath={`${workRoot}/${work.id}/evidence`}
+          page={1}
+          total={activity ? 1 : 0}
+          busy={busy}
+          error={error}
+          reload={reload}
+          changePage={() => undefined}
+          actorName={(actorId) =>
+            actorId === work.assignedStaffId ? work.assignedStaffName || undefined : undefined
+          }
+        />
+      </Section>
+    </Stack>
+  );
+}
+
 export function WorkOrderDetailWorkspace({
   id,
   onBack,
@@ -351,7 +434,7 @@ export function WorkOrderDetailWorkspace({
   const activityHistory = useOwnerQuery<OwnerPage<IncidentActivity>>(
     ['work-order-activity', id, currentActivityPage],
     workPath + '/history?page=' + currentActivityPage + '&pageSize=20',
-    !!w && (tab === 'progress' || !!w.assetProposalPending),
+    !!w && (tab === 'progress' || !!w.assetProposalPending || w.status === 'PendingVerification'),
   );
   const maintenanceHistory = useOwnerQuery<OwnerPage<MaintenanceEvent>>(
     ['work-maintenance', id, page],
@@ -366,8 +449,24 @@ export function WorkOrderDetailWorkspace({
   const evidence = useOwnerQuery<IncidentEvidence[]>(
     ['work-evidence', id],
     workPath + '/evidence',
-    !!w && (tab === 'progress' || (tab === 'costs' && compensationEligible)),
+    !!w &&
+      (tab === 'progress' ||
+        w.status === 'PendingVerification' ||
+        (tab === 'costs' && compensationEligible)),
   );
+  const completionActivity =
+    activityHistory.data?.items.find((item) => item.id === w?.completionActivityId) ??
+    activityHistory.data?.items.find((item) => item.action === 'submit');
+  const completionEvidence =
+    evidence.data?.filter(
+      (item) => item.kind === 'Completion' && item.activityId === completionActivity?.id,
+    ) ?? [];
+  const reviewReady =
+    !!completionActivity &&
+    !activityHistory.isFetching &&
+    !evidence.isFetching &&
+    !activityHistory.error &&
+    !evidence.error;
   const assignments = useOwnerQuery<StaffAssignment[]>(
     ['incident-responsibility', w?.locationId],
     '/api/v1/staff-location-assignments?locationId=' + (w?.locationId ?? ''),
@@ -433,7 +532,27 @@ export function WorkOrderDetailWorkspace({
       extra,
       initialValues,
       source:
-        operation === 'plan-decision' || operation === 'verify' ? (
+        operation === 'verify' ? (
+          <WorkOrderSubmissionReview
+            work={w}
+            activity={completionActivity}
+            evidence={completionEvidence}
+            verificationReady={verificationReady}
+            busy={activityHistory.isFetching || evidence.isFetching}
+            error={
+              activityHistory.error
+                ? 'Không tải được lần gửi nghiệm thu.'
+                : evidence.error
+                  ? 'Không tải được ảnh kết quả sửa chữa.'
+                  : !completionActivity
+                    ? 'Không tìm thấy hoạt động gửi nghiệm thu.'
+                    : undefined
+            }
+            reload={() => {
+              void Promise.all([activityHistory.refetch(), evidence.refetch()]);
+            }}
+          />
+        ) : operation === 'plan-decision' ? (
           <Stack spacing={1} sx={{ borderBottom: 1, borderColor: 'divider', pb: 1.5 }}>
             <Field
               label={
@@ -445,11 +564,7 @@ export function WorkOrderDetailWorkspace({
               )}
             </Field>
             <Field label="Đơn vị thực hiện đã ghi nhận">{w.vendor || 'Chưa có'}</Field>
-            {operation === 'plan-decision' ? (
-              <Field label="Phương án đề xuất">{w.proposedSolution || 'Chưa có phương án'}</Field>
-            ) : (
-              <Field label="Kết quả thực hiện">{w.result || 'Chưa có kết quả'}</Field>
-            )}
+            <Field label="Phương án đề xuất">{w.proposedSolution || 'Chưa có phương án'}</Field>
           </Stack>
         ) : operation === 'revoke' ? (
           <Alert severity="info">
@@ -462,6 +577,18 @@ export function WorkOrderDetailWorkspace({
 
   const planPending = w?.status === 'PendingApproval' && !w.planApproved;
   const verifyPending = w?.status === 'PendingVerification' && !w.assetProposalPending;
+  const verificationReady =
+    !!w &&
+    !!completionActivity &&
+    !!w.result?.trim() &&
+    w.actualCost != null &&
+    !!w.completionSubmittedAt &&
+    completionEvidence.length > 0 &&
+    (!w.assetId || (!!w.assetStatusAfter && !!w.assetConditionAfter?.trim())) &&
+    !activityHistory.isFetching &&
+    !evidence.isFetching &&
+    !activityHistory.error &&
+    !evidence.error;
   const next = w ? nextAction(w) : null;
   const assetProposalReason = activityHistory.data?.items.find(
     (event) => event.action === 'asset_proposed',
@@ -485,53 +612,11 @@ export function WorkOrderDetailWorkspace({
       reason,
       { approve },
     );
-  const verificationCostCap =
-    w?.assignmentMode === 'DirectExecution' ? (w.directCostLimit ?? 0) : (w?.estimatedCost ?? 0);
-  const verify = () =>
-    open('verify', 'Xác minh kết quả và chi phí sửa chữa', [
-      {
-        name: 'actualCost',
-        label: 'Chi phí thực tế (VND)',
-        type: 'money',
-        maxMoney: verificationCostCap,
-      },
-      { name: 'result', label: 'Kết quả xác minh' },
-      ...(w?.assignmentMode === 'DirectExecution'
-        ? []
-        : [{ name: 'costVarianceReason', label: 'Lý do chênh lệch dự toán', optional: true }]),
-      ...(w?.assetId ? assetFields : []),
-    ]);
+  const verify = () => open('verify', 'Xác nhận nghiệm thu kết quả sửa chữa', []);
   const requestRework = () => {
-    if (!w) return;
-    const deadline = Math.max(
-      Date.now() + 24 * 60 * 60 * 1000,
-      Date.parse(w.targetCompletionAt) || 0,
-    );
-    const suggestedCost = w.directCostLimit ?? w.estimatedCost ?? 0;
-    open(
-      'rework',
-      'Yêu cầu sửa chữa lại',
-      [
-        { name: 'reason', label: 'Lý do làm lại', minLength: 10, maxLength: 2000 },
-        { name: 'description', label: 'Nội dung công việc', maxLength: 4000 },
-        { name: 'expectedOutcome', label: 'Kết quả cần đạt', maxLength: 4000 },
-        {
-          name: 'targetCompletionAt',
-          label: 'Hạn hoàn thành mới (giờ Việt Nam)',
-          type: 'instant',
-          future: true,
-        },
-        { name: 'maxCost', label: 'Chi phí tối đa (VND)', type: 'money' },
-      ],
-      undefined,
-      {
-        description: w.description ?? '',
-        expectedOutcome: w.expectedOutcome ?? '',
-        targetCompletionAt: new Date(deadline + 7 * 60 * 60 * 1000).toISOString().slice(0, 16),
-        maxCost:
-          Number.isSafeInteger(suggestedCost) && suggestedCost >= 0 ? String(suggestedCost) : '',
-      },
-    );
+    open('rework', 'Yêu cầu làm lại', [
+      { name: 'note', label: 'Lý do làm lại', minLength: 10, maxLength: 2000 },
+    ]);
   };
 
   return (
@@ -796,6 +881,40 @@ export function WorkOrderDetailWorkspace({
                     Cần quyết định liên kết tài sản trước khi nghiệm thu.
                   </Alert>
                 )}
+                {verifyPending && (
+                  <>
+                    <OwnerFeedback
+                      busy={activityHistory.isFetching || evidence.isFetching}
+                      error={activityHistory.error || evidence.error}
+                    />
+                    {!activityHistory.isFetching &&
+                      !evidence.isFetching &&
+                      !activityHistory.error &&
+                      !evidence.error &&
+                      !reviewReady && (
+                        <Alert severity="error">
+                          Chưa tải được hoạt động gửi nghiệm thu. Hãy tải lại trước khi quyết định.
+                        </Alert>
+                      )}
+                    {reviewReady && !verificationReady && (
+                      <Alert severity="warning">
+                        Lần gửi này thiếu một hoặc nhiều dữ liệu bắt buộc theo quy trình nghiệm thu
+                        mới. Không thể xác nhận; Owner vẫn có thể yêu cầu Staff gửi lại.
+                      </Alert>
+                    )}
+                    {(activityHistory.error || evidence.error) && (
+                      <Button
+                        size="small"
+                        onClick={() => {
+                          void Promise.all([activityHistory.refetch(), evidence.refetch()]);
+                        }}
+                        sx={{ alignSelf: 'flex-start' }}
+                      >
+                        Tải lại thông tin nghiệm thu
+                      </Button>
+                    )}
+                  </>
+                )}
                 {canAct && (planPending || !!w.assetProposalPending || verifyPending) && (
                   <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
                     {planPending && (
@@ -820,10 +939,18 @@ export function WorkOrderDetailWorkspace({
                     )}
                     {verifyPending && (
                       <>
-                        <Button variant="contained" onClick={verify}>
-                          Xác minh hoàn tất
+                        <Button
+                          variant="contained"
+                          disabled={!verificationReady}
+                          onClick={verify}
+                        >
+                          Xác nhận nghiệm thu
                         </Button>
-                        <Button variant="outlined" onClick={requestRework}>
+                        <Button
+                          variant="outlined"
+                          disabled={!reviewReady}
+                          onClick={requestRework}
+                        >
                           Yêu cầu làm lại
                         </Button>
                         <Button variant="text" onClick={() => setTab('progress')}>
@@ -898,6 +1025,27 @@ export function WorkOrderDetailWorkspace({
                   </Typography>
                 )}
               </Section>
+              {verifyPending && (
+                <WorkOrderSubmissionReview
+                  work={w}
+                  activity={completionActivity}
+                  evidence={completionEvidence}
+                  verificationReady={verificationReady}
+                  busy={activityHistory.isFetching || evidence.isFetching}
+                  error={
+                    activityHistory.error
+                      ? 'Không tải được lần gửi nghiệm thu.'
+                      : evidence.error
+                        ? 'Không tải được ảnh kết quả sửa chữa.'
+                        : !completionActivity
+                          ? 'Không tìm thấy hoạt động gửi nghiệm thu.'
+                          : undefined
+                  }
+                  reload={() => {
+                    void Promise.all([activityHistory.refetch(), evidence.refetch()]);
+                  }}
+                />
+              )}
               {active && (
                 <>
                   <Divider />
@@ -1007,6 +1155,33 @@ export function WorkOrderDetailWorkspace({
               <Section title="Kết quả thực hiện">
                 <Fields>
                   <Field label="Kết quả sửa chữa">{w.result || 'Chưa có kết quả'}</Field>
+                  <Field label="Chi phí thực tế Staff gửi">
+                    {formatIncidentMoney(w.actualCost)}
+                  </Field>
+                  <Field label="Lý do chênh lệch">
+                    {w.costVarianceReason || 'Không có chênh lệch so với dự toán.'}
+                  </Field>
+                  {w.assetId && (
+                    <Field label="Trạng thái tài sản sau xử lý">
+                      {w.assetStatusAfter === 'Active'
+                        ? 'Hoạt động'
+                        : w.assetStatusAfter === 'NeedsRepair'
+                          ? 'Cần sửa chữa'
+                          : w.assetStatusAfter === 'Retired'
+                            ? 'Ngừng sử dụng'
+                            : 'Chưa ghi nhận'}
+                    </Field>
+                  )}
+                  {w.assetId && (
+                    <Field label="Tình trạng tài sản sau xử lý">
+                      {w.assetConditionAfter || 'Chưa ghi nhận'}
+                    </Field>
+                  )}
+                  <Field label="Gửi nghiệm thu lúc">
+                    {w.completionSubmittedAt
+                      ? formatInstant(w.completionSubmittedAt)
+                      : 'Chưa ghi nhận'}
+                  </Field>
                   <Field label="Xác minh hoàn tất">
                     {w.verifiedAt ? formatInstant(w.verifiedAt) : 'Chưa xác minh'}
                   </Field>
@@ -1034,8 +1209,17 @@ export function WorkOrderDetailWorkspace({
               <Section title="Chi phí thực hiện">
                 <Fields>
                   <Field label="Dự toán">{formatIncidentMoney(w.estimatedCost)}</Field>
-                  <Field label="Chi phí thực tế đã xác minh">
-                    {w.actualCost == null ? 'Chưa xác minh' : formatIncidentMoney(w.actualCost)}
+                  <Field
+                    label={
+                      w.status === 'PendingVerification'
+                        ? 'Chi phí thực tế Staff gửi'
+                        : 'Chi phí thực tế đã xác minh'
+                    }
+                  >
+                    {w.actualCost == null ? 'Chưa ghi nhận' : formatIncidentMoney(w.actualCost)}
+                  </Field>
+                  <Field label="Lý do chênh lệch">
+                    {w.costVarianceReason || 'Không có chênh lệch so với dự toán.'}
                   </Field>
                   <Field label="Đơn vị thực hiện">{w.vendor || 'Chưa có'}</Field>
                   <Field label="Trạng thái nghiệm thu">

@@ -428,7 +428,11 @@ it('shows a completed incident read-only without forcing the standard repair wor
 it('creates work directly from an unclassified report and links to the resulting work', async () => {
   const staffId = '11111111-1111-4111-8111-111111111111';
   const original = mocks.request.getMockImplementation()!;
-  mocks.request.mockImplementation(async (path: string, init?: RequestInit) => {
+  mocks.request.mockImplementation(async (path: string, init?: RequestInit, type?: string) => {
+    if (type === 'blob')
+      return new Blob([Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10])], {
+        type: 'image/png',
+      });
     if (path === '/api/v1/staff-location-assignments?locationId=location') {
       return [{ staffUserId: staffId, startDate: '2026-01-01', endDate: '2027-12-31' }];
     }
@@ -454,6 +458,13 @@ it('creates work directly from an unclassified report and links to the resulting
           activityId: null,
           contentType: 'image/png',
         },
+        {
+          id: 'completion-proof',
+          kind: 'Completion',
+          workOrderId: 'work-existing',
+          activityId: 'completion-activity',
+          contentType: 'image/jpeg',
+        },
       ];
     }
     if (path === '/api/v1/incidents/incident/work-orders' && init?.method === 'POST') {
@@ -478,7 +489,7 @@ it('creates work directly from an unclassified report and links to the resulting
       ];
       return { incidentId: 'incident', workOrderId: 'work-new' };
     }
-    return original(path, init);
+    return original(path, init, type);
   });
   const onOpenWorkOrder = vi.fn();
   mount(undefined, onOpenWorkOrder);
@@ -487,7 +498,8 @@ it('creates work directly from an unclassified report and links to the resulting
     'Công việc liên quan',
     'Tiến độ',
   ]);
-  expect(screen.queryByText('Ảnh báo cáo ban đầu')).not.toBeInTheDocument();
+  expect(await screen.findByText('Ảnh báo cáo ban đầu (1)')).toBeVisible();
+  expect(screen.queryByText('Ảnh kết quả sửa chữa')).not.toBeInTheDocument();
   expect(mocks.request.mock.calls.some(([path]) => path.includes('/evidence/proof'))).toBe(false);
   fireEvent.click(await screen.findByRole('button', { name: 'Tạo công việc xử lý' }));
   const dialog = await screen.findByRole('dialog', { name: 'Giao lệnh sửa chữa' });

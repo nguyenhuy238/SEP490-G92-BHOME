@@ -236,12 +236,17 @@ public static class MaintenanceDemoSeed
                 Cv2.PutText(image, "SYNTHETIC BF07 DEMO", new Point(5, 24), HersheyFonts.HersheySimplex, .6, Scalar.Black);
                 Cv2.ImEncode(".png", image, out var bytes); using var stream = new MemoryStream(bytes);
                 var photo = await incidents.UploadWorkEvidenceAsync(workId, IncidentEvidenceKind.Completion, Id(number + 400), stream, default);
-                await incidents.ActAsync(workId, "submit", new(work.Version, "[DEMO] Hoàn tất, ảnh tổng hợp", [photo.ResourceId!.Value]), Id(number + 450), default);
+                work = await incidents.WorkOrderAsync(workId, default);
+                await incidents.SubmitCompletionAsync(workId,
+                    new(work.Version, "[DEMO] Hoàn tất, ảnh tổng hợp", 100000m, null,
+                        work.AssetId is null ? null : "Đã sửa",
+                        work.AssetId is null ? null : AssetStatus.Active,
+                        [photo.ResourceId!.Value]), Id(number + 450), default);
             }
             actor.UserId = User(1); actor.Role = Roles.Owner;
             work = await incidents.WorkOrderAsync(workId, default);
             if (work.Status == "PendingVerification") await incidents.VerifyAsync(workId,
-                new(work.Version, 100000, "[DEMO] Xác minh kết quả tổng hợp", null, null), Id(number + 475), default);
+                new(work.Version), Id(number + 475), default);
         }
     }
     private static void Add<T>(BHomePersistenceContext db, int n, T entity) where T : class

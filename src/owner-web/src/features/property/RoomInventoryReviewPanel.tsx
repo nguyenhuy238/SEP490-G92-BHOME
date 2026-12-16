@@ -1,5 +1,6 @@
 import { ValidatedInput } from '../../components/common/ValidatedForm';
 import { LocalSamplePhotoButton } from '../../components/common/LocalSamplePhotoButton';
+import { EvidenceCameraButton } from '../../components/common/EvidenceCameraButton';
 import { TextField } from '../../components/common/ValidatedForm';
 import { useEffect, useState } from 'react';
 import {
@@ -369,12 +370,18 @@ export function RoomInventoryReviewPanel({
   const evidenceField = (
     roomId: string,
     itemId: string,
+    label: string,
     evidence: Evidence[],
     uploading: boolean,
     uploadError: string,
     allowUpload = true,
   ) => (
     <Stack spacing={0.75}>
+      <EvidenceCameraButton
+        label={label}
+        disabled={!allowUpload || uploading || evidence.length >= 5 || busy}
+        onSelect={(file) => void upload(roomId, itemId, [file])}
+      />
       <Button
         component="label"
         size="small"
@@ -382,12 +389,11 @@ export function RoomInventoryReviewPanel({
         disabled={!allowUpload || uploading || evidence.length >= 5 || busy}
         sx={{ alignSelf: 'flex-start' }}
       >
-        {uploading ? 'Đang tải ảnh…' : evidence.length ? 'Thêm ảnh bằng chứng' : 'Chụp / tải ảnh'}
+        {uploading ? 'Đang tải ảnh…' : 'Tải ảnh'}
         <ValidatedInput
           hidden
           type="file"
           accept="image/png,image/jpeg"
-          capture="environment"
           multiple
           aria-label={`Ảnh bằng chứng ${itemId}`}
           disabled={!allowUpload || uploading || evidence.length >= 5 || busy}
@@ -854,6 +860,7 @@ export function RoomInventoryReviewPanel({
                                           evidenceField(
                                             room.roomId,
                                             item.id,
+                                            `${item.name} (${room.roomNumber})`,
                                             draft.evidence,
                                             draft.uploading,
                                             draft.error,

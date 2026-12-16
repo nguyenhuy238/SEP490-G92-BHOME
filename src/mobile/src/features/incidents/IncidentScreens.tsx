@@ -532,7 +532,7 @@ function IncidentDetail({
     loaded ? `${incidentRoot}/${id}/evidence` : null,
   );
   const visibleEvidence = evidence.data?.filter(
-    (image) => role !== 'Tenant' || image.kind === 'Report',
+    (image) => image.kind === 'Report' && !image.workOrderId,
   );
   const work = useIncidentQuery<IncidentPage<WorkOrder>>(
     loaded && role !== 'Tenant'
@@ -665,10 +665,10 @@ function IncidentDetail({
                                   ? 'Đang ứng phó'
                                   : 'Chờ tiếp nhận'}
                     </Pill>
-                    {query.data.emergencyResponseResult && (
+                    {!!query.data.emergencyResponseResult && (
                       <Info label="Kết quả Staff gửi" value={query.data.emergencyResponseResult} />
                     )}
-                    {query.data.emergencySafetyStatus && (
+                    {!!query.data.emergencySafetyStatus && (
                       <Info
                         label="Tình trạng an toàn"
                         value={
@@ -691,7 +691,7 @@ function IncidentDetail({
                             : 'Không'
                       }
                     />
-                    {query.data.emergencyResponseDecisionNote && (
+                    {!!query.data.emergencyResponseDecisionNote && (
                       <Info label="Ý kiến Owner" value={query.data.emergencyResponseDecisionNote} />
                     )}
                     {query.data.emergencyResponseStatus === 'PendingOwnerConfirmation' && (
@@ -1187,7 +1187,14 @@ export function OwnerCompensationSummary({ work }: { work: WorkOrder }) {
 }
 
 function StaffWorkOverview({ work, actor }: { work: WorkOrder; actor?: string }) {
-  const hasResult = !!work.result || work.actualCost != null || !!work.verifiedAt;
+  const hasResult =
+    !!work.result ||
+    work.actualCost != null ||
+    !!work.completionSubmittedAt ||
+    !!work.costVarianceReason ||
+    !!work.assetConditionAfter ||
+    work.assetStatusAfter != null ||
+    !!work.verifiedAt;
   return (
     <>
       <View style={workDetailStyles.section}>
@@ -1244,19 +1251,33 @@ function StaffWorkOverview({ work, actor }: { work: WorkOrder; actor?: string })
       </WorkFacts>
       {hasResult && (
         <WorkFacts title="Kết quả sửa chữa">
-          <WorkFact label="Kết quả" value={work.result} />
+          <WorkFact label="Kết quả Staff đã gửi" value={work.result} />
           <WorkFact
             label="Chi phí thực tế"
             value={work.actualCost != null ? incidentMoney(work.actualCost) : null}
           />
+          <WorkFact label="Lý do chênh lệch chi phí" value={work.costVarianceReason} />
+          <WorkFact label="Hiện trạng tài sản sau xử lý" value={work.assetConditionAfter} />
           <WorkFact
-            label="Nghiệm thu lúc"
+            label="Trạng thái tài sản sau xử lý"
+            value={assetStatusAfterText(work.assetStatusAfter)}
+          />
+          <WorkFact
+            label="Staff gửi kết quả lúc"
+            value={work.completionSubmittedAt ? incidentDate(work.completionSubmittedAt) : null}
+          />
+          <WorkFact
+            label="Owner nghiệm thu lúc"
             value={work.verifiedAt ? incidentDate(work.verifiedAt) : null}
           />
         </WorkFacts>
       )}
     </>
   );
+}
+
+function assetStatusAfterText(value: string | null | undefined): string | null {
+  return value ? incidentText(value) : null;
 }
 
 function StaffWorkProposal({ work }: { work: WorkOrder }) {
@@ -1370,6 +1391,31 @@ function WorkDetail({
   const evidence = useIncidentQuery<IncidentEvidence[]>(
     work ? `${workOrderRoot}/${id}/evidence` : null,
   );
+  const submissionQueriesLoaded =
+    !!work && !query.fetching && !query.error && !evidence.fetching && !evidence.error;
+  const reviewReady = submissionQueriesLoaded && !!work?.completionActivityId;
+  const hasCompletionEvidence =
+    !!work?.completionActivityId &&
+    !!evidence.data?.some(
+      (image) =>
+        image.workOrderId === id &&
+        image.activityId === work.completionActivityId &&
+        image.kind === 'Completion',
+    );
+  const missingSubmissionFields = work
+    ? [
+        !work.completionActivityId ? 'mốc gửi kết quả' : null,
+        !work.result?.trim() ? 'kết quả sửa chữa' : null,
+        work.actualCost == null ? 'chi phí thực tế' : null,
+        !work.completionSubmittedAt ? 'thời điểm gửi kết quả' : null,
+        work.assetProposalPending ? 'quyết định liên kết tài sản' : null,
+        work.assetId && !work.assetConditionAfter?.trim() ? 'hiện trạng tài sản' : null,
+        work.assetId && work.assetStatusAfter == null ? 'trạng thái tài sản' : null,
+        !hasCompletionEvidence ? 'ảnh kết quả' : null,
+      ].filter((value): value is string => typeof value === 'string')
+    : [];
+  const verificationReady =
+    reviewReady && !work?.assetProposalPending && missingSubmissionFields.length === 0;
   const maintenance = useIncidentQuery<IncidentPage<MaintenanceHistory>>(
     work
       ? `${workOrderRoot}/maintenance-history?workOrderId=${id}&page=${maintenancePage}&pageSize=20`
@@ -1486,14 +1532,32 @@ function WorkDetail({
                 label="Duyệt lúc"
                 value={work.approvedAt ? incidentDate(work.approvedAt) : null}
               />
-              <Info label="Kết quả sửa chữa" value={work.result} />
+              <Info label="Kết quả Staff đã gửi" value={work.result} />
               {work.actualCost !== null && (
-                <Info label="Chi phí thực tế" value={incidentMoney(work.actualCost)} />
+                <Info label="Chi phí thực tế Staff gửi" value={incidentMoney(work.actualCost)} />
               )}
+              <Info label="Lý do chênh lệch chi phí" value={work.costVarianceReason} />
+              <Info label="Hiện trạng tài sản sau xử lý" value={work.assetConditionAfter} />
               <Info
-                label="Nghiệm thu lúc"
+                label="Trạng thái tài sản sau xử lý"
+                value={assetStatusAfterText(work.assetStatusAfter)}
+              />
+              <Info
+                label="Staff gửi kết quả lúc"
+                value={work.completionSubmittedAt ? incidentDate(work.completionSubmittedAt) : null}
+              />
+              <Info
+                label="Owner nghiệm thu lúc"
                 value={work.verifiedAt ? incidentDate(work.verifiedAt) : null}
               />
+              {work.status === 'PendingVerification' &&
+                submissionQueriesLoaded &&
+                !verificationReady && (
+                  <Text accessibilityRole="alert">
+                    Bản gửi nghiệm thu chưa đủ dữ liệu để nghiệm thu. Còn thiếu:{' '}
+                    {missingSubmissionFields.join(', ')}. Bạn có thể yêu cầu Staff gửi lại kết quả.
+                  </Text>
+                )}
             </Box>
           )}
           {(role !== 'Staff' || staffTab === 'overview') && (
@@ -1521,6 +1585,7 @@ function WorkDetail({
                         report={incident.data}
                         work={work}
                         role={role!}
+                        verificationReady={verificationReady}
                       />
                     )}
                 </>
@@ -1573,7 +1638,12 @@ function WorkDetail({
             </Box>
           )}
           {role === 'Owner' && !query.fetching && !query.error && !work.incidentId && (
-            <IncidentActionPanel key={work.version} work={work} role={role!} />
+            <IncidentActionPanel
+              key={work.version}
+              work={work}
+              role={role!}
+              verificationReady={verificationReady}
+            />
           )}
           {role === 'Owner' && !query.error && (
             <OwnerCompensationSummary key={work.id} work={work} />

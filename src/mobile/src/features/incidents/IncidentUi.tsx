@@ -98,7 +98,7 @@ export function EvidenceImage({
         {incidentText(evidence.kind)} · {evidence.contentType} ·{' '}
         {evidence.length.toLocaleString('vi-VN')} byte
       </Text>
-      {uri && (
+      {!!uri && (
         <>
           <Image
             source={{ uri }}

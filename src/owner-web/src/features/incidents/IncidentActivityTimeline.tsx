@@ -29,6 +29,50 @@ function evidenceLabel(kind: string) {
   return labels[kind] || 'Bằng chứng đính kèm';
 }
 
+function activityTone(action: string): 'error' | 'success' | 'warning' | 'info' | 'default' {
+  if (
+    [
+      'blocker',
+      'rework',
+      'plan_rejected',
+      'rejected',
+      'duplicate',
+      'cancelled',
+      'work_order_cancelled',
+      'work_order_revoked',
+      'asset_rejected',
+      'fast_repair_blocked',
+      'emergency_response_rework',
+    ].includes(action)
+  )
+    return 'error';
+  if (
+    [
+      'verified',
+      'resolved',
+      'direct_completed',
+      'asset_confirmed',
+      'emergency_response_confirmed_close',
+    ].includes(action)
+  )
+    return 'success';
+  if (['submit', 'emergency_response_submitted'].includes(action)) return 'warning';
+  if (
+    [
+      'start',
+      'progress',
+      'assigned',
+      'acknowledged',
+      'proposal_submitted',
+      'plan_approved',
+      'fast_repair_started',
+      'emergency_response_confirmed_repair',
+    ].includes(action)
+  )
+    return 'info';
+  return 'default';
+}
+
 export function IncidentActivityTimeline({
   activities,
   evidence,
@@ -124,25 +168,38 @@ export function IncidentActivityTimeline({
           spacing={0.75}
           component="article"
           aria-label={labels[event.action] ?? 'Đã cập nhật công việc'}
-          sx={{
-            pl: 2,
-            pb: 1.5,
-            borderLeft: 2,
-            borderColor: 'divider',
-            position: 'relative',
-            '&:before': {
-              content: '""',
-              position: 'absolute',
-              top: 6,
-              left: -6,
-              width: 10,
-              height: 10,
-              bgcolor: 'primary.main',
-              borderRadius: '50%',
-            },
+          sx={(theme) => {
+            const tone = activityTone(event.action);
+            const color = tone === 'default' ? theme.palette.text.disabled : theme.palette[tone].main;
+            const rail = tone === 'default' ? theme.palette.divider : theme.palette[tone].light;
+            return {
+              pl: 2,
+              pb: 1.5,
+              borderLeft: 2,
+              borderColor: rail,
+              position: 'relative',
+              '&:before': {
+                content: '""',
+                position: 'absolute',
+                top: 6,
+                left: -6,
+                width: 10,
+                height: 10,
+                bgcolor: color,
+                borderRadius: '50%',
+              },
+            };
           }}
         >
-          <Typography sx={{ fontWeight: 700 }}>
+          <Typography
+            sx={(theme) => {
+              const tone = activityTone(event.action);
+              return {
+                fontWeight: 700,
+                color: tone === 'default' ? theme.palette.text.primary : theme.palette[tone].main,
+              };
+            }}
+          >
             {labels[event.action] ?? 'Đã cập nhật công việc'}
           </Typography>
           <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>

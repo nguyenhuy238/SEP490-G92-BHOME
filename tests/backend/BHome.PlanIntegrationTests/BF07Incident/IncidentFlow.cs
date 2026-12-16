@@ -216,25 +216,36 @@ internal sealed class IncidentFlow(PlanSessions sessions)
         return wo;
     }
 
-    /// <summary>Uploads a Completion photo and submits the result (the Work Order becomes Pending Verification).</summary>
-    public async Task SubmitCompletionAsync(string incidentId, string wo, string staffAccount = "staff")
+    /// <summary>Uploads completion evidence and submits the result, actual cost and asset outcome for Owner verification.</summary>
+    public async Task SubmitCompletionAsync(string incidentId, string wo, string staffAccount = "staff",
+        int actualCost = 200000, string? costVarianceReason = null)
     {
         var photo = await UploadAsync(staffAccount, incidentId, "Completion", wo);
         await CommandOkAsync(
             $"api/v1/work-orders/{wo}/submit",
-            new { version = await WorkOrderVersionAsync(wo), note = "Kết quả hoàn tất giả lập", evidenceIds = new[] { photo } },
+            new
+            {
+                version = await WorkOrderVersionAsync(wo),
+                result = "Kết quả hoàn tất giả lập",
+                actualCost,
+                costVarianceReason,
+                assetCondition = "Đã sửa",
+                assetStatus = 0,
+                evidenceIds = new[] { photo }
+            },
             staffAccount,
             "Staff submits the completion");
     }
 
     /// <summary>Normal Staff report on a new Site, reviewed, with a Work Order in Pending Verification.</summary>
-    public async Task<(Site Site, string IncidentId, string WorkOrderId)> PendingVerificationAsync()
+    public async Task<(Site Site, string IncidentId, string WorkOrderId)> PendingVerificationAsync(
+        int actualCost = 200000, string? costVarianceReason = null)
     {
         var site = await CreateSiteAsync();
         var incident = await StaffReportAsync(site);
         await ReviewAsync(incident);
         var wo = await ToInProgressAsync(incident, site.StaffId!);
-        await SubmitCompletionAsync(incident, wo);
+        await SubmitCompletionAsync(incident, wo, actualCost: actualCost, costVarianceReason: costVarianceReason);
         return (site, incident, wo);
     }
 
