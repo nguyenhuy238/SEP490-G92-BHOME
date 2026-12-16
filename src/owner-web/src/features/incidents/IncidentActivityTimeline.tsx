@@ -170,7 +170,8 @@ export function IncidentActivityTimeline({
           aria-label={labels[event.action] ?? 'Đã cập nhật công việc'}
           sx={(theme) => {
             const tone = activityTone(event.action);
-            const color = tone === 'default' ? theme.palette.text.disabled : theme.palette[tone].main;
+            const color =
+              tone === 'default' ? theme.palette.text.disabled : theme.palette[tone].main;
             const rail = tone === 'default' ? theme.palette.divider : theme.palette[tone].light;
             return {
               pl: 2,

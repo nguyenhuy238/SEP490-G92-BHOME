@@ -49,9 +49,14 @@ public sealed class IncidentServiceTests
     {
         var work = new MaintenanceWorkOrder
         {
-            EstimatedCost = 900000, ActualCost = 1000000, CostVarianceReason = "Private cost variance",
-            AssetConditionAfter = "Repaired", AssetStatusAfter = AssetStatus.Active,
-            CompletionSubmittedAt = DateTimeOffset.UtcNow, Vendor = "Private vendor", Status = WorkOrderStatus.Assigned
+            EstimatedCost = 900000,
+            ActualCost = 1000000,
+            CostVarianceReason = "Private cost variance",
+            AssetConditionAfter = "Repaired",
+            AssetStatusAfter = AssetStatus.Active,
+            CompletionSubmittedAt = DateTimeOffset.UtcNow,
+            Vendor = "Private vendor",
+            Status = WorkOrderStatus.Assigned
         };
         var view = IncidentProjection.Work(work, DateTimeOffset.UtcNow, false);
         Assert.Null(view.ActualCost); Assert.Null(view.EstimatedCost); Assert.Null(view.Vendor); Assert.Null(view.CostVarianceReason);

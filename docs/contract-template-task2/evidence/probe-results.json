@@ -382,7 +382,7 @@
     "runtimeErrors": [],
     "renderedText": "T\u00EAn ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y sinh ch\u1EE7 nh\u00E0 : 01/12/2026\nCCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y sinh ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\nCCCD ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nN\u01A1i c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nM\u00E3 h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y l\u1EADp h\u1EE3p \u0111\u1ED3ng : 01/12/2026\nS\u1ED1 ph\u00F2ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u1ECBa ch\u1EC9 c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y b\u1EAFt \u0111\u1EA7u thu\u00EA : 01/12/2026\nNg\u00E0y k\u1EBFt th\u00FAc thu\u00EA : 01/12/2026\nGi\u00E1 thu\u00EA : 2.300.000\nTi\u1EC1n \u0111\u1EB7t c\u1ECDc thu\u00EA : 2.300.000\n\u0110i\u1EC1u ki\u1EC7n thanh to\u00E1n : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u01A1n gi\u00E1 \u0111i\u1EC7n : 2.300.000\n\u0110\u01A1n gi\u00E1 n\u01B0\u1EDBc : 2.300.000\n\u0110i\u1EC1u kho\u1EA3n h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nCh\u1EEF k\u00FD ch\u1EE7 nh\u00E0 : \nBHOMEANCHOROWNER\nCh\u1EEF k\u00FD ng\u01B0\u1EDDi thu\u00EA : \nBHOMEANCHORTENANT",
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "3479C852BF8CF3A501D6ED5ACA6546D0AAAC2FE615EC45FC7DB87ABC9132B6BA",
+    "originalHash": "09067930C01C1697ECD370F3129635CE427443A4D6362D52433E31E3F360E619",
     "sourceUnchanged": true
   },
   {
@@ -740,7 +740,7 @@
     "runtimeErrors": [],
     "renderedText": "T\u00EAn ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nN\u0103m sinh ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nCCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nN\u0103m sinh ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nCCCD ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nN\u01A1i c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nM\u00E3 h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y l\u1EADp h\u1EE3p \u0111\u1ED3ng : 01/12/2026\nS\u1ED1 ph\u00F2ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u1ECBa ch\u1EC9 c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y b\u1EAFt \u0111\u1EA7u thu\u00EA : 01/12/2026\nNg\u00E0y k\u1EBFt th\u00FAc thu\u00EA : 01/12/2026\nGi\u00E1 thu\u00EA : 2.300.000\nTi\u1EC1n gi\u1EEF ch\u1ED7 : 2.300.000\nH\u1EA1n gi\u1EEF ch\u1ED7 : 00:00 01/01/2027\n\u0110i\u1EC1u kho\u1EA3n h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nCh\u1EEF k\u00FD ch\u1EE7 nh\u00E0 : \nBHOMEANCHOROWNER\nCh\u1EEF k\u00FD ng\u01B0\u1EDDi thu\u00EA : \nBHOMEANCHORTENANT",
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "65DC3F40B8A4C71B75F4F42C70B298D6FA774E75D6321A325FAE1732A6B1DD28",
+    "originalHash": "B1E263087BC504EBBF2116059C38B3A9ACB8A9E8DAC594BC6B07DA3E128EB26F",
     "sourceUnchanged": true
   },
   {
@@ -1123,7 +1123,7 @@
     "runtimeErrors": [],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "1BE8D56D8C359775334FFFDE5EC50355AD53832B4EE5C6E51E40F40D64B40B41",
+    "originalHash": "FB3FE34EF0A630E553B6E43FBC64DDDE70B871B5B3CBF13D7627971FC9115CF4",
     "sourceUnchanged": true
   },
   {
@@ -1548,7 +1548,7 @@
     "runtimeErrors": [],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "79C1855EA8984EA8C56B8A60407ABDFF6C84F89189CA6488915A4797E22F524D",
+    "originalHash": "B0CA76EC88EEBA78D45CDFA588F311B27AAC01C34D5F764342A84E712C1042A7",
     "sourceUnchanged": true
   },
   {
@@ -1973,7 +1973,7 @@
     "runtimeErrors": [],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "6F88FA9401E9F591AB07385872808702CB761E466AC46CE99E8E8C884C6CB7C2",
+    "originalHash": "A571C8A64DEA4EE1805124F96E8E9DAF8D9505BE46896C777B7EC2A44BA4DC6B",
     "sourceUnchanged": true
   },
   {
@@ -2398,7 +2398,7 @@
     "runtimeErrors": [],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "DDFA598B7EFB9B6B97CEC6BA68BD3F8BAAE1438D4C43B47D8DF96CEC5B27628A",
+    "originalHash": "2EA1A9897585D13A45F6C65B91885B7F10C2DB29E67BE40C3F9E8B4A0D7FEE4D",
     "sourceUnchanged": true
   },
   {
@@ -2806,7 +2806,7 @@
     ],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "8CB91AF3706A7C9103F95AECD028458A58F5DE6ECEF7B18D9657F43F4999C00A",
+    "originalHash": "79400F3805C34F5947922344FD73BC421B3A715A1FBCFF2A7EBD7CDA3A12F6C8",
     "sourceUnchanged": true
   },
   {
@@ -3245,7 +3245,7 @@
     "runtimeErrors": [],
     "renderedText": "T\u00EAn ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y sinh ch\u1EE7 nh\u00E0 : 01/12/2026\nCCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y sinh ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\nCCCD ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nN\u01A1i c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nM\u00E3 h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y l\u1EADp h\u1EE3p \u0111\u1ED3ng : 01/12/2026\nS\u1ED1 ph\u00F2ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u1ECBa ch\u1EC9 c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y b\u1EAFt \u0111\u1EA7u thu\u00EA : 01/12/2026\nNg\u00E0y k\u1EBFt th\u00FAc thu\u00EA : 01/12/2026\nGi\u00E1 thu\u00EA : 2.300.000\nTi\u1EC1n \u0111\u1EB7t c\u1ECDc thu\u00EA : 2.300.000\n\u0110i\u1EC1u ki\u1EC7n thanh to\u00E1n : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u01A1n gi\u00E1 \u0111i\u1EC7n : 2.300.000\n\u0110\u01A1n gi\u00E1 n\u01B0\u1EDBc : 2.300.000\n\u0110i\u1EC1u kho\u1EA3n h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nDi\u1EC7n t\u00EDch ph\u00F2ng: Ch\u01B0a cung c\u1EA5p\nCh\u1EEF k\u00FD ch\u1EE7 nh\u00E0 : \nBHOMEANCHOROWNER\nCh\u1EEF k\u00FD ng\u01B0\u1EDDi thu\u00EA : \nBHOMEANCHORTENANT",
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "9FFF0E3DB722C342E0C3A309404C15FA676E676F54501BDEDD9B4EC347DC72DB",
+    "originalHash": "83D672BE1773CDE50EE39DA7BC17027506A5C92C8C09A92594AC97133A0337F8",
     "sourceUnchanged": true
   },
   {
@@ -3603,7 +3603,7 @@
     "runtimeErrors": [],
     "renderedText": "T\u00EAn ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nN\u0103m sinh ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nCCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nN\u0103m sinh ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nCCCD ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ng\u01B0\u1EDDi thu\u00EA : Ch\u01B0a cung c\u1EA5p\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nN\u01A1i c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nM\u00E3 h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y l\u1EADp h\u1EE3p \u0111\u1ED3ng : 01/12/2026\nS\u1ED1 ph\u00F2ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u1ECBa ch\u1EC9 c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y b\u1EAFt \u0111\u1EA7u thu\u00EA : 01/12/2026\nNg\u00E0y k\u1EBFt th\u00FAc thu\u00EA : 01/12/2026\nGi\u00E1 thu\u00EA : 2.300.000\nTi\u1EC1n gi\u1EEF ch\u1ED7 : 2.300.000\nH\u1EA1n gi\u1EEF ch\u1ED7 : 00:00 01/01/2027\n\u0110i\u1EC1u kho\u1EA3n h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nCh\u1EEF k\u00FD ch\u1EE7 nh\u00E0 : \nBHOMEANCHOROWNER\nCh\u1EEF k\u00FD ng\u01B0\u1EDDi thu\u00EA : \nBHOMEANCHORTENANT",
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "A54184B58FFCD04F23FC33D791F429387DEE5C770E00B34779F35379173CF0BA",
+    "originalHash": "02F413196C0D70A41A1EE489DE5E2B84D504359680BAA0970E49E98C446237B4",
     "sourceUnchanged": true
   },
   {
@@ -3961,7 +3961,7 @@
     "runtimeErrors": [],
     "renderedText": "T\u00EAn ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nN\u0103m sinh ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nCCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nN\u0103m sinh ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nCCCD ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ng\u01B0\u1EDDi thu\u00EA : Ch\u01B0a cung c\u1EA5p\nN\u01A1i c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nM\u00E3 h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y l\u1EADp h\u1EE3p \u0111\u1ED3ng : 01/12/2026\nS\u1ED1 ph\u00F2ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u1ECBa ch\u1EC9 c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y b\u1EAFt \u0111\u1EA7u thu\u00EA : 01/12/2026\nNg\u00E0y k\u1EBFt th\u00FAc thu\u00EA : 01/12/2026\nGi\u00E1 thu\u00EA : 2.300.000\nTi\u1EC1n gi\u1EEF ch\u1ED7 : 2.300.000\nH\u1EA1n gi\u1EEF ch\u1ED7 : 00:00 01/01/2027\n\u0110i\u1EC1u kho\u1EA3n h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nCh\u1EEF k\u00FD ch\u1EE7 nh\u00E0 : \nBHOMEANCHOROWNER\nCh\u1EEF k\u00FD ng\u01B0\u1EDDi thu\u00EA : \nBHOMEANCHORTENANT",
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "4FC18B0A85D6F50C31DEA23BFC1E2C4576382F0966F1DCBC5760DF2ED3B074D6",
+    "originalHash": "E50F94ECABEBAD507A040B3B77909092C60CCC913A6FB50CD394B48FBDA95EEB",
     "sourceUnchanged": true
   },
   {
@@ -4347,7 +4347,7 @@
     "runtimeErrors": [],
     "renderedText": "T\u00EAn ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y sinh ch\u1EE7 nh\u00E0 : 01/12/2026\nCCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y sinh ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\nCCCD ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nN\u01A1i c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nM\u00E3 h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y l\u1EADp h\u1EE3p \u0111\u1ED3ng : 01/12/2026\nS\u1ED1 ph\u00F2ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u1ECBa ch\u1EC9 c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y b\u1EAFt \u0111\u1EA7u thu\u00EA : 01/12/2026\nNg\u00E0y k\u1EBFt th\u00FAc thu\u00EA : 01/12/2026\nGi\u00E1 thu\u00EA : 2.300.000\nTi\u1EC1n \u0111\u1EB7t c\u1ECDc thu\u00EA : 2.300.000\n\u0110i\u1EC1u ki\u1EC7n thanh to\u00E1n : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u01A1n gi\u00E1 \u0111i\u1EC7n : 2.300.000\n\u0110\u01A1n gi\u00E1 n\u01B0\u1EDBc : 2.300.000\n\u0110i\u1EC1u kho\u1EA3n h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nQuy \u0111\u1ECBnh b\u00E0n giao: C\u00E1c b\u00EAn ki\u1EC3m tra ph\u00F2ng tr\u01B0\u1EDBc khi b\u00E0n giao.\nCh\u1EEF k\u00FD ch\u1EE7 nh\u00E0 : \nBHOMEANCHOROWNER\nCh\u1EEF k\u00FD ng\u01B0\u1EDDi thu\u00EA : \nBHOMEANCHORTENANT",
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "E19333158094F569D59CE7D4EF797B0368797418922D61E938D9BC8F530B6DFC",
+    "originalHash": "FF711012097D260AF8B5BE8D5D54A83FAB4E645010796D0C064C99099507869B",
     "sourceUnchanged": true
   },
   {
@@ -4772,7 +4772,7 @@
     "runtimeErrors": [],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "10AAA2EE5EC4CA3D0BD9926B986C929B382FEF20299BDE81F30D64A6DD5BB812",
+    "originalHash": "225BA1D0176296E036B92699F1432FC0E0419596DC6723DFECF16B0C6E53EF0D",
     "sourceUnchanged": true
   },
   {
@@ -5181,7 +5181,7 @@
     ],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "2177FF48C97E69240AFC5CCAEAD62EC54FF24AA4D113FA5FAC8A04995D6DD004",
+    "originalHash": "F7120E008A14E7C374AD22E48352128191413B3D315E4D900CE9D6CBE00C3254",
     "sourceUnchanged": true
   },
   {
@@ -5590,7 +5590,7 @@
     ],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "5040C01FA95627F895B7F49F21F4888DD2894246DE7022580DF727DFD34020B1",
+    "originalHash": "EA608A6F5A902082CCFA42336EEB40B0604D0AB395186C8A4F96CB1C58541ED5",
     "sourceUnchanged": true
   },
   {
@@ -5984,7 +5984,7 @@
     ],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "964FA89E363A8F2858F2CF534304244826130E0C6A72E1CBEA3C58D956F432FF",
+    "originalHash": "140B4F6EFDD24D2686ADBD4379207348A1637A660E2946ED4D10FFBF9A32D27B",
     "sourceUnchanged": true
   },
   {
@@ -6483,7 +6483,7 @@
     "runtimeErrors": [],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "DCA5F6E6DF12F5587A41B9D115C2A7175C94EA2C728340137007598E65EAB4B1",
+    "originalHash": "00694525DCF6F86413ED853D8707A69F28E6BC4FC03FCFA1D12DD9605D0088FC",
     "sourceUnchanged": true
   },
   {
@@ -6841,7 +6841,7 @@
     "runtimeErrors": [],
     "renderedText": "T\u00EAn ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y sinh ch\u1EE7 nh\u00E0 : 01/12/2026\nCCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y sinh ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\nCCCD ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nN\u01A1i c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y l\u1EADp h\u1EE3p \u0111\u1ED3ng : 01/12/2026\nS\u1ED1 ph\u00F2ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u1ECBa ch\u1EC9 c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y b\u1EAFt \u0111\u1EA7u thu\u00EA : 01/12/2026\nNg\u00E0y k\u1EBFt th\u00FAc thu\u00EA : 01/12/2026\nGi\u00E1 thu\u00EA : 2.300.000\nTi\u1EC1n \u0111\u1EB7t c\u1ECDc thu\u00EA : 2.300.000\n\u0110i\u1EC1u ki\u1EC7n thanh to\u00E1n : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u01A1n gi\u00E1 \u0111i\u1EC7n : 2.300.000\n\u0110\u01A1n gi\u00E1 n\u01B0\u1EDBc : 2.300.000\n\u0110i\u1EC1u kho\u1EA3n h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nCh\u1EEF k\u00FD ch\u1EE7 nh\u00E0 : \nBHOMEANCHOROWNER\nCh\u1EEF k\u00FD ng\u01B0\u1EDDi thu\u00EA : \nBHOMEANCHORTENANT",
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "41C7FC3ED697E53BC1742D38D761EA25432BE781655B7DECF68D31DE0D622C42",
+    "originalHash": "BBCA8B3B64243E1DE1B51245882D830CE9A1B15C4CA8DA9D5A72F474531F40EF",
     "sourceUnchanged": true
   },
   {
@@ -7241,7 +7241,7 @@
     "runtimeErrors": [],
     "renderedText": "T\u00EAn ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y sinh ch\u1EE7 nh\u00E0 : 01/12/2026\nCCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y sinh ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\nCCCD ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nN\u01A1i c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nM\u00E3 h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y l\u1EADp h\u1EE3p \u0111\u1ED3ng : 01/12/2026\nS\u1ED1 ph\u00F2ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u1ECBa ch\u1EC9 c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y b\u1EAFt \u0111\u1EA7u thu\u00EA : 01/12/2026\nNg\u00E0y k\u1EBFt th\u00FAc thu\u00EA : 01/12/2026\nGi\u00E1 thu\u00EA : 2.300.000\nTi\u1EC1n \u0111\u1EB7t c\u1ECDc thu\u00EA : 2.300.000\n\u0110i\u1EC1u ki\u1EC7n thanh to\u00E1n : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u01A1n gi\u00E1 \u0111i\u1EC7n : 2.300.000\n\u0110\u01A1n gi\u00E1 n\u01B0\u1EDBc : 2.300.000\n\u0110i\u1EC1u kho\u1EA3n h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nS\u1ED1 ph\u00F2ng: D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nCh\u1EEF k\u00FD ch\u1EE7 nh\u00E0 : \nBHOMEANCHOROWNER\nCh\u1EEF k\u00FD ng\u01B0\u1EDDi thu\u00EA : \nBHOMEANCHORTENANT",
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "ED3986252AAD427751882AD900C4868FAE0D3A0BD7F9F56368E9064EC2D6DB12",
+    "originalHash": "4730324BB64DCCE4D05FAFB8D2D1C2F0E84D8139F29623475E6D0ECE04A32A13",
     "sourceUnchanged": true
   },
   {
@@ -7273,7 +7273,7 @@
     "runtimeErrors": [],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "A842982BE622A4727E6BD3F104543881C045C3EBE09F500DEAB1A6673E7CD4CC",
+    "originalHash": "421132BDBE17BA2531975E12001AAFAA6664C8764C5A065A4286F04612446015",
     "sourceUnchanged": true
   },
   {
@@ -7305,7 +7305,7 @@
     "runtimeErrors": [],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "AA6F880556758F553AA827B42B471BDAE2ABE6E06D00E5DFA531DDE6ABEAC28D",
+    "originalHash": "2F932DC9D98D495B167AF76CFA240E8CCEE7082AABDEEB84724464F1825E9C25",
     "sourceUnchanged": true
   },
   {
@@ -7691,7 +7691,7 @@
     "runtimeErrors": [],
     "renderedText": "T\u00EAn ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y sinh ch\u1EE7 nh\u00E0 : 01/12/2026\nCCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y sinh ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\nCCCD ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nN\u01A1i c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nM\u00E3 h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y l\u1EADp h\u1EE3p \u0111\u1ED3ng : 01/12/2026\nS\u1ED1 ph\u00F2ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u1ECBa ch\u1EC9 c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y b\u1EAFt \u0111\u1EA7u thu\u00EA : 01/12/2026\nNg\u00E0y k\u1EBFt th\u00FAc thu\u00EA : 01/12/2026\nGi\u00E1 thu\u00EA : 2.300.000\nTi\u1EC1n \u0111\u1EB7t c\u1ECDc thu\u00EA : 2.300.000\n\u0110i\u1EC1u ki\u1EC7n thanh to\u00E1n : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u01A1n gi\u00E1 \u0111i\u1EC7n : 2.300.000\n\u0110\u01A1n gi\u00E1 n\u01B0\u1EDBc : 2.300.000\n\u0110i\u1EC1u kho\u1EA3n h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nTh\u00F4ng tin t\u1EF1 do XYZ ........\nCh\u1EEF k\u00FD ch\u1EE7 nh\u00E0 : \nBHOMEANCHOROWNER\nCh\u1EEF k\u00FD ng\u01B0\u1EDDi thu\u00EA : \nBHOMEANCHORTENANT",
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "799D11D25E1F850BB158207143B699059524E6BD8A8C4B3DFF1E66655D40CD96",
+    "originalHash": "7EF2A47CD75097E3133C295EBCDB410AFD4E2BA191AE0797935E75B74AEEA909",
     "sourceUnchanged": true
   },
   {
@@ -8116,7 +8116,7 @@
     "runtimeErrors": [],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "265754F6BE2C27AA18AD30473992C5298F3722DC8725A6D3248090ADDD8789AA",
+    "originalHash": "2BE541EF350477C723D853F27B9AD247F795040A8F48BA0A3804AD7ACBB69833",
     "sourceUnchanged": true
   },
   {
@@ -8148,7 +8148,7 @@
     "runtimeErrors": [],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "7D763E2FBC59F1B9CA6ABE45F9B3040F30AD1BBD0839DF242E133A1B3CFF7A50",
+    "originalHash": "AB96AC538357AC7E714887F43436BDDA0D89A5B0D0895551C411F3246EA65420",
     "sourceUnchanged": true
   },
   {
@@ -8559,7 +8559,7 @@
     "runtimeErrors": [],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "35744FFDC98BC28C0D60BC157364638CD278F0BE307B7BA09BEA02F0282B9ED3",
+    "originalHash": "796B35D13DC0936D4354DF1761D699269CE23F8551418C6807ED5CC26565BE5E",
     "sourceUnchanged": true
   },
   {
@@ -8984,7 +8984,7 @@
     "runtimeErrors": [],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "35D3C749E8CCBCD8C988348B9195B4912D04E9C0915FCF98A8C4544F79AA640F",
+    "originalHash": "08D7CD28BFF11549F4938DC8ACED422B76B48CB08DE2C4481F13C3305124E2F8",
     "sourceUnchanged": true
   },
   {
@@ -9381,7 +9381,7 @@
     "runtimeErrors": [],
     "renderedText": null,
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "9A53E48D6CDCC64AE6377D754DC73B07CB5439CCBFF6F42BA78182936DEE48BA",
+    "originalHash": "7620D8B66D5C67995B49B911B98473D59AD10FC2C2640CD7FE485F77535F24C5",
     "sourceUnchanged": true
   },
   {
@@ -9782,7 +9782,7 @@
     "runtimeErrors": [],
     "renderedText": "T\u00EAn ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y sinh ch\u1EE7 nh\u00E0 : 01/12/2026\nCCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y sinh ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\nCCCD ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y c\u1EA5p CCCD ng\u01B0\u1EDDi thu\u00EA : 01/12/2026\n\u0110\u1ECBa ch\u1EC9 th\u01B0\u1EDDng tr\u00FA ng\u01B0\u1EDDi thu\u00EA : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nN\u01A1i c\u1EA5p CCCD ch\u1EE7 nh\u00E0 : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nM\u00E3 h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y l\u1EADp h\u1EE3p \u0111\u1ED3ng : 01/12/2026\nS\u1ED1 ph\u00F2ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nT\u00EAn c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u1ECBa ch\u1EC9 c\u01A1 s\u1EDF : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nNg\u00E0y b\u1EAFt \u0111\u1EA7u thu\u00EA : 01/12/2026\nNg\u00E0y k\u1EBFt th\u00FAc thu\u00EA : 01/12/2026\nGi\u00E1 thu\u00EA: 9.900.000 \u0111\u1ED3ng/th\u00E1ng\nTi\u1EC1n \u0111\u1EB7t c\u1ECDc thu\u00EA : 2.300.000\n\u0110i\u1EC1u ki\u1EC7n thanh to\u00E1n : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\n\u0110\u01A1n gi\u00E1 \u0111i\u1EC7n : 2.300.000\n\u0110\u01A1n gi\u00E1 n\u01B0\u1EDBc : 2.300.000\n\u0110i\u1EC1u kho\u1EA3n h\u1EE3p \u0111\u1ED3ng : D\u1EEF li\u1EC7u t\u1ED5ng h\u1EE3p\nCh\u1EEF k\u00FD ch\u1EE7 nh\u00E0 : \nBHOMEANCHOROWNER\nCh\u1EEF k\u00FD ng\u01B0\u1EDDi thu\u00EA : \nBHOMEANCHORTENANT",
     "runtimeScope": "processor with synthetic typed values; not database adapter",
-    "originalHash": "3FC7E3B4998AD1F7A7F7D26664F16205E87C5F521AC468C15D450DCA74032349",
+    "originalHash": "31D1910AF45D1EC267557CFAE974468C16FCFD4FD664F9E8D8451759ECF9251F",
     "sourceUnchanged": true
   }
 ]

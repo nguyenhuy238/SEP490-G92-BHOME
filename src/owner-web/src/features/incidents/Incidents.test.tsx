@@ -502,15 +502,11 @@ it('groups photos only by exact activity ID, deduplicates them, and keeps null l
   const accepted = screen.getByRole('article', { name: 'Đã xác minh hoàn tất' });
   expect(within(progress).getByText(/Nhân viên A/)).toBeVisible();
   expect(within(progress).getByText(first.note)).toBeVisible();
-  const progressColor = getComputedStyle(
-    within(progress).getByText('Đã cập nhật tiến độ'),
-  ).color;
+  const progressColor = getComputedStyle(within(progress).getByText('Đã cập nhật tiến độ')).color;
   const submitColor = getComputedStyle(
     within(completion).getByText('Đã gửi yêu cầu nghiệm thu'),
   ).color;
-  const acceptedColor = getComputedStyle(
-    within(accepted).getByText('Đã xác minh hoàn tất'),
-  ).color;
+  const acceptedColor = getComputedStyle(within(accepted).getByText('Đã xác minh hoàn tất')).color;
   expect(new Set([progressColor, submitColor, acceptedColor]).size).toBe(3);
   expect(within(completion).getByText(/Owner/)).toBeVisible();
   expect(await within(progress).findAllByRole('button', { name: 'Xem Ảnh kiểm tra' })).toHaveLength(
@@ -526,9 +522,7 @@ it('groups photos only by exact activity ID, deduplicates them, and keeps null l
   expect(mocks.request.mock.calls.some(([path]) => path.endsWith('/proof-later'))).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: 'Trang sau' }));
   const laterCard = await screen.findByRole('article', { name: 'Đã ghi nhận vướng mắc' });
-  const blockerColor = getComputedStyle(
-    within(laterCard).getByText('Đã ghi nhận vướng mắc'),
-  ).color;
+  const blockerColor = getComputedStyle(within(laterCard).getByText('Đã ghi nhận vướng mắc')).color;
   expect(new Set([progressColor, submitColor, acceptedColor, blockerColor]).size).toBe(4);
   expect(within(laterCard).getByRole('button', { name: 'Xem Ảnh trước sửa chữa' })).toBeVisible();
   expect(screen.queryByText('Ảnh chưa gắn hoạt động')).toBeNull();
@@ -661,7 +655,7 @@ it('lets Owner request rework for a legacy pending submission but blocks verific
   expect(rework).toBeEnabled();
   fireEvent.click(rework);
   const dialog = screen.getByRole('dialog', { name: 'Yêu cầu làm lại' });
-  fireEvent.change(within(dialog).getByLabelText('Lý do làm lại'), {
+  fireEvent.change(within(dialog).getByLabelText(/Lý do làm lại/), {
     target: { value: 'Vui lòng gửi lại đầy đủ chi phí và ảnh nghiệm thu.' },
   });
   fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận' }));

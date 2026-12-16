@@ -18,21 +18,21 @@
 
 ## Verification
 
-| Check | Result |
-| --- | --- |
-| Focused local upgrade, Work Order and Advance Rent migration integration tests | 21 passed, 0 failed, 0 skipped |
-| Backend Application, Domain and Infrastructure unit tests | 877 + 118 + 843 = 1838 passed, 0 failed, 0 skipped |
-| Node deployment guard tests | 26 passed, 0 failed, 0 skipped |
-| Changed C# formatting, Git diff check | PASS |
-| Backend CI solution Release build | PASS, 0 warnings/errors |
-| Deployment shell syntax and default Compose config | PASS |
-| Local database readiness | READY |
-| Local API live/ready | HTTP 200/200 |
-| Local Metro | packager-status:running |
-| Local Owner login and unauthenticated auth proxy | HTTP 200/401 |
-| Local Public locations page/API proxy | HTTP 200/200 |
-| Full Docker API release image | BLOCKED: pinned Hugging Face OCR recognition model download returned EOF; no bypass or Dockerfile changes |
-| Full remote CI / authenticated role E2E / full integration and frontend suites | Not verified in this change session |
+| Check                                                                          | Result                                                                                                    |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| Focused local upgrade, Work Order and Advance Rent migration integration tests | 21 passed, 0 failed, 0 skipped                                                                            |
+| Backend Application, Domain and Infrastructure unit tests                      | 877 + 118 + 843 = 1838 passed, 0 failed, 0 skipped                                                        |
+| Node deployment guard tests                                                    | 26 passed, 0 failed, 0 skipped                                                                            |
+| Changed C# formatting, Git diff check                                          | PASS                                                                                                      |
+| Backend CI solution Release build                                              | PASS, 0 warnings/errors                                                                                   |
+| Deployment shell syntax and default Compose config                             | PASS                                                                                                      |
+| Local database readiness                                                       | READY                                                                                                     |
+| Local API live/ready                                                           | HTTP 200/200                                                                                              |
+| Local Metro                                                                    | packager-status:running                                                                                   |
+| Local Owner login and unauthenticated auth proxy                               | HTTP 200/401                                                                                              |
+| Local Public locations page/API proxy                                          | HTTP 200/200                                                                                              |
+| Full Docker API release image                                                  | BLOCKED: pinned Hugging Face OCR recognition model download returned EOF; no bypass or Dockerfile changes |
+| Full remote CI / authenticated role E2E / full integration and frontend suites | Not verified in this change session                                                                       |
 
 The Public Web Local HTTPS proxy initially rejected a self-signed certificate because the expected PEM was missing. An identical public localhost certificate was copied to the ignored `.tools/team-tls/localhost.pem` after comparing fingerprints; no private key, certificate trust store, TLS setting or frontend source was modified. The Infrastructure unit replay regenerated 38 tracked evidence files; a private copy was retained under `.tools/20261216-local-schema/unit-replay-evidence` and only those generated tracked files were restored to their original clean state.
 

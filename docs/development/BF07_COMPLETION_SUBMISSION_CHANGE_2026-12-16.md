@@ -22,13 +22,13 @@ Owner tiếp tục dùng `POST /incidents/{id}/direct-completion`. Owner nhập 
 
 ## 2. Phân loại ảnh
 
-| Loại ảnh | Liên kết | Nơi hiển thị |
-|---|---|---|
-| `Report` | Incident, không có WorkOrderId | Nội dung báo cáo ban đầu của Owner/Tenant/Staff |
-| `Inspection` | Work Order + hoạt động kiểm tra | Chi tiết Work Order |
-| `Completion` | Work Order + activity ID của lần gửi nghiệm thu | Tiến độ và màn Owner nghiệm thu |
-| `Direct` | Incident, không có WorkOrderId | Kết quả Owner tự xử lý |
-| `EmergencyAction` / `EmergencyResponse` | Incident, không có WorkOrderId | Lịch sử ứng phó khẩn cấp |
+| Loại ảnh                                | Liên kết                                        | Nơi hiển thị                                    |
+| --------------------------------------- | ----------------------------------------------- | ----------------------------------------------- |
+| `Report`                                | Incident, không có WorkOrderId                  | Nội dung báo cáo ban đầu của Owner/Tenant/Staff |
+| `Inspection`                            | Work Order + hoạt động kiểm tra                 | Chi tiết Work Order                             |
+| `Completion`                            | Work Order + activity ID của lần gửi nghiệm thu | Tiến độ và màn Owner nghiệm thu                 |
+| `Direct`                                | Incident, không có WorkOrderId                  | Kết quả Owner tự xử lý                          |
+| `EmergencyAction` / `EmergencyResponse` | Incident, không có WorkOrderId                  | Lịch sử ứng phó khẩn cấp                        |
 
 Ảnh `Report` không được trộn với ảnh tiến độ/hoàn thành của Work Order. Owner detail chỉ hiển thị ảnh `Report` trong nội dung báo cáo; Work Order hiển thị ảnh theo đúng activity ID.
 

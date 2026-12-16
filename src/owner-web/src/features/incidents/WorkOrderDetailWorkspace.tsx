@@ -351,9 +351,7 @@ function WorkOrderSubmissionReview({
           <Field label="Lý do chênh lệch">
             {work.costVarianceReason || 'Không có chênh lệch so với dự toán.'}
           </Field>
-          {work.assetId && (
-            <Field label="Trạng thái tài sản sau xử lý">{assetStatus}</Field>
-          )}
+          {work.assetId && <Field label="Trạng thái tài sản sau xử lý">{assetStatus}</Field>}
           {work.assetId && (
             <Field label="Tình trạng tài sản sau xử lý">
               {work.assetConditionAfter || 'Chưa ghi nhận'}
@@ -939,18 +937,10 @@ export function WorkOrderDetailWorkspace({
                     )}
                     {verifyPending && (
                       <>
-                        <Button
-                          variant="contained"
-                          disabled={!verificationReady}
-                          onClick={verify}
-                        >
+                        <Button variant="contained" disabled={!verificationReady} onClick={verify}>
                           Xác nhận nghiệm thu
                         </Button>
-                        <Button
-                          variant="outlined"
-                          disabled={!reviewReady}
-                          onClick={requestRework}
-                        >
+                        <Button variant="outlined" disabled={!reviewReady} onClick={requestRework}>
                           Yêu cầu làm lại
                         </Button>
                         <Button variant="text" onClick={() => setTab('progress')}>
