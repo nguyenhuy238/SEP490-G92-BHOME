@@ -49,10 +49,13 @@ internal static class IncidentSnapshots
     }
 
     internal sealed record MaintenanceWorkOrderState(Guid Id, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
-        Guid? IncidentId, string Source, string Description, string? CommonArea, Guid LocationId, Guid? RoomId, Guid? AssetId, Guid AssignedStaffId, string ExpectedOutcome, DateTimeOffset TargetCompletionAt, WorkOrderStatus Status, string? InspectionResult, string? ProposedSolution, string? Vendor, int? EstimatedMinutes, decimal? EstimatedCost, bool UsesMaterials, int? FastRepairPolicyVersion, string? FastRepairCategory, DateTimeOffset? FastRepairAuthorizedAt, Guid? ProposedAssetId, string? ProposedAssetName, string? ProposedAssetCategory, string? ProposedAssetCondition, bool AssetProposalPending, int ProposalVersion, int? ApprovedProposalVersion, Guid? ApprovedById, DateTimeOffset? ApprovedAt, string? Result, Guid? CompletionActivityId, decimal? ActualCost, Guid? VerifiedById, DateTimeOffset? VerifiedAt, int Version, string? AssignmentMode = null, string? ClosureKind = null, decimal? DirectCostLimit = null)
+        Guid? IncidentId, string Source, string Description, string? CommonArea, Guid LocationId, Guid? RoomId, Guid? AssetId, Guid AssignedStaffId, string ExpectedOutcome, DateTimeOffset TargetCompletionAt, WorkOrderStatus Status, string? InspectionResult, string? ProposedSolution, string? Vendor, int? EstimatedMinutes, decimal? EstimatedCost, bool UsesMaterials, int? FastRepairPolicyVersion, string? FastRepairCategory, DateTimeOffset? FastRepairAuthorizedAt, Guid? ProposedAssetId, string? ProposedAssetName, string? ProposedAssetCategory, string? ProposedAssetCondition, bool AssetProposalPending, int ProposalVersion, int? ApprovedProposalVersion, Guid? ApprovedById, DateTimeOffset? ApprovedAt, string? Result, Guid? CompletionActivityId, decimal? ActualCost, Guid? VerifiedById, DateTimeOffset? VerifiedAt, int Version, string? AssignmentMode = null, string? ClosureKind = null, decimal? DirectCostLimit = null,
+        string? CostVarianceReason = null, string? AssetConditionAfter = null,
+        BHome.Domain.PropertyManagement.AssetStatus? AssetStatusAfter = null, DateTimeOffset? CompletionSubmittedAt = null)
     {
         internal static MaintenanceWorkOrderState From(MaintenanceWorkOrder value) => new(value.Id, value.CreatedAt, value.UpdatedAt,
-            value.IncidentId, value.Source, value.Description, value.CommonArea, value.LocationId, value.RoomId, value.AssetId, value.AssignedStaffId, value.ExpectedOutcome, value.TargetCompletionAt, value.Status, value.InspectionResult, value.ProposedSolution, value.Vendor, value.EstimatedMinutes, value.EstimatedCost, value.UsesMaterials, value.FastRepairPolicyVersion, value.FastRepairCategory, value.FastRepairAuthorizedAt, value.ProposedAssetId, value.ProposedAssetName, value.ProposedAssetCategory, value.ProposedAssetCondition, value.AssetProposalPending, value.ProposalVersion, value.ApprovedProposalVersion, value.ApprovedById, value.ApprovedAt, value.Result, value.CompletionActivityId, value.ActualCost, value.VerifiedById, value.VerifiedAt, value.Version, value.AssignmentMode, value.ClosureKind, value.DirectCostLimit);
+            value.IncidentId, value.Source, value.Description, value.CommonArea, value.LocationId, value.RoomId, value.AssetId, value.AssignedStaffId, value.ExpectedOutcome, value.TargetCompletionAt, value.Status, value.InspectionResult, value.ProposedSolution, value.Vendor, value.EstimatedMinutes, value.EstimatedCost, value.UsesMaterials, value.FastRepairPolicyVersion, value.FastRepairCategory, value.FastRepairAuthorizedAt, value.ProposedAssetId, value.ProposedAssetName, value.ProposedAssetCategory, value.ProposedAssetCondition, value.AssetProposalPending, value.ProposalVersion, value.ApprovedProposalVersion, value.ApprovedById, value.ApprovedAt, value.Result, value.CompletionActivityId, value.ActualCost, value.VerifiedById, value.VerifiedAt, value.Version, value.AssignmentMode, value.ClosureKind, value.DirectCostLimit,
+            value.CostVarianceReason, value.AssetConditionAfter, value.AssetStatusAfter, value.CompletionSubmittedAt);
         internal MaintenanceWorkOrder ToDomain()
         {
             var row = MaintenanceWorkOrder.Rehydrate(Id, CreatedAt, UpdatedAt);
@@ -91,6 +94,10 @@ internal static class IncidentSnapshots
             row.Result = Result;
             row.CompletionActivityId = CompletionActivityId;
             row.ActualCost = ActualCost;
+            row.CostVarianceReason = CostVarianceReason;
+            row.AssetConditionAfter = AssetConditionAfter;
+            row.AssetStatusAfter = AssetStatusAfter;
+            row.CompletionSubmittedAt = CompletionSubmittedAt;
             row.VerifiedById = VerifiedById;
             row.VerifiedAt = VerifiedAt;
             row.Version = Version;

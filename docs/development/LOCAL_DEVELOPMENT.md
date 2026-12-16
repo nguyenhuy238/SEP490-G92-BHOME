@@ -160,6 +160,21 @@ preserves data and genuine EF migration history (or leaves SQL bootstrap history
 safe to repeat. Unknown schemas or histories are refused for manual review. It does not recreate
 the database or run migrations on startup, Staging, Production, or Neon.
 
+### Local pre-Advance Rent schema (November 29 baseline)
+
+If the local database is the verified 24-public-table Work Order baseline and
+`-Check` reports `RUNTIME_MIGRATION_REQUIRED`, stop API/debugging, take a full
+PostgreSQL backup and verify that it restores to a separate local database.
+Run `scripts/Update-LocalDatabase.ps1 -UpgradeLocalSchema`, then run `-Check`
+and `scripts/Test-Database.ps1` before restarting. The explicit command checks
+the local Compose PostgreSQL port, refuses unknown schema/history, and uses
+the already published Contract Template, Advance Rent, Dynamic Holding and
+Anniversary migrations transactionally. SQL bootstrap keeps EF history absent;
+supported EF prefixes retain genuine history. A compatible, fully upgraded
+target is a no-op on repeat. No Staging/Production/Neon migration or release
+script is changed. For an unsupported intermediate schema, stop for manual
+review; do not recreate or invent an EF baseline.
+
 `Prepare-OcrMobile.ps1` uses this Compact24 tool when database preparation is requested. It
 does not run the retired EF schema migrations. The normal `npm.cmd run mobile` launcher
 does not upgrade an existing database automatically.

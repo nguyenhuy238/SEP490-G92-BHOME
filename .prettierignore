@@ -18,3 +18,5 @@ AGENTS.md
 # Word binary packages are input artifacts, not source text.
 **/*.docm
 **/*.docx.tmp
+# Generated contract-template test report; preserve the source evidence.
+docs/contract-template-task2/evidence/probe-results.json

@@ -381,7 +381,11 @@ function IncidentDetailBody({
     `${incidentRoot}/${id}/evidence`,
     evidenceEnabled,
   );
-  const reportEvidence = evidence.data?.filter((item) => !item.workOrderId);
+  // The incident detail owns only report-level evidence. Completion/progress photos
+  // stay on their Work Order, while the original Report photos are shown in overview.
+  const reportEvidence = evidence.data?.filter(
+    (item) => !item.workOrderId && item.kind !== 'Report',
+  );
   const emergencyResponseEvidence = evidence.data?.filter(
     (item) => item.kind === 'EmergencyResponse' && !item.workOrderId,
   );
@@ -1328,6 +1332,7 @@ function IncidentDetailBody({
                     compact={reportMode}
                     staffId={responsibleStaff}
                   />
+                  <IncidentReportSource incident={incident} evidenceOnly />
                 </Stack>
               )}
               {tab === 'repair' && (!selectedWork || !embeddedWork) && (
@@ -1642,57 +1647,75 @@ function IncidentDetailBody({
   );
 }
 
-function IncidentReportSource({ incident }: { incident: Incident }) {
+function IncidentReportSource({
+  incident,
+  evidenceOnly = false,
+}: {
+  incident: Incident;
+  evidenceOnly?: boolean;
+}) {
   const location = useOwnerQuery<{ name: string }>(
     ['incident-location-name', incident.locationId],
     `/api/v1/locations/${incident.locationId}`,
-    !incident.locationName,
+    !evidenceOnly && !incident.locationName,
   );
   const room = useOwnerQuery<{ roomNumber: string }>(
     ['incident-room-name', incident.roomId],
     `/api/v1/rooms/${incident.roomId}`,
-    !!incident.roomId && !incident.roomNumber,
+    !evidenceOnly && !!incident.roomId && !incident.roomNumber,
   );
   const asset = useOwnerQuery<{ name: string }>(
     ['incident-asset-name', incident.assetId],
     `/api/v1/assets/${incident.assetId}`,
-    !!incident.assetId && !incident.assetName,
+    !evidenceOnly && !!incident.assetId && !incident.assetName,
   );
   const evidence = useOwnerQuery<IncidentEvidence[]>(
     ['incident-evidence', incident.id],
     `${incidentRoot}/${incident.id}/evidence`,
   );
   const action = useOwnerAction();
-  const originalEvidence = evidence.data?.filter((item) => item.kind === 'Report');
+  const originalEvidence = evidence.data?.filter(
+    (item) => item.kind === 'Report' && !item.workOrderId,
+  );
   return (
     <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 1.5 }}>
       <Stack spacing={1.25}>
-        <SectionHeading
-          title="Thông tin tự điền từ báo cáo"
-          detail="Nguồn dữ liệu chỉ đọc, được giữ nguyên khi tạo công việc."
-        />
-        <ReadValue label="Mã báo cáo">{incident.code}</ReadValue>
-        <ReadValue label="Cơ sở">
-          {incident.locationName || location.data?.name || 'Cơ sở liên quan'}
-        </ReadValue>
-        <ReadValue label="Phòng / khu vực">
-          {incident.roomId
-            ? `Phòng ${incident.roomNumber || room.data?.roomNumber || 'liên quan'}`
-            : incident.commonArea || 'Khu vực chung'}
-        </ReadValue>
-        <ReadValue label="Tài sản">
-          {incident.assetId
-            ? incident.assetName || asset.data?.name || 'Tài sản liên quan'
-            : 'Chưa gắn tài sản'}
-        </ReadValue>
-        <ReadValue label="Mô tả báo cáo">{incident.description}</ReadValue>
-        <ReadValue label="Mức độ">
-          {incident.severity === 'Emergency' ? 'Khẩn cấp' : 'Thông thường'}
-        </ReadValue>
-        <ReadValue label="Thời gian báo cáo">{formatInstant(incident.createdAt)}</ReadValue>
+        {!evidenceOnly && (
+          <>
+            <SectionHeading
+              title="Thông tin tự điền từ báo cáo"
+              detail="Nguồn dữ liệu chỉ đọc, được giữ nguyên khi tạo công việc."
+            />
+            <ReadValue label="Mã báo cáo">{incident.code}</ReadValue>
+            <ReadValue label="Cơ sở">
+              {incident.locationName || location.data?.name || 'Cơ sở liên quan'}
+            </ReadValue>
+            <ReadValue label="Phòng / khu vực">
+              {incident.roomId
+                ? `Phòng ${incident.roomNumber || room.data?.roomNumber || 'liên quan'}`
+                : incident.commonArea || 'Khu vực chung'}
+            </ReadValue>
+            <ReadValue label="Tài sản">
+              {incident.assetId
+                ? incident.assetName || asset.data?.name || 'Tài sản liên quan'
+                : 'Chưa gắn tài sản'}
+            </ReadValue>
+            <ReadValue label="Mô tả báo cáo">{incident.description}</ReadValue>
+            <ReadValue label="Mức độ">
+              {incident.severity === 'Emergency' ? 'Khẩn cấp' : 'Thông thường'}
+            </ReadValue>
+            <ReadValue label="Thời gian báo cáo">{formatInstant(incident.createdAt)}</ReadValue>
+          </>
+        )}
         <OwnerFeedback
-          busy={evidence.isFetching || location.isFetching || room.isFetching || asset.isFetching}
-          error={evidence.error || location.error || room.error || asset.error}
+          busy={
+            evidence.isFetching ||
+            (!evidenceOnly && (location.isFetching || room.isFetching || asset.isFetching))
+          }
+          error={
+            evidence.error ||
+            (!evidenceOnly ? location.error || room.error || asset.error : undefined)
+          }
         />
         <Typography variant="body2" sx={{ fontWeight: 650 }}>
           Ảnh báo cáo ban đầu{originalEvidence ? ` (${originalEvidence.length})` : ''}
@@ -1708,8 +1731,10 @@ function IncidentReportSource({ incident }: { incident: Incident }) {
             <PrivateEvidenceViewer
               key={item.id}
               label={`ảnh báo cáo ${index + 1}`}
-              filename={`su-co-report-${item.id}.jpg`}
+              filename={`su-co-report-${item.id}.${item.contentType === 'image/png' ? 'png' : 'jpg'}`}
               contentType={item.contentType}
+              inlineThumbnail
+              inlineDownload
               fetchBlob={(signal) => action.request<Blob>(path, { signal }, 'blob')}
               fetchImageVariant={(signal, variant) =>
                 action.request<Blob>(path + '?variant=' + variant, { signal }, 'blob')

@@ -40,7 +40,12 @@ public sealed class WorkOrderReworkTests
             ApprovedById = direct ? null : owner.UserId,
             Status = WorkOrderStatus.PendingVerification,
             CompletionActivityId = completion,
-            Result = "Previous completion"
+            Result = "Previous completion",
+            ActualCost = 90,
+            CostVarianceReason = "Previous variance",
+            AssetConditionAfter = "Still damaged",
+            AssetStatusAfter = BHome.Domain.PropertyManagement.AssetStatus.NeedsRepair,
+            CompletionSubmittedAt = DateTimeOffset.UtcNow
         };
         repository.ActiveRoleAsync(owner.UserId!.Value, Roles.Owner, default).Returns(true);
         repository.IncidentAsync(report.Id, default).Returns(report);
@@ -62,14 +67,18 @@ public sealed class WorkOrderReworkTests
         Assert.Equal("Updated outcome", work.ExpectedOutcome);
         Assert.Equal(due, work.TargetCompletionAt);
         Assert.Equal(200m, direct ? work.DirectCostLimit : work.EstimatedCost);
-        Assert.Null(work.CompletionActivityId); Assert.Null(work.Result);
+        Assert.Null(work.CompletionActivityId); Assert.Null(work.Result); Assert.Null(work.ActualCost);
+        Assert.Null(work.CostVarianceReason); Assert.Null(work.AssetConditionAfter); Assert.Null(work.AssetStatusAfter);
+        Assert.Null(work.CompletionSubmittedAt);
         Assert.True(work.ExecutionAuthorized);
         repository.Received(1).Add(Arg.Is<object>(x => x is IncidentActivity && ((IncidentActivity)x).Action == "rework" && ((IncidentActivity)x).DataJson.Contains(completion.ToString())));
         repository.Received(1).Add(Arg.Is<object>(x => x is IncidentNotification && ((IncidentNotification)x).RecipientId == newStaff));
         repository.DidNotReceive().Add(Arg.Is<object>(x => x is IncidentNotification && ((IncidentNotification)x).RecipientId == oldStaff));
         work.Submit(Guid.NewGuid());
+        work.ActualCost = 201;
+        work.CompletionSubmittedAt = DateTimeOffset.UtcNow;
         var error = await Assert.ThrowsAsync<IncidentException>(() => service.VerifyAsync(work.Id,
-            new(work.Version, 201, "Attempt to exceed renewed cap", "Variance", null), Guid.NewGuid(), default));
+            new WorkOrderVerification(work.Version), Guid.NewGuid(), default));
         Assert.Equal(direct ? "direct_cost_limit_exceeded" : "approved_cost_limit_exceeded", error.Code);
         Assert.Equal(WorkOrderStatus.PendingVerification, work.Status);
         repository.DidNotReceive().Add(Arg.Is<object>(x => x is MaintenanceExpense));

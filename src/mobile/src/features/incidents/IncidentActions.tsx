@@ -582,6 +582,7 @@ export function IncidentActionPanel({
   emergencyHistory = [],
   actionGroup,
   ownerContext,
+  verificationReady = false,
 }: {
   report?: Incident;
   work?: WorkOrder;
@@ -589,6 +590,7 @@ export function IncidentActionPanel({
   emergencyActions?: EmergencyAction[];
   emergencyHistory?: IncidentActivity[];
   actionGroup?: 'proposal' | 'execution';
+  verificationReady?: boolean;
   ownerContext?: {
     noOpenWork: boolean;
     emergencyLoaded: boolean;
@@ -627,7 +629,11 @@ export function IncidentActionPanel({
   const available =
     role === 'Owner'
       ? work
-        ? workActions(work, role, session?.userId ?? '')
+        ? workActions(work, role, session?.userId ?? '').filter(
+            (id) =>
+              work.status !== 'PendingVerification' ||
+              (id === 'verify' ? verificationReady : ['rework', 'asset-decision'].includes(id)),
+          )
         : sourceReport && ownerContext && !ownerContext.fetching
           ? ownerReportActions(
               sourceReport,
@@ -726,9 +732,16 @@ export function IncidentActionPanel({
     'emergency-response/submit',
     'report-photo',
   ].includes(action);
+  const linkedAssetId = action === 'submit' ? work?.assetId : (work?.assetId ?? report.assetId);
   const assetOutcome =
-    !!(work?.assetId ?? report.assetId) &&
-    ['verify', 'direct-completion', ...(work ? ['cancel'] : [])].includes(action);
+    !!linkedAssetId &&
+    ['submit', 'direct-completion', ...(work ? ['cancel'] : [])].includes(action);
+  const showSubmitVarianceReason =
+    action === 'submit' &&
+    work?.assignmentMode !== 'DirectExecution' &&
+    work?.estimatedCost != null &&
+    !!values.cost?.trim() &&
+    Number(values.cost) !== work.estimatedCost;
   async function execute() {
     if (
       !api ||
@@ -775,10 +788,14 @@ export function IncidentActionPanel({
         | { version: number; approve: boolean; reason: string };
       const version = work?.version ?? report.version;
       const outcome = {
-        assetCondition: assetOutcome
-          ? required('assetCondition', 'Hiện trạng tài sản', 1000)
-          : null,
-        assetStatus: assetOutcome ? Number(required('assetStatus', 'Chọn trạng thái tài sản')) : 0,
+        assetCondition:
+          assetOutcome && action !== 'submit'
+            ? required('assetCondition', 'Hiện trạng tài sản', 1000)
+            : null,
+        assetStatus:
+          assetOutcome && action !== 'submit'
+            ? Number(required('assetStatus', 'Chọn trạng thái tài sản'))
+            : 0,
       };
       switch (action) {
         case 'fast-repair-start':
@@ -896,28 +913,9 @@ export function IncidentActionPanel({
             vendor: values.vendor?.trim() || null,
           };
           break;
-        case 'verify': {
-          const actualCost = integer(required('cost', 'Chi phí thực tế'), 'Chi phí thực tế')!;
-          const limit =
-            work?.assignmentMode === 'DirectExecution'
-              ? (work.directCostLimit ?? 0)
-              : (work?.estimatedCost ?? 0);
-          if (actualCost > limit)
-            throw new UserFeedbackError(
-              'Chi phí thực tế không được vượt mức đã duyệt. Hãy yêu cầu làm lại nếu cần điều chỉnh hạn mức.',
-            );
-          input = {
-            version,
-            actualCost,
-            result: required('result', 'Kết quả nghiệm thu'),
-            costVarianceReason:
-              work?.assignmentMode !== 'DirectExecution' && work?.estimatedCost !== actualCost
-                ? required('variance', 'Lý do chênh lệch chi phí', 2000)
-                : values.variance?.trim() || null,
-            ...outcome,
-          };
+        case 'verify':
+          input = { version };
           break;
-        }
         case 'direct-completion':
           if (!photos.length) throw new UserFeedbackError('Cần ít nhất một ảnh kết quả.');
           input = {
@@ -1000,23 +998,51 @@ export function IncidentActionPanel({
           break;
         case 'progress':
         case 'blocker':
-        case 'submit':
-          if (action === 'submit' && !photos.length)
-            throw new UserFeedbackError('Cần ít nhất một ảnh kết quả cho lần gửi nghiệm thu này.');
           input = { version, note: required('note', 'Nội dung cập nhật'), evidenceIds };
           break;
+        case 'submit': {
+          if (!work) throw new UserFeedbackError('Không tìm thấy lệnh sửa chữa cần gửi kết quả.');
+          if (!photos.length)
+            throw new UserFeedbackError('Cần ít nhất một ảnh kết quả cho lần gửi nghiệm thu này.');
+          const actualCost = integer(required('cost', 'Chi phí thực tế'), 'Chi phí thực tế')!;
+          const limit =
+            work.assignmentMode === 'DirectExecution'
+              ? (work.directCostLimit ?? 0)
+              : (work.estimatedCost ?? 0);
+          if (actualCost > limit)
+            throw new UserFeedbackError(
+              'Chi phí thực tế không được vượt hạn mức đã duyệt. Hãy liên hệ Owner nếu cần điều chỉnh.',
+            );
+          const costVarianceReason =
+            work.assignmentMode !== 'DirectExecution' &&
+            work.estimatedCost != null &&
+            work.estimatedCost !== actualCost
+              ? required('variance', 'Lý do chênh lệch chi phí', 2000)
+              : null;
+          const linkedAsset = !!linkedAssetId;
+          const assetStatus = linkedAsset
+            ? Number(required('assetStatus', 'Chọn trạng thái tài sản'))
+            : 0;
+          if (linkedAsset && ![0, 1, 3].includes(assetStatus))
+            throw new UserFeedbackError('Chọn trạng thái tài sản hợp lệ.');
+          input = {
+            version,
+            result: required('result', 'Kết quả sửa chữa', 4000),
+            actualCost,
+            costVarianceReason,
+            assetCondition: linkedAsset
+              ? required('assetCondition', 'Hiện trạng tài sản sau xử lý', 1000)
+              : null,
+            assetStatus,
+            evidenceIds,
+          };
+          break;
+        }
         case 'rework': {
           const reason = required('reason', 'Lý do yêu cầu làm lại', 2000);
           if (reason.length < 10)
             throw new UserFeedbackError('Lý do yêu cầu làm lại cần ít nhất 10 ký tự.');
-          input = {
-            version,
-            reason,
-            description: required('description', 'Nội dung công việc', 4000),
-            expectedOutcome: required('expectedOutcome', 'Kết quả cần đạt', 4000),
-            targetCompletionAt: targetDate(required('target', 'Hạn hoàn thành')),
-            maxCost: integer(required('cost', 'Chi phí tối đa'), 'Chi phí tối đa')!,
-          };
+          input = { version, note: reason };
           break;
         }
         case 'report-photo':
@@ -1116,40 +1142,15 @@ export function IncidentActionPanel({
     setAction(id);
     setOriginalPage(1);
     setValues(
-      id === 'rework' && work
+      id === 'work-orders'
         ? {
-            description: work.description ?? '',
-            expectedOutcome: work.expectedOutcome,
-            cost: String(
-              work.assignmentMode === 'DirectExecution'
-                ? (work.directCostLimit ?? 0)
-                : (work.estimatedCost ?? 0),
-            ),
-            target: (() => {
-              const value = new Date(
-                Math.max(Date.now() + 86400000, Date.parse(work.targetCompletionAt) || 0) +
-                  7 * 3600000,
-              ).toISOString();
-              return (
-                value.slice(8, 10) +
-                '/' +
-                value.slice(5, 7) +
-                '/' +
-                value.slice(0, 4) +
-                ' ' +
-                value.slice(11, 16)
-              );
-            })(),
+            description: sourceReport?.description ?? '',
+            assignmentMode: 'ProposalRequired',
+            cost: '0',
           }
-        : id === 'work-orders'
-          ? {
-              description: sourceReport?.description ?? '',
-              assignmentMode: 'ProposalRequired',
-              cost: '0',
-            }
-          : id === 'cost-decision' && pendingCostOptions.length === 1
-            ? { entryId: pendingCostOptions[0].id }
-            : {},
+        : id === 'cost-decision' && pendingCostOptions.length === 1
+          ? { entryId: pendingCostOptions[0].id }
+          : {},
     );
     setPhotos([]);
     setConfirmed(false);
@@ -1163,7 +1164,7 @@ export function IncidentActionPanel({
       {allowed.includes('fast-repair-start') && policy.loading && (
         <Text>Đang kiểm tra nhóm sửa chữa nhanh được Owner kích hoạt…</Text>
       )}
-      {allowed.includes('fast-repair-start') && policy.error && (
+      {allowed.includes('fast-repair-start') && !!policy.error && (
         <Text style={ui.red}>
           Không tải được chính sách sửa nhanh. Bạn vẫn có thể gửi phương án sửa chữa thông thường.
         </Text>
@@ -1174,7 +1175,8 @@ export function IncidentActionPanel({
             {names[primaryAction]}
           </Action>
           {actions.length > 1 &&
-            actionGroup === 'execution' &&
+            (actionGroup === 'execution' ||
+              (role === 'Owner' && work?.status === 'PendingVerification')) &&
             actions
               .filter((id) => id !== primaryAction)
               .map((id) => (
@@ -1187,26 +1189,28 @@ export function IncidentActionPanel({
                   {names[id]}
                 </Action>
               ))}
-          {actions.length > 1 && actionGroup !== 'execution' && (
-            <>
-              <Button compact mode="text" onPress={() => setShowMore((value) => !value)}>
-                {showMore ? 'Ẩn thao tác khác' : 'Thao tác khác'}
-              </Button>
-              {showMore &&
-                actions
-                  .filter((id) => id !== primaryAction)
-                  .map((id) => (
-                    <Action
-                      key={id}
-                      secondary
-                      disabled={mutation.busy}
-                      onPress={() => selectAction(id)}
-                    >
-                      {names[id]}
-                    </Action>
-                  ))}
-            </>
-          )}
+          {actions.length > 1 &&
+            actionGroup !== 'execution' &&
+            !(role === 'Owner' && work?.status === 'PendingVerification') && (
+              <>
+                <Button compact mode="text" onPress={() => setShowMore((value) => !value)}>
+                  {showMore ? 'Ẩn thao tác khác' : 'Thao tác khác'}
+                </Button>
+                {showMore &&
+                  actions
+                    .filter((id) => id !== primaryAction)
+                    .map((id) => (
+                      <Action
+                        key={id}
+                        secondary
+                        disabled={mutation.busy}
+                        onPress={() => selectAction(id)}
+                      >
+                        {names[id]}
+                      </Action>
+                    ))}
+              </>
+            )}
         </>
       ) : (
         <>
@@ -1379,7 +1383,7 @@ export function IncidentActionPanel({
           <Button disabled={mutation.busy} onPress={() => setAssetPicker(true)}>
             Chọn tài sản đã quản lý
           </Button>
-          {values.assetId && (
+          {!!values.assetId && (
             <Button
               disabled={mutation.busy}
               onPress={() => {
@@ -1461,14 +1465,12 @@ export function IncidentActionPanel({
           onChange={(id) => set('entryId', id)}
         />
       )}
-      {['progress', 'blocker', 'submit', 'emergency-actions'].includes(action) &&
+      {['progress', 'blocker', 'emergency-actions'].includes(action) &&
         field(
           'note',
           action === 'emergency-actions'
             ? 'Biện pháp an toàn đã thực hiện và khó khăn còn gặp phải'
-            : action === 'submit'
-              ? 'Kết quả sửa chữa'
-              : 'Nội dung cập nhật',
+            : 'Nội dung cập nhật',
           false,
           true,
         )}
@@ -1486,7 +1488,7 @@ export function IncidentActionPanel({
             ]}
             onChange={(value) => set('safetyStatus', value)}
           />
-          {values.safetyStatus &&
+          {!!values.safetyStatus &&
             values.safetyStatus !== 'Safe' &&
             field('remainingRisk', 'Nguy cơ còn tồn tại và biện pháp kiểm soát', false, true)}
           <ChoiceField
@@ -1504,16 +1506,8 @@ export function IncidentActionPanel({
           </Text>
         </>
       )}
-      {action === 'rework' && (
-        <>
-          {field('reason', 'Lý do yêu cầu làm lại', false, true)}
-          {field('description', 'Nội dung công việc', false, true)}
-          {field('expectedOutcome', 'Kết quả cần đạt', false, true)}
-          {field('target', 'Hạn hoàn thành (dd/MM/yyyy HH:mm)')}
-          {field('cost', 'Chi phí tối đa (VND)', true)}
-        </>
-      )}
-      {['verify', 'direct-completion', 'emergency-actions'].includes(action) && (
+      {action === 'rework' && field('reason', 'Lý do yêu cầu làm lại', false, true)}
+      {['direct-completion', 'emergency-actions'].includes(action) && (
         <>
           {field(
             'cost',
@@ -1525,9 +1519,14 @@ export function IncidentActionPanel({
           {action !== 'emergency-actions' && field('result', 'Kết quả xác nhận', false, true)}
         </>
       )}
-      {action === 'verify' &&
-        work?.assignmentMode !== 'DirectExecution' &&
-        field('variance', 'Lý do chênh lệch chi phí (nếu có)', false, true)}
+      {action === 'submit' && (
+        <>
+          {field('result', 'Kết quả sửa chữa', false, true)}
+          {field('cost', 'Chi phí thực tế (VND)', true)}
+          {showSubmitVarianceReason &&
+            field('variance', 'Lý do chênh lệch chi phí so với dự toán', false, true)}
+        </>
+      )}
       {assetOutcome && (
         <>
           {field('assetCondition', 'Hiện trạng tài sản sau xử lý', false, true)}
@@ -1592,7 +1591,13 @@ export function IncidentActionPanel({
                   'Chưa chọn khoản chi phí'}
               </Text>
             )}
-            <Text>Gửi quyết định sau khi đã kiểm tra phương án, kết quả và ảnh minh chứng?</Text>
+            <Text>
+              {action === 'verify'
+                ? 'Xác nhận nghiệm thu kết quả và thông tin Staff đã gửi?'
+                : action === 'rework'
+                  ? 'Gửi yêu cầu Staff thực hiện lại theo lý do đã nhập?'
+                  : 'Gửi quyết định sau khi đã kiểm tra phương án, kết quả và ảnh minh chứng?'}
+            </Text>
           </Dialog.Content>
           <Dialog.Actions>
             <Button
