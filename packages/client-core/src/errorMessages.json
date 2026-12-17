@@ -255,6 +255,8 @@
   "idempotency_conflict": "Mã thao tác đã được dùng với dữ liệu khác. Tải lại để kiểm tra kết quả.",
   "idempotency_key_reused": "Nội dung thao tác đã thay đổi. Hãy tải lại và kiểm tra.",
   "identity_already_confirmed": "Hồ sơ đã được xác nhận trước đó. Dữ liệu vừa nhập không được ghi đè. Dùng hồ sơ đã xác nhận để tiếp tục; liên hệ Owner nếu cần sửa hồ sơ.",
+  "identity_confirmation_changed": "Hồ sơ CCCD đã được cập nhật. Đóng và mở lại thông tin trước khi sửa tiếp.",
+  "identity_locked_by_contract": "Hồ sơ đã gắn với hợp đồng hoặc bản nháp. Mở lại thông tin để xem.",
   "identity_retention_hold_not_active": "Lệnh giữ đã được xử lý hoặc không thuộc hồ sơ này.",
   "identity_retention_key_conflict": "Yêu cầu rà soát đã dùng với nội dung khác. Tải lại hồ sơ.",
   "identity_retention_review_changed": "Metadata hoặc nghĩa vụ đã thay đổi. Tải lại và xác nhận lại trước khi lưu.",

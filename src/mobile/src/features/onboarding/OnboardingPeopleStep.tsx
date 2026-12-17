@@ -9,6 +9,9 @@ import {
   type OnboardingPerson,
 } from './onboarding';
 import { IdentityPersonCard } from './IdentityPersonCard';
+import { IdentityDateField } from '../../components/IdentityDateField';
+import { Input } from '../../components/WorkflowControls';
+import type { HouseholdMemberFields } from './onboarding';
 
 interface Props {
   inline?: boolean;
@@ -16,6 +19,7 @@ interface Props {
   people: readonly OnboardingPerson[];
   maxPeople: number;
   rosterLocked?: boolean;
+  canAddWithoutCccd: boolean;
   representative: string;
   editing: string;
   created: boolean;
@@ -33,6 +37,7 @@ interface Props {
   onContinue: () => void;
   onScan: (person: OnboardingPerson, side?: IdentitySide) => void;
   onManual: (person: OnboardingPerson) => void;
+  onMemberChange: (key: string, member?: HouseholdMemberFields) => void;
   personLabel: (person: OnboardingPerson) => string;
   disabledFor: (person: OnboardingPerson) => boolean;
 }
@@ -131,8 +136,12 @@ export function OnboardingPeopleStep(props: Props) {
                         style={item.status === 'confirmed' ? styles.confirmed : styles.statusText}
                       >
                         {item.status === 'confirmed'
-                          ? 'Đã xác minh CCCD'
-                          : identityStatusLabels[item.status]}
+                          ? item.member
+                            ? 'Đã lưu thông tin thành viên'
+                            : 'Đã xác minh CCCD'
+                          : item.member
+                            ? 'Chưa có CCCD'
+                            : identityStatusLabels[item.status]}
                       </Text>
                     </View>
                   </TouchableRipple>
@@ -161,22 +170,79 @@ export function OnboardingPeopleStep(props: Props) {
                 </View>
                 {expanded && (
                   <View style={styles.expandedContent}>
-                    <IdentityPersonCard
-                      embedded
-                      person={item}
-                      label={props.personLabel(item)}
-                      role={
-                        individual
-                          ? 'Người thuê'
-                          : representative
-                            ? 'Người đại diện'
-                            : 'Thành viên cùng ở'
-                      }
-                      disabled={props.disabledFor(item)}
-                      onScan={(side) => props.onScan(item, side)}
-                      onManual={() => props.onManual(item)}
-                    />
-                    {!individual && !props.created && !representative && (
+                    {item.member ? (
+                      <>
+                        {(
+                          [
+                            ['fullName', 'Họ và tên'],
+                            ['dateOfBirth', 'Ngày sinh (dd/MM/yyyy)'],
+                            ['relationship', 'Quan hệ với người đại diện'],
+                            ['phone', 'Số điện thoại (không bắt buộc)'],
+                          ] as const
+                        ).map(([field, label]) => {
+                          const fieldProps = {
+                            label,
+                            value: item.member![field],
+                            disabled: !!props.rosterLocked || props.disabledFor(item),
+                            onChange: (value: string) =>
+                              props.onMemberChange(item.key, { ...item.member!, [field]: value }),
+                          };
+                          return field === 'dateOfBirth' ? (
+                            <IdentityDateField
+                              key={field}
+                              accessibilityLabel={label}
+                              {...fieldProps}
+                            />
+                          ) : (
+                            <Input key={field} {...fieldProps} />
+                          );
+                        })}
+                        {!props.rosterLocked && !item.residentId && (
+                          <Button
+                            disabled={props.disabledFor(item)}
+                            onPress={() => props.onMemberChange(item.key)}
+                          >
+                            Dùng CCCD
+                          </Button>
+                        )}
+                      </>
+                    ) : (
+                      <IdentityPersonCard
+                        embedded
+                        person={item}
+                        label={props.personLabel(item)}
+                        role={
+                          individual
+                            ? 'Người thuê'
+                            : representative
+                              ? 'Người đại diện'
+                              : 'Thành viên cùng ở'
+                        }
+                        disabled={props.disabledFor(item)}
+                        onScan={(side) => props.onScan(item, side)}
+                        onManual={() => props.onManual(item)}
+                      />
+                    )}
+                    {!representative &&
+                      !item.member &&
+                      !item.residentId &&
+                      !props.rosterLocked &&
+                      props.canAddWithoutCccd && (
+                        <Button
+                          disabled={props.disabledFor(item)}
+                          onPress={() =>
+                            props.onMemberChange(item.key, {
+                              fullName: '',
+                              dateOfBirth: '',
+                              relationship: '',
+                              phone: '',
+                            })
+                          }
+                        >
+                          Chưa có CCCD
+                        </Button>
+                      )}
+                    {!individual && !props.created && !representative && !item.member && (
                       <Button
                         compact
                         icon="account-star-outline"
