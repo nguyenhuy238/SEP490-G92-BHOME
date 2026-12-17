@@ -54,7 +54,7 @@ internal static class ContractTemplateData
             _ => "unknown"
         };
         values["Charges.Additional"] = new ContractChargeRows(data.State.Charges.Where(x => x.ChargeCode is not ("RENT" or "ELECTRICITY" or "WATER"))
-            .Select(x => new ContractChargeRow(x.Name, x.Rate, x.Method)).ToArray());
+            .Select(x => new ContractChargeRow(x.Name, x.Rate, x.Method, x.UseActualResidents == true, x.MinimumChargeAge)).ToArray());
         values["Occupants.Names"] = data.State.Household is { } household ? new ContractHouseholdRows(household) : data.Occupants ?? [];
         values["Contract.Terms"] = Regex.Replace(data.Contract.Terms, @"(?m)^NỘI QUY ĐƯỢC THỎA THUẬN [0-9a-fA-F-]{36} / phiên bản [0-9]+ / SHA256 [a-fA-F0-9]{64}\r?\n", "", RegexOptions.None, TimeSpan.FromSeconds(1));
         values["Document.DraftNotice"] = data.SigningReview ? "" : $"BẢN NHÁP – {ContractDisplayCode.For(data.Contract)}";

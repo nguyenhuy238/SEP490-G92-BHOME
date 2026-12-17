@@ -78,6 +78,21 @@ export function invoicePersonMonths(
     return null;
   }
 }
+/** Read exemption evidence saved with the invoice, never current resident data. */
+export function invoiceAgeExemptionNote(line: InvoiceLine): string | null {
+  try {
+    const snapshot = JSON.parse(line.utilityCalculationSnapshot ?? 'null');
+    if (snapshot?.kind !== 'FixedChargeCoverage/v1' || !snapshot.source) return null;
+    const source = snapshot.source;
+    const count = Number(source.ExemptResidentCount ?? source.exemptResidentCount);
+    const age = Number(source.MinimumChargeAge ?? source.minimumChargeAge);
+    if (!Number.isSafeInteger(count) || count <= 0 || !Number.isSafeInteger(age) || age <= 0)
+      return null;
+    return `Miễn phí cho ${count} người dưới ${age} tuổi`;
+  } catch {
+    return null;
+  }
+}
 export interface Invoice {
   prepaidRentAmount?: string;
   draftRemainingAfterPrepaidRent?: string | null;
@@ -131,6 +146,7 @@ export interface Policy {
   chargeCode: string;
   name: string;
   method: number;
+  minimumChargeAge?: number | null;
   rate: string | number;
   effectiveFrom: string;
   effectiveTo: string | null;
@@ -167,6 +183,7 @@ export function billingPolicyPayload(input: PolicyInput): PolicyInput {
     chargeCode: input.chargeCode,
     name: input.name,
     method: input.method,
+    ...(input.minimumChargeAge != null ? { minimumChargeAge: input.minimumChargeAge } : {}),
     rate: input.rate,
     effectiveFrom: input.effectiveFrom,
     effectiveTo: input.effectiveTo ?? null,

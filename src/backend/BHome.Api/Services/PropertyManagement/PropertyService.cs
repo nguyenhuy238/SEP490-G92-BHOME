@@ -282,6 +282,7 @@ public sealed class PropertyService(IPropertyRepository repository, ICurrentUser
     {
         Validate(input);
         if (!Enum.IsDefined(input.Category) || !Enum.IsDefined(input.Method) || Text(input.Name).Length == 0 ||
+            input.MinimumChargeAge is not null && (input.Category != ChargeCategory.ServiceFee || input.Method != ChargingMethod.FixedPerPersonPerMonth || input.MinimumChargeAge is < 1 or > 150) ||
             input.EffectiveFrom < Today ||
             input.EffectiveTo < input.EffectiveFrom || decimal.Round(input.Rate, 4) != input.Rate)
             throw Error(400, "invalid_policy");
@@ -316,6 +317,7 @@ public sealed class PropertyService(IPropertyRepository repository, ICurrentUser
         ChargeCode = PropertyRules.Normalize(input.ChargeCode),
         Name = Text(input.Name),
         Method = input.Method,
+        MinimumChargeAge = input.MinimumChargeAge,
         Rate = input.Rate,
         EffectiveFrom = input.EffectiveFrom,
         EffectiveTo = input.EffectiveTo
@@ -347,13 +349,13 @@ public sealed class PropertyService(IPropertyRepository repository, ICurrentUser
                 throw Error(400, "policy_scope_immutable");
             await ValidatePolicyAsync(input, t, checkRoomLock: false);
             if (input.EffectiveFrom <= Today) throw Error(400, "future_policy_date_required");
-            if (x.Name == Text(input.Name) && x.Rate == input.Rate && x.Method == input.Method &&
+            if (x.Name == Text(input.Name) && x.Rate == input.Rate && x.Method == input.Method && x.MinimumChargeAge == input.MinimumChargeAge &&
                 x.EffectiveFrom == input.EffectiveFrom && x.EffectiveTo == input.EffectiveTo)
                 return (await DescribePoliciesAsync([Map(x)], t))[0];
             await RoomPricingLock.EnsurePolicyNotBoundAsync(repository, x, t);
             await EnsureNonOverlappingPolicyAsync(input, x.Id, t);
             var before = Snapshot(x);
-            x.Name = Text(input.Name); x.Rate = input.Rate; x.Method = input.Method;
+            x.Name = Text(input.Name); x.Rate = input.Rate; x.Method = input.Method; x.MinimumChargeAge = input.MinimumChargeAge;
             x.EffectiveFrom = input.EffectiveFrom; x.EffectiveTo = input.EffectiveTo; x.Version++;
             Audit(x.LocationId, x, "Updated", input.Reason, before);
             return (await DescribePoliciesAsync([Map(x)], t))[0];
@@ -374,7 +376,7 @@ public sealed class PropertyService(IPropertyRepository repository, ICurrentUser
                 throw Error(400, "replacement_scope_mismatch");
             if (input.EffectiveFrom <= Today || input.EffectiveFrom <= old.EffectiveFrom || old.EffectiveTo < input.EffectiveFrom)
                 throw Error(409, "replacement_date_invalid");
-            if (old.Name == Text(input.Name) && old.Rate == input.Rate && old.Method == input.Method &&
+            if (old.Name == Text(input.Name) && old.Rate == input.Rate && old.Method == input.Method && old.MinimumChargeAge == input.MinimumChargeAge &&
                 old.EffectiveTo == input.EffectiveTo) return (await DescribePoliciesAsync([Map(old)], t))[0];
             await RoomPricingLock.EnsureSuccessorAsync(repository, old, t);
             await EnsureNonOverlappingPolicyAsync(input, old.Id, t);
@@ -569,5 +571,5 @@ public sealed class PropertyService(IPropertyRepository repository, ICurrentUser
     public static LocationDto Map(Location x) => new(x.Id, x.Name, x.Address, x.IsActive, x.Version);
     public static RoomDto Map(Room x) => new(x.Id, x.LocationId, x.RoomNumber, x.Floor, x.Capacity, x.Status, x.Version, x.RoomTypeId);
     public static AssetDto Map(Asset x) => new(x.Id, x.LocationId, x.RoomId, x.CommonArea, x.Code, x.Name, x.Category, x.Condition, x.Status, x.Version);
-    public static PolicyDto Map(BillingPolicy x) => new(x.Id, x.LocationId, x.RoomId, x.Category, x.ChargeCode, x.Name, x.Method, x.Rate, x.EffectiveFrom, x.EffectiveTo, x.Version, x.FirstUsedAt, x.RoomTypeId);
+    public static PolicyDto Map(BillingPolicy x) => new(x.Id, x.LocationId, x.RoomId, x.Category, x.ChargeCode, x.Name, x.Method, x.Rate, x.EffectiveFrom, x.EffectiveTo, x.Version, x.FirstUsedAt, x.RoomTypeId) { MinimumChargeAge = x.MinimumChargeAge };
 }

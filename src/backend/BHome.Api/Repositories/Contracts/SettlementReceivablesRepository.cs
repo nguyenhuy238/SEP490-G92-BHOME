@@ -34,7 +34,8 @@ internal static class SettlementChargeRecords
 }
 
 internal sealed partial class SettlementReceivablesRepository(BHomePersistenceContext db, IContractRepository contracts,
-    IContractDepositPosition deposits, TimeProvider clock, IMainInitialPaymentLedger? initialPayments = null) : ISettlementReceivablesRepository
+    IContractDepositPosition deposits, TimeProvider clock, IMainInitialPaymentLedger? initialPayments = null,
+    BHome.Application.Ocr.IIdentityProtection? identityProtection = null) : ISettlementReceivablesRepository
 {
     public async Task<T> TransactionAsync<T>(Guid id, Func<Task<T>> work, CancellationToken token)
     {

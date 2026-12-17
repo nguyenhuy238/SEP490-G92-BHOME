@@ -15,7 +15,9 @@ public sealed record FixedChargeSource(DateOnly BillingPeriod, string ChargeCode
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ResidentCount = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? PersonDays = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? RoomCapacity = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? RentCycleId = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? RentCycleId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ExemptResidentCount = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? MinimumChargeAge = null);
 public sealed record FixedChargeCoverage(Guid SourceId, FixedChargeSource Source, decimal ApprovedReduction = 0, Guid[]? AdjustmentIds = null);
 public sealed record FixedChargeResult(decimal? Amount, FixedChargeSource Source, IReadOnlyList<string> MissingInputs);
 public interface IFixedChargeCoverage
@@ -34,7 +36,7 @@ public static class FixedChargeCalculation
         PolicyReference(policy, schedule, signedContractHash, schedule.PartialMonth);
 
     private static string PolicyReference(PolicyDto policy, BillingSchedule schedule, string signedContractHash, PartialMonthRule partialMonth) =>
-        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        VersionedPolicyReference(policy, Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {
             policy.Id,
             policy.Version,
@@ -49,7 +51,11 @@ public static class FixedChargeCalculation
             PartialMonth = partialMonth,
             schedule.Rounding,
             SignedContract = policy.Id == Guid.Empty ? signedContractHash : ""
-        })));
+        }))));
+
+    private static string VersionedPolicyReference(PolicyDto policy, string legacyReference) => policy.UseActualResidents != true
+        ? legacyReference : Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        { LegacyReference = legacyReference, policy.UseActualResidents, policy.MinimumChargeAge })));
 
     public static FixedChargeResult Calculate(DateOnly period, PolicyDto policy, BillingSchedule schedule, string signedContractHash,
         int occupiedDays, IReadOnlyList<FixedChargeCoverage> coverage, PersonMonthOccupancy? people = null)
@@ -90,12 +96,14 @@ public static class FixedChargeCalculation
         decimal cumulative;
         if (perPerson)
         {
-            if (people is not { IsComplete: true, ResidentCount: > 0, PersonDays: > 0 } ||
+            if (people is not { IsComplete: true, ResidentCount: >= 0, PersonDays: >= 0 } ||
+                (policy.UseActualResidents != true && (people.ResidentCount == 0 || people.PersonDays == 0)) ||
                 people.PersonDays < people.ResidentCount || people.PersonDays > (long)people.ResidentCount * occupiedDays)
             {
                 missing.Add("fixed_charge_resident_occupancy_required");
                 cumulative = 0;
             }
+            else if (people.ResidentCount == 0) cumulative = 0;
             else
             {
                 // Use exact person-days and round once at the VND amount boundary.
@@ -114,7 +122,9 @@ public static class FixedChargeCalculation
                 missing.Add("fixed_charge_policy_changed");
             if (rentCycleId is not null && prior.Source.RentCycleId != rentCycleId)
                 missing.Add("fixed_charge_rent_cycle_conflict");
-            if (perPerson && (prior.Source.ResidentCount is not > 0 || prior.Source.PersonDays is not > 0))
+            if (perPerson && (prior.Source.ResidentCount is null || prior.Source.PersonDays is null ||
+                prior.Source.ResidentCount < 0 || prior.Source.PersonDays < 0 ||
+                (policy.UseActualResidents != true && (prior.Source.ResidentCount == 0 || prior.Source.PersonDays == 0))))
                 missing.Add("fixed_charge_coverage_invalid");
             if (perPerson && prior.Source.RoomCapacity != people?.RoomCapacity)
                 missing.Add("fixed_charge_policy_changed");
@@ -128,7 +138,9 @@ public static class FixedChargeCalculation
             occupiedDays, days, Math.Max(cumulative, previous), previous, cumulative, reduction,
             coverage.SelectMany(c => c.AdjustmentIds ?? []).Distinct().Order().ToArray(),
             perPerson ? people?.ResidentCount : null, perPerson ? people?.PersonDays : null,
-            perPerson ? people?.RoomCapacity : null, rentCycleId);
+            perPerson ? people?.RoomCapacity : null, rentCycleId,
+            perPerson && policy.UseActualResidents == true ? people?.ExemptResidentCount : null,
+            perPerson && policy.UseActualResidents == true ? policy.MinimumChargeAge : null);
         return new(missing.Count == 0 ? Math.Max(0, cumulative - previous) : null, source, missing.Distinct().ToArray());
     }
 }

@@ -346,6 +346,7 @@ it('keeps a service fee name untouched and shows the exact per-person monthly un
               chargeCode: 'PERSON_FEE',
               name: 'Gi? thu? ph?ng',
               method: 2,
+              minimumChargeAge: 6,
               rate: '120000.1251',
               effectiveFrom: '2099-01-01',
               effectiveTo: null,
@@ -359,12 +360,13 @@ it('keeps a service fee name untouched and shows the exact per-person monthly un
   const row = await screen.findByRole('row', { name: /Gi\? thu\? ph\?ng/ });
   expect(within(row).getByText('Gi? thu? ph?ng')).toBeInTheDocument();
   expect(within(row).getByText('120.000,1251 đ')).toBeInTheDocument();
-  expect(within(row).getByText('/người/tháng')).toBeInTheDocument();
+  expect(within(row).getByText('/người/tháng · Miễn dưới 6 tuổi')).toBeInTheDocument();
   expect(within(row).queryByText('PERSON_FEE')).not.toBeInTheDocument();
   fireEvent.click(within(row).getByRole('button', { name: 'Chỉnh sửa' }));
   const dialog = within(await screen.findByRole('dialog'));
   expect(dialog.getByLabelText(/Tên khoản thu/)).toHaveValue('Gi? thu? ph?ng');
   expect(dialog.getByLabelText('Cách tính phí dịch vụ')).toHaveTextContent('Cố định/người/tháng');
+  expect(dialog.getByLabelText('Miễn phí cho người dưới số tuổi')).toHaveValue(6);
   expect(state.request.mock.calls.some(([, init]) => init?.method)).toBe(false);
 });
 

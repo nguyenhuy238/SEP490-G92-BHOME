@@ -292,6 +292,14 @@ export function HoldingMainStart({
           />
           {quoteLoading && <Text>Đang cập nhật số tháng trả trước…</Text>}
           {!quoteLoading && advanceRent && <AdvanceRentText summary={advanceRent} />}
+          {!quoteLoading &&
+            preparation?.personFees?.map((fee) => (
+              <Text key={fee.policyId}>
+                {fee.name}: {fee.payingCount} người · {formatContractMoney(fee.monthlyAmount)}/tháng
+                {fee.minimumChargeAge != null && ` · Miễn dưới ${fee.minimumChargeAge} tuổi`}
+                {fee.exemptNames.length > 0 && ` (${fee.exemptNames.join(', ')})`}
+              </Text>
+            ))}
         </>
       )}
       {!!displayedError && <ContractNotice message={displayedError} />}

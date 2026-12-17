@@ -435,6 +435,12 @@ export function validateSetupStep(draft: Draft, step: number): string | null {
           !/^[A-Z0-9_-]{1,80}$/.test(fee.chargeCode) ||
           String(fee.rate).trim() === '' ||
           !/^\d{1,14}(?:\.\d{1,4})?$/.test(String(fee.rate)) ||
+          (fee.minimumChargeAge != null &&
+            fee.category === 3 &&
+            fee.method === 2 &&
+            (!Number.isInteger(fee.minimumChargeAge) ||
+              fee.minimumChargeAge < 1 ||
+              fee.minimumChargeAge > 150)) ||
           !fee.effectiveFrom ||
           fee.effectiveFrom < today() ||
           (!!fee.effectiveTo && fee.effectiveTo < fee.effectiveFrom) ||
@@ -537,6 +543,9 @@ export function toLocationSetupInput(draft: Draft): LocationSetupInput {
       chargeCode: fee.chargeCode.trim().toUpperCase(),
       name: fee.name.trim(),
       method: fee.method,
+      ...(fee.category === 3 && fee.method === 2 && fee.minimumChargeAge != null
+        ? { minimumChargeAge: fee.minimumChargeAge }
+        : {}),
       rate: fee.rate,
       effectiveFrom: fee.effectiveFrom,
       effectiveTo: fee.effectiveTo,

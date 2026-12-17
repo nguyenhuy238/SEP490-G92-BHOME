@@ -58,6 +58,7 @@ internal static class NativePolicyPersistence
         row.ChargeCode = policy.ChargeCode;
         if (!Enum.IsDefined(policy.Method)) throw new InvalidOperationException("Unsupported calculation method.");
         row.Method = policy.Method;
+        if (row.MinimumChargeAge != policy.MinimumChargeAge) row.MinimumChargeAge = policy.MinimumChargeAge;
         row.Rate = policy.Rate;
         row.EffectiveFrom = policy.EffectiveFrom;
         row.EffectiveTo = policy.EffectiveTo;
