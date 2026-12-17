@@ -157,9 +157,14 @@ public sealed class CaptureWorkflowTests : IClassFixture<CaptureFixture>
         Assert.Equal(w.StaffId, audit.UserId);
         db.Add(new Contract
         {
-            RoomId = w.Room, OwnerSignerId = w.OwnerId, RepresentativeResidentId = w.Resident,
-            Kind = ContractKind.Main, Status = ContractStatus.Draft,
-            StartDate = Today, EndDate = Today.AddMonths(6), RentAmount = 1000000,
+            RoomId = w.Room,
+            OwnerSignerId = w.OwnerId,
+            RepresentativeResidentId = w.Resident,
+            Kind = ContractKind.Main,
+            Status = ContractStatus.Draft,
+            StartDate = Today,
+            EndDate = Today.AddMonths(6),
+            RentAmount = 1000000,
             Residents = [new() { ResidentId = w.Resident, ResidenceFrom = Today }]
         });
         await db.SaveChangesAsync();
