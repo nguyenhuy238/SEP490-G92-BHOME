@@ -27,7 +27,9 @@ public static class ContractChargeSnapshot
         catch (JsonException) { throw ContractException.Conflict("contract_price_snapshot_invalid"); }
         if (snapshot is null || snapshot.SnapshotVersion is < 0 or > 1 || snapshot.Charges is null ||
             snapshot.Charges.Any(c => c is null || string.IsNullOrWhiteSpace(c.ChargeCode) || c.Rate < 0 ||
-                !Enum.IsDefined((ChargeCategory)c.Category) || !Enum.IsDefined((ChargingMethod)c.Method)) ||
+                !Enum.IsDefined((ChargeCategory)c.Category) || !Enum.IsDefined((ChargingMethod)c.Method) ||
+                c.UseActualResidents && (c.Category != (int)ChargeCategory.ServiceFee || c.Method != (int)ChargingMethod.FixedPerPersonPerMonth) ||
+                c.MinimumChargeAge is not null && (!c.UseActualResidents || c.MinimumChargeAge is < 1 or > 150)) ||
             snapshot.Charges.Select(c => c.ChargeCode).Distinct(StringComparer.Ordinal).Count() != snapshot.Charges.Count ||
             snapshot.AgreedRent != contract.RentAmount ||
             snapshot.Charges.SingleOrDefault(c => c.ChargeCode == "RENT") is not { } rent ||
@@ -101,18 +103,28 @@ public static class ContractChargeSnapshot
         try
         {
             return Read(left).Charges.OrderBy(c => c.ChargeCode, StringComparer.Ordinal)
-                .Select(c => (c.ChargeCode, c.Category, c.Method, c.Rate))
+                .Select(c => (c.ChargeCode, c.Category, c.Method, c.Rate, c.UseActualResidents, c.MinimumChargeAge))
                 .SequenceEqual(Read(right).Charges.OrderBy(c => c.ChargeCode, StringComparer.Ordinal)
-                    .Select(c => (c.ChargeCode, c.Category, c.Method, c.Rate)));
+                    .Select(c => (c.ChargeCode, c.Category, c.Method, c.Rate, c.UseActualResidents, c.MinimumChargeAge)));
         }
         catch (ContractException) { return false; }
     }
 
     internal static IReadOnlyList<HoldingPriceCharge> FromPolicies(Contract contract, IReadOnlyList<PolicyDto> policies)
     {
-        var charges = policies.Select(p => new HoldingPriceCharge(p.Id, p.ChargeCode, (int)p.Category, (int)p.Method,
-            p.ChargeCode == "RENT" ? contract.RentAmount : p.Rate, p.EffectiveFrom, p.EffectiveTo, p.Version)
-        { Name = p.Name, PolicyLocationId = p.LocationId, PolicyRoomId = p.RoomId, PolicyRoomTypeId = p.RoomTypeId }).ToList();
+        var existingHolding = contract.Kind == ContractKind.Holding && !string.IsNullOrWhiteSpace(contract.AgreedPriceSnapshot) &&
+            contract.AgreedPriceSnapshot != "{}" ? Read(contract).Charges : null;
+        var charges = policies.Select(p =>
+        {
+            var actual = p.Method == ChargingMethod.FixedPerPersonPerMonth &&
+                (p.UseActualResidents ?? (existingHolding is null || existingHolding.Any(old => old.ChargeCode == p.ChargeCode && old.UseActualResidents)));
+            return new HoldingPriceCharge(p.Id, p.ChargeCode, (int)p.Category, (int)p.Method,
+                p.ChargeCode == "RENT" ? contract.RentAmount : p.Rate, p.EffectiveFrom, p.EffectiveTo, p.Version)
+            {
+                Name = p.Name, PolicyLocationId = p.LocationId, PolicyRoomId = p.RoomId, PolicyRoomTypeId = p.RoomTypeId,
+                MinimumChargeAge = actual ? p.MinimumChargeAge : null, UseActualResidents = actual
+            };
+        }).ToList();
         // The direct contract/renewal API already accepts an agreed rent explicitly.
         // It may have no RENT policy; the contract itself is then the rate source.
         if (!charges.Any(p => p.ChargeCode == "RENT"))

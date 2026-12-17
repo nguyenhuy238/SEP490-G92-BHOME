@@ -26,6 +26,25 @@ public sealed class PropertyServiceTests
     }
     private static readonly DateTimeOffset BeforeVietnamMidnight = new(2026, 10, 29, 16, 59, 59, TimeSpan.Zero);
 
+    [Fact]
+    public async Task OwnerCanConfigureAgeOnlyOnPerPersonFees()
+    {
+        var (service, repository) = Create(Roles.Owner, BeforeVietnamMidnight);
+        var location = new Location("Synthetic") { Address = "Synthetic Address", IsActive = true };
+        repository.FindAsync<Location>(location.Id, default).Returns(location);
+        repository.WithLocationLockAsync(location.Id, Arg.Any<Func<Task<PolicyDto>>>(), default)
+            .Returns(call => call.Arg<Func<Task<PolicyDto>>>()());
+        var input = new PolicyWrite(location.Id, null, ChargeCategory.ServiceFee, "CLEANING", "Cleaning",
+            ChargingMethod.FixedPerPersonPerMonth, 50000, new(2026, 10, 30), null) { MinimumChargeAge = 6 };
+        Assert.Equal(6, (await service.CreatePolicyAsync(input, default)).MinimumChargeAge);
+        repository.Received(1).Add(Arg.Is<BillingPolicy>(p => p.MinimumChargeAge == 6));
+        await Assert.ThrowsAsync<PropertyException>(() => service.CreatePolicyAsync(input with { Method = ChargingMethod.FixedPerRoomPerMonth }, default));
+        await Assert.ThrowsAsync<PropertyException>(() => service.CreatePolicyAsync(input with { MinimumChargeAge = -1 }, default));
+        var (staff, staffRepo) = Create(Roles.Staff, BeforeVietnamMidnight);
+        await Assert.ThrowsAnyAsync<Exception>(() => staff.CreatePolicyAsync(input, default));
+        staffRepo.DidNotReceive().Add(Arg.Any<BillingPolicy>());
+    }
+
     [Theory]
     [InlineData(ChargeCategory.Rent, true, false)]
     [InlineData(ChargeCategory.Electricity, true, false)]

@@ -80,7 +80,7 @@ internal sealed class MainDraftRenderer(IConfiguration configuration, TimeProvid
                 else if (original.Contains('…') || original.Contains("....") || original.Contains("{{")) throw new ContractException(503, "contract_template_slots_changed");
                 if (original == "TRÁCH NHIỆM CỦA CÁC BÊN")
                 {
-                    var extra = charges.Where(c => c.ChargeCode is not ("RENT" or "ELECTRICITY" or "WATER")).Select(c => $"{c.Name}: {Money(c.Rate)} đ/{(c.Method == BHome.Domain.PropertyManagement.ChargingMethod.FixedPerPersonPerMonth ? "người/tháng (tính theo sức chứa phòng)" : "phòng/tháng")}.");
+                    var extra = charges.Where(c => c.ChargeCode is not ("RENT" or "ELECTRICITY" or "WATER")).Select(c => new TemplateEngine.ContractChargeRow(c.Name, c.Rate, c.Method, c.UseActualResidents == true, c.MinimumChargeAge).Summary);
                     var occupants = data.State.Household is null && data.Occupants is { Length: > 0 } ? "Thành viên cùng ở: " + string.Join(", ", data.Occupants) : "";
                     var terms = ContractTermsPresentation.ForDocument(data.Contract.Terms);
                     var text = string.Join("\n", extra.Append(occupants).Append(terms).Where(x => !string.IsNullOrWhiteSpace(x)));

@@ -182,7 +182,8 @@ internal sealed class ContractSigningDocumentSource(BHomePersistenceContext db, 
             foreach (var id in ids.Where(id => id != c.RepresentativeResidentId)) occupants.Add((await mainData.IdentityAsync(c.RoomId, id, t)).FullName);
             var price = ContractChargeSnapshot.Read(c);
             var charges = price.Charges.Select(p => new PolicyDto(p.PolicyId, c.Room.LocationId, c.RoomId,
-                (ChargeCategory)p.Category, p.ChargeCode, p.Name ?? p.ChargeCode, (ChargingMethod)p.Method, p.Rate, p.EffectiveFrom, p.EffectiveTo, p.Version)).ToArray();
+                (ChargeCategory)p.Category, p.ChargeCode, p.Name ?? p.ChargeCode, (ChargingMethod)p.Method, p.Rate, p.EffectiveFrom, p.EffectiveTo, p.Version)
+                { UseActualResidents = p.UseActualResidents, MinimumChargeAge = p.MinimumChargeAge }).ToArray();
             var v2 = price.RentPeriodVersion == AdvanceRentPlan.ContractMonthVersion;
             var requestedPeriods = v2 ? await db.Database.SqlQuery<int>($"""
                 SELECT COALESCE((SELECT requested_periods FROM advance_rent_batches

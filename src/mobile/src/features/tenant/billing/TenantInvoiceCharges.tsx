@@ -11,6 +11,7 @@ import {
   hasSettlementUsageCoverage,
   hasSettlementFixedCoverage,
   invoicePersonMonths,
+  invoiceAgeExemptionNote,
   missingBillingInput,
   type Invoice,
   type InvoiceLine,
@@ -168,6 +169,9 @@ export function InvoiceChargeRow({
         <View style={invoiceUi.charge}>
           <View style={invoiceUi.chargeText}>
             <Text style={invoiceUi.title}>{name}</Text>
+            {invoiceAgeExemptionNote(line) && (
+              <Text style={invoiceUi.secondary}>{invoiceAgeExemptionNote(line)}</Text>
+            )}
             {rentPeriod && <Text style={invoiceUi.secondary}>Kỳ thuê: {rentPeriod}</Text>}
             {line.category === 'Rent' &&
               line.chargeCode === 'RENT' &&

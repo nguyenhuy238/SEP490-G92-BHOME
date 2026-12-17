@@ -115,7 +115,7 @@
   "confirmed_final_readings_required": "Cần chỉ số điện và nước chốt đã xác nhận, đúng hợp đồng và ngày kiểm tra.",
   "confirmed_handover_baseline_required": "Thiếu biên bản nhận phòng đã xác nhận để đối chiếu.",
   "confirmed_handover_readings_required": "Cần đủ chỉ số điện và nước đã xác nhận, kèm ảnh, đúng phòng và ngày bàn giao.",
-  "confirmed_identity_required": "Hồ sơ định danh đã lưu chưa đủ thông tin hợp lệ. Cần kiểm tra lại hồ sơ.",
+  "confirmed_identity_required": "Hồ sơ định danh chưa đủ thông tin hợp lệ. Cần bổ sung và xác nhận thông tin, bao gồm ngày sinh của từng người ở.",
   "confirmed_reading_immutable": "Chỉ số đã được xác nhận. Kiểm tra lịch sử và dùng quy trình điều chỉnh được phép.",
   "contract_charge_snapshot_required": "Thiếu biểu phí đã chốt của hợp đồng. Cần đối chiếu điều khoản gốc trước khi tính tiền.",
   "contract_concurrent_or_duplicate_operation": "Có thao tác trùng hoặc đồng thời. Hãy tải lại.",

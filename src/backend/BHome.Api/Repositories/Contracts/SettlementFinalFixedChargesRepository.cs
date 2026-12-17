@@ -46,7 +46,7 @@ internal sealed partial class SettlementReceivablesRepository
         var pricingContract = invoice?.RepresentativeContractId is { } representative ?
             (await NativeSettlementReads.ContractAsync(db, representative, token) ?? throw new InvalidOperationException("Missing invoice representative contract.")) : contract;
         if (string.IsNullOrWhiteSpace(pricingContract.SnapshotHashOrEmpty)) missing.Add("signed_contract_snapshot_required");
-        var invoices = new InvoiceRepository(db);
+        var invoices = new InvoiceRepository(db, identityProtection);
         var occupancies = await invoices.OccupanciesAsync(contract.RoomId, period, through, token);
         foreach (var occupancy in occupancies.Where(o => o.Contract.Id == id)) occupancy.Contract.ActualEndDate = end;
         // Do not invent a personal share of the Room rent while other tenancies
@@ -123,6 +123,6 @@ internal sealed partial class SettlementReceivablesRepository
         return new(context, contract.Room.LocationId, period, end, schedule, monthlyRent, pricingContract.SnapshotHashOrEmpty,
             occupiedDays, recipients, missing.Distinct().ToArray(), charges,
             PersonMonthOccupancy.ForRoomCapacity(contract.Room.Capacity, occupiedDays),
-            cycle.Id, rentPeriod?.StartDate, rentPeriod?.EndDate, cycle.Id is null ? null : cycle.Anchor);
+            cycle.Id, rentPeriod?.StartDate, rentPeriod?.EndDate, cycle.Id is null ? null : cycle.Anchor, occupancies);
     }
 }

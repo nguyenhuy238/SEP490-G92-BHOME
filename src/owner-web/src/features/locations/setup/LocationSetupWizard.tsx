@@ -822,6 +822,7 @@ export function LocationSetupWizard({
         name: fee.name,
         chargeCode: fee.chargeCode,
         method: methodNumber(fee.method),
+        minimumChargeAge: fee.minimumChargeAge,
         rate: fee.rate,
         roomKey: fee.roomId ? '' : null,
         requiresRoom: !!fee.roomId,
@@ -2287,6 +2288,25 @@ export function LocationSetupWizard({
                                     )}
                                   </TextField>
                                 </Grid>
+                                {fee.category === 3 && fee.method === 2 && (
+                                  <Grid size={{ xs: 12, sm: 6 }}>
+                                    <TextField
+                                      fullWidth
+                                      size="small"
+                                      type="number"
+                                      label="Miễn phí cho người dưới số tuổi"
+                                      value={fee.minimumChargeAge ?? ''}
+                                      onChange={(e) =>
+                                        updateFee(fee.key, {
+                                          minimumChargeAge:
+                                            e.target.value === '' ? null : Number(e.target.value),
+                                        })
+                                      }
+                                      helperText="Bỏ trống nếu tính phí cho mọi cư dân."
+                                      slotProps={{ htmlInput: { min: 1, max: 150, step: 1 } }}
+                                    />
+                                  </Grid>
+                                )}
                                 <Grid size={{ xs: 12, sm: 6 }}>
                                   <MoneyField
                                     fullWidth

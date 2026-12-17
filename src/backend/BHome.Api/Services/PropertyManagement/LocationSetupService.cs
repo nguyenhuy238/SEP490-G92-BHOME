@@ -39,7 +39,8 @@ public sealed record SetupRoomInput(Guid Key, string RoomNumber, string Floor, G
 public sealed record SetupFeeInput(Guid? RoomKey, [property: JsonRequired] ChargeCategory Category, string ChargeCode,
     string Name, [property: JsonRequired] ChargingMethod Method,
     [property: JsonRequired, JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal Rate,
-    DateOnly EffectiveFrom, DateOnly? EffectiveTo);
+    DateOnly EffectiveFrom, DateOnly? EffectiveTo,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? MinimumChargeAge = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SetupPolicyInput(string Title, string Content, DateOnly EffectiveFrom);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -715,7 +716,7 @@ public sealed class LocationSetupService(ISharedConfigurationStore shared, ISetu
             {
                 Guid? targetRoom = fee.RoomKey is { } roomKey ? rooms[roomKey].Id : null;
                 var saved = await properties.CreatePolicyAsync(new(location.Id, targetRoom, fee.Category, fee.ChargeCode, fee.Name, fee.Method, fee.Rate,
-                    fee.EffectiveFrom, fee.EffectiveTo, "Owner-confirmed location setup fee"), t);
+                    fee.EffectiveFrom, fee.EffectiveTo, "Owner-confirmed location setup fee", MinimumChargeAge: fee.MinimumChargeAge), t);
                 created.Add(saved.Id);
             }
             if (input.Policy is { } policy)

@@ -47,6 +47,14 @@ export interface MainDraftPreparation {
     email?: string | null;
   }[];
   charges: { id: string; name: string; chargeCode: string; rate: string; version: number }[];
+  personFees?: {
+    policyId: string;
+    name: string;
+    minimumChargeAge: number | null;
+    payingCount: number;
+    exemptNames: string[];
+    monthlyAmount: string;
+  }[];
   securityDeposit: string | null;
   paymentTerms: string | null;
   ownerName: string | null;
@@ -247,7 +255,7 @@ export const mainDraftMessages: Record<string, string> = {
   unsupported_contract_charge_unit:
     'Đơn vị tính phí chưa tương thích mẫu hợp đồng. Owner cần kiểm tra biểu phí.',
   confirmed_identity_required:
-    'Hồ sơ định danh đã lưu chưa đủ thông tin hợp lệ. Cần kiểm tra lại hồ sơ.',
+    'Hồ sơ định danh chưa đủ thông tin hợp lệ. Cần bổ sung và xác nhận thông tin, bao gồm ngày sinh của từng người ở.',
   owner_contract_settings_required:
     'Owner cần cấu hình thông tin bên cho thuê, tiền cọc và chính sách thanh toán tại cơ sở.',
   tenant_issue_date_and_address_required:

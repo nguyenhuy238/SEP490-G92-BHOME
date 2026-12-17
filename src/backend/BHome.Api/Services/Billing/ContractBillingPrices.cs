@@ -49,7 +49,8 @@ public static class ContractBillingPrices
             if (!PropertyRules.ValidCharge(category, method, c.ChargeCode))
             { missing.Add("contract_price_snapshot_invalid"); return []; }
             charges.Add(new(c.PolicyId, locationId, c.PolicyLocationId.HasValue ? c.PolicyRoomId : contract.RoomId, category, c.ChargeCode, string.IsNullOrWhiteSpace(c.Name) ? c.ChargeCode : c.Name,
-                method, c.Rate, c.EffectiveFrom, c.EffectiveTo, c.Version, RoomTypeId: c.PolicyRoomTypeId));
+                method, c.Rate, c.EffectiveFrom, c.EffectiveTo, c.Version, RoomTypeId: c.PolicyRoomTypeId)
+                { MinimumChargeAge = c.MinimumChargeAge, UseActualResidents = c.UseActualResidents });
         }
         if (charges.GroupBy(c => c.ChargeCode, StringComparer.OrdinalIgnoreCase).Any(g => g.Count() != 1))
         { missing.Add("contract_price_snapshot_invalid"); return []; }
@@ -59,8 +60,8 @@ public static class ContractBillingPrices
     }
 
     public static bool Equivalent(IReadOnlyList<PolicyDto> left, IReadOnlyList<PolicyDto> right) =>
-        left.Select(c => (c.ChargeCode, c.Category, c.Method, c.Rate)).SequenceEqual(
-            right.Select(c => (c.ChargeCode, c.Category, c.Method, c.Rate)));
+        left.Select(c => (c.ChargeCode, c.Category, c.Method, c.Rate, Actual: c.UseActualResidents == true, c.MinimumChargeAge)).SequenceEqual(
+            right.Select(c => (c.ChargeCode, c.Category, c.Method, c.Rate, Actual: c.UseActualResidents == true, c.MinimumChargeAge)));
 
     public static string FlatSnapshot(PolicyDto policy, BillingSchedule schedule, decimal quantity, decimal amount) =>
         JsonSerializer.Serialize(new
