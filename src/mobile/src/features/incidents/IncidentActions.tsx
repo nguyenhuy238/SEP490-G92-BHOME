@@ -374,7 +374,7 @@ export function ProactiveMaintenanceForm({ close }: { close: () => void }) {
     let input: ProactiveMaintenanceInput;
     try {
       if (
-        description.trim().length < 10 ||
+        !description.trim() ||
         description.trim().length > 8000 ||
         outcome.trim().length < 1 ||
         outcome.trim().length > 4000 ||
@@ -382,7 +382,7 @@ export function ProactiveMaintenanceForm({ close }: { close: () => void }) {
         (room && room.locationId !== location.id)
       )
         throw new UserFeedbackError(
-          'Nhập nội dung 10–8.000 ký tự, kết quả 1–4.000 ký tự và phòng hoặc khu vực chung hợp lệ.',
+          'Nhập nội dung (tối đa 8.000 ký tự), kết quả (tối đa 4.000 ký tự) và phòng hoặc khu vực chung hợp lệ.',
         );
       input = {
         locationId: location.id,
@@ -996,8 +996,6 @@ export function IncidentActionPanel({
           if (!emergencyDecisions.some((option) => option.id === values.decision))
             throw new UserFeedbackError('Chọn quyết định hợp lệ.');
           const reason = required('reason', 'Lý do quyết định', 2000);
-          if (values.decision === 'RequireRework' && reason.length < 10)
-            throw new UserFeedbackError('Lý do yêu cầu ứng phó lại cần ít nhất 10 ký tự.');
           input = {
             version,
             decision: values.decision as 'ConfirmAndClose' | 'ConfirmAndRepair' | 'RequireRework',
@@ -1072,8 +1070,6 @@ export function IncidentActionPanel({
         }
         case 'rework': {
           const reason = required('reason', 'Lý do yêu cầu làm lại', 2000);
-          if (reason.length < 10)
-            throw new UserFeedbackError('Lý do yêu cầu làm lại cần ít nhất 10 ký tự.');
           input = { version, note: reason };
           break;
         }

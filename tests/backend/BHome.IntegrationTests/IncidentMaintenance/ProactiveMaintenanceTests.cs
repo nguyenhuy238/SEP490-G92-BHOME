@@ -224,7 +224,8 @@ public sealed partial class IncidentApiTests
     [CompactPostgresFact]
     public async Task ProactiveLifecyclePersistsWithoutIncidentAndReplaysExactlyOnce()
     {
-        var w = await Setup(); var key = Guid.NewGuid(); var input = Proactive(w);
+        var w = await Setup(); var key = Guid.NewGuid(); var input = Proactive(w) with { Description = "Inspect" };
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(w.Owner, Orders, input with { Description = "   " })).StatusCode);
         var created = await Ok<IncidentCommandResult>(await Send(w.Owner, Orders, input, key));
         Assert.Null(created.IncidentId); var id = created.WorkOrderId!.Value;
         Assert.Equal(created, await Ok<IncidentCommandResult>(await Send(w.Owner, Orders, input, key)));

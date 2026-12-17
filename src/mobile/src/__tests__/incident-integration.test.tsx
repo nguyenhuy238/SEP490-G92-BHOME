@@ -63,7 +63,9 @@ vi.mock('expo-image-picker', () => ({
 }));
 vi.mock('expo-file-system', () => ({
   Paths: { cache: { uri: 'file:///cache' } },
-  Directory: class { create() {} },
+  Directory: class {
+    create() {}
+  },
   File: class {
     uri = 'file:///synthetic.png';
     exists = true;
@@ -659,7 +661,7 @@ it('submits a Tenant multipart report with UTF-8 description and opens the real 
   s.role = 'Tenant';
   render(<IncidentReportForm />);
   await screen.findByText('Phòng A101');
-  choose('Mô tả sự cố', 'Ống nước bị vỡ, cần sửa chữa');
+  choose('Mô tả sự cố', 'Vỡ ống');
   fireEvent.click(screen.getByText('Khẩn cấp'));
   fireEvent.click(screen.getByText('Chụp ảnh'));
   await screen.findByAltText('Ảnh hiện trường 1');
@@ -668,7 +670,7 @@ it('submits a Tenant multipart report with UTF-8 description and opens the real 
   expect(mutations()).toHaveLength(1);
   const [, init] = mutations()[0];
   expect(init.headers['Content-Type']).toContain('multipart/form-data');
-  expect(new TextDecoder().decode(init.body)).toContain('Ống nước bị vỡ, cần sửa chữa');
+  expect(new TextDecoder().decode(init.body)).toContain('Vỡ ống');
   expect(new TextDecoder().decode(init.body)).not.toContain('name="category"');
 });
 it('links a newly created incident back to the exact damaged Location inventory item without losing its condition', async () => {
@@ -938,7 +940,7 @@ it('locks double submit and reuses the same idempotency key after ambiguous fail
   await screen.findByText(/Cơ sở đang làm việc:/);
   await screen.findByRole('option', { name: 'A101' });
   choose('Phòng', rid);
-  choose('Mô tả sự cố (10–8000 ký tự)', 'Ống nước đang bị rò trong phòng');
+  choose('Mô tả sự cố', 'Rò nước');
   const button = screen.getByText('Gửi báo cáo sự cố');
   fireEvent.click(button);
   fireEvent.click(button);
@@ -1098,7 +1100,7 @@ it('returns from an embedded WorkOrder to the Staff work list', async () => {
   render(<MaintenanceDetailScreen />);
   await screen.findByText(/Kết quả yêu cầu/);
   fireEvent.click(screen.getByText('Về danh sách công việc'));
-  expect(s.go).toHaveBeenCalledWith('work-orders', { tab: 'maintenance' });
+  expect(s.go).toHaveBeenCalledWith('work-orders');
 });
 it('shows Tenant report photos only even if an unexpected internal evidence kind is returned', async () => {
   s.role = 'Tenant';
@@ -1223,13 +1225,17 @@ it('keeps separate Staff action drafts and their photos when switching actions',
   choose('Nội dung cập nhật', 'Đang chờ vật tư');
   fireEvent.click(screen.getByRole('button', { name: 'Quay lại chọn thao tác' }));
   choose('Chọn thao tác', 'progress');
-  expect((screen.getByLabelText('Nội dung cập nhật') as HTMLInputElement).value).toBe('Đã kiểm tra đường ống');
+  expect((screen.getByLabelText('Nội dung cập nhật') as HTMLInputElement).value).toBe(
+    'Đã kiểm tra đường ống',
+  );
   await screen.findByAltText('Ảnh hiện trường 1');
   confirm();
   fireEvent.click(screen.getByRole('button', { name: 'Cập nhật tiến độ' }));
   await waitFor(() => expect(mutations()).toHaveLength(2));
   expect(JSON.parse(mutations()[1][1].body)).toEqual({
-    version: 7, note: 'Đã kiểm tra đường ống', evidenceIds: [eid],
+    version: 7,
+    note: 'Đã kiểm tra đường ống',
+    evidenceIds: [eid],
   });
 });
 it.each(['progress', 'blocker'])(
@@ -1479,7 +1485,7 @@ it('sends Owner rework as a reason-only command with the current WorkOrder versi
   };
   render(<IncidentActionPanel report={report} work={work} role="Owner" />);
   choose('Chọn thao tác', 'rework');
-  choose('Lý do yêu cầu làm lại', 'Còn rò rỉ sau sửa chữa');
+  choose('Lý do yêu cầu làm lại', 'Còn rò');
   expect(screen.queryByLabelText('Nội dung công việc')).toBeNull();
   expect(screen.queryByLabelText('Chi phí tối đa (VND)')).toBeNull();
   confirm();
@@ -1489,7 +1495,7 @@ it('sends Owner rework as a reason-only command with the current WorkOrder versi
   expect(mutations()[0][0]).toBe(`/api/v1/work-orders/${wid}/rework`);
   expect(JSON.parse(mutations()[0][1].body)).toEqual({
     version: 7,
-    note: 'Còn rò rỉ sau sửa chữa',
+    note: 'Còn rò',
   });
 });
 
@@ -1739,7 +1745,7 @@ it('Staff submits a separate emergency response result with safety state, repair
   );
   render(<IncidentActionPanel report={report} role="Staff" />);
   choose('Chọn thao tác', 'emergency-response/submit');
-  choose('Kết quả ứng phó đã thực hiện', 'Đã cô lập khu vực và ngắt nguồn nguy hiểm.');
+  choose('Kết quả ứng phó đã thực hiện', 'Đã ngắt');
   choose('Tình trạng an toàn hiện tại', 'TemporarilyContained');
   choose(
     'Nguy cơ còn tồn tại và biện pháp kiểm soát',
@@ -1754,7 +1760,7 @@ it('Staff submits a separate emergency response result with safety state, repair
   expect(mutations()[1][0]).toBe(`/api/v1/incidents/${id}/emergency-response/submit`);
   expect(JSON.parse(mutations()[1][1].body)).toMatchObject({
     version: 5,
-    result: 'Đã cô lập khu vực và ngắt nguồn nguy hiểm.',
+    result: 'Đã ngắt',
     safetyStatus: 'TemporarilyContained',
     remainingRisk: 'Đường ống vẫn hỏng, khu vực đang được cô lập.',
     repairRequired: true,
@@ -1985,7 +1991,9 @@ it('locks single-tap Staff start while pending and retries with the same key aft
   work.planApproved = true;
   work.canStart = true;
   let rejectStart: (reason: Error) => void = () => {};
-  const pending = new Promise((_, reject) => { rejectStart = reject; });
+  const pending = new Promise((_, reject) => {
+    rejectStart = reject;
+  });
   s.request.mockImplementation(async (path, init) => {
     if (path === `/api/v1/work-orders/${wid}/start` && init?.method === 'POST') return pending;
     return respond(path, init);
@@ -2004,7 +2012,9 @@ it('locks single-tap Staff start while pending and retries with the same key aft
   await waitFor(() => expect(mutations()).toHaveLength(2));
   expect(JSON.parse(mutations()[1][1].body)).toEqual({ version: 7 });
   expect(mutations()[1][1].headers['Idempotency-Key']).toBeTruthy();
-  expect(mutations()[1][1].headers['Idempotency-Key']).toBe(mutations()[0][1].headers['Idempotency-Key']);
+  expect(mutations()[1][1].headers['Idempotency-Key']).toBe(
+    mutations()[0][1].headers['Idempotency-Key'],
+  );
 });
 
 it.each(['Submitted', 'InProgress'] as const)(

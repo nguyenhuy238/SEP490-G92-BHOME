@@ -316,17 +316,15 @@ export function TenantIncidentReportForm() {
           }}
           onBlur={() => setDescriptionTouched(true)}
           disabled={busy || !enabled}
-          error={
-            descriptionTouched && (description.trim().length < 10 || description.length > 8000)
-          }
+          error={descriptionTouched && (!description.trim() || description.length > 8000)}
           style={s.input}
           contentStyle={{ minHeight: 132, textAlignVertical: 'top' }}
           outlineStyle={{ borderRadius: 12 }}
         />
         <Text style={s.helper}>{description.length.toLocaleString('vi-VN')} / 8.000 ký tự</Text>
-        {descriptionTouched && (description.trim().length < 10 || description.length > 8000) && (
+        {descriptionTouched && (!description.trim() || description.length > 8000) && (
           <Text accessibilityRole="alert" style={s.error}>
-            Mô tả cần từ 10 đến 8.000 ký tự.
+            Nhập mô tả sự cố (tối đa 8.000 ký tự).
           </Text>
         )}
       </View>
@@ -348,7 +346,10 @@ export function TenantIncidentReportForm() {
         />
       </View>
       <View style={{ gap: 8 }}>
-        <Text style={s.helper}>Sau khi gửi, bạn có thể theo dõi tiến trình xử lý trong báo cáo đã gửi. Chủ cơ sở sẽ tiếp nhận và phản hồi.</Text>
+        <Text style={s.helper}>
+          Sau khi gửi, bạn có thể theo dõi tiến trình xử lý trong báo cáo đã gửi. Chủ cơ sở sẽ tiếp
+          nhận và phản hồi.
+        </Text>
         {!!error && <Text style={s.helper}>{error}</Text>}
         {!!mutation.error && (
           <Text accessibilityRole="alert" style={s.error}>

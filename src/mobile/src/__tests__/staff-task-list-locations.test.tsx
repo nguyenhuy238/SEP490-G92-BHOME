@@ -3,6 +3,7 @@ import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { OperationalTask, TaskPage } from '../services/operationalTasks';
+import type { WorkOrder } from '../services/incidents';
 
 const state = vi.hoisted(() => ({
   request: vi.fn(),
@@ -152,36 +153,14 @@ vi.mock('../theme/theme', () => ({
     amberSoft: '#ffc',
   },
 }));
+vi.mock('../lib/SessionProvider', () => ({
+  useSession: () => ({ session: { userId: 'staff', roles: ['Staff'] } }),
+}));
 vi.mock('../features/workspace/WorkspaceProvider', () => ({
   useWorkspace: () => ({ go: state.go, staffLocationId: loc1, resetScroll: state.resetScroll }),
 }));
 vi.mock('../components/WorkspaceHeaderContext', () => ({
   useWorkspaceHeaderRefresh: () => false,
-}));
-vi.mock('../features/incidents/IncidentScreens', () => ({
-  MaintenanceListScreen: ({
-    embedded,
-    queueState,
-  }: {
-    embedded?: boolean;
-    queueState: {
-      page: number;
-      status: string;
-      setPage: (n: number) => void;
-      setStatus: (s: string) => void;
-    };
-  }) =>
-    embedded ? (
-      <div>
-        Danh sách công việc sửa chữa &amp; bảo trì
-        <span>Trang bảo trì: {queueState.page}</span>
-        <span>Trạng thái bảo trì: {queueState.status}</span>
-        <button onClick={() => queueState.setStatus('InProgress')}>Lọc bảo trì</button>
-        <button onClick={() => queueState.setPage(2)}>Trang bảo trì sau</button>
-      </div>
-    ) : (
-      <div>Danh sách bảo trì</div>
-    ),
 }));
 vi.mock('../features/workspace/useWorkspaceQuery', () => ({
   useWorkspaceQuery: (
@@ -269,11 +248,28 @@ function task(
     verifiedAt: null,
   };
 }
-const page = (
-  items: OperationalTask[],
-  pageNumber = 1,
-  totalCount = items.length,
-): TaskPage<OperationalTask> => ({
+function repairTask(
+  id: string,
+  locationId: string,
+  actor: string,
+  status: WorkOrder['status'] = 'Assigned',
+): WorkOrder {
+  return {
+    id,
+    incidentId: 'incident-' + id,
+    locationId,
+    assignedStaffId: actor,
+    status,
+    description: 'Sửa chữa ' + id,
+    expectedOutcome: 'Đã sửa',
+    targetCompletionAt: '2026-12-20T12:00:00Z',
+    roomNumber: '101',
+    assetName: 'Vòi nước',
+    isOverdue: false,
+    source: 'Incident',
+  } as WorkOrder;
+}
+const page = <T,>(items: T[], pageNumber = 1, totalCount = items.length): TaskPage<T> => ({
   items,
   page: pageNumber,
   pageSize: 20,
@@ -321,42 +317,44 @@ it('labels a reopened handover as reinspection without changing its workflow sta
   expect(screen.queryByText('Đang xử lý')).toBeNull();
 });
 
-it('loads the Location directory once for all visible task kinds and preserves page navigation', async () => {
-  const initial = Array.from({ length: 20 }, (_, i) =>
-    task(String(i + 1), i % 2 === 0 ? loc1 : loc2, i === 0 ? 'LocationAssetHandover' : 'AdHoc'),
-  );
+it('loads both sources across server pages, filters scope, and paginates the combined queue', async () => {
+  const initial = Array.from({ length: 20 }, (_, i) => task(String(i + 1), loc1));
+  const works = Array.from({ length: 20 }, (_, i) => repairTask('work-' + i, loc1, 'staff'));
   state.request.mockImplementation(async (path: string) => {
-    if (path === '/api/v1/locations/assigned-to-me')
-      return [
-        { id: loc1, name: 'Cơ sở Phú Thọ' },
-        { id: loc2, name: 'Cơ sở Hà Nội' },
-      ];
+    if (path === '/api/v1/locations/assigned-to-me') return [{ id: loc1, name: 'Cơ sở Phú Thọ' }];
+    if (path.startsWith('/api/v1/work-orders?')) {
+      if (path.includes('page=2'))
+        return page(
+          [
+            repairTask('later', loc1, 'staff'),
+            repairTask('other', loc1, 'other-staff'),
+            repairTask('outside', loc2, 'staff'),
+          ],
+          2,
+          23,
+        );
+      return page(works, 1, 23);
+    }
     if (path.includes('page=2')) return page([task('next', loc1, 'MoveInInventory')], 2, 21);
     return page(initial, 1, 21);
   });
   render(<StaffTaskListScreen />);
-  await waitFor(() => expect(screen.getAllByText('Cơ sở: Cơ sở Phú Thọ')).toHaveLength(10));
-  expect(state.request.mock.calls[0]?.[0]).toContain(`locationId=${loc1}`);
-  expect(screen.queryByText('Cơ sở: Cơ sở Hà Nội')).toBeNull();
+  await screen.findByText('Trang 1 / 3');
+  await waitFor(() => expect(screen.getAllByText('Cơ sở: Cơ sở Phú Thọ')).toHaveLength(20));
+  expect(screen.queryByRole('tab', { name: 'Vận hành' })).toBeNull();
+  expect(screen.queryByRole('tab', { name: 'Sửa chữa & bảo trì' })).toBeNull();
   expect(
-    state.request.mock.calls.filter(([path]) => path === '/api/v1/locations/assigned-to-me'),
-  ).toHaveLength(1);
+    state.request.mock.calls.some(
+      ([path]) => path.startsWith('/api/v1/work-orders?') && path.includes('page=2'),
+    ),
+  ).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Trang công việc sau' }));
-  await waitFor(() => expect(screen.getByText('Công việc next')).toBeTruthy());
-  expect(screen.getByText('Cơ sở: Cơ sở Phú Thọ')).toBeTruthy();
-  expect(screen.getByText('Trang 2 / 2')).toBeTruthy();
-  fireEvent.click(screen.getByRole('tab', { name: 'Sửa chữa & bảo trì' }));
-  await screen.findByText('Danh sách công việc sửa chữa & bảo trì');
-  fireEvent.click(screen.getByRole('button', { name: 'Lọc bảo trì' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Trang bảo trì sau' }));
-  fireEvent.click(screen.getByRole('tab', { name: 'Vận hành' }));
-  await screen.findByText('Công việc next');
-  expect(screen.getByText('Trang 2 / 2')).toBeTruthy();
-  fireEvent.click(screen.getByRole('tab', { name: 'Sửa chữa & bảo trì' }));
-  expect(await screen.findByText('Trang bảo trì: 2')).toBeTruthy();
-  expect(screen.getByText('Trạng thái bảo trì: InProgress')).toBeTruthy();
-  fireEvent.click(screen.getByRole('tab', { name: 'Vận hành' }));
-  await screen.findByText('Công việc next');
+  await screen.findByText('Trang 2 / 3');
+  fireEvent.click(screen.getByRole('button', { name: 'Trang công việc sau' }));
+  await screen.findByText('Trang 3 / 3');
+  expect(screen.getAllByText('Cơ sở: Cơ sở Phú Thọ')).toHaveLength(2);
+  expect(screen.queryByText('Sửa chữa other')).toBeNull();
+  expect(screen.queryByText('Sửa chữa outside')).toBeNull();
   expect(
     state.request.mock.calls.filter(([path]) => path === '/api/v1/locations/assigned-to-me'),
   ).toHaveLength(1);
@@ -411,40 +409,95 @@ it('always renders a Location row for a standalone ordinary task card', () => {
   expect(screen.getByText('Cơ sở: Chưa xác định tên cơ sở')).toBeTruthy();
 });
 
-it('switches between operational and maintenance queues without adding incident reports', async () => {
+it('shows mixed task cards and directly opens their existing details without intermediate screens', async () => {
+  state.request.mockImplementation(async (path: string) => {
+    if (path === '/api/v1/locations/assigned-to-me') return [{ id: loc1, name: 'Cơ sở Phú Thọ' }];
+    if (path.startsWith('/api/v1/work-orders?'))
+      return page([
+        repairTask('one', loc1, 'staff', 'InProgress'),
+        { ...repairTask('proactive', loc1, 'staff'), source: 'Proactive', incidentId: null },
+        repairTask('another-staff', loc1, 'other'),
+      ]);
+    return page([task('one', loc1)]);
+  });
+  render(<StaffTaskListScreen />);
+  await screen.findByText('Công việc one');
+  await screen.findByText('Sửa chữa one');
+  expect(screen.getByText('Bảo trì chủ động')).toBeTruthy();
+  expect(screen.getAllByText('Đang xử lý').length).toBeGreaterThan(0);
+  expect(screen.queryByText('Sửa chữa another-staff')).toBeNull();
+  expect(screen.queryByRole('tab', { name: 'Vận hành' })).toBeNull();
+  expect(screen.queryByRole('tab', { name: 'Sửa chữa & bảo trì' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Xem chi tiết: Công việc one' }));
+  expect(state.go).toHaveBeenCalledWith('task-detail', { taskId: 'one' });
+  fireEvent.click(screen.getByRole('button', { name: 'Xem chi tiết: Sửa chữa one' }));
+  expect(state.go).toHaveBeenCalledWith('maintenance-detail', {
+    workOrderId: 'one',
+    returnTo: 'work-orders',
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Xem chi tiết: Sửa chữa proactive' }));
+  expect(state.go).toHaveBeenCalledWith('maintenance-detail', {
+    workOrderId: 'proactive',
+    returnTo: 'work-orders',
+  });
+  expect(state.request.mock.calls.some(([path]) => path.startsWith('/api/v1/incidents'))).toBe(
+    false,
+  );
+});
+
+it('maps the shared waiting filter to both approval and verification work states', async () => {
+  state.request.mockImplementation(async (path: string) => {
+    if (path === '/api/v1/locations/assigned-to-me') return [{ id: loc1, name: 'Cơ sở Phú Thọ' }];
+    if (path.startsWith('/api/v1/work-orders?')) {
+      if (path.includes('workOrderStatus=PendingApproval'))
+        return page([repairTask('approval', loc1, 'staff', 'PendingApproval')]);
+      if (path.includes('workOrderStatus=PendingVerification'))
+        return page([repairTask('verification', loc1, 'staff', 'PendingVerification')]);
+      return page([repairTask('active', loc1, 'staff', 'InProgress')]);
+    }
+    return page([{ ...task('waiting', loc1), status: 'PendingVerification' }]);
+  });
+  render(<StaffTaskListScreen />);
+  await screen.findByText('Sửa chữa active');
+  fireEvent.click(screen.getByRole('tab', { name: 'Chờ chủ trọ kiểm tra' }));
+  await screen.findByText('Chờ duyệt phương án');
+  await screen.findByText('Chờ nghiệm thu');
+  expect(screen.getByText('Công việc waiting')).toBeTruthy();
+  expect(screen.queryByText('Sửa chữa active')).toBeNull();
+});
+
+it('accepts the old maintenance deep link as the unified list', async () => {
+  state.routeTab = 'maintenance';
   state.request.mockImplementation(async (path: string) =>
     path === '/api/v1/locations/assigned-to-me'
       ? [{ id: loc1, name: 'Cơ sở Phú Thọ' }]
-      : page([task('one', loc1)]),
+      : path.startsWith('/api/v1/work-orders?')
+        ? page([repairTask('one', loc1, 'staff')])
+        : page([task('one', loc1)]),
   );
   render(<StaffTaskListScreen />);
-  await screen.findByText('Công việc one');
-  expect(screen.queryByText('Danh sách công việc sửa chữa & bảo trì')).toBeNull();
-  fireEvent.click(screen.getByRole('tab', { name: 'Sửa chữa & bảo trì' }));
-  await screen.findByText('Danh sách công việc sửa chữa & bảo trì');
-  expect(screen.queryByText('Công việc one')).toBeNull();
-  fireEvent.click(screen.getByRole('tab', { name: 'Vận hành' }));
-  await screen.findByText('Công việc one');
-  expect(screen.queryByText('Danh sách công việc sửa chữa & bảo trì')).toBeNull();
-  expect(screen.queryByRole('tab', { name: 'Công việc' })).toBeNull();
-  expect(screen.queryByRole('tab', { name: 'Báo cáo sự cố' })).toBeNull();
-  expect(screen.queryByText('Công việc thuộc cơ sở đang chọn trên trang chủ')).toBeNull();
-  expect(screen.queryByText('Biên bản đã ký')).toBeNull();
-  expect(screen.queryByText('Lịch làm việc')).toBeNull();
-  expect(screen.queryByText('Công việc vận hành')).toBeNull();
-  expect(screen.queryByText(/\d+ công việc/)).toBeNull();
-  expect(screen.getByRole('tab', { name: 'Tất cả' })).toBeTruthy();
-  expect(screen.queryByText('Danh sách báo cáo sự cố')).toBeNull();
+  await screen.findByText('Sửa chữa one');
+  expect(screen.getByText('Công việc one')).toBeTruthy();
+  expect(screen.queryByRole('tab', { name: 'Sửa chữa & bảo trì' })).toBeNull();
 });
 
-it('opens the maintenance tab when returning from an embedded work order', async () => {
-  state.routeTab = 'maintenance';
+it('keeps available operational cards when repair API fails and offers independent retry', async () => {
+  let attempts = 0;
+  state.request.mockImplementation(async (path: string) => {
+    if (path === '/api/v1/locations/assigned-to-me') return [{ id: loc1, name: 'Cơ sở Phú Thọ' }];
+    if (path.startsWith('/api/v1/work-orders?')) {
+      if (++attempts === 1) throw new Error('Lỗi sửa chữa');
+      return page([repairTask('retry', loc1, 'staff')]);
+    }
+    return page([task('one', loc1)]);
+  });
   render(<StaffTaskListScreen />);
-  await screen.findByText('Danh sách công việc sửa chữa & bảo trì');
-  expect(
-    screen.getByRole('tab', { name: 'Sửa chữa & bảo trì' }).getAttribute('aria-selected'),
-  ).toBe('true');
-  expect(state.request).not.toHaveBeenCalled();
+  await screen.findByText('Công việc one');
+  const retry = await screen.findByRole('button', { name: 'Thử lại sửa chữa và bảo trì' });
+  expect(screen.queryByText('Chưa có công việc được giao')).toBeNull();
+  fireEvent.click(retry);
+  await screen.findByText('Sửa chữa retry');
+  expect(screen.getByText('Công việc one')).toBeTruthy();
 });
 
 it('shows only actionable handovers, selects a room, and opens both task categories', async () => {

@@ -665,9 +665,7 @@ function IncidentDetail({
     staffWorkCandidates.length === 1
       ? staffWorkCandidates[0].id
       : '';
-  React.useEffect(() => {
-    if (!selectedWorkId && automaticWorkId) setSelectedWorkId(automaticWorkId);
-  }, [automaticWorkId, selectedWorkId]);
+  if (!selectedWorkId && automaticWorkId) setSelectedWorkId(automaticWorkId);
   const emergencyActionAvailable =
     role === 'Staff' &&
     loaded &&
@@ -1668,8 +1666,7 @@ function WorkDetail({
   const goBack = useCallback(() => {
     if (returnTo === 'incident-detail' && returnIncidentId && idPattern.test(returnIncidentId))
       go('incident-detail', { incidentId: returnIncidentId });
-    else if (returnTo === 'work-orders' && role === 'Staff')
-      go('work-orders', { tab: 'maintenance' });
+    else if (returnTo === 'work-orders' && role === 'Staff') go('work-orders');
     else if (returnTo === 'staff-incidents' && role === 'Staff')
       go('staff-incidents', { tab: 'maintenance' });
     else go(role === 'Owner' ? 'owner-maintenance' : 'staff-maintenance');

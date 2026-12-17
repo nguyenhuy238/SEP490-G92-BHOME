@@ -324,7 +324,7 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
         if (input.LocationId == Guid.Empty || input.RoomId == Guid.Empty || input.AssetId == Guid.Empty || !Enum.IsDefined(input.Severity) ||
             (input.RoomId.HasValue == !string.IsNullOrWhiteSpace(input.CommonArea)) || images.Count > MaximumImages)
             throw IncidentException.Invalid("invalid_incident_scope_or_evidence");
-        var description = Text(input.Description, 10); var commonArea = input.RoomId.HasValue ? null : Text(input.CommonArea, 1, 200);
+        var description = Text(input.Description); var commonArea = input.RoomId.HasValue ? null : Text(input.CommonArea, 1, 200);
         var room = input.RoomId;
         var role = "";
         IncidentTenancy? tenancy = null;
@@ -575,7 +575,7 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
             if (input.EvidenceIds is null || input.EvidenceIds.Length is < 1 or > MaximumImages)
                 throw IncidentException.Conflict("emergency_response_evidence_required");
 
-            var result = Text(input.Result, 10, 4000);
+            var result = Text(input.Result, 1, 4000);
             var safety = input.SafetyStatus?.Trim();
             if (safety is not ("Safe" or "TemporarilyContained" or "Uncontrolled"))
                 throw IncidentException.Invalid("invalid_emergency_safety_status");
@@ -614,7 +614,7 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
             var decision = input.Decision?.Trim();
             if (decision is not ("ConfirmAndClose" or "ConfirmAndRepair" or "RequireRework"))
                 throw IncidentException.Invalid("invalid_emergency_response_decision");
-            var reason = Text(input.Reason, decision == "RequireRework" ? 10 : 1, 2000);
+            var reason = Text(input.Reason, 1, 2000);
             var orders = await repository.WorkOrdersAsync(id, t);
             if (orders.Any(w => w.IsOpen)) throw IncidentException.Conflict("open_work_orders_require_resolution");
             if (decision == "ConfirmAndClose")
@@ -740,7 +740,7 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
             action == "rework" ? Permissions.WorkOrders.Verify : Permissions.WorkOrders.Execute,
             action != "rework", async (report, order) =>
         {
-            var note = action == "start" ? "" : Text(input.Note, action == "rework" ? 10 : 1, 2000);
+            var note = action == "start" ? "" : Text(input.Note, 1, 2000);
             if (action is "start" or "rework" && input.EvidenceIds is { Length: > 0 }) throw IncidentException.Invalid("evidence_not_supported_for_action");
             if (action == "start")
             {
@@ -807,7 +807,7 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
         return WorkMutationAsync(id, input.Version, key, "rework", input, Permissions.WorkOrders.Verify, false, async (report, order) =>
         {
             if (input.Note is not null || input.EvidenceIds is { Length: > 0 }) throw IncidentException.Invalid("invalid_rework_request");
-            var reason = Text(input.Reason, 10, 2000);
+            var reason = Text(input.Reason, 1, 2000);
             if (input.TargetCompletionAt <= Now) throw IncidentException.Invalid("invalid_target_completion");
             Money(input.MaxCost, true);
             var description = Text(input.Description);

@@ -130,7 +130,7 @@ export function LocationAssetHandoverPanel({
   const draftQuantityFacts = inventoryQuantityFacts(draft.data?.items ?? []);
   const pendingRecheck = draft.data?.items.filter(needsIncidentRecheck).length ?? 0;
   const exceptionRequired = !!draft.data?.items.some(requiresHandoverException);
-  const decisionReady = !exceptionRequired || decision.trim().length >= 10;
+  const decisionReady = (!exceptionRequired || !!decision.trim()) && decision.trim().length <= 2000;
 
   async function approve() {
     if (!reviewed || !needsApproval || !draftReady || !decisionReady || action.busy) return;
@@ -172,7 +172,8 @@ export function LocationAssetHandoverPanel({
     if (
       task.status !== 'PendingVerification' ||
       !reworkItemIds.length ||
-      note.length < 10 ||
+      !note ||
+      note.length > 2000 ||
       action.busy ||
       data?.staffSignature
     )
@@ -267,7 +268,7 @@ export function LocationAssetHandoverPanel({
             <Alert severity="warning" variant="outlined">
               Có {pendingRecheck} mục chờ Staff kiểm kê lại sau khi giải quyết sự cố. Không duyệt
               thông thường khi chưa có kết quả mới. Nếu chấp nhận số lượng và hiện trạng cũ, Owner
-              phải ghi quyết định ngoại lệ rõ ràng (ít nhất 10 ký tự).
+              phải ghi quyết định ngoại lệ rõ ràng.
             </Alert>
           )}
           <TextField
@@ -281,7 +282,7 @@ export function LocationAssetHandoverPanel({
             required={exceptionRequired}
             helperText={
               exceptionRequired
-                ? 'Cần ghi quyết định ngoại lệ ít nhất 10 ký tự.'
+                ? 'Cần ghi quyết định ngoại lệ.'
                 : 'Cần ghi quyết định nếu có sự cố chưa xử lý xong hoặc danh sách kiểm kê trống.'
             }
           />
@@ -335,7 +336,7 @@ export function LocationAssetHandoverPanel({
                 value={reworkNote}
                 onChange={(event) => setReworkNote(event.target.value)}
                 slotProps={{ htmlInput: { maxLength: 2000 } }}
-                helperText="Ghi lý do kiểm tra lại, ít nhất 10 ký tự."
+                helperText="Ghi lý do kiểm tra lại."
                 disabled={action.busy}
               />
               <Button
@@ -344,7 +345,8 @@ export function LocationAssetHandoverPanel({
                 disabled={
                   action.busy ||
                   !reworkItemIds.length ||
-                  reworkNote.trim().length < 10 ||
+                  !reworkNote.trim() ||
+                  reworkNote.trim().length > 2000 ||
                   !!data?.staffSignature
                 }
                 onClick={() => void requestRework()}

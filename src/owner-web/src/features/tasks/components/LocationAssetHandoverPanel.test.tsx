@@ -316,14 +316,18 @@ it('requests rework only for selected checklist items with a meaningful explanat
   const rework = screen.getByRole('button', { name: 'Gửi yêu cầu kiểm tra lại' });
   expect(rework).toBeDisabled();
   fireEvent.change(screen.getByLabelText('Nội dung cần Staff kiểm tra lại'), {
-    target: { value: 'Giường phòng 101 cần kiểm tra lại số lượng thực tế.' },
+    target: { value: '   ' },
+  });
+  expect(rework).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Nội dung cần Staff kiểm tra lại'), {
+    target: { value: '  Đếm lại  ' },
   });
   expect(rework).toBeEnabled();
   fireEvent.click(screen.getByRole('button', { name: 'Đóng yêu cầu kiểm tra lại' }));
   expect(screen.queryByLabelText('Nội dung cần Staff kiểm tra lại')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Yêu cầu kiểm tra lại (1 mục đã chọn)' }));
   expect(screen.getByLabelText('Nội dung cần Staff kiểm tra lại')).toHaveValue(
-    'Giường phòng 101 cần kiểm tra lại số lượng thực tế.',
+    '  Đếm lại  ',
   );
   fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu kiểm tra lại' }));
   await waitFor(() =>
@@ -334,7 +338,7 @@ it('requests rework only for selected checklist items with a meaningful explanat
         body: JSON.stringify({
           taskVersion: 9,
           itemIds: ['22222222-2222-4222-8222-222222222222'],
-          note: 'Giường phòng 101 cần kiểm tra lại số lượng thực tế.',
+          note: 'Đếm lại',
         }),
       }),
     ),
@@ -441,10 +445,10 @@ it('requires an explicit exception for a resolved incident awaiting Staff rechec
   fireEvent.click(screen.getByLabelText(/Tôi đã xem kết quả kiểm kê/));
   expect(approve).toBeDisabled();
   const decision = screen.getByLabelText(/Quyết định ngoại lệ/);
-  fireEvent.change(decision, { target: { value: 'Đồng ý' } });
+  fireEvent.change(decision, { target: { value: '   ' } });
   expect(approve).toBeDisabled();
   fireEvent.change(decision, {
-    target: { value: 'Chấp nhận thiếu hai ghế theo ghi nhận trước đó.' },
+    target: { value: '  Đồng ý  ' },
   });
   expect(approve).toBeEnabled();
   fireEvent.click(approve);
@@ -454,7 +458,7 @@ it('requires an explicit exception for a resolved incident awaiting Staff rechec
       expect.objectContaining({
         body: JSON.stringify({
           taskVersion: 9,
-          exceptionDecision: 'Chấp nhận thiếu hai ghế theo ghi nhận trước đó.',
+          exceptionDecision: 'Đồng ý',
         }),
       }),
     ),

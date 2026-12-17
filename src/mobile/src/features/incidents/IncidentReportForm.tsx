@@ -76,8 +76,10 @@ function ReportForm() {
   const fromRoomContext =
     role === 'Staff' &&
     !fromAnyInventory &&
-    !!params.locationId && idPattern.test(params.locationId) &&
-    !!params.roomId && idPattern.test(params.roomId);
+    !!params.locationId &&
+    idPattern.test(params.locationId) &&
+    !!params.roomId &&
+    idPattern.test(params.roomId);
   const hasLocationContext = fromAnyInventory || fromRoomContext;
   const initialLocation =
     hasLocationContext && params.locationId && idPattern.test(params.locationId)
@@ -116,8 +118,13 @@ function ReportForm() {
   const changedScope = useRef(false);
   const mutation = useIncidentMutation({ successMessage: 'Đã gửi báo cáo sự cố thành công' });
   const allowExit = useIncidentDraftGuard(
-    enabled && (!!description.trim() || photos.length > 0 || !!pendingIncidentId ||
-      !!existingIncidentId.trim() || mutation.busy || linking),
+    enabled &&
+      (!!description.trim() ||
+        photos.length > 0 ||
+        !!pendingIncidentId ||
+        !!existingIncidentId.trim() ||
+        mutation.busy ||
+        linking),
     () => {
       if (pendingIncidentId || mutation.busy || linking) return;
       setDescription('');
@@ -207,7 +214,7 @@ function ReportForm() {
   const valid =
     !!locationId &&
     (common ? commonName.length > 0 && commonName.length <= 200 : !!roomId) &&
-    description.trim().length >= 10 &&
+    !!description.trim() &&
     description.trim().length <= 8000;
   function linkKey(input: unknown) {
     const signature = JSON.stringify(input);
@@ -582,7 +589,7 @@ function ReportForm() {
         )}
         <Input
           placeholder="Ví dụ: Bình nóng lạnh không hoạt động từ sáng nay…"
-          label="Mô tả sự cố (10–8000 ký tự)"
+          label="Mô tả sự cố"
           value={description}
           onChange={setDescription}
           multiline
@@ -597,12 +604,20 @@ function ReportForm() {
       </Box>
       {enabled && !valid && !pendingIncidentId && (
         <Text style={ui.muted} accessibilityRole="status">
-          {!locationId ? 'Chưa xác định được cơ sở được phân công.' :
-            common ? (!commonName || commonName.length > 200 ? 'Nhập tên khu vực chung (tối đa 200 ký tự).' : 'Nhập mô tả từ 10 đến 8.000 ký tự.') :
-            !roomId ? 'Chọn phòng xảy ra sự cố.' : 'Nhập mô tả từ 10 đến 8.000 ký tự.'}
+          {!locationId
+            ? 'Chưa xác định được cơ sở được phân công.'
+            : common
+              ? !commonName || commonName.length > 200
+                ? 'Nhập tên khu vực chung (tối đa 200 ký tự).'
+                : 'Nhập mô tả sự cố (tối đa 8.000 ký tự).'
+              : !roomId
+                ? 'Chọn phòng xảy ra sự cố.'
+                : 'Nhập mô tả sự cố (tối đa 8.000 ký tự).'}
         </Text>
       )}
-      <Text style={ui.muted}>Sau khi gửi, bạn có thể theo dõi và xử lý sự cố trong cùng hồ sơ khi được phân công.</Text>
+      <Text style={ui.muted}>
+        Sau khi gửi, bạn có thể theo dõi và xử lý sự cố trong cùng hồ sơ khi được phân công.
+      </Text>
       <Action
         icon="send-outline"
         minHeight={48}

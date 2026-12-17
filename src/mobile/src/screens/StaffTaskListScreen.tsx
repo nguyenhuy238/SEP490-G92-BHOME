@@ -15,12 +15,10 @@ import { formatInstant } from '../../../../packages/client-core/src/localization
 import { useWorkspaceHeaderRefresh } from '../components/WorkspaceHeaderContext';
 import { useWorkspace } from '../features/workspace/WorkspaceProvider';
 import { useWorkspaceQuery } from '../features/workspace/useWorkspaceQuery';
+import { useUnifiedStaffTasks } from '../features/workspace/useUnifiedStaffTasks';
+import { workStatusLabels, workStatusMap } from '../features/workspace/unifiedStaffTask';
+import type { WorkOrder } from '../services/incidents';
 
-const LazyMaintenanceListScreen = React.lazy(() =>
-  import('../features/incidents/IncidentScreens').then((module) => ({
-    default: module.MaintenanceListScreen,
-  })),
-);
 import { queryPolicies } from '../lib/queryPolicies';
 import type { MobileApi, Named } from '../lib/api';
 import {
@@ -92,64 +90,274 @@ export function StaffTaskListScreen({
   handovers = false,
   initialCategory = 'MoveIn',
 }: { handovers?: boolean; initialCategory?: 'MoveIn' | 'MoveOut' } = {}) {
-  const { tab: routeTab } = useLocalSearchParams<{ tab?: string }>();
-  const [tab, setTab] = useState(routeTab === 'maintenance' ? 'maintenance' : 'operational');
-  const [previousRouteTab, setPreviousRouteTab] = useState(routeTab);
+  const { staffLocationId } = useWorkspace();
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState('');
-  const [maintenancePage, setMaintenancePage] = useState(1);
-  const [maintenanceStatus, setMaintenanceStatus] = useState('');
-  if (previousRouteTab !== routeTab) {
-    setPreviousRouteTab(routeTab);
-    if (routeTab === 'maintenance' || routeTab === 'operational') setTab(routeTab);
-  }
+  return handovers ? (
+    <StaffTaskListContent
+      handovers
+      initialCategory={initialCategory}
+      page={page}
+      setPage={setPage}
+      status={status}
+      setStatus={setStatus}
+    />
+  ) : (
+    <UnifiedStaffTaskList key={staffLocationId} />
+  );
+}
+
+function UnifiedStaffTaskList() {
+  const { go, staffLocationId, resetScroll } = useWorkspace();
+  const [status, setStatus] = useState('');
+  const [page, setPage] = useState(1);
+  const { operational, repair, items, enabled } = useUnifiedStaffTasks(staffLocationId, status);
+  const locations = useWorkspaceQuery<AssignedLocation[]>(
+    enabled && items.length > 0 ? '/api/v1/locations/assigned-to-me' : null,
+    { cache: queryPolicies.rooms, notifyError: false },
+  );
+  const locationNames = useMemo(
+    () =>
+      new Map(
+        (Array.isArray(locations.data) ? locations.data : [])
+          .filter((location) => location.id && location.name?.trim())
+          .map((location) => [location.id, location.name.trim()] as const),
+      ),
+    [locations.data],
+  );
+  const locationName =
+    locationNames.get(staffLocationId) ??
+    (locations.fetching
+      ? 'Đang tải tên cơ sở…'
+      : locations.error
+        ? 'Chưa tải được tên cơ sở'
+        : 'Chưa xác định tên cơ sở');
+  const fetching = operational.fetching || repair.fetching;
+  const errors = !!operational.error || !!repair.error;
+  const ready = !!operational.data && !!repair.data;
+  const { reload: reloadOperational } = operational;
+  const { reload: reloadRepair } = repair;
+  const reload = useCallback(() => {
+    reloadOperational();
+    reloadRepair();
+  }, [reloadOperational, reloadRepair]);
+  const inHeader = useWorkspaceHeaderRefresh(reload, fetching);
+  const lastPage = Math.max(1, Math.ceil(items.length / 20));
+  const visiblePage = Math.min(page, lastPage);
+  if (!fetching && (ready || errors) && page > lastPage) setPage(lastPage);
+  const changePage = (next: number) => {
+    setPage(next);
+    resetScroll();
+  };
   return (
     <>
-      {!handovers && (
-        <View style={styles.queueTabs} accessibilityLabel="Loại công việc">
-          {[
-            { id: 'operational', label: 'Vận hành' },
-            { id: 'maintenance', label: 'Sửa chữa & bảo trì' },
-          ].map((item) => (
-            <Button
-              key={item.id}
-              accessibilityRole="tab"
-              accessibilityLabel={item.label}
-              accessibilityState={{ selected: tab === item.id }}
-              mode={tab === item.id ? 'contained-tonal' : 'outlined'}
-              style={styles.queueTab}
-              contentStyle={styles.pageButtonContent}
-              compact
-              onPress={() => setTab(item.id)}
-            >
-              {item.label}
-            </Button>
-          ))}
+      {!inHeader && (
+        <View style={styles.between}>
+          <View style={{ flex: 1 }} />
+          <IconButton
+            icon="refresh"
+            accessibilityLabel="Tải lại công việc"
+            disabled={!enabled || fetching}
+            onPress={reload}
+          />
         </View>
       )}
-      {handovers || tab === 'operational' ? (
-        <StaffTaskListContent
-          handovers={handovers}
-          initialCategory={initialCategory}
-          page={page}
-          setPage={setPage}
-          status={status}
-          setStatus={setStatus}
-        />
-      ) : (
-        <React.Suspense fallback={<Text variant="bodySmall">Đang tải lệnh sửa chữa…</Text>}>
-          <LazyMaintenanceListScreen
-            embedded
-            queueState={{
-              page: maintenancePage,
-              status: maintenanceStatus,
-              setPage: setMaintenancePage,
-              setStatus: setMaintenanceStatus,
-            }}
+      {!staffLocationId && (
+        <Text accessibilityRole="alert" style={styles.muted}>
+          Chưa có cơ sở được phân công để xem công việc.
+        </Text>
+      )}
+      <TaskFilterBar
+        status={status}
+        onChange={(next) => {
+          setStatus(next);
+          setPage(1);
+          resetScroll();
+        }}
+      />
+      {fetching && (
+        <View
+          style={styles.loading}
+          accessibilityRole="progressbar"
+          accessibilityLabel="Đang tải công việc"
+        >
+          <ActivityIndicator size="small" color={c.primary} />
+          <Text variant="bodySmall" style={styles.muted}>
+            Đang tải công việc…
+          </Text>
+        </View>
+      )}
+      {(
+        [
+          ['vận hành', operational],
+          ['sửa chữa và bảo trì', repair],
+        ] as const
+      ).map(
+        ([label, query]) =>
+          !!query.error && (
+            <View style={styles.state} key={label}>
+              <Text accessibilityRole="alert" variant="bodySmall">
+                Không tải được công việc {label}: {query.error}
+              </Text>
+              <Button compact onPress={query.reload} disabled={query.fetching}>
+                Thử lại {label}
+              </Button>
+            </View>
+          ),
+      )}
+      {!!locations.error && items.length > 0 && (
+        <View style={styles.state}>
+          <Text accessibilityRole="alert" variant="bodySmall" style={styles.muted}>
+            Không tải được tên cơ sở: {locations.error}
+          </Text>
+          <Button compact onPress={locations.reload} disabled={locations.fetching}>
+            Tải lại tên cơ sở
+          </Button>
+        </View>
+      )}
+      {items
+        .slice((visiblePage - 1) * 20, visiblePage * 20)
+        .map((item) =>
+          item.source === 'operational' ? (
+            <TaskCard
+              key={item.key}
+              task={item.task}
+              locationName={locationName}
+              showCategory
+              onPress={() =>
+                item.task.kind === 'MeterReading'
+                  ? go('meter-reading')
+                  : item.task.kind === 'MoveInInventory'
+                    ? go('move-in-inventory', { taskId: item.task.id })
+                    : go('task-detail', { taskId: item.task.id })
+              }
+            />
+          ) : (
+            <RepairTaskCard
+              key={item.key}
+              work={item.task}
+              locationName={item.task.locationName?.trim() || locationName}
+              onPress={() =>
+                go('maintenance-detail', { workOrderId: item.task.id, returnTo: 'work-orders' })
+              }
+            />
+          ),
+        )}
+      {enabled && ready && !fetching && !errors && !items.length && (
+        <View style={styles.state}>
+          <Icon source="clipboard-text-outline" size={30} color={c.muted} />
+          <Text variant="titleMedium">
+            {status ? 'Không có công việc phù hợp' : 'Chưa có công việc được giao'}
+          </Text>
+          <Text variant="bodySmall" style={styles.muted}>
+            {status
+              ? 'Thử chọn trạng thái khác để xem công việc.'
+              : 'Công việc mới sẽ xuất hiện tại đây khi được phân công.'}
+          </Text>
+          {!!status && (
+            <Button
+              compact
+              onPress={() => {
+                setStatus('');
+                setPage(1);
+              }}
+            >
+              Xem tất cả
+            </Button>
+          )}
+        </View>
+      )}
+      {lastPage > 1 && (
+        <View style={styles.between}>
+          <IconButton
+            icon="chevron-left"
+            accessibilityLabel="Trang công việc trước"
+            disabled={fetching || visiblePage <= 1}
+            onPress={() => changePage(visiblePage - 1)}
           />
-        </React.Suspense>
+          <Text variant="bodySmall" style={styles.muted}>
+            Trang {visiblePage} / {lastPage}
+          </Text>
+          <IconButton
+            icon="chevron-right"
+            accessibilityLabel="Trang công việc sau"
+            disabled={fetching || visiblePage >= lastPage}
+            onPress={() => changePage(visiblePage + 1)}
+          />
+        </View>
       )}
     </>
+  );
+}
+
+function RepairTaskCard({
+  work,
+  locationName,
+  onPress,
+}: {
+  work: WorkOrder;
+  locationName: string;
+  onPress: () => void;
+}) {
+  const title = work.description?.trim() || work.expectedOutcome?.trim() || 'Lệnh sửa chữa';
+  const place = [
+    work.roomNumber
+      ? 'Phòng ' + work.roomNumber
+      : work.commonArea || (!work.roomId ? 'Khu vực chung' : 'Phòng chưa xác định'),
+    work.assetName,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const due =
+    work.targetCompletionAt && Number.isFinite(Date.parse(work.targetCompletionAt))
+      ? formatInstant(work.targetCompletionAt)
+      : null;
+  const overdue = work.isOverdue && work.status !== 'Verified' && work.status !== 'Cancelled';
+  return (
+    <TouchableRipple
+      accessibilityRole="button"
+      accessibilityLabel={'Xem chi tiết: ' + title}
+      onPress={onPress}
+      style={styles.card}
+    >
+      <View style={styles.cardContent}>
+        <View style={styles.cardTop}>
+          <Text variant="titleMedium" numberOfLines={2} style={styles.taskTitle}>
+            {title}
+          </Text>
+          <TaskBadge status={workStatusMap[work.status]} label={workStatusLabels[work.status]} />
+        </View>
+        <Text variant="labelSmall" style={styles.muted}>
+          {work.source === 'Proactive' ? 'Bảo trì chủ động' : 'Sửa chữa & bảo trì'}
+        </Text>
+        <View style={styles.dueRow}>
+          <Icon source="map-marker-outline" size={15} color={c.muted} />
+          <Text variant="bodySmall" style={[styles.title, styles.metaText]}>
+            Cơ sở: {locationName}
+          </Text>
+        </View>
+        {!!place && (
+          <Text variant="bodySmall" style={styles.preview}>
+            Vị trí / thiết bị: {place}
+          </Text>
+        )}
+        <View style={styles.dueRow}>
+          <Icon
+            source={overdue ? 'clock-alert-outline' : 'clock-outline'}
+            size={15}
+            color={overdue ? c.red : c.muted}
+          />
+          <Text
+            variant="bodySmall"
+            style={[overdue ? styles.overdue : styles.muted, styles.metaText]}
+          >
+            {overdue ? 'Quá hạn · ' : due ? 'Hạn · ' : ''}
+            {due ?? 'Chưa có thời hạn'}
+          </Text>
+          <Icon source="chevron-right" size={18} color={c.blue} />
+        </View>
+      </View>
+    </TouchableRipple>
   );
 }
 
@@ -533,11 +741,13 @@ export function TaskCard({
   onPress,
   locationName,
   compactHandover = false,
+  showCategory = false,
 }: {
   task: OperationalTask;
   onPress: () => void;
   locationName?: string;
   compactHandover?: boolean;
+  showCategory?: boolean;
 }) {
   const title =
     task.title ||
@@ -618,6 +828,11 @@ export function TaskCard({
           </Text>
           <TaskBadge status={waiting ? 'NotYetDue' : task.status} label={status} />
         </View>
+        {showCategory && (
+          <Text variant="labelSmall" style={styles.muted}>
+            Công việc vận hành
+          </Text>
+        )}
         <View style={styles.dueRow}>
           <Icon source="map-marker-outline" size={15} color={c.muted} />
           <Text variant="bodySmall" style={[styles.title, styles.metaText]}>
@@ -698,8 +913,6 @@ function TaskBadge({ status, label }: { status: string; label: string }) {
 }
 
 const styles = StyleSheet.create({
-  queueTabs: { flexDirection: 'row', gap: 8 },
-  queueTab: { flex: 1, minWidth: 0, borderRadius: 8 },
   between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   pager: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8 },
   pageButton: { flex: 1, minWidth: 0 },

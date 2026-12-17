@@ -613,7 +613,7 @@ export function WorkOrderDetailWorkspace({
   const verify = () => open('verify', 'Xác nhận nghiệm thu kết quả sửa chữa', []);
   const requestRework = () => {
     open('rework', 'Yêu cầu làm lại', [
-      { name: 'note', label: 'Lý do làm lại', minLength: 10, maxLength: 2000 },
+      { name: 'note', label: 'Lý do làm lại', maxLength: 2000 },
     ]);
   };
 
