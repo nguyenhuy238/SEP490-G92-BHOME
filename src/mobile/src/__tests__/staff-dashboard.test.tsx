@@ -224,6 +224,8 @@ it('shows six quick actions in three rows of two and keeps seven work areas avai
   expect(screen.getByText('Hợp đồng')).toBeTruthy();
   fireEvent.click(screen.getByText('Tạm trú'));
   expect(state.go).toHaveBeenLastCalledWith('residence');
+  fireEvent.click(screen.getByText('Nội quy & chính sách'));
+  expect(state.go).toHaveBeenLastCalledWith('location-policies');
   fireEvent.click(screen.getByText('Xử lý sự cố'));
   expect(state.go).toHaveBeenLastCalledWith('staff-incidents');
   expect(screen.queryByText('Hóa đơn')).toBeNull();

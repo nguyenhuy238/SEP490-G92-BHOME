@@ -25,7 +25,7 @@ export function useStaffIncidentScope(
   initial?: { locationId?: string; roomId?: string; commonArea?: string },
 ) {
   const { staffLocationId, selectStaffLocation } = useWorkspace();
-  const [area, setArea] = useState(initial?.roomId ?? (initial?.commonArea ? 'common' : ''));
+  const [area, setArea] = useState(initial?.roomId || (initial?.commonArea ? 'common' : ''));
   const [assetId, setAssetId] = useState('');
   const [page, setPage] = useState(1);
   const locations = useWorkspaceQuery<Named[]>(enabled ? '/api/v1/capture/locations' : null);

@@ -17,6 +17,13 @@ import { theme } from '../../theme/theme';
 import { LocationsListPage } from './pages/LocationsListPage';
 import { RoomTypesApiPage } from '../room-types/pages/RoomTypesApiPage';
 import { LocationSetupWizard } from './setup/LocationSetupWizard';
+import {
+  newDraft,
+  newType,
+  toLocationSetupInput,
+  validateSetupStep,
+  type Draft,
+} from './setup/locationSetupDraft';
 
 type SetupRequest = (path: string, init?: RequestInit) => Promise<unknown>;
 type SetupRequestCall = Parameters<SetupRequest>;
@@ -300,7 +307,7 @@ it('atomically creates usable templates, retries a failed save and keeps the set
   const rule = await open('Thêm mẫu nội quy', 'Tạo mẫu chính sách');
   fill(/Tên mẫu/, 'New rule', rule);
   fill(/Nội dung nội quy/, 'Giữ yên tĩnh.', rule);
-  fill(/Hiệu lực từ/, effectiveFrom, rule);
+  expect(rule.queryByLabelText(/Hiệu lực từ/)).toBeNull();
   publish(rule);
   fireEvent.click(await screen.findByRole('button', { name: 'Thêm New rule' }));
   expect(documents).toHaveLength(4);
@@ -316,6 +323,123 @@ it('atomically creates usable templates, retries a failed save and keeps the set
   expect(draft.fees[0].sourceId).toBe('fee-templates-created');
   expect(draft.rules[0].sourceId).toBe('policy-templates-created');
 }, 60000);
+
+it('creates room-specific fees only from selected fees and keeps rules template-based', async () => {
+  const draft = newDraft();
+  const type = { ...newType(), name: 'Phòng tiêu chuẩn', referenceRent: 2000000 };
+  const rooms = ['P.101', 'P.102'].map((roomNumber) => ({
+    key: crypto.randomUUID(),
+    roomNumber,
+    floor: '1',
+    roomTypeKey: type.key,
+    rent: null,
+  }));
+  const base = {
+    ...draft,
+    step: 4,
+    location: { ...draft.location, name: 'Synthetic fee setup', address: 'Synthetic address' },
+    roomTypes: [type],
+    rooms,
+  };
+  sessionStorage.setItem(draftKey, JSON.stringify(base));
+  const electrical = {
+    ...template,
+    id: 'fee-electricity',
+    familyId: 'fee-electricity',
+    resource: 'fee-templates',
+    name: 'Tiền điện',
+    data: {
+      category: 'Electricity',
+      method: 'Metered',
+      chargeCode: 'ELECTRICITY',
+      referenceRate: '2500',
+      scope: 'Location',
+      effectiveFrom: draft.rentEffectiveFrom,
+      effectiveTo: null,
+    },
+  };
+  const rule = {
+    ...template,
+    id: 'policy-quiet',
+    familyId: 'policy-quiet',
+    resource: 'policy-templates',
+    name: 'Giờ yên tĩnh',
+    data: { content: 'Giữ yên tĩnh.', effectiveFrom: draft.rentEffectiveFrom },
+  };
+  state.request.mockImplementation(async (path) =>
+    path.startsWith('/api/v1/shared-configuration/fee-templates?')
+      ? { items: [electrical], total: 1, page: 1, pageSize: 100 }
+      : path.startsWith('/api/v1/shared-configuration/policy-templates?')
+        ? { items: [rule], total: 1, page: 1, pageSize: 100 }
+        : mockReads(path),
+  );
+  mount(<LocationSetupWizard locations={[]} onClose={vi.fn()} onComplete={vi.fn()} />);
+  expect(screen.queryByRole('button', { name: 'Thêm khoản phí' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Thêm mẫu biểu phí' })).toBeVisible();
+  fireEvent.click(await screen.findByRole('button', { name: 'Thêm Tiền điện' }));
+  fireEvent.click(button('Chỉnh sửa Tiền điện'));
+  fireEvent.click(button('Thiết lập mức phí riêng'));
+  const summaries = screen.getAllByRole('button', { name: 'Chỉnh sửa Tiền điện' });
+  expect(summaries).toHaveLength(2);
+  const special = within(summaries[1].closest('.MuiAccordion-root') as HTMLElement);
+  expect(special.getByLabelText('Mã khoản thu')).toHaveValue('ELECTRICITY');
+  expect(special.getByLabelText('Mã khoản thu')).toBeDisabled();
+  expect(special.getByRole('combobox', { name: 'Loại khoản thu' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  fireEvent.mouseDown(special.getByRole('combobox', { name: 'Phạm vi áp dụng' }));
+  expect(screen.getByRole('option', { name: 'Toàn cơ sở' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  fireEvent.click(screen.getByRole('option', { name: 'P.101' }));
+  fill('Đơn giá (VND/kWh)', '2000', special);
+  const saved = JSON.parse(sessionStorage.getItem(draftKey)!) as Draft;
+  expect(saved.fees).toHaveLength(2);
+  expect(saved.fees[1]).toMatchObject({
+    roomKey: rooms[0].key,
+    chargeCode: 'ELECTRICITY',
+    category: 1,
+    method: 1,
+    rate: '2000',
+    roomOverride: true,
+  });
+  expect(validateSetupStep(saved, 4)).toBeNull();
+  expect(
+    validateSetupStep(
+      { ...saved, fees: [...saved.fees, { ...saved.fees[1], key: 'duplicate' }] },
+      4,
+    ),
+  ).toMatch(/trùng mã/);
+  const input = toLocationSetupInput(saved);
+  expect(input.fees).toEqual([
+    expect.objectContaining({ roomKey: null, rate: '2500' }),
+    expect.objectContaining({ roomKey: rooms[0].key, rate: '2000' }),
+  ]);
+  expect(input.sourceReferences?.filter((ref) => ref.kind === 'fee-templates')).toHaveLength(1);
+  const preview = within(
+    screen.getByRole('region', { name: 'Mô phỏng chi phí hàng tháng của phòng' }),
+  );
+  expect(preview.getByText('200.000 đ')).toBeVisible();
+  expect(preview.getByText('Mức phí riêng của phòng')).toBeVisible();
+  fireEvent.mouseDown(preview.getByRole('combobox', { name: 'Phòng mô phỏng' }));
+  fireEvent.click(screen.getByRole('option', { name: 'P.102 · Phòng tiêu chuẩn' }));
+  expect(preview.getByText('250.000 đ')).toBeVisible();
+  expect(preview.getByText('Mức mặc định cơ sở')).toBeVisible();
+  next();
+  expect(screen.queryByRole('button', { name: 'Thêm riêng' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Thêm mẫu nội quy' })).toBeVisible();
+  fireEvent.click(await screen.findByRole('button', { name: 'Thêm Giờ yên tĩnh' }));
+  fireEvent.click(button('Chỉnh sửa Giờ yên tĩnh'));
+  fill('Nội dung điều khoản', 'Giữ yên tĩnh sau 22 giờ.');
+  const edited = JSON.parse(sessionStorage.getItem(draftKey)!) as Draft;
+  expect(toLocationSetupInput(edited).policy?.content).toContain('Giữ yên tĩnh sau 22 giờ.');
+  fireEvent.click(button('Bỏ Giờ yên tĩnh'));
+  expect(screen.getByText('Chưa chọn điều khoản')).toBeVisible();
+  next();
+  expect(screen.getByRole('checkbox', { name: /Tôi xác nhận giá thuê/ })).toBeInTheDocument();
+}, 30000);
 
 it('resumes the draft, reads the four selectable libraries and loads the whole asset catalog once', async () => {
   let published = false;

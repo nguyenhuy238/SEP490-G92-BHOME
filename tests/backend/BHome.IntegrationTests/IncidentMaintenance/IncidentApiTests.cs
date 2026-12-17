@@ -200,7 +200,8 @@ public sealed partial class IncidentApiTests(IncidentFixture fixture) : IClassFi
         await Complete(w, incident, work);
         var state = (await Work(w.Owner, work))!;
         Assert.Equal(HttpStatusCode.BadRequest, (await Send(w.Owner, $"{Orders}/{work}/rework", new WorkOrderAction(state.Version))).StatusCode);
-        await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Orders}/{work}/rework", new WorkOrderAction(state.Version, "Synthetic rework")));
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(w.Owner, $"{Orders}/{work}/rework", new WorkOrderAction(state.Version, "   "))).StatusCode);
+        await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Orders}/{work}/rework", new WorkOrderAction(state.Version, "Xem lại")));
         state = (await Work(w.Owner, work))!;
         Assert.Equal("ProposalRequired", state.AssignmentMode);
         Assert.Equal(100000m, state.EstimatedCost);
@@ -463,17 +464,21 @@ public sealed partial class IncidentApiTests(IncidentFixture fixture) : IClassFi
         Assert.Equal(HttpStatusCode.BadRequest, (await SendJson(w.Staff,
             $"{Base}/{incident}/emergency-response/submit", missingRepairChoice, Guid.NewGuid())).StatusCode);
         report = (await Report(w.Staff, incident))!;
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(w.Staff, $"{Base}/{incident}/emergency-response/submit",
+            new EmergencyResponseSubmission(report.Version, "   ", "TemporarilyContained", "Còn rò rỉ", true, [photo]))).StatusCode);
         await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Base}/{incident}/emergency-response/submit",
-            new EmergencyResponseSubmission(report.Version, "Đã cô lập tạm thời, cần tiếp tục khắc phục đường ống.",
+            new EmergencyResponseSubmission(report.Version, "Cô lập",
                 "TemporarilyContained", "Đường ống cần thay thế, khu vực đang được cô lập.", true, [photo])));
         Assert.Equal(HttpStatusCode.Conflict, (await UploadResponse(w.Staff, incident, IncidentEvidenceKind.EmergencyResponse, null, Image())).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await UploadResponse(w.Staff, incident, IncidentEvidenceKind.EmergencyAction, null, Image())).StatusCode);
         report = (await Report(w.Owner, incident))!;
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(w.Owner, $"{Base}/{incident}/emergency-response/decision",
+            new EmergencyResponseDecision(report.Version, "RequireRework", "   "))).StatusCode);
         await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Base}/{incident}/emergency-response/decision",
-            new EmergencyResponseDecision(report.Version, "RequireRework", "Cần kiểm tra thêm khu vực liền kề và xác nhận không còn rò rỉ.")));
+            new EmergencyResponseDecision(report.Version, "RequireRework", "Xem lại")));
         report = (await Report(w.Staff, incident))!;
         Assert.Equal("ReworkRequired", report.EmergencyResponseStatus);
-        Assert.Contains("Cần kiểm tra thêm", report.EmergencyResponseDecisionNote);
+        Assert.Equal("Xem lại", report.EmergencyResponseDecisionNote);
         var nextPhoto = await Upload(w.Staff, incident, IncidentEvidenceKind.EmergencyResponse);
         report = (await Report(w.Staff, incident))!;
         await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Base}/{incident}/emergency-response/submit",
@@ -954,7 +959,9 @@ public sealed partial class IncidentApiTests(IncidentFixture fixture) : IClassFi
         var created = await Ok<IncidentCommandResult>(await Submit(w.Tenant, w, key: key));
         Assert.Equal(created, await Ok<IncidentCommandResult>(await Submit(w.Tenant, w, key: key)));
         Assert.Equal(HttpStatusCode.Conflict, (await Submit(w.Tenant, w, key: key, description: "Different description")).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await Submit(w.Tenant, w, description: "short")).StatusCode);
+        var shortReport = await Ok<IncidentCommandResult>(await Submit(w.Tenant, w, description: "Leak"));
+        Assert.Equal("Leak", (await Report(w.Owner, shortReport.IncidentId!.Value))!.Description);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Submit(w.Tenant, w, description: "   ")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await Submit(w.Tenant, w, photo: [1, 2, 3])).StatusCode);
         var report = (await Report(w.Owner, created.IncidentId!.Value))!;
         Assert.Equal(HttpStatusCode.BadRequest, (await Send(w.Owner, $"{Base}/{report.Id}/duplicate",

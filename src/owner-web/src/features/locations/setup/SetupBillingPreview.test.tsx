@@ -65,6 +65,30 @@ describe('setup billing simulation', () => {
     expect(calculateSetupPreview({ ...base, kwh: '-1' })).toBeNull();
     expect(calculateSetupPreview({ ...base, date: '2026-11-13' })).toBeNull();
   });
+  it('uses 2,000 VND per kWh only for the selected room and falls back after the override ends', () => {
+    const electricity = fee('ELECTRICITY', { category: 1, method: 1, name: 'Điện', rate: '2500' });
+    const special = {
+      ...electricity,
+      key: 'electricity-room',
+      roomKey: 'r2',
+      rate: '2000',
+      effectiveTo: '2026-11-30',
+    };
+    const input = { ...base, fees: [electricity, special] };
+    const defaultRows = calculateSetupPreview(input)!.rows;
+    expect(defaultRows.filter((row) => row.name === 'Điện')).toEqual([
+      expect.objectContaining({ amount: 2500000000n, source: 'location' }),
+    ]);
+    const specialRows = calculateSetupPreview({ ...input, room: otherRoom })!.rows;
+    expect(specialRows.filter((row) => row.name === 'Điện')).toEqual([
+      expect.objectContaining({ amount: 2000000000n, source: 'room' }),
+    ]);
+    expect(
+      calculateSetupPreview({ ...input, room: otherRoom, date: '2026-12-01' })!.rows.find(
+        (row) => row.name === 'Điện',
+      ),
+    ).toMatchObject({ amount: 2500000000n, source: 'location' });
+  });
 
   it('shows only configured charges and explicitly identifies missing utility prices', () => {
     render(

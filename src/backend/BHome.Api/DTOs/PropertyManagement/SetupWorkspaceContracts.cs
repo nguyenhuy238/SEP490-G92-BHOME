@@ -106,7 +106,7 @@ public interface IUtilityBilling
 {
     Task<UtilityCalculation?> CalculateAsync(Guid roomId, UtilityType type, DateOnly period, decimal quantity, CancellationToken t);
 }
-public sealed record OperatingPolicyWrite(Guid LocationId, string Title, string Content, DateOnly EffectiveFrom, int ExpectedVersion = 0);
+public sealed record OperatingPolicyWrite(Guid LocationId, string Title, string Content, DateOnly EffectiveFrom = default, int ExpectedVersion = 0);
 public sealed record OperatingPolicyBinding(Guid PolicyId, int Version, string ContentHash, string Title, string Content);
 public sealed record AgreedOperatingPolicy(Guid ContractId, string Status, OperatingPolicyBinding? Policy, Guid? AmendmentId);
 public sealed record PolicyAmendmentInput(Guid PolicyId, DateOnly EffectiveFrom, string Reason);

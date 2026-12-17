@@ -20,6 +20,7 @@ import {
   TenantRefundHistoryScreen,
 } from '../tenant/billing/TenantRefundRequestsScreen';
 import { TenantFeaturesScreen } from '../tenant/dashboard/TenantFeaturesScreen';
+import { LocationPoliciesScreen } from '../../screens/LocationPoliciesScreen';
 import { Text } from 'react-native-paper';
 import { Action, Box, Heading } from '../../components/WorkspaceKit';
 import { RequestHistory } from '../../components/WorkflowControls';
@@ -134,6 +135,7 @@ const screens = {
   'tenant-room': TenantRoomScreen,
   'tenant-handovers': () => <ContractScreen tenantHandoverOnly />,
   'tenant-features': TenantFeaturesScreen,
+  'location-policies': LocationPoliciesScreen,
   'tenant-requests': TenantRequestsScreen,
   'refund-requests': TenantRefundRequestsScreen,
   'refund-history': TenantRefundHistoryScreen,
@@ -370,6 +372,9 @@ export function WorkspaceScreenView({
         case 'rooms':
         case 'send-notification':
           content = <Screen />;
+          break;
+        case 'location-policies':
+          content = <LocationPoliciesScreen initialLocationId={meterLocationId} />;
           break;
         default:
           content = <UnavailableWorkspaceScreen screen={screen} />;

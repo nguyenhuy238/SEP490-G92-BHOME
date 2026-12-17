@@ -313,10 +313,20 @@ function UtilityCard({
   );
 }
 
-function Shortcut({ icon, title, onPress }: { icon: string; title: string; onPress: () => void }) {
+function Shortcut({
+  icon,
+  title,
+  onPress,
+  fullWidth = false,
+}: {
+  icon: string;
+  title: string;
+  onPress: () => void;
+  fullWidth?: boolean;
+}) {
   return (
     <TouchableRipple
-      style={styles.shortcut}
+      style={[styles.shortcut, fullWidth && { flexBasis: '100%', maxWidth: '100%' }]}
       accessibilityRole="button"
       accessibilityLabel={title}
       onPress={onPress}
@@ -475,6 +485,12 @@ export function TenantDashboard({
               icon="key-outline"
               title="Bàn giao / Chấm dứt hợp đồng"
               onPress={() => go('tenant-handovers')}
+            />
+            <Shortcut
+              icon="book-open-variant"
+              title="Nội quy & chính sách"
+              fullWidth
+              onPress={() => go('location-policies')}
             />
           </View>
         </View>

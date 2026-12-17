@@ -75,10 +75,12 @@ export function IncidentEvidencePicker({
   value,
   onChange,
   disabled = false,
+  required,
 }: {
   value?: IncidentPhoto[];
   onChange?: (photos: IncidentPhoto[]) => void;
   disabled?: boolean;
+  required?: boolean;
 }) {
   const [local, setLocal] = useState<IncidentPhoto[]>([]);
   const localSample = useLocalSamplePhoto();
@@ -170,7 +172,11 @@ export function IncidentEvidencePicker({
   const photos = value ?? local;
   return (
     <View style={{ gap: 8 }}>
-      <Text>Ảnh minh chứng {photos.length}/5 · tối đa 5.000.000 byte/ảnh.</Text>
+      <Text>
+        Ảnh minh chứng {photos.length}/5
+        {required === true ? ' (bắt buộc ít nhất 1 ảnh)' : required === false ? ' (tùy chọn)' : ''}
+        {' · tối đa 5 MB/ảnh.'}
+      </Text>
       <Text style={ui.muted}>
         Ảnh chỉ được tải lên khi gửi thao tác. Không chụp giấy tờ cá nhân.
       </Text>

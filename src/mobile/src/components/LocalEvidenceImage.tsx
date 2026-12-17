@@ -8,5 +8,5 @@ export function LocalEvidenceImage({
   ...props
 }: Omit<ImageProps, 'source'> & { bytes: Uint8Array }) {
   const { uri } = usePrivatePhoto(bytes, 'local-photo', async () => bytes.slice());
-  return <Image {...props} source={{ uri }} />;
+  return uri ? <Image {...props} source={{ uri }} /> : null;
 }

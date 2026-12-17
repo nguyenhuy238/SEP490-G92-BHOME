@@ -75,9 +75,13 @@ export function calculateSetupPreview({
       (!fee.effectiveTo || fee.effectiveTo >= date),
   );
   const codes = new Set(applicable.map((fee) => fee.chargeCode.trim().toUpperCase()));
-  const rows: { key: string; name: string; detail: string; amount: bigint }[] = [
-    { key: 'rent', name: 'Tiền thuê phòng', detail: room.roomNumber, amount: rent },
-  ];
+  const rows: {
+    key: string;
+    name: string;
+    detail: string;
+    amount: bigint;
+    source?: 'room' | 'location';
+  }[] = [{ key: 'rent', name: 'Tiền thuê phòng', detail: room.roomNumber, amount: rent }];
   for (const code of codes) {
     const matching = applicable.filter((fee) => fee.chargeCode.trim().toUpperCase() === code);
     const specific = matching.filter((fee) => fee.roomKey === room.key);
@@ -101,6 +105,7 @@ export function calculateSetupPreview({
       name: fee.name,
       detail: `${quantity} ${unit} × ${amountLabel(rate)}`,
       amount: rate * quantity,
+      source: fee.roomKey === room.key ? 'room' : 'location',
     });
   }
   return {

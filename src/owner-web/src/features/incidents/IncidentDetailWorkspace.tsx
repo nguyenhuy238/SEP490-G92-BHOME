@@ -51,7 +51,7 @@ const incidentRoot = '/api/v1/incidents';
 const workRoot = '/api/v1/work-orders';
 const reasonFields: IncidentCommand['fields'] = [{ name: 'reason', label: 'Lý do quyết định' }];
 const emergencyReworkReasonFields: IncidentCommand['fields'] = [
-  { name: 'reason', label: 'Lý do yêu cầu ứng phó lại', minLength: 10, maxLength: 2000 },
+  { name: 'reason', label: 'Lý do yêu cầu ứng phó lại', maxLength: 2000 },
 ];
 const assetFields: IncidentCommand['fields'] = [
   { name: 'assetStatus', label: 'Trạng thái tài sản sau xử lý', type: 'asset' },

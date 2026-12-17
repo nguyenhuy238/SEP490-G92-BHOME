@@ -114,6 +114,14 @@ describe('workflow validation before submission', () => {
     expect(
       validateWorkflow('adjustment', { invoice: 'synthetic', charge: '', reason: 'bad' }, 0).length,
     ).toBeGreaterThan(0));
+  it('accepts short nonblank descriptions and adjustment reasons, but rejects whitespace', () => {
+    const adjustment = { invoice: 'synthetic', charge: 'rent', reason: 'Sai giá' };
+    const incident = { room: 'A101', severity: 'Normal', description: 'Rò nước' };
+    expect(validateWorkflow('adjustment', adjustment, 0)).toEqual([]);
+    expect(validateWorkflow('incident', incident, 0)).toEqual([]);
+    expect(validateWorkflow('adjustment', { ...adjustment, reason: '  ' }, 0)).not.toEqual([]);
+    expect(validateWorkflow('incident', { ...incident, description: '  ' }, 0)).not.toEqual([]);
+  });
   it('requires residence evidence and a valid start date', () => {
     const result = { start: '30/10/2026', result: 'submitted', reference: 'synthetic-ref' };
     expect(validateWorkflow('residence', result, 0).length).toBeGreaterThan(0);

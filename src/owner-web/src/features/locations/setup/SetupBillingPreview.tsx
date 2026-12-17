@@ -144,6 +144,15 @@ export function SetupBillingPreview({
                       >
                         {row.detail}
                       </Typography>
+                      {row.source && (
+                        <Typography
+                          variant="caption"
+                          color={row.source === 'room' ? 'primary.main' : 'text.secondary'}
+                          sx={{ display: 'block' }}
+                        >
+                          {row.source === 'room' ? 'Mức phí riêng của phòng' : 'Mức mặc định cơ sở'}
+                        </Typography>
+                      )}
                     </Box>
                     <Typography
                       variant="body2"

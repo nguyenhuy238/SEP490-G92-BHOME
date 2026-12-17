@@ -52,6 +52,7 @@ vi.mock('expo-router', () => ({
     back: mocks.back,
   },
   useFocusEffect: (callback: () => void) => useEffect(callback, [callback]),
+  usePreventRemove: () => () => {},
   useLocalSearchParams: () => ({
     taskId: mocks.taskId,
     invoiceId: mocks.invoiceId,
@@ -399,6 +400,7 @@ vi.mock('../../../src/mobile/src/features/workspace/WorkspaceProvider', () => ({
   useWorkspace: () => ({
     role: mocks.role,
     go: mocks.go,
+    resetScroll: vi.fn(),
     staffLocationId: id,
     staffLocations: [{ id, label: 'Cơ sở tổng hợp' }],
     staffLocationsLoading: false,
@@ -449,9 +451,9 @@ import { businessToday } from '../../../packages/client-core/src/contracts';
 
 const id = '00000000-0000-0000-0000-000000000001';
 const fileId = '00000000-0000-0000-0000-000000000002';
-const page = <T,>(items: T[], totalCount = items.length) => ({
+const page = <T,>(items: T[], totalCount = items.length, pageNumber = 1) => ({
   items,
-  page: 1,
+  page: pageNumber,
   pageSize: 20,
   totalCount,
 });
@@ -1018,7 +1020,7 @@ it('previews floating DEV samples and excludes deleted photos from the submitted
     const post = fetcher.mock.calls.find(([, init]) => init?.method === 'POST');
     expect(JSON.parse(post![1]!.body as string).evidenceIds).toEqual([remainingId]);
     expect(screen.queryByRole('group', { name: 'Công cụ ảnh mẫu DEV' })).toBeNull();
-    expect(revoke).toHaveBeenCalledWith(remainingUri);
+    await waitFor(() => expect(revoke).toHaveBeenCalledWith(remainingUri));
     revoke.mockRestore();
   } finally {
     allowDemo.mockRestore();
@@ -1102,14 +1104,26 @@ it('uses server list, pagination and role navigation instead of preview work ord
     if (String(url).endsWith('/locations/assigned-to-me'))
       return json([{ id, name: 'Cơ sở kiểm thử' }]);
     if (String(url).includes('/work-orders?')) return json(page([]));
+    if (String(url).includes('page=2'))
+      return json(page([{ ...task, id: 'page-two', title: 'Trang hai', dueAt: null }], 21, 2));
     return json(
-      page([{ ...task, title: String(url).includes('page=2') ? 'Trang hai' : task.title }], 21),
+      page(
+        [
+          task,
+          ...Array.from({ length: 19 }, (_, i) => ({
+            ...task,
+            id: 'task-' + i,
+            title: 'Công việc ' + i,
+          })),
+        ],
+        21,
+      ),
     );
   });
   setApi(fetcher);
   render(<OperationalTasksScreen />);
   await screen.findByText(task.title);
-  await screen.findByText('Cơ sở: Cơ sở kiểm thử');
+  expect(await screen.findAllByText('Cơ sở: Cơ sở kiểm thử')).toHaveLength(20);
   expect(screen.queryByText(/CV-1042/)).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: `Xem chi tiết: ${task.title}` }));
   expect(mocks.go).toHaveBeenCalledWith('task-detail', { taskId: id });
@@ -1202,7 +1216,22 @@ it('filters on the server, resets pagination and clears the filter from an empty
     if (String(url).endsWith('/locations/assigned-to-me'))
       return json([{ id, name: 'Cơ sở kiểm thử' }]);
     if (String(url).includes('/work-orders?')) return json(page([]));
-    return json(String(url).includes('status=Assigned') ? page([]) : page([task], 21));
+    if (String(url).includes('status=Assigned')) return json(page([]));
+    if (String(url).includes('page=2'))
+      return json(page([{ ...task, id: 'page-two', title: 'Trang hai', dueAt: null }], 21, 2));
+    return json(
+      page(
+        [
+          task,
+          ...Array.from({ length: 19 }, (_, i) => ({
+            ...task,
+            id: 'task-' + i,
+            title: 'Công việc ' + i,
+          })),
+        ],
+        21,
+      ),
+    );
   });
   const listCalls = () =>
     fetcher.mock.calls.filter(([url]) => String(url).includes('/operational-tasks?'));
@@ -1215,7 +1244,7 @@ it('filters on the server, resets pagination and clears the filter from an empty
   await screen.findByText('Không có công việc phù hợp');
   expect(listCalls()).toHaveLength(3);
   expect(String(listCalls()[2]![0])).toContain(
-    `page=1&pageSize=20&locationId=${id}&category=Operational&status=Assigned`,
+    `page=1&pageSize=100&locationId=${id}&category=Operational&status=Assigned`,
   );
   expect(screen.queryByText(task.title)).toBeNull();
   expect(screen.getByRole('tab', { name: 'Cần làm' }).getAttribute('aria-selected')).toBe('true');
@@ -1246,15 +1275,15 @@ it('keeps loaded tasks during refresh, reports a transient failure and permits r
   expect(screen.getByText(task.title)).toBeTruthy();
   const refresh = screen.getByRole('button', { name: 'Tải lại công việc' });
   expect(refresh).toHaveProperty('disabled', true);
-  expect(within(refresh).getByText('Đang tải dữ liệu')).toBeTruthy();
+  expect(screen.getByText('Đang tải công việc…')).toBeTruthy();
   await waitFor(() => expect(finish).toBeTypeOf('function'));
   finish(json({}, 503));
-  await screen.findByText('Chưa cập nhật được danh sách');
+  await screen.findByText(/Không tải được công việc vận hành/);
   expect(screen.getByText(task.title)).toBeTruthy();
-  fireEvent.click(screen.getByText('Thử lại'));
+  fireEvent.click(screen.getByText('Thử lại vận hành'));
   await screen.findByText('Danh sách đã cập nhật');
   expect(listRequests).toBe(3);
-  expect(screen.queryByText('Chưa cập nhật được danh sách')).toBeNull();
+  expect(screen.queryByText(/Không tải được công việc vận hành/)).toBeNull();
 });
 it('requires result and evidence before Staff submits, blocks duplicates, and uses the current version', async () => {
   let resolveMutation!: (response: Response) => void;

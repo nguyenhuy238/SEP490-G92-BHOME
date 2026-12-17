@@ -17,7 +17,6 @@ export interface CommandField {
   options?: Array<{ id: string; label: string }>;
   optional?: boolean;
   visibleWhen?: { field: string; value: string };
-  minLength?: number;
   maxLength?: number;
   future?: boolean;
   maxMoney?: number;
@@ -62,12 +61,8 @@ export function IncidentCommandDialog({
       for (const f of visibleFields) {
         const value = values[f.name]?.trim() ?? '';
         if (!value && !f.optional) throw new Error(`Nhập ${f.label.toLocaleLowerCase('vi-VN')}.`);
-        if (
-          value &&
-          ((f.minLength && value.length < f.minLength) ||
-            (f.maxLength && value.length > f.maxLength))
-        )
-          throw new Error(`${f.label}: nhập ${f.minLength ?? 1}–${f.maxLength ?? 4000} ký tự.`);
+        if (value && f.maxLength && value.length > f.maxLength)
+          throw new Error(`${f.label}: tối đa ${f.maxLength} ký tự.`);
         body[f.name] = !value
           ? null
           : f.type === 'guid' || f.type === 'incident' || f.type === 'staff'

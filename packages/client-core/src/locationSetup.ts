@@ -66,7 +66,7 @@ export interface SetupFee {
 export interface SetupPolicy {
   title: string;
   content: string;
-  effectiveFrom: string;
+  effectiveFrom?: string;
 }
 export interface SetupSourceReference {
   id: string;

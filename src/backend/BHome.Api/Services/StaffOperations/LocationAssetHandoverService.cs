@@ -745,7 +745,7 @@ public sealed class LocationAssetHandoverService(
             .Where(x => ids.Contains(x.Id) && x.LocationId == task.LocationId &&
                 x.Status == BHome.Domain.IncidentMaintenance.IncidentStatus.Resolved)
             .Select(x => x.Id).ToArrayAsync(token);
-        if ((exception?.Trim().Length ?? 0) >= 10) return;
+        if (!string.IsNullOrWhiteSpace(exception)) return;
         if (snapshot.Items.Any(x => !x.Inherited && x.Condition is "Missing" or "Damaged" &&
             x.IncidentId is { } id && resolved.Contains(id) && x.RecheckedIncidentId != id))
             throw OperationalTaskException.Conflict("location_handover_incident_recheck_required");
@@ -819,7 +819,7 @@ public sealed class LocationAssetHandoverService(
         if (input.ItemIds is null || input.ItemIds.Length is < 1 or > 1000 ||
             input.ItemIds.Any(id => id == Guid.Empty) ||
             input.ItemIds.Distinct().Count() != input.ItemIds.Length ||
-            string.IsNullOrWhiteSpace(input.Note) || input.Note.Trim().Length is < 10 or > 2000)
+            string.IsNullOrWhiteSpace(input.Note) || input.Note.Trim().Length > 2000)
             throw OperationalTaskException.Invalid("invalid_location_handover_rework");
         await db.Database.OpenConnectionAsync(token);
         await using var transaction = await db.Database.BeginTransactionAsync(token);

@@ -1,5 +1,6 @@
 import { TextField, ValidatedForm } from '../../../components/common/ValidatedForm';
 import { Fragment, useId, useState } from 'react';
+import { businessToday } from '../../../../../../packages/client-core/src/contracts';
 import { lifecycleCategories } from '../../../../../../packages/client-core/src/assetLifecycle';
 import {
   Alert,
@@ -366,9 +367,7 @@ export function SharedTemplateEditor({
               { name: 'effectiveFrom', label: 'Hiệu lực từ', type: 'date' },
               { name: 'effectiveTo', label: 'Hiệu lực đến', type: 'date', optional: true },
             ]
-          : resource === 'policy-templates'
-            ? [{ name: 'effectiveFrom', label: 'Hiệu lực từ', type: 'date' }]
-            : [];
+          : [];
   function submit() {
     if (busy) return;
     if (!normalizedName) {
@@ -438,7 +437,10 @@ export function SharedTemplateEditor({
                 effectiveFrom: values.effectiveFrom ?? '',
                 effectiveTo: values.effectiveTo || null,
               }
-            : { content: values.content ?? '', effectiveFrom: values.effectiveFrom ?? '' };
+            : {
+                content: values.content ?? '',
+                effectiveFrom: values.effectiveFrom || businessToday(),
+              };
     setSubmittedName(normalizedName);
     save({ name: normalizedName, description, data, expectedVersion: document?.version ?? 0 });
   }

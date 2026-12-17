@@ -77,8 +77,8 @@ export function incidentFormError(input: IncidentSubmit, photos: IncidentPhoto[]
     return 'Chọn phòng hoặc nhập khu vực chung từ 1–200 ký tự.';
   if (input.assetId !== null && !id(input.assetId)) return 'Vui lòng chọn lại tài sản liên quan.';
   if (!['Normal', 'Emergency'].includes(input.severity)) return 'Vui lòng chọn mức độ sự cố.';
-  if (input.description.trim().length < 10 || input.description.length > 8000)
-    return 'Mô tả cần từ 10 đến 8.000 ký tự.';
+  if (!input.description.trim() || input.description.length > 8000)
+    return 'Nhập mô tả sự cố (tối đa 8.000 ký tự).';
   if (photos.length > 5) return 'Chỉ chọn tối đa 5 ảnh.';
   for (const photo of photos) {
     const error = validateIncidentPhoto(photo.bytes);
