@@ -281,16 +281,17 @@ export function WorkspaceShell({
         <TouchableRipple
           onPress={() => {
             if (staff && !preview) {
-              setLocationPickerOpen(true);
+              if (screen === 'staff-home') go('staff-home');
+              else setLocationPickerOpen(true);
               return;
             }
             go(preview || tenant || owner ? homeScreen[role] : 'contract');
           }}
           accessibilityRole="button"
           accessibilityLabel={
-            staff && !preview
+            staff && !preview && screen !== 'staff-home'
               ? 'Đổi cơ sở'
-              : role === 'Tenant' || owner
+              : role === 'Tenant' || owner || (staff && !preview)
                 ? 'Về trang chủ'
                 : 'Xem cơ sở được phép'
           }

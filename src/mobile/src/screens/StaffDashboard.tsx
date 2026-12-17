@@ -101,7 +101,7 @@ export function StaffDashboard() {
   return (
     <>
       <View style={styles.summary}>
-        {!preview && (availableLocations.length > 1 || !!staffLocationsError) ? (
+        {!preview ? (
           <TouchableRipple
             style={styles.locationAction}
             onPress={() => setLocationPicker(true)}
