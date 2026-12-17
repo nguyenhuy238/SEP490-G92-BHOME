@@ -50,7 +50,7 @@ public static class ContractBillingPrices
             { missing.Add("contract_price_snapshot_invalid"); return []; }
             charges.Add(new(c.PolicyId, locationId, c.PolicyLocationId.HasValue ? c.PolicyRoomId : contract.RoomId, category, c.ChargeCode, string.IsNullOrWhiteSpace(c.Name) ? c.ChargeCode : c.Name,
                 method, c.Rate, c.EffectiveFrom, c.EffectiveTo, c.Version, RoomTypeId: c.PolicyRoomTypeId)
-                { MinimumChargeAge = c.MinimumChargeAge, UseActualResidents = c.UseActualResidents });
+            { MinimumChargeAge = c.MinimumChargeAge, UseActualResidents = c.UseActualResidents });
         }
         if (charges.GroupBy(c => c.ChargeCode, StringComparer.OrdinalIgnoreCase).Any(g => g.Count() != 1))
         { missing.Add("contract_price_snapshot_invalid"); return []; }

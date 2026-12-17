@@ -121,8 +121,12 @@ public static class ContractChargeSnapshot
             return new HoldingPriceCharge(p.Id, p.ChargeCode, (int)p.Category, (int)p.Method,
                 p.ChargeCode == "RENT" ? contract.RentAmount : p.Rate, p.EffectiveFrom, p.EffectiveTo, p.Version)
             {
-                Name = p.Name, PolicyLocationId = p.LocationId, PolicyRoomId = p.RoomId, PolicyRoomTypeId = p.RoomTypeId,
-                MinimumChargeAge = actual ? p.MinimumChargeAge : null, UseActualResidents = actual
+                Name = p.Name,
+                PolicyLocationId = p.LocationId,
+                PolicyRoomId = p.RoomId,
+                PolicyRoomTypeId = p.RoomTypeId,
+                MinimumChargeAge = actual ? p.MinimumChargeAge : null,
+                UseActualResidents = actual
             };
         }).ToList();
         // The direct contract/renewal API already accepts an agreed rent explicitly.

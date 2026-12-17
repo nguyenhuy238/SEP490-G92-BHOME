@@ -35,7 +35,8 @@ public sealed class PropertyServiceTests
         repository.WithLocationLockAsync(location.Id, Arg.Any<Func<Task<PolicyDto>>>(), default)
             .Returns(call => call.Arg<Func<Task<PolicyDto>>>()());
         var input = new PolicyWrite(location.Id, null, ChargeCategory.ServiceFee, "CLEANING", "Cleaning",
-            ChargingMethod.FixedPerPersonPerMonth, 50000, new(2026, 10, 30), null) { MinimumChargeAge = 6 };
+            ChargingMethod.FixedPerPersonPerMonth, 50000, new(2026, 10, 30), null)
+        { MinimumChargeAge = 6 };
         Assert.Equal(6, (await service.CreatePolicyAsync(input, default)).MinimumChargeAge);
         repository.Received(1).Add(Arg.Is<BillingPolicy>(p => p.MinimumChargeAge == 6));
         await Assert.ThrowsAsync<PropertyException>(() => service.CreatePolicyAsync(input with { Method = ChargingMethod.FixedPerRoomPerMonth }, default));
