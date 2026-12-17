@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useLayoutEffect, useRef } from 'react';
 import { useFocusEffect, usePreventRemove } from 'expo-router';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
 
@@ -6,9 +6,11 @@ import { useWorkspace } from '../workspace/WorkspaceProvider';
 export function useIncidentDraftGuard(dirty: boolean, onDiscard?: () => void) {
   const { registerExitGuard, requestNavigation } = useWorkspace();
   const dirtyRef = useRef(dirty);
-  dirtyRef.current = dirty;
   const discardRef = useRef(onDiscard);
-  discardRef.current = onDiscard;
+  useLayoutEffect(() => {
+    dirtyRef.current = dirty;
+    discardRef.current = onDiscard;
+  }, [dirty, onDiscard]);
   const disablePrevention = usePreventRemove(dirty, ({ repeat }) => {
     if (requestNavigation) requestNavigation(repeat);
     else repeat();
@@ -20,10 +22,15 @@ export function useIncidentDraftGuard(dirty: boolean, onDiscard?: () => void) {
   useFocusEffect(
     useCallback(() => {
       if (!dirty || !registerExitGuard) return;
-      return registerExitGuard(() => dirtyRef.current, () => {
-        allowExit();
-        discardRef.current?.();
-      }, false, 'incident');
+      return registerExitGuard(
+        () => dirtyRef.current,
+        () => {
+          allowExit();
+          discardRef.current?.();
+        },
+        false,
+        'incident',
+      );
     }, [dirty, registerExitGuard, allowExit]),
   );
   return allowExit;

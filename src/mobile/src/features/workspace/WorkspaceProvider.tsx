@@ -57,7 +57,9 @@ function WorkspaceSessionProvider({ children }: { children: React.ReactNode }) {
   const segments = useSegments();
   const [previewRole, setPreviewRole] = useState<MobileRole | null>(null);
   const [message, setMessage] = useState('');
-  const [confirmExit, setConfirmExit] = useState<{ exitToHome: boolean; kind?: 'incident' } | null>(null);
+  const [confirmExit, setConfirmExit] = useState<{ exitToHome: boolean; kind?: 'incident' } | null>(
+    null,
+  );
   const exitGuard = useRef<{
     shouldBlock: () => boolean;
     onLeave: () => void;
@@ -192,10 +194,18 @@ function WorkspaceSessionProvider({ children }: { children: React.ReactNode }) {
       <Portal>
         <Dialog visible={!!confirmExit} onDismiss={cancelExit}>
           <Dialog.Title>
-            {confirmExit?.kind === 'incident' ? 'Rời nội dung sự cố đang nhập?' : confirmExit?.exitToHome ? 'Rời bước nhập CCCD?' : 'Rời quy trình tiếp nhận?'}
+            {confirmExit?.kind === 'incident'
+              ? 'Rời nội dung sự cố đang nhập?'
+              : confirmExit?.exitToHome
+                ? 'Rời bước nhập CCCD?'
+                : 'Rời quy trình tiếp nhận?'}
           </Dialog.Title>
           <Dialog.Content>
-            <Text>{confirmExit?.kind === 'incident' ? 'Nội dung hoặc ảnh chưa gửi có thể bị mất. Các cập nhật đã được máy chủ ghi nhận vẫn được giữ lại.' : 'Thông tin chưa xác nhận có thể bị mất. Hồ sơ đã lưu vẫn được giữ lại.'}</Text>
+            <Text>
+              {confirmExit?.kind === 'incident'
+                ? 'Nội dung hoặc ảnh chưa gửi có thể bị mất. Các cập nhật đã được máy chủ ghi nhận vẫn được giữ lại.'
+                : 'Thông tin chưa xác nhận có thể bị mất. Hồ sơ đã lưu vẫn được giữ lại.'}
+            </Text>
             {confirmExit?.exitToHome && <Text>Bạn sẽ trở về Trang chủ.</Text>}
           </Dialog.Content>
           <Dialog.Actions>

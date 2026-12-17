@@ -166,7 +166,9 @@ it('floats outside the inventory form and adds only local draft photos up to the
     fireEvent.click(screen.getByRole('button', { name: 'Thêm ảnh mẫu DEV' }));
   }
   await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(5));
-  expect(screen.getAllByRole('img').every((image) => image.getAttribute('src')?.startsWith('blob:'))).toBe(true);
+  expect(
+    screen.getAllByRole('img').every((image) => image.getAttribute('src')?.startsWith('blob:')),
+  ).toBe(true);
   expect(screen.getByRole('button', { name: 'Thêm ảnh mẫu DEV' })).toHaveProperty('disabled', true);
   expect(request).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Ẩn công cụ ảnh mẫu DEV' }));
