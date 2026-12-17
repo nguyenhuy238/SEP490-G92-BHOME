@@ -15,7 +15,7 @@ public enum CreateAssignmentStatus
 }
 
 public sealed record CreateAssignmentResult(CreateAssignmentStatus Status, StaffAssignmentSummary? Assignment = null);
-public enum ChangeAssignmentStatus { Changed, Invalid, LocationNotFound, StaffUnavailable, StaleVersion, NoCurrentAssignment }
+public enum ChangeAssignmentStatus { Changed, Invalid, LocationNotFound, StaffUnavailable, StaleVersion, NoCurrentAssignment, DateRangeOverlaps }
 public sealed record ChangeAssignmentResult(ChangeAssignmentStatus Status, StaffAssignmentSummary? Assignment = null, int? LocationVersion = null);
 public enum UpdateAssignmentPeriodStatus { Changed, Invalid, AssignmentNotFound, StaleVersion, DateRangeOverlaps, StaffUnavailable }
 public sealed record UpdateAssignmentPeriodResult(UpdateAssignmentPeriodStatus Status,
@@ -35,7 +35,7 @@ public interface ILocationAssignments
     Task<UpdateAssignmentPeriodResult> CancelFutureAssignmentAsync(Guid actorId, Guid assignmentId,
         int expectedLocationVersion, string reason, CancellationToken cancellationToken);
     Task<ChangeAssignmentResult> ReplaceAssignmentAsync(Guid actorId, Guid locationId, Guid staffUserId,
-        DateOnly effectiveFrom, int expectedLocationVersion, string reason, CancellationToken cancellationToken);
+        DateOnly effectiveFrom, DateOnly endDate, int expectedLocationVersion, string reason, CancellationToken cancellationToken);
     Task<ChangeAssignmentResult> RemoveAssignmentAsync(Guid actorId, Guid locationId, DateOnly effectiveFrom,
         int expectedLocationVersion, string reason, CancellationToken cancellationToken);
 }

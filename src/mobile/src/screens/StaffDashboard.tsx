@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Button, Dialog, Icon, Portal, Text, TouchableRipple } from 'react-native-paper';
 import { StaffFeatureDirectory } from '../components/StaffFeatureDirectory';
+import { StaffLocationPicker } from '../components/StaffLocationPicker';
 import { useWorkspace } from '../features/workspace/WorkspaceProvider';
 import { useStaffDashboard } from '../features/workspace/useStaffDashboard';
 import { type WorkspaceScreen } from '../features/workspace/navigation';
@@ -26,6 +27,7 @@ export function StaffDashboard() {
   } = useWorkspace();
   const data = useStaffDashboard();
   const [contracts, setContracts] = useState(false);
+  const [locationPicker, setLocationPicker] = useState(false);
   const availableLocations = staffLocations ?? data.locations.data ?? [];
   const activeLocation = availableLocations.find(
     (item) => item.id === (staffLocationId ?? availableLocations[0]?.id),
@@ -99,10 +101,26 @@ export function StaffDashboard() {
   return (
     <>
       <View style={styles.summary}>
-        <View style={styles.locationRow}>
-          <Icon source="map-marker-outline" size={23} color={h.ink} />
-          <Text style={styles.locationLabel}>{locationLabel}</Text>
-        </View>
+        {!preview && (availableLocations.length > 1 || !!staffLocationsError) ? (
+          <TouchableRipple
+            style={styles.locationAction}
+            onPress={() => setLocationPicker(true)}
+            accessibilityRole="button"
+            accessibilityLabel={`Đổi cơ sở, ${locationLabel}`}
+            accessibilityHint="Mở danh sách cơ sở được phân công"
+          >
+            <View style={styles.locationRow}>
+              <Icon source="map-marker-outline" size={23} color={h.ink} />
+              <Text style={[styles.locationLabel, { flex: 1 }]}>{locationLabel}</Text>
+              <Icon source="chevron-down" size={24} color={s.blue} />
+            </View>
+          </TouchableRipple>
+        ) : (
+          <View style={styles.locationRow}>
+            <Icon source="map-marker-outline" size={23} color={h.ink} />
+            <Text style={styles.locationLabel}>{locationLabel}</Text>
+          </View>
+        )}
         <View style={styles.metrics}>
           {[
             { label: 'Hạn hôm nay', value: taskValue, screen: 'work-orders' as const },
@@ -245,6 +263,9 @@ export function StaffDashboard() {
         onContracts={() => setContracts(true)}
         overdueMeterRooms={preview ? null : data.overdueMeterRooms}
       />
+      {locationPicker && !preview && (
+        <StaffLocationPicker open={locationPicker} close={() => setLocationPicker(false)} />
+      )}
       <Portal>
         <Dialog visible={contracts} onDismiss={() => setContracts(false)}>
           <Dialog.Title>Hợp đồng</Dialog.Title>

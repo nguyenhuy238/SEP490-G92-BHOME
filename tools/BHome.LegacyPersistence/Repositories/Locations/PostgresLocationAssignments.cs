@@ -13,7 +13,7 @@ internal sealed class PostgresLocationAssignments(BHomeDbContext db) : ILocation
     // Legacy-schema test adapter. The running Compact24 application uses CompactLocationAssignments,
     // where replacement also reassigns open tasks in one transaction.
     public Task<ChangeAssignmentResult> ReplaceAssignmentAsync(Guid actorId, Guid locationId, Guid staffUserId,
-        DateOnly effectiveFrom, int expectedLocationVersion, string reason, CancellationToken cancellationToken) =>
+        DateOnly effectiveFrom, DateOnly endDate, int expectedLocationVersion, string reason, CancellationToken cancellationToken) =>
         Task.FromResult(new ChangeAssignmentResult(ChangeAssignmentStatus.Invalid));
 
     public Task<ChangeAssignmentResult> RemoveAssignmentAsync(Guid actorId, Guid locationId, DateOnly effectiveFrom,

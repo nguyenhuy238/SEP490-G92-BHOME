@@ -1,14 +1,12 @@
 import { TextField, ValidatedForm } from '../../../components/common/ValidatedForm';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   Alert,
   Button,
-  Checkbox,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
-  FormControlLabel,
   MenuItem,
   Stack,
   Typography,
@@ -22,11 +20,19 @@ import {
 } from '../../../hooks/useOwnerWorkspace';
 import {
   todayVietnam,
+  type EmploymentPeriod,
   type Staff,
   type StaffAssignment,
   type StaffChangePreview,
 } from '../staffContracts';
 import { assignmentDate, overlaps } from '../useLocationAssignments';
+
+const unlimited = '9999-12-31';
+function previousDate(date: string) {
+  const day = new Date(date + 'T00:00:00Z');
+  day.setUTCDate(day.getUTCDate() - 1);
+  return day.toISOString().slice(0, 10);
+}
 
 export type AssignmentIntent = {
   mode: 'create' | 'replace' | 'period' | 'remove' | 'cancelFuture';
@@ -116,11 +122,14 @@ export function AssignmentDialog({
   const action = useOwnerAction();
   const [locationId, setLocationId] = useState(intent.locationId ?? '');
   const [staffId, setStaffId] = useState(intent.staffUserId ?? '');
-  const [start, setStart] = useState(intent.assignment?.startDate ?? todayVietnam());
-  const [end, setEnd] = useState(intent.assignment?.endDate ?? '');
+  const [startInput, setStart] = useState<string>();
+  const [endInput, setEnd] = useState<string>();
   const [reason, setReason] = useState('');
   const [review, setReview] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [committed, setCommitted] = useState(false);
+  const [refreshError, setRefreshError] = useState('');
+  const submitting = useRef(false);
   const location = useOwnerQuery<OwnerLocation>(
     ['assignment-location', locationId],
     `/api/v1/locations/${locationId}`,
@@ -142,37 +151,88 @@ export function AssignmentDialog({
     (item) => item.startDate <= today && today <= item.endDate,
   );
   const period = intent.mode === 'create' || intent.mode === 'period';
+  const needsEmployment = period || intent.mode === 'replace';
   const chosen =
     intent.assignment && assignments.data?.find((item) => item.id === intent.assignment!.id);
-  const invalid =
-    period &&
-    start &&
-    end &&
-    (end < start
-      ? 'Ngày kết thúc không được trước ngày bắt đầu.'
-      : overlaps(
-            assignments.data ?? [],
-            start,
-            end,
-            intent.mode === 'period' ? intent.assignment?.id : undefined,
-          )
-        ? 'Khoảng thời gian trùng với một phân công tại cơ sở.'
+  const employmentStaffId = intent.mode === 'period' ? intent.assignment?.staffUserId : staffId;
+  const employments = useOwnerQuery<EmploymentPeriod[]>(
+    ['staff-employments', employmentStaffId],
+    `/api/v1/staff/${encodeURIComponent(employmentStaffId ?? '')}/employments`,
+    needsEmployment && !!employmentStaffId,
+  );
+  const employmentPeriods = Array.isArray(employments.data) ? employments.data : [];
+  const activePeriods = employmentPeriods.filter(
+    (item) => item.status.trim().toLowerCase() === 'active',
+  );
+  const initialEmployment = activePeriods
+    .filter((item) => !item.endDate || item.endDate > today)
+    .sort((a, b) => a.startDate.localeCompare(b.startDate))[0];
+  const start =
+    intent.mode === 'replace'
+      ? today
+      : (startInput ??
+        (intent.mode === 'period'
+          ? (intent.assignment?.startDate ?? today)
+          : initialEmployment && initialEmployment.startDate > today
+            ? initialEmployment.startDate
+            : today));
+  const coveringPeriods = employmentPeriods.filter(
+    (item) => item.startDate <= start && (!item.endDate || start <= item.endDate),
+  );
+  const employment =
+    coveringPeriods.length === 1 && coveringPeriods[0].status.trim().toLowerCase() === 'active'
+      ? coveringPeriods[0]
+      : undefined;
+  const excludedId =
+    intent.mode === 'replace'
+      ? current?.id
+      : intent.mode === 'period'
+        ? intent.assignment?.id
+        : undefined;
+  const nextAssignment = (assignments.data ?? [])
+    .filter((item) => item.id !== excludedId && item.startDate > start)
+    .sort((a, b) => a.startDate.localeCompare(b.startDate))[0];
+  const endLimits = [
+    employment?.endDate ? previousDate(employment.endDate) : undefined,
+    nextAssignment ? previousDate(nextAssignment.startDate) : undefined,
+  ].filter((date): date is string => !!date);
+  const maxEnd = endLimits.sort()[0];
+  const existingEnd = intent.mode === 'period' ? intent.assignment?.endDate : undefined;
+  const end =
+    endInput ??
+    (existingEnd && existingEnd !== unlimited
+      ? existingEnd
+      : maxEnd && maxEnd >= start
+        ? maxEnd
         : '');
+  const invalid =
+    needsEmployment && start && end
+      ? end === unlimited
+        ? 'Ngày kết thúc phải có thời hạn xác định.'
+        : end < start
+          ? 'Ngày kết thúc không được trước ngày bắt đầu.'
+          : employment?.endDate && end >= employment.endDate
+            ? 'Ngày kết thúc phân công phải trước ngày kết thúc hợp đồng lao động.'
+            : overlaps(assignments.data ?? [], start, end, excludedId)
+              ? 'Khoảng thời gian trùng với một phân công tại cơ sở.'
+              : ''
+      : '';
   const periodInvalid =
     intent.mode === 'period' &&
     (!chosen ||
       chosen.endDate < today ||
       (chosen.startDate <= today ? start !== chosen.startDate || end < today : start < today));
   const cancelInvalid = intent.mode === 'cancelFuture' && (!chosen || chosen.startDate <= today);
-  const person = staff.find((item) => item.userId === staffId);
   const busy =
     action.busy ||
     refreshing ||
     location.isFetching ||
     assignments.isFetching ||
-    (needsPreview && preview.isFetching);
+    (needsPreview && preview.isFetching) ||
+    (needsEmployment && !!employmentStaffId && employments.isFetching);
   const blocked =
     busy ||
+    committed ||
     review ||
     !location.data ||
     !!location.error ||
@@ -183,7 +243,8 @@ export function AssignmentDialog({
     cancelInvalid ||
     ((intent.mode === 'create' || intent.mode === 'replace') &&
       location.data?.isActive === false) ||
-    (period && (!start || !end)) ||
+    (needsEmployment &&
+      (!start || !end || !employment || !!employments.error || (!!maxEnd && end > maxEnd))) ||
     (needsPreview && (!current || !preview.data || !!preview.error)) ||
     (intent.mode !== 'create' && !reason.trim()) ||
     ((intent.mode === 'create' || intent.mode === 'replace') &&
@@ -201,57 +262,86 @@ export function AssignmentDialog({
         location.refetch(),
         assignments.refetch(),
         ...(needsPreview ? [preview.refetch()] : []),
+        ...(needsEmployment && employmentStaffId ? [employments.refetch()] : []),
       ]);
     } finally {
       setRefreshing(false);
     }
   }
   async function submit() {
-    if (blocked) return;
-    let conflict = false;
-    const base = '/api/v1/staff-location-assignments';
-    const ok = await action.run(async () => {
-      try {
-        return await action.command(
-          intent.mode === 'create'
-            ? base
-            : intent.mode === 'period' || intent.mode === 'cancelFuture'
-              ? `${base}/assignment/${intent.assignment!.id}`
-              : `${base}/${locationId}`,
-          intent.mode === 'create'
-            ? 'POST'
-            : intent.mode === 'remove' || intent.mode === 'cancelFuture'
-              ? 'DELETE'
-              : 'PUT',
-          intent.mode === 'create'
-            ? { locationId, staffUserId: staffId, startDate: start, endDate: end }
-            : intent.mode === 'period'
-              ? {
-                  startDate: start,
-                  endDate: end,
-                  locationVersion: location.data!.version,
-                  reason: reason.trim(),
-                }
-              : intent.mode === 'cancelFuture'
-                ? { locationVersion: location.data!.version, reason: reason.trim() }
-                : {
-                    ...(intent.mode === 'replace' ? { staffUserId: staffId } : {}),
-                    effectiveFrom: today,
-                    locationVersion: location.data!.version,
-                    reason: reason.trim(),
-                  },
-        );
-      } catch (error) {
-        conflict = error instanceof ApiError && error.status === 409;
-        throw error;
+    if (blocked || submitting.current) return;
+    submitting.current = true;
+    // Preserve the submitted values, including defaults, if a conflict refreshes the bounds.
+    if (needsEmployment) {
+      setStart(start);
+      setEnd(end);
+    }
+    try {
+      let conflict = false;
+      const base = '/api/v1/staff-location-assignments';
+      const ok = await action.run(
+        async () => {
+          try {
+            return await action.command(
+              intent.mode === 'create'
+                ? base
+                : intent.mode === 'period' || intent.mode === 'cancelFuture'
+                  ? `${base}/assignment/${intent.assignment!.id}`
+                  : `${base}/${locationId}`,
+              intent.mode === 'create'
+                ? 'POST'
+                : intent.mode === 'remove' || intent.mode === 'cancelFuture'
+                  ? 'DELETE'
+                  : 'PUT',
+              intent.mode === 'create'
+                ? { locationId, staffUserId: staffId, startDate: start, endDate: end }
+                : intent.mode === 'period'
+                  ? {
+                      startDate: start,
+                      endDate: end,
+                      locationVersion: location.data!.version,
+                      reason: reason.trim(),
+                    }
+                  : intent.mode === 'cancelFuture'
+                    ? { locationVersion: location.data!.version, reason: reason.trim() }
+                    : {
+                        ...(intent.mode === 'replace'
+                          ? { staffUserId: staffId, endDate: end }
+                          : {}),
+                        effectiveFrom: today,
+                        locationVersion: location.data!.version,
+                        reason: reason.trim(),
+                      },
+            );
+          } catch (error) {
+            conflict = error instanceof ApiError && error.status === 409;
+            throw error;
+          }
+        },
+        undefined,
+        false,
+      );
+      if (ok) {
+        setCommitted(true);
+        await refreshAfterSave();
+      } else if (conflict) {
+        setReview(true);
+        await reload();
       }
-    });
-    if (ok) {
+    } finally {
+      submitting.current = false;
+    }
+  }
+  async function refreshAfterSave() {
+    setRefreshing(true);
+    setRefreshError('');
+    try {
       await saved();
       close();
-    } else if (conflict) {
-      setReview(true);
-      await reload();
+    } catch {
+      setRefreshError('Đã lưu phân công, nhưng chưa làm mới được dữ liệu. Hãy tải lại danh sách.');
+    } finally {
+      setRefreshing(false);
     }
   }
   const name = (id?: string) =>
@@ -291,10 +381,14 @@ export function AssignmentDialog({
           <OwnerFeedback
             busy={busy}
             error={
-              action.error || location.error || assignments.error || (needsPreview && preview.error)
+              action.error ||
+              location.error ||
+              assignments.error ||
+              (needsPreview && preview.error) ||
+              (needsEmployment && employments.error)
             }
           />
-          {(location.error || assignments.error || preview.error) && (
+          {(location.error || assignments.error || preview.error || employments.error) && (
             <Button onClick={() => void reload()}>Tải lại dữ liệu</Button>
           )}
           {intent.mode === 'create' ? (
@@ -328,25 +422,17 @@ export function AssignmentDialog({
               )}
             </Typography>
           )}
-          {(intent.mode === 'create' || intent.mode === 'replace') &&
-            person &&
-            (!person.employment ||
-              person.employment.status === 'Ended' ||
-              person.employment.startDate > (intent.mode === 'create' ? start : today) ||
-              (person.employment.endDate &&
-                person.employment.endDate < (intent.mode === 'create' ? start : today))) && (
-              <Alert severity="warning">
-                Hồ sơ chưa có hợp đồng hoặc kỳ hợp đồng gần nhất không hiệu lực tại ngày phân công.
-                Kiểm tra lịch sử hợp đồng trước khi xác nhận.
-              </Alert>
-            )}
           {(intent.mode === 'create' || intent.mode === 'replace') && (
             <TextField
               select
               required
               label={intent.mode === 'replace' ? 'Nhân viên thay thế' : 'Nhân viên phụ trách'}
               value={staffId}
-              onChange={(event) => setStaffId(event.target.value)}
+              onChange={(event) => {
+                setStaffId(event.target.value);
+                setStart(undefined);
+                setEnd(undefined);
+              }}
             >
               {staff
                 .filter(
@@ -361,6 +447,24 @@ export function AssignmentDialog({
                 ))}
             </TextField>
           )}
+          {needsEmployment &&
+            employmentStaffId &&
+            !employments.isFetching &&
+            !employments.error &&
+            (employment ? (
+              <Alert severity="info">
+                Hợp đồng lao động: {employment.contractNumber || 'Chưa có số hợp đồng'} ·{' '}
+                {assignmentDate(employment.startDate)} –{' '}
+                {employment.endDate
+                  ? assignmentDate(employment.endDate)
+                  : 'Không xác định thời hạn'}
+                {maxEnd && <>. Ngày kết thúc phân công tối đa: {assignmentDate(maxEnd)}.</>}
+              </Alert>
+            ) : (
+              <Alert severity="warning">
+                Không có hợp đồng lao động đang hiệu lực phù hợp với ngày bắt đầu phân công.
+              </Alert>
+            ))}
           {intent.mode === 'period' && (
             <Typography sx={{ fontSize: 13 }}>
               Thời hạn hiện tại:{' '}
@@ -369,14 +473,17 @@ export function AssignmentDialog({
                 : 'Không tìm thấy phân công'}
             </Typography>
           )}
-          {period ? (
+          {needsEmployment ? (
             <>
               <TextField
                 required
                 type="date"
                 label="Ngày bắt đầu"
                 value={start}
-                disabled={intent.mode === 'period' && !!chosen && chosen.startDate <= today}
+                disabled={
+                  intent.mode === 'replace' ||
+                  (intent.mode === 'period' && !!chosen && chosen.startDate <= today)
+                }
                 onChange={(event) => setStart(event.target.value)}
                 slotProps={{
                   inputLabel: { shrink: true },
@@ -388,25 +495,18 @@ export function AssignmentDialog({
                   },
                 }}
               />
-              <FormControlLabel
-                label="Không xác định thời hạn"
-                control={
-                  <Checkbox
-                    checked={end === '9999-12-31'}
-                    onChange={(_, checked) => setEnd(checked ? '9999-12-31' : '')}
-                  />
-                }
-              />
               <TextField
                 required
-                disabled={end === '9999-12-31'}
                 type="date"
                 label="Ngày kết thúc"
-                value={end === '9999-12-31' ? '' : end}
+                value={end}
                 onChange={(event) => setEnd(event.target.value)}
-                slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: start } }}
+                slotProps={{
+                  inputLabel: { shrink: true },
+                  htmlInput: { min: start, max: maxEnd ?? '9999-12-30' },
+                }}
                 error={!!invalid}
-                helperText={invalid || (end === '9999-12-31' ? 'Không xác định thời hạn' : '')}
+                helperText={invalid || (!maxEnd ? 'Nhập ngày kết thúc cụ thể.' : '')}
               />
             </>
           ) : intent.mode === 'cancelFuture' ? (
@@ -460,11 +560,19 @@ export function AssignmentDialog({
               </Button>
             </Alert>
           )}
+          {refreshError && (
+            <Alert severity="warning">
+              {refreshError}
+              <Button disabled={busy} onClick={() => void refreshAfterSave()}>
+                Tải lại danh sách
+              </Button>
+            </Alert>
+          )}
         </Stack>
       </DialogContent>
       <DialogActions>
         <Button disabled={busy} onClick={close}>
-          Hủy
+          {committed ? 'Đóng' : 'Hủy'}
         </Button>
         <Button
           variant="contained"

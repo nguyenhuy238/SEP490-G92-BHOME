@@ -28,12 +28,16 @@ public sealed class OwnerResidentAdministrationTests(Compact24WorkflowFixture fi
         {
             secondId = (await WorkflowTestUsers.CreateAsync(scope.ServiceProvider,
                 new User { Id = Guid.NewGuid(), UserName = email, Email = email }, "Staff", WorkflowTestUsers.Password)).Id;
+            await scope.ServiceProvider.GetFixturePersistence().Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO staff_employments(id,staff_user_id,start_date,status)
+                VALUES ({Guid.NewGuid()},{secondId},{new DateOnly(2020,1,1)},'Active')
+                """);
         }
         using var second = await Login(email);
         var ids = new[] { await Create(owner, "Owner label"), await Create(first, "First staff label"), Guid.Empty };
         var location = await owner.GetFromJsonAsync<BHome.Application.PropertyManagement.LocationDto>($"/api/v1/locations/{Compact24SampleSeed.Id(10)}");
         var changed = await owner.PutAsJsonAsync($"/api/v1/staff-location-assignments/{location!.Id}",
-            new { staffUserId = secondId, effectiveFrom = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, "Asia/Ho_Chi_Minh").DateTime), locationVersion = location.Version, reason = "Synthetic replacement" });
+            new { staffUserId = secondId, effectiveFrom = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, "Asia/Ho_Chi_Minh").DateTime), endDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, "Asia/Ho_Chi_Minh").DateTime).AddDays(30), locationVersion = location.Version, reason = "Synthetic replacement" });
         Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
         ids[2] = await Create(second, "Second staff label");
         await using (var scope = fixture.Capture.Factory.Services.CreateAsyncScope())

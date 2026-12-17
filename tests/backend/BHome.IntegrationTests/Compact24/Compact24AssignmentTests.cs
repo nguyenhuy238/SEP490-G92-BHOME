@@ -41,7 +41,7 @@ public sealed class Compact24AssignmentTests(Compact24Fixture fixture) : IClassF
         public override DateTimeOffset GetUtcNow() => Now;
     }
     private const string Password = "Synthetic!Password-493";
-    private async Task<User> User(string role)
+    private async Task<User> User(string role, bool employment = true)
     {
         await using var scope = fixture.Factory!.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
         if (role == "Owner")
@@ -61,7 +61,13 @@ public sealed class Compact24AssignmentTests(Compact24Fixture fixture) : IClassF
             LockoutEnabled = true
         };
         user.PasswordHash = scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>().HashPassword(user, Password);
-        db.Users.Add(user); db.Entry(user).Property("roles").CurrentValue = new[] { role }; await db.SaveChangesAsync(); return user;
+        db.Users.Add(user); db.Entry(user).Property("roles").CurrentValue = new[] { role }; await db.SaveChangesAsync();
+        if (role == "Staff" && employment)
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO staff_employments(id,staff_user_id,start_date,status)
+                VALUES ({Guid.NewGuid()},{user.Id},{new DateOnly(2020,1,1)},'Active')
+                """);
+        return user;
     }
     private async Task<Guid> Location()
     {
@@ -74,6 +80,54 @@ public sealed class Compact24AssignmentTests(Compact24Fixture fixture) : IClassF
               AND location_id={location} AND recipient_user_id={staff} AND notification_type={type}
               AND event_data->'state'->'channels' ? 'EMAIL'
             """).SingleAsync();
+    [CompactPostgresFact]
+    public async Task AssignmentWritesRequireOneActiveEmploymentForWholeFinitePeriod()
+    {
+        var owner = await User("Owner");
+        var legacy = await User("Staff", employment: false);
+        var finite = await User("Staff", employment: false);
+        var open = await User("Staff");
+        var location = await Location();
+        var second = await Location();
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(
+            DateTimeOffset.UtcNow, "Asia/Ho_Chi_Minh").DateTime);
+        await using var scope = fixture.Factory!.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
+        var repo = scope.ServiceProvider.GetRequiredService<ILocationAssignments>();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO staff_employments(id,staff_user_id,start_date,end_date,status)
+            VALUES ({Guid.NewGuid()},{finite.Id},{today},{today.AddDays(7)},'Active')
+            """);
+        Assert.Equal(CreateAssignmentStatus.StaffUnavailable,
+            (await repo.CreateAssignmentAsync(owner.Id, location, legacy.Id, today, today, default)).Status);
+        Assert.Equal(CreateAssignmentStatus.InvalidDateRange,
+            (await repo.CreateAssignmentAsync(owner.Id, location, open.Id, today, DateOnly.MaxValue, default)).Status);
+        Assert.Equal(CreateAssignmentStatus.StaffUnavailable,
+            (await repo.CreateAssignmentAsync(owner.Id, location, finite.Id, today.AddDays(-1), today, default)).Status);
+        Assert.Equal(CreateAssignmentStatus.StaffUnavailable,
+            (await repo.CreateAssignmentAsync(owner.Id, location, finite.Id, today, today.AddDays(7), default)).Status);
+        var current = (await repo.CreateAssignmentAsync(owner.Id, location, finite.Id, today, today.AddDays(2), default)).Assignment!;
+        Assert.NotNull(current);
+        Assert.Equal(CreateAssignmentStatus.Created,
+            (await repo.CreateAssignmentAsync(owner.Id, second, finite.Id, today, today.AddDays(6), default)).Status);
+        Assert.Equal(CreateAssignmentStatus.Created,
+            (await repo.CreateAssignmentAsync(owner.Id, location, open.Id, today.AddDays(4), today.AddDays(6), default)).Status);
+        var version = await db.Set<BHome.Domain.Locations.Location>().Where(l => l.Id == location)
+            .Select(l => l.Version).SingleAsync();
+        Assert.Equal(UpdateAssignmentPeriodStatus.StaffUnavailable,
+            (await repo.UpdateAssignmentPeriodAsync(owner.Id, current.Id, today, today.AddDays(7), version, "Beyond employment", default)).Status);
+        Assert.Equal(ChangeAssignmentStatus.DateRangeOverlaps,
+            (await repo.ReplaceAssignmentAsync(owner.Id, location, open.Id, today, today.AddDays(4), version, "Overlaps future", default)).Status);
+        Assert.Equal(ChangeAssignmentStatus.StaffUnavailable,
+            (await repo.ReplaceAssignmentAsync(owner.Id, location, legacy.Id, today, today.AddDays(1), version, "No contract", default)).Status);
+        Assert.Equal(version, await db.Set<BHome.Domain.Locations.Location>().Where(l => l.Id == location)
+            .Select(l => l.Version).SingleAsync());
+        var replaced = await repo.ReplaceAssignmentAsync(owner.Id, location, open.Id, today, today.AddDays(3), version, "Finite replacement", default);
+        Assert.Equal(ChangeAssignmentStatus.Changed, replaced.Status);
+        Assert.Equal(today.AddDays(3), replaced.Assignment!.EndDate);
+        Assert.Equal(2, (await repo.ListAssignmentsAsync(location, default))!.Count);
+    }
+
     [CompactPostgresFact]
     public async Task ExistingAssignmentEndpointKeepsOwnerOnlyAccessAndOriginalResponse()
     {
@@ -211,11 +265,11 @@ public sealed class Compact24AssignmentTests(Compact24Fixture fixture) : IClassF
         var version = await db.Set<BHome.Domain.Locations.Location>().Where(x => x.Id == location).Select(x => x.Version).SingleAsync();
 
         Assert.Equal(ChangeAssignmentStatus.Invalid, (await repository.ReplaceAssignmentAsync(owner.Id, location,
-            previous.Id, today, version, "Synthetic same staff", default)).Status);
+            previous.Id, today, today.AddDays(30), version, "Synthetic same staff", default)).Status);
         Assert.Equal(version, await db.Set<BHome.Domain.Locations.Location>().Where(x => x.Id == location).Select(x => x.Version).SingleAsync());
         Assert.Equal(0, await EmailNotices(db, location, previous.Id, "STAFF_ASSIGNMENT_REMOVED"));
 
-        var changed = await repository.ReplaceAssignmentAsync(owner.Id, location, replacement.Id, today, version,
+        var changed = await repository.ReplaceAssignmentAsync(owner.Id, location, replacement.Id, today, today.AddDays(30), version,
             "Synthetic replacement", default);
 
         Assert.Equal(ChangeAssignmentStatus.Changed, changed.Status);
@@ -447,12 +501,14 @@ public sealed class Compact24AssignmentTests(Compact24Fixture fixture) : IClassF
             VALUES ({taskId},'GENERAL',{location},{staff.Id},'Employment pending work','1')
             """);
         var access = scope.ServiceProvider.GetRequiredService<IStaffLocationAccess>();
-        Assert.True(await access.IsAssignedAsync(staff.Id, location, default)); // No employment row: seeded Staff fallback.
+        Assert.True(await access.IsAssignedAsync(staff.Id, location, default));
 
-        var firstPeriod = Guid.NewGuid();
+        var firstPeriod = await db.Database.SqlQuery<Guid>($"""
+            SELECT id AS "Value" FROM staff_employments WHERE staff_user_id={staff.Id}
+            """).SingleAsync();
         await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO staff_employments(id,staff_user_id,start_date,end_date,status)
-            VALUES ({firstPeriod},{staff.Id},{today.AddDays(-5)},{today.AddDays(5)},'Active')
+            UPDATE staff_employments SET start_date={today.AddDays(-5)},end_date={today.AddDays(5)}
+            WHERE id={firstPeriod}
             """);
         Assert.True(await access.IsAssignedAsync(staff.Id, location, default));
         var overlap = Guid.NewGuid();
@@ -485,7 +541,7 @@ public sealed class Compact24AssignmentTests(Compact24Fixture fixture) : IClassF
         await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE staff_employments SET status='Ended' WHERE id={firstPeriod}");
 
         var version = await db.Set<BHome.Domain.Locations.Location>().Where(x => x.Id == location).Select(x => x.Version).SingleAsync();
-        var changed = await assignments.ReplaceAssignmentAsync(owner.Id, location, next.Id, today, version,
+        var changed = await assignments.ReplaceAssignmentAsync(owner.Id, location, next.Id, today, today.AddDays(10), version,
             "Ended employment successor", default);
         Assert.Equal(ChangeAssignmentStatus.Changed, changed.Status);
         Assert.True(await access.IsAssignedAsync(next.Id, location, default));

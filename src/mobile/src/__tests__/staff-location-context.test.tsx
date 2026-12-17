@@ -208,6 +208,30 @@ it('loads all current Staff assignments and shares only a validated selected loc
   expect(screen.getByTestId('selected-location').textContent).toBe(second.id);
 });
 
+it('revalidates the active scope periodically without keeping a revoked location', async () => {
+  vi.useFakeTimers();
+  try {
+    state.request.mockResolvedValueOnce([first, second]).mockResolvedValueOnce([first]);
+    render(
+      <StaffLocationProvider>
+        <SelectionProbe />
+      </StaffLocationProvider>,
+    );
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Cơ sở B' }));
+    expect(screen.getByTestId('selected-location').textContent).toBe(second.id);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(state.request).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('selected-location').textContent).toBe(first.id);
+    expect(screen.queryByRole('button', { name: 'Cơ sở B' })).toBeNull();
+  } finally {
+    cleanup();
+    vi.useRealTimers();
+  }
+});
+
 it('removes revoked selection immediately during reload and falls back only to newly assigned locations', async () => {
   let finish!: (value: Named[]) => void;
   state.request.mockResolvedValueOnce([first, second]).mockImplementationOnce(

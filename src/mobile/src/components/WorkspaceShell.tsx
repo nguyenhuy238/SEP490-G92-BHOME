@@ -14,10 +14,8 @@ import {
   ActivityIndicator,
   Badge,
   Button,
-  Dialog,
   Icon,
   IconButton,
-  Portal,
   Text,
   TouchableRipple,
 } from 'react-native-paper';
@@ -49,6 +47,7 @@ import {
   type WorkspaceHeaderAction,
 } from './WorkspaceHeaderContext';
 import { WorkspaceFooterContext } from './WorkspaceFooter';
+import { StaffLocationPicker } from './StaffLocationPicker';
 
 // Metro requires a literal path for native image bundling.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -125,20 +124,7 @@ export function WorkspaceShell({
   backDisabled?: boolean;
   contentRevision?: number;
 }) {
-  const {
-    role,
-    preview,
-    go,
-    leavePreview,
-    scrollRevision,
-    requestNavigation,
-    staffLocationId,
-    staffLocations,
-    staffLocationsLoading,
-    staffLocationsError,
-    selectStaffLocation,
-    reloadStaffLocations,
-  } = useWorkspace();
+  const { role, preview, go, leavePreview, scrollRevision, requestNavigation } = useWorkspace();
   const [locationPickerOpen, setLocationPickerOpen] = useState(false);
   const { width } = useWindowDimensions();
   const narrowStaff = width <= 360;
@@ -717,42 +703,7 @@ export function WorkspaceShell({
         />
       )}
       {staff && !preview && locationPickerOpen && (
-        <Portal>
-          <Dialog visible onDismiss={() => setLocationPickerOpen(false)}>
-            <Dialog.Title>Đổi cơ sở</Dialog.Title>
-            <Dialog.Content>
-              {staffLocationsLoading ? (
-                <Text>Đang tải cơ sở…</Text>
-              ) : staffLocationsError ? (
-                <View style={{ gap: 8 }}>
-                  <Text accessibilityRole="alert">{staffLocationsError}</Text>
-                  <Button onPress={reloadStaffLocations}>Tải lại cơ sở</Button>
-                </View>
-              ) : staffLocations.length === 0 ? (
-                <Text>Chưa có cơ sở được phân công.</Text>
-              ) : (
-                <ScrollView style={{ maxHeight: 360 }}>
-                  {staffLocations.map((location) => (
-                    <Button
-                      key={location.id}
-                      mode={location.id === staffLocationId ? 'contained-tonal' : 'text'}
-                      icon={location.id === staffLocationId ? 'check' : undefined}
-                      onPress={() => {
-                        setLocationPickerOpen(false);
-                        if (location.id !== staffLocationId) selectStaffLocation(location.id);
-                      }}
-                    >
-                      {location.label}
-                    </Button>
-                  ))}
-                </ScrollView>
-              )}
-            </Dialog.Content>
-            <Dialog.Actions>
-              <Button onPress={() => setLocationPickerOpen(false)}>Đóng</Button>
-            </Dialog.Actions>
-          </Dialog>
-        </Portal>
+        <StaffLocationPicker open={locationPickerOpen} close={() => setLocationPickerOpen(false)} />
       )}
     </SafeAreaView>
   );

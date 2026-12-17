@@ -544,6 +544,10 @@ public sealed partial class Compact24OwnerSetupTests : IClassFixture<Compact24Fi
     {
         var w = await Seed(); await using var scope = fixture.Factory!.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
         var next = await WorkflowTestUsers.CreateAsync(scope.ServiceProvider, new User { Id = Guid.NewGuid(), UserName = Guid.NewGuid().ToString("N"), Email = Guid.NewGuid().ToString("N") + "@example.invalid", EmailConfirmed = true }, Roles.Staff, Password);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO staff_employments(id,staff_user_id,start_date,status)
+            VALUES ({Guid.NewGuid()},{next.Id},{Today},'Active')
+            """);
         var meter = new Meter { RoomId = w.Room, Code = "SYN-METER", UtilityType = UtilityType.Electricity, InstalledOn = Today }; db.Add(meter);
         var task = new OperationalTask { RequiredLocationId = w.Location, MeterId = meter.Id, AssignedStaffUserId = w.Staff.Id, Purpose = ReadingPurpose.Initial, ReadingDate = Today }; db.Add(task);
         var incident = new IncidentReport { LocationId = w.Location, RoomId = w.Room, ReporterId = w.Staff.Id, ReporterRole = Roles.Staff, Description = "Synthetic repair" }; db.Add(incident);
@@ -551,7 +555,7 @@ public sealed partial class Compact24OwnerSetupTests : IClassFixture<Compact24Fi
         var assignments = scope.ServiceProvider.GetRequiredService<ILocationAssignments>(); var version = await db.Locations.Where(l => l.Id == w.Location).Select(l => l.Version).SingleAsync();
         Assert.Equal("staff_specialist_work_unresolved", (await Assert.ThrowsAsync<PropertyException>(() => assignments.RemoveAssignmentAsync(w.Owner.Id, w.Location, Today, version, "Synthetic removal", default))).Code);
         Assert.Single(await assignments.ListAssignedLocationsAsync(w.Staff.Id, Today, default)); db.ChangeTracker.Clear();
-        Assert.Equal(ChangeAssignmentStatus.Changed, (await assignments.ReplaceAssignmentAsync(w.Owner.Id, w.Location, next.Id, Today, version, "Synthetic replacement", default)).Status);
+        Assert.Equal(ChangeAssignmentStatus.Changed, (await assignments.ReplaceAssignmentAsync(w.Owner.Id, w.Location, next.Id, Today, Today.AddDays(30), version, "Synthetic replacement", default)).Status);
         db.ChangeTracker.Clear(); Assert.Equal(next.Id, (await db.Set<OperationalTask>().SingleAsync(x => x.Id == task.Id)).AssignedStaffUserId);
         Assert.Equal(next.Id, (await db.Set<MaintenanceWorkOrder>().SingleAsync(x => x.Id == order.Id)).AssignedStaffId);
         Assert.True(await db.Set<BHome.Domain.StaffOperations.OperationalTaskHistory>().AnyAsync(h => h.TaskId == task.Id && h.Action == "responsibility_changed"));

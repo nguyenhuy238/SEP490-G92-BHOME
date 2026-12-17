@@ -129,8 +129,9 @@ public sealed class PropertyManagementUnitTests(PostgresContainerFixture postgre
     private async Task StaffOfSample1SignedInAsync()
     {
         if (await world.UserCountAsync(IdentityArrange.StaffEmail) == 0) await world.AddStaffSampleAsync();
+        await world.EnsureAssignmentEmploymentAsync(StaffSampleId);
         var result = await world.Get<ILocationAssignments>().CreateAssignmentAsync(OwnerId, Sample1Id, StaffSampleId,
-            new DateOnly(2026, 11, 1), DateOnly.MaxValue, default);
+            new DateOnly(2026, 11, 1), new DateOnly(2027, 11, 1), default);
         Assert.Equal(CreateAssignmentStatus.Created, result.Status);
         world.CurrentUser.Set(StaffSampleId, Roles.Staff);
     }
