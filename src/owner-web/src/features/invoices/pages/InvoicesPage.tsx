@@ -32,6 +32,7 @@ import {
   hasSettlementUsageCoverage,
   hasSettlementFixedCoverage,
   invoicePersonMonths,
+  invoiceAgeExemptionNote,
   missingBillingInput,
   type InvoiceListFilter,
 } from '../../../../../../packages/client-core/src/invoices';
@@ -1186,6 +1187,15 @@ export function LiveInvoicesPage() {
                         <TableRow key={line.id}>
                           <TableCell>
                             {line.name}
+                            {invoiceAgeExemptionNote(line) && (
+                              <Typography
+                                variant="caption"
+                                color="text.secondary"
+                                sx={{ display: 'block' }}
+                              >
+                                {invoiceAgeExemptionNote(line)}
+                              </Typography>
+                            )}
                             <Typography variant="caption" sx={{ display: 'block' }}>
                               Giá theo hợp đồng đã thỏa thuận
                             </Typography>

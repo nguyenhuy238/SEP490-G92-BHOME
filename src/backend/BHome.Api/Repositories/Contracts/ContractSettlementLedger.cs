@@ -19,7 +19,8 @@ namespace BHome.Infrastructure.Contracts;
 internal sealed class ContractSettlementLedger(BHomePersistenceContext db, IContractDepositPosition? positions = null,
     IPaymentRepository? payments = null, IDepositDeductionEvidence? deductionEvidence = null,
     ISettlementChargeEvidence? chargeEvidence = null, IMainInitialPaymentLedger? initialPayments = null,
-    ISettlementReceivablesRepository? settlementRecords = null, IObjectStorage? storage = null) : IContractSettlementLedger, IContractSettlementDetails
+    ISettlementReceivablesRepository? settlementRecords = null, IObjectStorage? storage = null,
+    BHome.Application.Ocr.IIdentityProtection? identityProtection = null) : IContractSettlementLedger, IContractSettlementDetails
 {
     private async Task<bool> VerifyReturnedDepositAsync(Guid contractId, Guid proposalId, Guid[] depositIds, string reference, decimal amount, CancellationToken token)
     {
@@ -415,7 +416,7 @@ internal sealed class ContractSettlementLedger(BHomePersistenceContext db, ICont
                             version = await NativeSettlementReads.ContractAsync(db, cycle.Id.Value, t);
                         else
                         {
-                            var roomOccupants = await new InvoiceRepository(db).OccupanciesAsync(c.RoomId, period, period, t);
+                            var roomOccupants = await new InvoiceRepository(db, identityProtection).OccupanciesAsync(c.RoomId, period, period, t);
                             version = InvoiceCalculator.V2StartOccupancies(roomOccupants, period).FirstOrDefault()?.Contract;
                         }
                         if (version is null || version.RoomId != c.RoomId || version.StartDate > period ||

@@ -26,7 +26,7 @@ internal static class InvoiceCalculator
             invoice.Recipients.Add(new InvoiceRecipient { InvoiceId = invoice.Id, TenantUserId = tenantId });
         var occupiedDays = end.Day;
         var room = await repository.RoomAsync(invoice.RoomId, t) ?? throw new InvoiceException(404, "room_not_found");
-        var people = PersonMonthOccupancy.ForRoomCapacity(room.Capacity, occupiedDays);
+        var capacityPeople = PersonMonthOccupancy.ForRoomCapacity(room.Capacity, occupiedDays);
         var missing = new List<string>();
         if (occupants.Any(o => !o.ContactsComplete)) missing.Add("occupant_account_email_required");
         var charges = ContractBillingPrices.Read(representative.Contract, invoice.LocationId, missing);
@@ -145,6 +145,7 @@ internal static class InvoiceCalculator
                 if ((reading.BillablePrevious ?? reading.Reading.PreviousValue) is null) { missing.Add("baseline_" + policy.Category); continue; }
             }
             var perPerson = policy.Method == ChargingMethod.FixedPerPersonPerMonth;
+            var people = PersonMonthOccupancy.ForPolicy(start, occupants, policy, capacityPeople);
             var quantity = metered ? (reading!.BillableConsumption ?? reading.Reading.Consumption)!.Value : perPerson ? people.ResidentCount : 1m;
             decimal amount;
             try { amount = perPerson ? 0 : InvoiceMath.Amount(policy.Rate, quantity, occupiedDays, end.Day, schedule.PartialMonth, schedule.Rounding, metered); }

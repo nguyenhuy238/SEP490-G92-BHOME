@@ -31,6 +31,8 @@ public sealed record HoldingPriceCharge(Guid PolicyId, string ChargeCode, int Ca
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Guid? PolicyLocationId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Guid? PolicyRoomId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Guid? PolicyRoomTypeId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? MinimumChargeAge { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool UseActualResidents { get; init; }
 }
 public sealed record HoldingPriceSnapshot(
     [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal AgreedRent,

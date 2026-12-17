@@ -349,6 +349,9 @@ export function PolicyForm({
     [reason, setReason] = useState('');
   const [roomId, setRoomId] = useState(previous?.roomId ?? '');
   const [serviceMethod, setServiceMethod] = useState(previous?.method === 2 ? '2' : '0');
+  const [minimumChargeAge, setMinimumChargeAge] = useState(
+    String(previous?.minimumChargeAge ?? ''),
+  );
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
   const [rawError, setRawError] = useState<unknown>(null);
@@ -361,6 +364,17 @@ export function PolicyForm({
         onSubmit={(event) => {
           event.preventDefault();
           if (lock.current) return;
+          if (
+            category === '3' &&
+            serviceMethod === '2' &&
+            minimumChargeAge !== '' &&
+            (!/^\d+$/.test(minimumChargeAge) ||
+              Number(minimumChargeAge) < 1 ||
+              Number(minimumChargeAge) > 150)
+          ) {
+            setError('Ngưỡng tuổi phải là số nguyên từ 1 đến 150.');
+            return;
+          }
           if (!/^\d{1,14}(\.\d{1,4})?$/.test(rate)) {
             setError('Nhập giá không âm, tối đa 14 chữ số phần nguyên và 4 chữ số thập phân.');
             return;
@@ -387,6 +401,10 @@ export function PolicyForm({
             chargeCode: cat === 3 ? code : ['RENT', 'ELECTRICITY', 'WATER'][cat],
             name,
             method: cat === 1 || cat === 2 ? 1 : cat === 3 ? Number(serviceMethod) : 0,
+            minimumChargeAge:
+              cat === 3 && serviceMethod === '2' && minimumChargeAge !== ''
+                ? Number(minimumChargeAge)
+                : null,
             rate,
             effectiveFrom: date,
             effectiveTo: endDate || null,
@@ -494,6 +512,16 @@ export function PolicyForm({
               <MenuItem value="0">Cố định/phòng/tháng</MenuItem>
               <MenuItem value="2">Cố định/người/tháng</MenuItem>
             </TextField>
+          )}
+          {category === '3' && serviceMethod === '2' && (
+            <TextField
+              type="number"
+              label="Miễn phí cho người dưới số tuổi"
+              value={minimumChargeAge}
+              onChange={(e) => setMinimumChargeAge(e.target.value)}
+              helperText="Bỏ trống nếu tính phí cho mọi cư dân."
+              slotProps={{ htmlInput: { min: 1, max: 150, step: 1 } }}
+            />
           )}
           {category === '3' && (
             <TextField

@@ -1,4 +1,7 @@
 using BHome.Application.Billing;
+using BHome.Application.Contracts;
+using BHome.Application.Ocr;
+using BHome.Infrastructure.Contracts;
 using BHome.Application.PropertyManagement;
 using BHome.Domain.Billing;
 using BHome.Domain.PropertyManagement;
@@ -14,7 +17,7 @@ using Native = BHome.Domain.Entities;
 
 namespace BHome.Infrastructure.Billing;
 
-internal sealed class InvoiceRepository(BHomePersistenceContext db) : IInvoiceRepository
+internal sealed class InvoiceRepository(BHomePersistenceContext db, IIdentityProtection? identityProtection = null) : IInvoiceRepository
 {
     // Only populated during the existing location/room transaction. Domain workflow
     // values are detached from EF; persistence is explicitly scoped to this unit of work.
@@ -206,6 +209,17 @@ internal sealed class InvoiceRepository(BHomePersistenceContext db) : IInvoiceRe
             c.ActivatedAt != null && c.StartDate <= to && (c.ActualEndDate ?? c.EndDate) >= from).Take(501).ToArrayAsync(t);
         if (contracts.Length > 500) throw new InvoiceException(409, "billing_occupancy_review_required");
         var residentIds = contracts.SelectMany(c => c.Residents.Where(r => r.ResidenceFrom <= to && (r.ResidenceTo == null || r.ResidenceTo >= from)).Select(r => r.ResidentId)).Distinct().ToArray();
+        var birthDates = new Dictionary<Guid, DateOnly?>();
+        if (contracts.Any(c => ContractChargeSnapshot.ViewCharges(c)?.Any(p => p.UseActualResidents && p.MinimumChargeAge.HasValue) == true))
+        {
+            if (identityProtection is null) throw new InvoiceException(409, "billing_identity_protection_unavailable");
+            var people = await db.Set<Resident>().AsNoTracking().Where(r => residentIds.Contains(r.Id)).ToArrayAsync(t);
+            foreach (var person in people)
+            {
+                var resident = db is Compact24DbContext ? NativeResidentPersistence.Read(person) : person;
+                birthDates[resident.Id] = ContractResidentDisplay.ConfirmedBirthDate(resident, identityProtection);
+            }
+        }
         var links = db is Compact24DbContext native
             ? await native.Set<BHome.Domain.TenantContracts.Resident>().AsNoTracking().Where(r => residentIds.Contains(r.Id) && r.UserId != null)
                 .ToDictionaryAsync(r => r.Id, r => r.UserId!.Value, t)
@@ -216,7 +230,7 @@ internal sealed class InvoiceRepository(BHomePersistenceContext db) : IInvoiceRe
         return contracts.Select(c => new BillingOccupancy(c, c.Residents.Where(r => r.ResidenceFrom <= to && (r.ResidenceTo == null || r.ResidenceTo >= from) && links.ContainsKey(r.ResidentId))
             .Select(r => links[r.ResidentId]).Append(c.TenantUserId ?? throw new InvoiceException(409, "active_tenant_account_required")).Distinct().ToArray(), c.Residents.Where(r => r.ResidenceFrom <= to && (r.ResidenceTo == null || r.ResidenceTo >= from))
                 .Where(r => r.Role == ResidentType.Representative)
-                .All(r => links.TryGetValue(r.ResidentId, out var user) && validEmails.Contains(user)) && c.TenantUserId is { } representative && validEmails.Contains(representative))).ToArray();
+                .All(r => links.TryGetValue(r.ResidentId, out var user) && validEmails.Contains(user)) && c.TenantUserId is { } representative && validEmails.Contains(representative), birthDates)).ToArray();
     }
     public async Task<BillingReading?> ReadingAsync(Guid roomId, UtilityType type, DateOnly period, CancellationToken t)
     {

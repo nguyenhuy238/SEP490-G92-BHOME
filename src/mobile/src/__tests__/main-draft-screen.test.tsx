@@ -320,6 +320,29 @@ function fill() {
     fireEvent.click(screen.getByRole('button', { name: '1 năm' }));
   }
 }
+it('shows Staff the server calculated person fee and the exempt resident', async () => {
+  const original = state.request.getMockImplementation()!;
+  state.request.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path.includes('/preparation?'))
+      return {
+        ...preparation,
+        personFees: [
+          {
+            policyId: 'fee',
+            name: 'Vệ sinh',
+            minimumChargeAge: 6,
+            payingCount: 2,
+            exemptNames: ['TRẺ KIỂM THỬ'],
+            monthlyAmount: '100000',
+          },
+        ],
+      };
+    return original(path, init);
+  });
+  setup();
+  expect(await screen.findByText('Vệ sinh · 2 người trả phí')).toBeTruthy();
+  expect(screen.getByText(/Miễn dưới 6 tuổi.*TRẺ KIỂM THỬ/)).toBeTruthy();
+});
 it('reopens a legacy draft with six proposed months and saves before Owner preview', async () => {
   state.roles = ['Owner'];
   const original = state.request.getMockImplementation()!;

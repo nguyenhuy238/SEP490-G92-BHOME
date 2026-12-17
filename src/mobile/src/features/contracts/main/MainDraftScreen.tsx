@@ -1009,7 +1009,11 @@ export function MainDraftScreen({
               )}
               {!staff &&
                 preparation.charges
-                  .filter((p) => p.chargeCode !== 'RENT')
+                  .filter(
+                    (p) =>
+                      p.chargeCode !== 'RENT' &&
+                      !preparation.personFees?.some((fee) => fee.policyId === p.id),
+                  )
                   .map((p) => (
                     <Row key={p.id} spread>
                       <Text style={styles.chargeName}>
@@ -1030,6 +1034,31 @@ export function MainDraftScreen({
                       </Text>
                     </Row>
                   ))}
+              {!!preparation.personFees?.length && (
+                <View style={styles.flatSection}>
+                  <Heading title="Phụ phí theo người" />
+                  {preparation.personFees.map((fee) => (
+                    <View key={fee.policyId}>
+                      <Row spread>
+                        <Text style={styles.chargeName}>
+                          {fee.name} · {fee.payingCount} người trả phí
+                        </Text>
+                        <Text style={styles.chargeValue}>
+                          {formatDraftMoney(fee.monthlyAmount)}/tháng
+                        </Text>
+                      </Row>
+                      {fee.minimumChargeAge != null && (
+                        <Text style={styles.support}>
+                          Miễn dưới {fee.minimumChargeAge} tuổi tại ngày bắt đầu hợp đồng.
+                          {fee.exemptNames.length
+                            ? ` Miễn phí: ${fee.exemptNames.join(', ')}.`
+                            : ''}
+                        </Text>
+                      )}
+                    </View>
+                  ))}
+                </View>
+              )}
               {!staff && !!preparation.paymentTerms && (
                 <Text>Thanh toán: {preparation.paymentTerms}</Text>
               )}

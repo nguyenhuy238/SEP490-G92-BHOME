@@ -27,7 +27,17 @@ public sealed record MainDraftPreparation(Guid RoomId, Guid LocationId, string L
     string Address, DateOnly EffectiveOn, IReadOnlyList<DraftTenantSummary> Residents,
     IReadOnlyList<PolicyDto> Charges, [property: System.Text.Json.Serialization.JsonNumberHandling(System.Text.Json.Serialization.JsonNumberHandling.WriteAsString | System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString)] decimal? SecurityDeposit, string? PaymentTerms,
     string? OwnerName, IReadOnlyList<string> Blockers, BHome.Application.PaymentsDebt.AdvanceRentSummary? AdvanceRent = null,
-    HoldingConversionQuote? HoldingConversion = null, MainFinancialSummary? InitialFinancialSummary = null);
+    HoldingConversionQuote? HoldingConversion = null, MainFinancialSummary? InitialFinancialSummary = null)
+{
+    public IReadOnlyList<DraftPersonFee> PersonFees => Charges.Where(p => p.UseActualResidents == true).Select(p =>
+    {
+        var exempt = Residents.Where(r => BHome.Application.Billing.PersonMonthOccupancy.IsExempt(r.DateOfBirth, EffectiveOn, p.MinimumChargeAge)).ToArray();
+        return new DraftPersonFee(p.Id, p.Name, p.MinimumChargeAge, Residents.Count - exempt.Length,
+            exempt.Select(r => r.FullName).ToArray(), p.Rate * (Residents.Count - exempt.Length));
+    }).ToArray();
+}
+public sealed record DraftPersonFee(Guid PolicyId, string Name, int? MinimumChargeAge, int PayingCount, string[] ExemptNames,
+    [property: System.Text.Json.Serialization.JsonNumberHandling(System.Text.Json.Serialization.JsonNumberHandling.WriteAsString)] decimal MonthlyAmount);
 public sealed record HoldingConversionQuote(
     [property: System.Text.Json.Serialization.JsonNumberHandling(System.Text.Json.Serialization.JsonNumberHandling.WriteAsString | System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString)] decimal RequiredDeposit,
     [property: System.Text.Json.Serialization.JsonNumberHandling(System.Text.Json.Serialization.JsonNumberHandling.WriteAsString | System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString)] decimal EligibleCredit,
