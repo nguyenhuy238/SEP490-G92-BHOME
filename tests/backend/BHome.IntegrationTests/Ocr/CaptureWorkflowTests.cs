@@ -128,6 +128,51 @@ public sealed class CaptureWorkflowTests : IClassFixture<CaptureFixture>
         Assert.DoesNotContain("IdentityData", listing); Assert.DoesNotContain(identityNumber, listing);
     }
     [Fact]
+    public async Task AssignedStaffCanReopenAndCorrectIdentityWithVersionAndAudit()
+    {
+        var w = await Workspace();
+        var outsider = await User(Roles.Staff);
+        var path = $"/api/v1/capture/residents/{w.Resident}";
+        (await w.Staff.PostAsJsonAsync(path + "/confirm", Identity())).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Forbidden, (await w.Owner.GetAsync(path + "/confirmed-identity")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await outsider.Client.GetAsync(path + "/confirmed-identity")).StatusCode);
+        var original = (await w.Staff.GetFromJsonAsync<ConfirmedIdentityView>(path + "/confirmed-identity"))!;
+        Assert.True(original.CanCorrect);
+        Assert.Equal(identityNumber, original.Identity.CitizenIdentityNumber);
+        var correction = path + "/confirm?expectedConfirmedAt=" + Uri.EscapeDataString(original.ConfirmedAt!.Value.ToString("O"));
+        var updated = Identity() with { FullName = "TÊN ĐÃ ĐỐI CHIẾU", CitizenIdentityNumber = "001" + identityNumber[3..] };
+        Assert.Equal(HttpStatusCode.BadRequest, (await w.Staff.PostAsJsonAsync(correction, updated with { HumanConfirmed = false })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await outsider.Client.PostAsJsonAsync(correction, updated)).StatusCode);
+        (await w.Staff.PostAsJsonAsync(correction, updated)).EnsureSuccessStatusCode();
+        (await w.Staff.PostAsJsonAsync(correction, updated)).EnsureSuccessStatusCode();
+        var stale = await w.Staff.PostAsJsonAsync(correction, updated with { FullName = "LẦN SỬA CŨ" });
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        Assert.Contains("identity_confirmation_changed", await stale.Content.ReadAsStringAsync());
+        var current = (await w.Staff.GetFromJsonAsync<ConfirmedIdentityView>(path + "/confirmed-identity"))!;
+        Assert.Equal(updated, current.Identity);
+        Assert.NotEqual(original.ConfirmedAt, current.ConfirmedAt);
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetFixturePersistence();
+        var audit = await db.SecurityAudit.SingleAsync(a => a.Event == "IdentityCorrected" && a.TargetId == w.Resident);
+        Assert.Equal(w.StaffId, audit.UserId);
+        db.Add(new Contract
+        {
+            RoomId = w.Room, OwnerSignerId = w.OwnerId, RepresentativeResidentId = w.Resident,
+            Kind = ContractKind.Main, Status = ContractStatus.Draft,
+            StartDate = Today, EndDate = Today.AddMonths(6), RentAmount = 1000000,
+            Residents = [new() { ResidentId = w.Resident, ResidenceFrom = Today }]
+        });
+        await db.SaveChangesAsync();
+        var linked = (await w.Staff.GetFromJsonAsync<ConfirmedIdentityView>(path + "/confirmed-identity"))!;
+        Assert.False(linked.CanCorrect);
+        Assert.Equal(updated, linked.Identity);
+        var lockedPath = path + "/confirm?expectedConfirmedAt=" + Uri.EscapeDataString(linked.ConfirmedAt!.Value.ToString("O"));
+        var locked = await w.Staff.PostAsJsonAsync(lockedPath, updated with { FullName = "KHÔNG ĐƯỢC ĐỔI" });
+        Assert.Equal(HttpStatusCode.Conflict, locked.StatusCode);
+        Assert.Contains("identity_locked_by_contract", await locked.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task GlobalOwnerOtherStaffExpiredAssignmentAndTenantAuthorizationIsEnforced()
     {
         var w = await Workspace(); var otherOwner = await User(Roles.Owner); var otherStaff = await User(Roles.Staff); var tenant = await User(Roles.Tenant);
