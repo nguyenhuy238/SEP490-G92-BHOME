@@ -86,7 +86,10 @@ it('creates proactive maintenance with a short trimmed description but rejects w
   const call = mocks.request.mock.calls.find(
     ([path, init]) => path === '/api/v1/work-orders' && init?.method === 'POST',
   )!;
-  expect(JSON.parse(call[1].body)).toMatchObject({ description: 'Quét sân', expectedOutcome: 'Sạch' });
+  expect(JSON.parse(call[1].body)).toMatchObject({
+    description: 'Quét sân',
+    expectedOutcome: 'Sạch',
+  });
 });
 
 it('renders proactive maintenance with work-owned evidence and no incident request', async () => {

@@ -304,7 +304,10 @@ describe('Staff resident directory', () => {
     route.params = { locationId: 'loc-1', roomId: 'room-1' };
     render(<RoomOverview />);
     fireEvent.click(screen.getByText('Báo cáo sự cố phòng này'));
-    expect(mockWorkspace.go).toHaveBeenCalledWith('report-incident', { locationId: 'loc-1', roomId: 'room-1' });
+    expect(mockWorkspace.go).toHaveBeenCalledWith('report-incident', {
+      locationId: 'loc-1',
+      roomId: 'room-1',
+    });
   });
   it('limits each page to 12 rooms for 60 rooms and 120 residents; resets page on search', () => {
     mockScope.rooms = Array.from({ length: 60 }, (_, i) => ({

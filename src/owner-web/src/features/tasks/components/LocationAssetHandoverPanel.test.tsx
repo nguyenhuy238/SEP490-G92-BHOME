@@ -326,9 +326,7 @@ it('requests rework only for selected checklist items with a meaningful explanat
   fireEvent.click(screen.getByRole('button', { name: 'Đóng yêu cầu kiểm tra lại' }));
   expect(screen.queryByLabelText('Nội dung cần Staff kiểm tra lại')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Yêu cầu kiểm tra lại (1 mục đã chọn)' }));
-  expect(screen.getByLabelText('Nội dung cần Staff kiểm tra lại')).toHaveValue(
-    '  Đếm lại  ',
-  );
+  expect(screen.getByLabelText('Nội dung cần Staff kiểm tra lại')).toHaveValue('  Đếm lại  ');
   fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu kiểm tra lại' }));
   await waitFor(() =>
     expect(state.request).toHaveBeenCalledWith(

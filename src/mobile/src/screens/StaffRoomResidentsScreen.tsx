@@ -526,7 +526,9 @@ function RoomResidents({ roomId, locationId }: { roomId: string; locationId?: st
                 mode="contained-tonal"
                 icon="alert-circle-outline"
                 contentStyle={styles.touch}
-                onPress={() => go('report-incident', { locationId: scope.location, roomId: room.id })}
+                onPress={() =>
+                  go('report-incident', { locationId: scope.location, roomId: room.id })
+                }
               >
                 Báo cáo sự cố phòng này
               </Button>
