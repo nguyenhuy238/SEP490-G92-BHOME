@@ -105,7 +105,7 @@ const resourceColumns: Record<
     { label: 'Cách tính' },
     { label: 'Mức phí tham khảo', numeric: true },
   ],
-  'policy-templates': [{ label: 'Hiệu lực từ' }],
+  'policy-templates': [{ label: 'Cập nhật' }],
 };
 
 const feeCategoryLabels: Record<string, string> = {
@@ -156,7 +156,11 @@ function documentValues(document: SharedDocument): string[] {
       `${formatBillingDecimal(data.referenceRate)} đ/${unit}`,
     ];
   }
-  return [data.effectiveFrom.split('-').reverse().join('/')];
+  return [
+    document.updatedAt
+      ? new Date(document.updatedAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })
+      : 'Chưa ghi nhận',
+  ];
 }
 
 function compactDocumentSummary(
@@ -175,7 +179,7 @@ function compactDocumentSummary(
         `Mức phí tham khảo: ${values[3]}`,
       ];
     case 'policy-templates':
-      return [`Hiệu lực từ: ${values[0]}`];
+      return [`Cập nhật: ${values[0]}`];
   }
 }
 

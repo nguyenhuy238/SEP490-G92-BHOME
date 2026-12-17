@@ -64,12 +64,13 @@ vi.mock('expo-screen-capture', () => ({
 vi.mock('../features/workspace/WorkspaceProvider', () => ({
   useWorkspace: () => ({ ...state, role: 'Staff', preview: false }),
 }));
-vi.mock('../lib/SessionProvider', () => ({
-  useSession: () => ({
+vi.mock('../lib/SessionProvider', () => {
+  const session = {
     api: { json: state.json, image: state.image, request: state.request },
     session: { roles: ['Staff'] },
-  }),
-}));
+  };
+  return { useSession: () => session };
+});
 vi.mock('react-native', () => ({
   Modal: ({
     children,
@@ -262,6 +263,24 @@ vi.mock('../components/WorkspaceKit', () => ({
   ),
 }));
 vi.mock('../components/WorkflowControls', () => ({
+  Input: ({
+    label,
+    value,
+    onChange,
+    disabled,
+  }: {
+    label: string;
+    value: string;
+    onChange: (value: string) => void;
+    disabled?: boolean;
+  }) => (
+    <input
+      aria-label={label}
+      value={value}
+      disabled={disabled}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  ),
   ChoiceField: ({
     label,
     value,
@@ -489,9 +508,9 @@ beforeEach(() => {
   state.request.mockReset().mockResolvedValue([]);
   state.image.mockReset().mockRejectedValue(new Error('OCR tạm thời không khả dụng'));
   state.json.mockReset().mockImplementation(async (path: string) => {
-    if (path.endsWith('/confirm')) {
+    if (path.split('?')[0].endsWith('/confirm')) {
       if (state.failConfirm) throw new Error('Lưu hồ sơ thất bại');
-      return { id: path.split('/').at(-2), verificationStatus: 1 };
+      return { id: path.split('?')[0].split('/').at(-2), verificationStatus: 1 };
     }
     return { id: `resident-${++state.serial}` };
   });
@@ -561,7 +580,7 @@ async function openMemberEditor() {
   fireEvent.click(actions[actions.length - 1]);
   await screen.findByRole('dialog');
 }
-it('limits a family to room capacity and never renders an inline member form', async () => {
+it('limits a family to room capacity and keeps the CCCD editor in its dialog', async () => {
   render(<OnboardingScreen />);
   selectRoom();
   expect(screen.getByRole('radio', { name: 'Cá nhân' })).toBeTruthy();
@@ -582,6 +601,94 @@ it('limits a family to room capacity and never renders an inline member form', a
   fireEvent.click(screen.getByRole('button', { name: 'Thêm người ở' }));
   expect(screen.getByText('2/2 người')).toBeTruthy();
   expect(state.json).toHaveBeenCalledTimes(1);
+});
+
+it('includes verified and no-CCCD members in one draft after validating and retrying the household save', async () => {
+  state.roomCapacity = 3;
+  state.request
+    .mockResolvedValueOnce({ representativeResidentId: 'resident-1', version: 0, members: [] })
+    .mockRejectedValueOnce(new MobileApiError(0, 'request_timeout'))
+    .mockImplementationOnce(async (_path: string, request: RequestInit) => ({
+      representativeResidentId: 'resident-1',
+      version: 1,
+      members: JSON.parse(request.body as string).members.map((member: object) => ({
+        ...member,
+        residentId: 'saved-child',
+      })),
+    }));
+  render(<OnboardingScreen />);
+  selectRoom();
+  addFamilyMember();
+  fireEvent.click(screen.getByRole('button', { name: 'Xác minh Người ở 1' }));
+  expect(screen.queryByRole('button', { name: 'Chưa có CCCD' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Nhập thủ công' }));
+  await screen.findByRole('dialog');
+  manualIdentity();
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận thông tin' }));
+  await screen.findByText('Đã xác minh CCCD');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Thêm người ở' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Nhập thủ công' }));
+  await screen.findByRole('dialog');
+  manualIdentity();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Số CCCD (12 chữ số)' }), {
+    target: { value: '000000000002' },
+  });
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận thông tin' }));
+  await waitFor(() => expect(screen.getAllByText('Đã xác minh CCCD')).toHaveLength(2));
+
+  fireEvent.click(screen.getByRole('button', { name: 'Xác minh Người ở 2' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Chưa có CCCD' }));
+  expect(screen.queryByRole('textbox', { name: 'Số CCCD (12 chữ số)' })).toBeNull();
+  for (const [label, value] of [
+    ['Họ và tên', 'TRẺ MẪU'],
+    ['Ngày sinh (dd/MM/yyyy)', '31/02/2020'],
+    ['Quan hệ với người đại diện', 'Con'],
+  ]) {
+    fireEvent.change(screen.getByRole('textbox', { name: label }), { target: { value } });
+  }
+  const next = screen.getByRole('button', { name: 'Tiếp tục tạo hợp đồng' });
+  fireEvent.click(next);
+  await screen.findByText('Nhập ngày sinh hợp lệ theo dd/MM/yyyy cho Người ở 2.');
+  expect(state.request).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Chọn Ngày sinh (dd/MM/yyyy)' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Chọn ngày mẫu' }));
+  expect(screen.getByRole('textbox', { name: 'Ngày sinh (dd/MM/yyyy)' })).toHaveProperty(
+    'value',
+    '01/01/2000',
+  );
+  fireEvent.click(next);
+  await waitFor(() => expect(state.request).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(next).toHaveProperty('disabled', false));
+  expect(screen.queryByRole('dialog', { name: 'Contract preparation' })).toBeNull();
+  fireEvent.click(next);
+  expect(
+    await screen.findByText('Room: room; Residents: resident-1,saved-child,resident-2'),
+  ).toBeTruthy();
+  const [path, request] = state.request.mock.calls[1];
+  expect(path).toBe('/api/v1/capture/residents/resident-1/household');
+  expect(request.method).toBe('PUT');
+  expect(JSON.parse(request.body)).toEqual({
+    expectedVersion: 0,
+    humanConfirmed: true,
+    members: [
+      {
+        clientKey: expect.any(String),
+        fullName: 'TRẺ MẪU',
+        dateOfBirth: '2000-01-01',
+        relationship: 'Con',
+        phone: null,
+        citizenNumber: null,
+      },
+    ],
+  });
+  expect(state.request.mock.calls[2]).toEqual(state.request.mock.calls[1]);
+  expect(state.json.mock.calls.filter(([url]) => url === '/api/v1/capture/residents')).toHaveLength(
+    2,
+  );
 });
 
 it('limits new occupants to the remaining place when a two-person room already has one occupant', () => {
@@ -661,6 +768,84 @@ function manualIdentity() {
     fireEvent.change(screen.getByRole('textbox', { name: label }), { target: { value } });
   }
 }
+it('closes the reopened identity without saving again when no fields were edited', async () => {
+  state.request.mockResolvedValue({
+    identity: {
+      fullName: 'NGƯỜI Ở MẪU',
+      citizenIdentityNumber: '000000000001',
+      dateOfBirth: '2000-01-01',
+    },
+    confirmedAt: '2026-12-17T09:00:00+00:00',
+    canCorrect: true,
+  });
+  render(<OnboardingScreen />);
+  selectRoom();
+  fireEvent.click(screen.getByRole('button', { name: 'Nhập thủ công' }));
+  await screen.findByRole('dialog');
+  manualIdentity();
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận thông tin' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Xem / sửa thông tin' }));
+  const dialog = within(await screen.findByRole('dialog'));
+  fireEvent.click(await dialog.findByRole('checkbox'));
+  fireEvent.click(dialog.getByRole('button', { name: 'Xác nhận thông tin' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(state.json).toHaveBeenCalledTimes(2);
+  expect(state.request).toHaveBeenCalledTimes(1);
+});
+
+it.each([true, false])(
+  'reopens the confirmed manual form with the server correction permission (%s)',
+  async (canCorrect) => {
+    const confirmedAt = '2026-12-17T09:00:00+00:00';
+    state.request.mockResolvedValue({
+      identity: {
+        fullName: 'NGƯỜI Ở MẪU',
+        citizenIdentityNumber: '000000000001',
+        dateOfBirth: '2000-01-01',
+      },
+      confirmedAt,
+      canCorrect,
+    });
+    render(<OnboardingScreen />);
+    selectRoom();
+    fireEvent.click(screen.getByRole('button', { name: 'Nhập thủ công' }));
+    await screen.findByRole('dialog');
+    manualIdentity();
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận thông tin' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Xem / sửa thông tin' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const fullName = await dialog.findByRole('textbox', { name: 'Họ và tên' });
+    expect(fullName).toHaveProperty('value', 'NGƯỜI Ở MẪU');
+    expect(dialog.getByRole('textbox', { name: 'Ngày sinh (dd/MM/yyyy)' })).toHaveProperty(
+      'value',
+      '01/01/2000',
+    );
+    expect(fullName).toHaveProperty('disabled', !canCorrect);
+    expect(state.request.mock.calls[0][0]).toBe(
+      '/api/v1/capture/residents/resident-1/confirmed-identity',
+    );
+    if (canCorrect) {
+      fireEvent.change(fullName, { target: { value: 'TÊN ĐÃ ĐỐI CHIẾU' } });
+      fireEvent.click(dialog.getByRole('checkbox'));
+      fireEvent.click(dialog.getByRole('button', { name: 'Xác nhận thông tin' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(state.json.mock.calls.at(-1)?.slice(0, 2)).toEqual([
+        `/api/v1/capture/residents/resident-1/confirm?expectedConfirmedAt=${encodeURIComponent(confirmedAt)}`,
+        expect.objectContaining({ fullName: 'TÊN ĐÃ ĐỐI CHIẾU', humanConfirmed: true }),
+      ]);
+      expect(screen.getByRole('button', { name: 'Tiếp tục tạo hợp đồng' })).toHaveProperty(
+        'disabled',
+        false,
+      );
+    } else {
+      expect(dialog.getByText('Hồ sơ này chỉ có thể xem.')).toBeTruthy();
+      expect(dialog.queryByRole('button', { name: 'Xác nhận thông tin' })).toBeNull();
+      expect(state.json).toHaveBeenCalledTimes(2);
+    }
+  },
+);
 it('opens a calendar for each CCCD date and applies selections without confirming the identity', async () => {
   render(<OnboardingScreen />);
   selectRoom();

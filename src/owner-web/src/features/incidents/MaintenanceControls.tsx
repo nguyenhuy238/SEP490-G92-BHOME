@@ -64,14 +64,14 @@ export function ProactiveForm({
   async function save() {
     if (
       !location ||
-      description.trim().length < 10 ||
+      !description.trim() ||
       description.trim().length > 8000 ||
       !outcome.trim() ||
       !deadline ||
       (!room && !area.trim())
     ) {
       setValidation(
-        'Chọn cơ sở, phòng hoặc khu vực chung, nhập mô tả 10–8.000 ký tự, kết quả và thời hạn.',
+        'Chọn cơ sở, phòng hoặc khu vực chung, nhập mô tả (tối đa 8.000 ký tự), kết quả và thời hạn.',
       );
       return;
     }

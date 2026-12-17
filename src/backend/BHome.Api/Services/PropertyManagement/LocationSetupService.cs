@@ -42,7 +42,7 @@ public sealed record SetupFeeInput(Guid? RoomKey, [property: JsonRequired] Charg
     DateOnly EffectiveFrom, DateOnly? EffectiveTo,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? MinimumChargeAge = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record SetupPolicyInput(string Title, string Content, DateOnly EffectiveFrom);
+public sealed record SetupPolicyInput(string Title, string Content, DateOnly EffectiveFrom = default);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record LocationSetupInput(LocationSetupInformation Location, SetupRoomDefaultsInput[] RoomTypes,
     SetupRoomInput[] Rooms, SetupFeeInput[] Fees, SetupPolicyInput? Policy, [property: JsonRequired] bool Activate,
@@ -671,7 +671,6 @@ public sealed class LocationSetupService(ISharedConfigurationStore shared, ISetu
             if (input.Policy is { } policyInput)
             {
                 _ = Text(policyInput.Title, 150); _ = Text(policyInput.Content, 12000);
-                if (policyInput.EffectiveFrom == default) throw new PropertyException(400, "effective_date_required");
             }
 
             // All inner services participate in the existing scoped Compact24 transaction.

@@ -99,6 +99,14 @@ export async function notificationDestination(
     throw invalid();
   const staffScope =
     role === 'Staff' && validId(target.locationId) ? { staffLocationId: target.locationId } : {};
+  if (target.objectType === 'OperatingPolicy' && (role === 'Staff' || role === 'Tenant')) {
+    if (!validId(target.locationId) || target.locationId !== target.objectId) throw invalid();
+    return {
+      screen: 'location-policies',
+      params: { locationId: target.locationId },
+      ...staffScope,
+    };
+  }
   if (target.objectType === 'Debt' && role === 'Staff' && validId(target.locationId))
     return { screen: 'debt-follow-up', params: { invoiceId: target.objectId }, ...staffScope };
   if (target.objectType === 'Invoice' && role === 'Tenant')

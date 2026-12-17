@@ -90,7 +90,32 @@ export type DraftFee = Omit<SetupFee, 'rate'> & {
   reference?: SetupSourceReference;
   requiresRoom?: boolean;
   sourceRoomId?: string;
+  roomOverride?: boolean;
 };
+// Derived fees are independent room-scoped records, not a second charge code.
+export function createRoomFeeOverride(fee: DraftFee, key: string): DraftFee {
+  return {
+    ...fee,
+    key,
+    roomKey: '',
+    requiresRoom: true,
+    roomOverride: true,
+    sourceRoomId: undefined,
+  };
+}
+
+export function groupSetupFees(fees: DraftFee[]): DraftFee[][] {
+  const groups = new Map<string, DraftFee[]>();
+  for (const fee of fees) {
+    const code = fee.chargeCode.trim().toUpperCase() || fee.key;
+    const group = groups.get(code) ?? [];
+    group.push(fee);
+    groups.set(code, group);
+  }
+  return [...groups.values()].map((group) =>
+    group.sort((a, b) => Number(a.roomKey !== null) - Number(b.roomKey !== null)),
+  );
+}
 type RuleSection = {
   key: string;
   title: string;
@@ -162,7 +187,7 @@ export const matchesFeeTemplate = (
 ) => {
   const data = doc.data as FeeTemplateData;
   return (
-    sameFamily(fee.sourceId, doc) ||
+    (sameFamily(fee.sourceId, doc) && !(fee.roomOverride && data.scope === 'Location')) ||
     (data.scope === 'Location' &&
       !fee.requiresRoom &&
       fee.roomKey === null &&
@@ -435,11 +460,10 @@ export function validateSetupStep(draft: Draft, step: number): string | null {
   if (step === 5 && draft.rules.length) {
     if (
       !draft.policyTitle.trim() ||
-      !draft.policyDate ||
       draft.rules.some((rule) => !rule.title.trim() || !rule.content.trim()) ||
       draft.rules.map((rule) => `${rule.title}\n${rule.content}`).join('\n\n').length > 12000
     )
-      return 'Nội quy cần tiêu đề, nội dung, ngày hiệu lực; tổng nội dung tối đa 12.000 ký tự.';
+      return 'Nội quy cần tiêu đề, nội dung; tổng nội dung tối đa 12.000 ký tự.';
   }
   return null;
 }
@@ -532,7 +556,6 @@ export function toLocationSetupInput(draft: Draft): LocationSetupInput {
           content: draft.rules
             .map((rule) => `${rule.title.trim()}\n${rule.content.trim()}`)
             .join('\n\n'),
-          effectiveFrom: draft.policyDate,
         }
       : null,
     activate: draft.activate,

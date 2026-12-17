@@ -9,8 +9,13 @@ import { IncidentLookupDialog } from './IncidentLookupDialog';
 import { useSession } from '../../lib/SessionProvider';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
 import { useWorkspaceQuery } from '../workspace/useWorkspaceQuery';
-import { businessToday, vnd } from '../../../../../packages/client-core/src/contracts';
+import {
+  businessToday,
+  formatContractMoney,
+  vnd,
+} from '../../../../../packages/client-core/src/contracts';
 import { useIncidentMutation, useIncidentQuery } from './useIncidentData';
+import { useIncidentDraftGuard } from './useIncidentDraftGuard';
 import {
   incidentClient,
   workActions,
@@ -28,6 +33,13 @@ import {
   type FastRepairPolicy,
   type IncidentPage,
 } from '../../services/incidents';
+
+function incidentMoney(value: number | null) {
+  if (value === null) return 'Chưa có thông tin';
+  return Number.isSafeInteger(value)
+    ? formatContractMoney(String(value))
+    : 'Số tiền vượt giới hạn hiển thị chính xác; cần đối chiếu lại.';
+}
 
 const names: Record<string, string> = {
   reject: 'Từ chối báo cáo',
@@ -362,7 +374,7 @@ export function ProactiveMaintenanceForm({ close }: { close: () => void }) {
     let input: ProactiveMaintenanceInput;
     try {
       if (
-        description.trim().length < 10 ||
+        !description.trim() ||
         description.trim().length > 8000 ||
         outcome.trim().length < 1 ||
         outcome.trim().length > 4000 ||
@@ -370,7 +382,7 @@ export function ProactiveMaintenanceForm({ close }: { close: () => void }) {
         (room && room.locationId !== location.id)
       )
         throw new UserFeedbackError(
-          'Nhập nội dung 10–8.000 ký tự, kết quả 1–4.000 ký tự và phòng hoặc khu vực chung hợp lệ.',
+          'Nhập nội dung (tối đa 8.000 ký tự), kết quả (tối đa 4.000 ký tự) và phòng hoặc khu vực chung hợp lệ.',
         );
       input = {
         locationId: location.id,
@@ -670,6 +682,21 @@ export function IncidentActionPanel({
   const [confirmDecision, setConfirmDecision] = useState(false);
   const [assetPicker, setAssetPicker] = useState(false);
   const [assetLabel, setAssetLabel] = useState('');
+  const [drafts, setDrafts] = useState(
+    () =>
+      new Map<
+        string,
+        { values: Record<string, string>; photos: IncidentPhoto[]; assetLabel: string }
+      >(),
+  );
+  useIncidentDraftGuard(
+    photos.length > 0 ||
+      Object.values(values).some((value) => !!value.trim()) ||
+      Array.from(drafts.values()).some(
+        (draft) =>
+          draft.photos.length > 0 || Object.values(draft.values).some((value) => !!value.trim()),
+      ),
+  );
   const mutation = useIncidentMutation();
   const policy = useIncidentQuery<{ version: number; activeCategories: string[] }>(
     action === 'fast-repair-start' || allowed.includes('fast-repair-start')
@@ -742,13 +769,18 @@ export function IncidentActionPanel({
     work?.estimatedCost != null &&
     !!values.cost?.trim() &&
     Number(values.cost) !== work.estimatedCost;
-  async function execute() {
+  const singleTapStart = (id: string) => role === 'Staff' && id === 'start';
+  const draftKey = (id: string) => JSON.stringify([report.id, work?.id, id]);
+  const activeAction = action;
+  const activeValues = values;
+  const activePhotos = photos;
+  async function execute(action = activeAction, values = activeValues, photos = activePhotos) {
     if (
       !api ||
       !session?.roles.some((value) => value === role) ||
       !action ||
       !actions.includes(action) ||
-      !confirmed
+      (!singleTapStart(action) && !confirmed)
     )
       return;
     const signature = JSON.stringify([
@@ -760,7 +792,7 @@ export function IncidentActionPanel({
       values,
       photos.map((p) => p.id),
     ]);
-    await mutation.run(signature, async (key, signal, progress) => {
+    const result = await mutation.run(signature, async (key, signal, progress) => {
       const client = incidentClient(api);
       const required = (name: string, label: string, max = 8000) => {
         const value = values[name]?.trim() ?? '';
@@ -964,8 +996,6 @@ export function IncidentActionPanel({
           if (!emergencyDecisions.some((option) => option.id === values.decision))
             throw new UserFeedbackError('Chọn quyết định hợp lệ.');
           const reason = required('reason', 'Lý do quyết định', 2000);
-          if (values.decision === 'RequireRework' && reason.length < 10)
-            throw new UserFeedbackError('Lý do yêu cầu ứng phó lại cần ít nhất 10 ký tự.');
           input = {
             version,
             decision: values.decision as 'ConfirmAndClose' | 'ConfirmAndRepair' | 'RequireRework',
@@ -1040,8 +1070,6 @@ export function IncidentActionPanel({
         }
         case 'rework': {
           const reason = required('reason', 'Lý do yêu cầu làm lại', 2000);
-          if (reason.length < 10)
-            throw new UserFeedbackError('Lý do yêu cầu làm lại cần ít nhất 10 ký tự.');
           input = { version, note: reason };
           break;
         }
@@ -1105,6 +1133,20 @@ export function IncidentActionPanel({
         signal,
       );
     });
+    if (result) {
+      setDrafts((previous) => {
+        const next = new Map(previous);
+        next.delete(draftKey(action));
+        return next;
+      });
+      versions.current.delete(signature);
+      setAction('');
+      setValues({});
+      setPhotos([]);
+      setConfirmed(false);
+      setAssetLabel('');
+      setAssetPicker(false);
+    }
   }
   const originals = useIncidentQuery<import('../../services/incidents').IncidentPage<Incident>>(
     action === 'duplicate'
@@ -1138,25 +1180,40 @@ export function IncidentActionPanel({
         : role === 'Tenant' && actions.includes('report-photo')
           ? 'report-photo'
           : actions[0];
+  const showPrimaryAlternatives =
+    actionGroup === 'execution' ||
+    (role === 'Staff' && work?.status === 'InProgress') ||
+    (role === 'Owner' && work?.status === 'PendingVerification');
   const selectAction = (id: string) => {
+    if (mutation.busy) return;
+    if (singleTapStart(id)) {
+      void execute(id, {}, []);
+      return;
+    }
+    const nextDrafts = new Map(drafts);
+    if (action) nextDrafts.set(draftKey(action), { values, photos, assetLabel });
+    const draft = nextDrafts.get(draftKey(id));
+    nextDrafts.delete(draftKey(id));
+    setDrafts(nextDrafts);
     setAction(id);
     setOriginalPage(1);
     setValues(
-      id === 'work-orders'
-        ? {
-            description: sourceReport?.description ?? '',
-            assignmentMode: 'ProposalRequired',
-            cost: '0',
-          }
-        : id === 'cost-decision' && pendingCostOptions.length === 1
-          ? { entryId: pendingCostOptions[0].id }
-          : {},
+      draft?.values ??
+        (id === 'work-orders'
+          ? {
+              description: sourceReport?.description ?? '',
+              assignmentMode: 'ProposalRequired',
+              cost: '0',
+            }
+          : id === 'cost-decision' && pendingCostOptions.length === 1
+            ? { entryId: pendingCostOptions[0].id }
+            : {}),
     );
-    setPhotos([]);
+    setPhotos(draft?.photos ?? []);
     setConfirmed(false);
     setShowMore(false);
     setAssetPicker(false);
-    setAssetLabel('');
+    setAssetLabel(draft?.assetLabel ?? '');
   };
   return (
     <Box>
@@ -1171,12 +1228,15 @@ export function IncidentActionPanel({
       )}
       {!action ? (
         <>
-          <Action disabled={mutation.busy} onPress={() => selectAction(primaryAction)}>
+          <Action
+            disabled={mutation.busy}
+            loading={singleTapStart(primaryAction) && mutation.busy}
+            onPress={() => selectAction(primaryAction)}
+          >
             {names[primaryAction]}
           </Action>
           {actions.length > 1 &&
-            (actionGroup === 'execution' ||
-              (role === 'Owner' && work?.status === 'PendingVerification')) &&
+            showPrimaryAlternatives &&
             actions
               .filter((id) => id !== primaryAction)
               .map((id) => (
@@ -1189,28 +1249,26 @@ export function IncidentActionPanel({
                   {names[id]}
                 </Action>
               ))}
-          {actions.length > 1 &&
-            actionGroup !== 'execution' &&
-            !(role === 'Owner' && work?.status === 'PendingVerification') && (
-              <>
-                <Button compact mode="text" onPress={() => setShowMore((value) => !value)}>
-                  {showMore ? 'Ẩn thao tác khác' : 'Thao tác khác'}
-                </Button>
-                {showMore &&
-                  actions
-                    .filter((id) => id !== primaryAction)
-                    .map((id) => (
-                      <Action
-                        key={id}
-                        secondary
-                        disabled={mutation.busy}
-                        onPress={() => selectAction(id)}
-                      >
-                        {names[id]}
-                      </Action>
-                    ))}
-              </>
-            )}
+          {actions.length > 1 && !showPrimaryAlternatives && (
+            <>
+              <Button compact mode="text" onPress={() => setShowMore((value) => !value)}>
+                {showMore ? 'Ẩn thao tác khác' : 'Thao tác khác'}
+              </Button>
+              {showMore &&
+                actions
+                  .filter((id) => id !== primaryAction)
+                  .map((id) => (
+                    <Action
+                      key={id}
+                      secondary
+                      disabled={mutation.busy}
+                      onPress={() => selectAction(id)}
+                    >
+                      {names[id]}
+                    </Action>
+                  ))}
+            </>
+          )}
         </>
       ) : (
         <>
@@ -1521,6 +1579,16 @@ export function IncidentActionPanel({
       )}
       {action === 'submit' && (
         <>
+          <Text style={ui.muted}>
+            {work?.assignmentMode === 'DirectExecution'
+              ? 'Hạn mức chi phí được duyệt: '
+              : 'Chi phí dự kiến đã duyệt: '}
+            {incidentMoney(
+              work?.assignmentMode === 'DirectExecution'
+                ? (work.directCostLimit ?? 0)
+                : (work?.estimatedCost ?? null),
+            )}
+          </Text>
           {field('result', 'Kết quả sửa chữa', false, true)}
           {field('cost', 'Chi phí thực tế (VND)', true)}
           {showSubmitVarianceReason &&
@@ -1545,6 +1613,13 @@ export function IncidentActionPanel({
       )}
       {needsPhotos && (
         <IncidentEvidencePicker
+          required={[
+            'submit',
+            'report-photo',
+            'direct-completion',
+            'emergency-actions',
+            'emergency-response/submit',
+          ].includes(action)}
           value={photos}
           onChange={(next) => {
             setPhotos(next);

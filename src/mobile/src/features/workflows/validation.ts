@@ -60,10 +60,6 @@ export function validateWorkflow(kind: WorkflowKind, data: Draft, evidence: numb
         errors.push('Số tiền/chỉ số phải là số không âm, không dùng dấu phân cách hàng nghìn.');
     }
   if (data.progress && Number(data.progress) > 100) errors.push('Tiến độ không vượt quá 100%.');
-  if (kind === 'adjustment' && data.reason?.trim().length < 10)
-    errors.push('Mô tả khoản thu tranh chấp và lý do bằng ít nhất 10 ký tự.');
-  if (kind === 'incident' && data.description?.trim().length < 10)
-    errors.push('Mô tả sự cố bằng ít nhất 10 ký tự.');
   if (kind === 'task' && data.mode === 'blocker' && !data.blocker?.trim())
     errors.push('Ghi rõ vướng mắc và hỗ trợ cần thiết.');
   if (kind === 'task' && data.mode === 'proposal' && (!data.cost?.trim() || !data.duration?.trim()))

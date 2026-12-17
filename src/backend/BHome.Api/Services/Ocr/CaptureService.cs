@@ -28,8 +28,10 @@ public sealed class CaptureService(ICaptureRepository repository, ICurrentUser u
         new IdResult((await properties.SaveLocationAsync(null, new(x.Name, x.Address), t)).Id));
     public Task<IdResult> CreateResidentAsync(ResidentInput x, CancellationToken t) => Allow(Operators, () => repository.CreateResidentAsync(x, t));
     public Task<IReadOnlyList<ResidentSummary>> ResidentsAsync(Guid id, CancellationToken t) => Allow(Operators, () => repository.ResidentsAsync(id, t));
-    public Task<IdentityConfirmationResult> ConfirmIdentityAsync(Guid id, IdentityConfirmation x, CancellationToken t)
-        => Allow([Roles.Staff], () => { if (!x.HumanConfirmed) throw new CaptureValidationException("human_confirmation_required"); return repository.ConfirmIdentityAsync(id, x, t); });
+    public Task<ConfirmedIdentityView> ConfirmedIdentityAsync(Guid id, CancellationToken t)
+        => Allow([Roles.Staff], () => repository.ConfirmedIdentityAsync(id, t));
+    public Task<IdentityConfirmationResult> ConfirmIdentityAsync(Guid id, IdentityConfirmation x, CancellationToken t, DateTimeOffset? expectedConfirmedAt = null)
+        => Allow([Roles.Staff], () => { if (!x.HumanConfirmed) throw new CaptureValidationException("human_confirmation_required"); return repository.ConfirmIdentityAsync(id, x, t, expectedConfirmedAt); });
     public Task<IdResult> CreateMeterAsync(MeterInput x, CancellationToken t) => Allow([Roles.Owner], () => repository.CreateMeterAsync(x, t));
     public Task<IReadOnlyList<NamedResource>> MetersAsync(Guid id, CancellationToken t) => Allow(Operators, () => repository.MetersAsync(id, t));
     public Task<IdResult> CreateTaskAsync(MeterTaskInput x, CancellationToken t) => Allow([Roles.Owner], () => repository.CreateTaskAsync(x, t));

@@ -58,7 +58,11 @@ public sealed class WorkOrderReworkTests
             Substitute.For<IIncidentFiles>(), Substitute.For<IBackgroundJobQueue>(), TimeProvider.System);
         var due = DateTimeOffset.UtcNow.AddDays(3);
         var version = work.Version;
-        var result = await service.ReworkAsync(work.Id, new(version, "Result needs further repair", "Updated task", "Updated outcome", due, 200), Guid.NewGuid(), default);
+        var invalid = await Assert.ThrowsAsync<IncidentException>(() => service.ReworkAsync(work.Id,
+            new(version, "   ", "Updated task", "Updated outcome", due, 200), Guid.NewGuid(), default));
+        Assert.Equal("invalid_incident_text", invalid.Code);
+        Assert.Equal(version, work.Version);
+        var result = await service.ReworkAsync(work.Id, new(version, "Fix leak", "Updated task", "Updated outcome", due, 200), Guid.NewGuid(), default);
         Assert.Equal(work.Id, result.WorkOrderId);
         Assert.Equal(version + 1, work.Version);
         Assert.Equal(newStaff, work.AssignedStaffId);

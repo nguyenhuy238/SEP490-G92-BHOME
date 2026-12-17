@@ -378,6 +378,40 @@ it('requires repair or rework when the emergency response is not fully safe', as
   expect(screen.getByText(/Hãy tạo lệnh sửa chữa riêng/)).toBeVisible();
 });
 
+it('accepts a short emergency rework reason but rejects whitespace', async () => {
+  mocks.incident = {
+    ...baseIncident,
+    severity: 'Emergency',
+    status: 'InProgress',
+    acknowledgedAt: '2026-11-29T08:00:00Z',
+    emergencyResponseStatus: 'PendingOwnerConfirmation',
+    emergencyResponseResult: 'Chưa kiểm soát được nguy cơ.',
+    emergencySafetyStatus: 'Uncontrolled',
+    emergencyRepairRequired: true,
+  };
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: 'Yêu cầu Staff ứng phó lại' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Yêu cầu ứng phó khẩn cấp bổ sung' });
+  const reason = within(dialog).getByRole('textbox', { name: 'Lý do yêu cầu ứng phó lại' });
+  const confirm = within(dialog).getByRole('button', { name: 'Xác nhận' });
+  fireEvent.change(reason, { target: { value: '   ' } });
+  fireEvent.click(confirm);
+  expect(await within(dialog).findByText('Nhập lý do yêu cầu ứng phó lại.')).toBeVisible();
+  expect(mocks.request.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
+  fireEvent.change(reason, { target: { value: '  Còn rò  ' } });
+  fireEvent.click(confirm);
+  await vi.waitFor(() => {
+    const call = mocks.request.mock.calls.find(
+      ([path, init]) => path.endsWith('/emergency-response/decision') && init?.method === 'POST',
+    );
+    expect(JSON.parse(call![1].body)).toEqual({
+      version: 7,
+      decision: 'RequireRework',
+      reason: 'Còn rò',
+    });
+  });
+});
+
 it('allows Owner to explicitly close a contained emergency after its repair order is stopped', async () => {
   mocks.incident = {
     ...baseIncident,

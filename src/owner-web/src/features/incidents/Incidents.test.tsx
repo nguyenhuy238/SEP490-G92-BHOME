@@ -7,7 +7,7 @@ import { WorkOrderDetailWorkspace as WorkOrderDetail } from './WorkOrderDetailWo
 import { IncidentManagementWorkspace as IncidentWorkspace } from './IncidentManagementWorkspace';
 import { formatIncidentMoney } from './incidentContracts';
 import { IncidentReferenceField } from './IncidentReferenceField';
-import { FastRepairPolicyPanel } from './MaintenanceControls';
+import { FastRepairPolicyPanel, ProactiveForm } from './MaintenanceControls';
 const mocks = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock('../meters/useMeterApi', () => ({ useMeterApi: () => ({ request: mocks.request }) }));
 vi.mock('../../../../../packages/client-core/src/auth', () => ({
@@ -57,6 +57,41 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
+it('creates proactive maintenance with a short trimmed description but rejects whitespace', async () => {
+  const original = mocks.request.getMockImplementation()!;
+  mocks.request.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path === '/api/v1/locations/location') return { id: 'location', name: 'Cơ sở A' };
+    if (path.startsWith('/api/v1/rooms?') || path.startsWith('/api/v1/assets?'))
+      return { items: [], totalCount: 0 };
+    if (path === '/api/v1/work-orders' && init?.method === 'POST') return { workOrderId: 'work' };
+    return original(path, init);
+  });
+  const close = vi.fn();
+  mount(<ProactiveForm close={close} initialLocation="location" />);
+  const dialog = await screen.findByRole('dialog', { name: 'Tạo bảo trì chủ động' });
+  const description = within(dialog).getByLabelText(/Nội dung bảo trì/);
+  fireEvent.change(within(dialog).getByLabelText(/Khu vực chung/), { target: { value: 'Sân' } });
+  fireEvent.change(within(dialog).getByLabelText(/Kết quả yêu cầu/), { target: { value: 'Sạch' } });
+  fireEvent.change(within(dialog).getByLabelText(/Hạn hoàn thành/), {
+    target: { value: '2027-01-01T10:00' },
+  });
+  const submit = within(dialog).getByRole('button', { name: 'Tạo và giao việc' });
+  await waitFor(() => expect(submit).toBeEnabled());
+  fireEvent.change(description, { target: { value: '   ' } });
+  fireEvent.click(submit);
+  expect(mocks.request.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
+  fireEvent.change(description, { target: { value: '  Quét sân  ' } });
+  fireEvent.click(submit);
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  const call = mocks.request.mock.calls.find(
+    ([path, init]) => path === '/api/v1/work-orders' && init?.method === 'POST',
+  )!;
+  expect(JSON.parse(call[1].body)).toMatchObject({
+    description: 'Quét sân',
+    expectedOutcome: 'Sạch',
+  });
+});
+
 it('renders proactive maintenance with work-owned evidence and no incident request', async () => {
   const original = mocks.request.getMockImplementation()!;
   mocks.request.mockImplementation(async (path: string) =>
@@ -404,7 +439,12 @@ it('requires a rework reason and posts the reviewed version once', async () => {
   expect(await within(dialog).findByText('Nhập lý do làm lại.')).toBeInTheDocument();
   expect(mocks.request.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
   fireEvent.change(within(dialog).getByLabelText(/Lý do làm lại/), {
-    target: { value: 'Cần bổ sung bằng chứng sửa chữa tổng hợp.' },
+    target: { value: '   ' },
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận' }));
+  expect(mocks.request.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
+  fireEvent.change(within(dialog).getByLabelText(/Lý do làm lại/), {
+    target: { value: '  Còn rò  ' },
   });
   fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận' }));
   fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận' }));
@@ -414,7 +454,7 @@ it('requires a rework reason and posts the reviewed version once', async () => {
   const call = mocks.request.mock.calls.find(([, init]) => init?.method === 'POST')!;
   expect(JSON.parse(call[1].body)).toEqual({
     version: 9,
-    note: 'Cần bổ sung bằng chứng sửa chữa tổng hợp.',
+    note: 'Còn rò',
   });
 });
 it('does not display rounded financial values beyond JavaScript exact integers', () => {
