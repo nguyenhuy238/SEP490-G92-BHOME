@@ -167,12 +167,14 @@ public sealed class LocationAssetHandoverSigningTests(Compact24Fixture fixture) 
 
         // Owner rejects just one checklist item; Staff's normal task returns to InProgress.
         var checkedItem = Assert.Single(inventory.Items);
+        Assert.Equal(HttpStatusCode.BadRequest, (await ownerClient.PostAsJsonAsync(handover + "/rework",
+            new { taskVersion = task.Version, itemIds = new[] { checkedItem.Id }, note = "   " })).StatusCode);
         var rework = await ownerClient.PostAsJsonAsync(handover + "/rework",
             new
             {
                 taskVersion = task.Version,
                 itemIds = new[] { checkedItem.Id },
-                note = "Kiểm tra lại tài sản khu vực chung trước khi ký bàn giao."
+                note = "Xem lại"
             });
         Assert.Equal(HttpStatusCode.OK, rework.StatusCode);
         var reopened = (await rework.Content.ReadFromJsonAsync<LocationAssetInventoryView>())!;

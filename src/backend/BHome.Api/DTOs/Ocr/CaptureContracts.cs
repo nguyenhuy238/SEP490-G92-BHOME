@@ -50,6 +50,7 @@ public sealed record NamedResource(Guid Id, string Label, Guid? ParentId = null,
 public sealed record ResidentSummary(Guid Id, Guid RoomId, string DisplayLabel, ResidentType ResidentType,
     IdentityVerificationStatus VerificationStatus, DateTimeOffset? ConfirmedAt, string? Email = null);
 public sealed record IdentityConfirmationResult(Guid Id, IdentityVerificationStatus VerificationStatus, DateTimeOffset? ConfirmedAt);
+public sealed record ConfirmedIdentityView(IdentityConfirmation Identity, DateTimeOffset? ConfirmedAt, bool CanCorrect);
 public sealed record MeterTaskSummary(Guid Id, Guid MeterId, string Location, string Room, string MeterCode,
     UtilityType UtilityType, MeterDisplay Display, int DecimalPlaces, ReadingPurpose Purpose,
     DateOnly ReadingDate, DateOnly? BillingPeriod, MeterTaskStatus Status, [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal? PreviousValue,
@@ -75,7 +76,8 @@ public interface ICaptureRepository
     Task<IdResult> CreateStaffAsync(StaffInput input, CancellationToken token);
     Task<IdResult> CreateResidentAsync(ResidentInput input, CancellationToken token);
     Task<IReadOnlyList<ResidentSummary>> ResidentsAsync(Guid locationId, CancellationToken token);
-    Task<IdentityConfirmationResult> ConfirmIdentityAsync(Guid residentId, IdentityConfirmation input, CancellationToken token);
+    Task<ConfirmedIdentityView> ConfirmedIdentityAsync(Guid residentId, CancellationToken token);
+    Task<IdentityConfirmationResult> ConfirmIdentityAsync(Guid residentId, IdentityConfirmation input, CancellationToken token, DateTimeOffset? expectedConfirmedAt = null);
     Task<IdResult> CreateMeterAsync(MeterInput input, CancellationToken token);
     Task<Guid?> ActiveMeterLocationAsync(Guid meterId, CancellationToken token);
     Task<IReadOnlyList<NamedResource>> MetersAsync(Guid locationId, CancellationToken token);

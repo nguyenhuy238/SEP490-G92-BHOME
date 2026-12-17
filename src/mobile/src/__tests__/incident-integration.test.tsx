@@ -8,6 +8,7 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MobileApiError } from '../lib/api';
 import { QueryCache } from '../lib/queryCache';
+import { incidentText } from '../services/incidents';
 import type { Incident, WorkOrder } from '../services/incidents';
 
 const s = vi.hoisted(() => ({
@@ -35,11 +36,13 @@ vi.mock('../features/workspace/WorkspaceProvider', () => ({
     go: s.go,
     staffLocationId: '44444444-4444-4444-8444-444444444444',
     selectStaffLocation: vi.fn(),
+    registerExitGuard: vi.fn(() => () => {}),
   }),
 }));
 vi.mock('expo-router', () => ({
   useFocusEffect: (cb: () => void) => useEffect(cb, [cb]),
   useLocalSearchParams: () => s.params,
+  usePreventRemove: () => () => {},
 }));
 vi.mock('../components/ContextPortal', () => ({
   ContextPortal: ({ children }: { children: React.ReactNode }) => children,
@@ -59,7 +62,16 @@ vi.mock('expo-image-picker', () => ({
   }),
 }));
 vi.mock('expo-file-system', () => ({
+  Paths: { cache: { uri: 'file:///cache' } },
+  Directory: class {
+    create() {}
+  },
   File: class {
+    uri = 'file:///synthetic.png';
+    exists = true;
+    create() {}
+    write() {}
+    delete() {}
     size = 8;
     async bytes() {
       return new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -182,12 +194,27 @@ vi.mock('../components/WorkspaceKit', () => ({
       {children}
     </button>
   ),
-  Row: ({ children }: C) => <div>{children}</div>,
-  Box: ({ children }: C) => <section>{children}</section>,
+  Row: ({ children }: C) => {
+    const textNodes = React.Children.toArray(children).filter((child) => typeof child === 'string');
+    if (textNodes.length) throw new Error(`Unexpected text node: ${JSON.stringify(textNodes)}`);
+    return <div>{children}</div>;
+  },
+  Box: ({ children }: C) => {
+    const childSummary = React.Children.toArray(children).map((child, index) =>
+      typeof child === 'string'
+        ? `${index}:string(${JSON.stringify(child)})`
+        : React.isValidElement(child)
+          ? `${index}:${typeof child.type === 'string' ? child.type : child.type.name || 'component'}`
+          : `${index}:${typeof child}`,
+    );
+    if (childSummary.some((entry) => entry.includes(':string(')))
+      throw new Error(`Unexpected text node in Box children: ${JSON.stringify(childSummary)}`);
+    return <section>{children}</section>;
+  },
   Heading: ({ title, detail }: { title: string; detail?: string }) => (
     <>
       <h2>{title}</h2>
-      {detail && <p>{detail}</p>}
+      {!!detail && <p>{detail}</p>}
     </>
   ),
   Pill: ({ children }: C) => <span>{children}</span>,
@@ -445,14 +472,14 @@ it('opens a proactive work order and permits Staff actions without an Incident r
   };
   render(<MaintenanceDetailScreen />);
   expect(await screen.findByText(/Kiểm tra phòng trống tổng hợp/)).toBeTruthy();
-  fireEvent.click(screen.getByRole('tab', { name: 'Phương án' }));
   expect(await screen.findByText('Gửi phương án sửa chữa')).toBeTruthy();
+  expect(screen.queryByRole('tab', { name: 'Phương án' })).toBeNull();
   expect(
     s.request.mock.calls.some(([path]) => path === `/api/v1/work-orders/${wid}/evidence`),
   ).toBe(true);
   expect(s.request.mock.calls.some(([path]) => path.includes('/incidents/null'))).toBe(false);
 });
-it('shows the saved proposal of a verified WorkOrder in its own tab without mutation controls', async () => {
+it('shows the saved proposal and result of a verified WorkOrder together without mutation controls', async () => {
   s.params = { workOrderId: wid };
   work = {
     ...work,
@@ -472,14 +499,13 @@ it('shows the saved proposal of a verified WorkOrder in its own tab without muta
   render(<MaintenanceDetailScreen />);
   await screen.findByText('Thông tin công việc');
   expect(screen.getByText('Đã thay bóng')).toBeTruthy();
-  expect(screen.queryByText('Thay bóng mới')).toBeNull();
   expect(screen.queryByText(/Chưa ở bước bắt đầu/)).toBeNull();
-  fireEvent.click(screen.getByRole('tab', { name: 'Phương án' }));
+  expect(screen.queryByRole('tab', { name: 'Phương án' })).toBeNull();
   expect(await screen.findByText('Thay bóng mới')).toBeTruthy();
   expect(screen.getByText('Đèn hỏng')).toBeTruthy();
   expect(screen.getByText('60 phút')).toBeTruthy();
   expect(screen.getByText('Đã được duyệt')).toBeTruthy();
-  expect(screen.queryByText('Đã thay bóng')).toBeNull();
+  expect(screen.getByText('Đã thay bóng')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Gửi phương án sửa chữa' })).toBeNull();
   expect(mutations()).toHaveLength(0);
 });
@@ -539,7 +565,7 @@ it('retains the controlled maintenance queue page and resets it on filter change
   expect(setStatus).toHaveBeenCalledWith('Verified');
   expect(setPage).toHaveBeenCalledWith(1);
 });
-it('loads authenticated WorkOrder thumbnails only after Staff opens the progress tab', async () => {
+it('loads authenticated WorkOrder thumbnails alongside the progress timeline without a tab switch', async () => {
   s.platform = 'web';
   s.params = { workOrderId: wid };
   s.request.mockImplementation(async (path, init) => {
@@ -560,15 +586,9 @@ it('loads authenticated WorkOrder thumbnails only after Staff opens the progress
   });
   render(<MaintenanceDetailScreen />);
   await screen.findByText(/Khắc phục rò nước/);
-  expect(
-    s.request.mock.calls.some(([path]) =>
-      path.startsWith(`/api/v1/work-orders/${wid}/evidence/${eid}`),
-    ),
-  ).toBe(false);
-
   expect(screen.queryByRole('tab', { name: 'Ảnh' })).toBeNull();
   expect(screen.queryByRole('tab', { name: 'Lịch sử' })).toBeNull();
-  fireEvent.click(screen.getByRole('tab', { name: 'Tiến độ' }));
+  expect(screen.queryByRole('tab', { name: 'Tiến độ' })).toBeNull();
   const image = await screen.findByAltText('Ảnh minh chứng đã tải từ máy chủ');
   expect(image.getAttribute('src')).toMatch(/^blob:/);
   expect(screen.getByText('Đã kiểm tra thực tế')).toBeTruthy();
@@ -582,6 +602,21 @@ it('loads authenticated WorkOrder thumbnails only after Staff opens the progress
 afterEach(() => {
   cleanup();
   api.queryCache.dispose();
+});
+it.each([
+  'fast_repair_started',
+  'fast_repair_blocked',
+  'direct_execution_fallback',
+  'asset_proposed',
+  'asset_confirmed',
+  'asset_rejected',
+  'emergency_response_submitted',
+  'emergency_response_confirmed_close',
+  'emergency_response_confirmed_repair',
+  'emergency_response_rework',
+  'EmergencyResponse',
+])('translates BF-07 timeline key %s into Vietnamese', (key) => {
+  expect(incidentText(key)).not.toBe(key);
 });
 const actionLabels: Record<string, string> = {
   proposal: 'Gửi phương án sửa chữa',
@@ -626,7 +661,7 @@ it('submits a Tenant multipart report with UTF-8 description and opens the real 
   s.role = 'Tenant';
   render(<IncidentReportForm />);
   await screen.findByText('Phòng A101');
-  choose('Mô tả sự cố', 'Ống nước bị vỡ, cần sửa chữa');
+  choose('Mô tả sự cố', 'Vỡ ống');
   fireEvent.click(screen.getByText('Khẩn cấp'));
   fireEvent.click(screen.getByText('Chụp ảnh'));
   await screen.findByAltText('Ảnh hiện trường 1');
@@ -635,7 +670,7 @@ it('submits a Tenant multipart report with UTF-8 description and opens the real 
   expect(mutations()).toHaveLength(1);
   const [, init] = mutations()[0];
   expect(init.headers['Content-Type']).toContain('multipart/form-data');
-  expect(new TextDecoder().decode(init.body)).toContain('Ống nước bị vỡ, cần sửa chữa');
+  expect(new TextDecoder().decode(init.body)).toContain('Vỡ ống');
   expect(new TextDecoder().decode(init.body)).not.toContain('name="category"');
 });
 it('links a newly created incident back to the exact damaged Location inventory item without losing its condition', async () => {
@@ -905,7 +940,7 @@ it('locks double submit and reuses the same idempotency key after ambiguous fail
   await screen.findByText(/Cơ sở đang làm việc:/);
   await screen.findByRole('option', { name: 'A101' });
   choose('Phòng', rid);
-  choose('Mô tả sự cố (10–8000 ký tự)', 'Ống nước đang bị rò trong phòng');
+  choose('Mô tả sự cố', 'Rò nước');
   const button = screen.getByText('Gửi báo cáo sự cố');
   fireEvent.click(button);
   fireEvent.click(button);
@@ -982,7 +1017,7 @@ it('opens the new Staff incident report from the compact list action', async () 
   await screen.findByText('Ống nước bị vỡ trong phòng');
   fireEvent.click(screen.getByRole('button', { name: 'Báo cáo sự cố mới' }));
   expect(s.go).toHaveBeenCalledWith('report-incident');
-  expect(screen.queryByText('Báo cáo sự cố mới')).toBeNull();
+  expect(screen.getByText('Báo cáo sự cố mới')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Thông báo sự cố và bảo trì' })).toBeNull();
   const requestCount = s.request.mock.calls.length;
   fireEvent.click(screen.getByRole('button', { name: 'Tải lại danh sách báo cáo' }));
@@ -1003,7 +1038,7 @@ it('registers the Staff report title without a duplicate incident inbox bell', a
   );
   await screen.findByText('Ống nước bị vỡ trong phòng');
   const header = registered.current as WorkspaceHeaderAction | null;
-  expect(header?.title).toBe('Báo cáo sự cố');
+  expect(header?.title).toBe('Sự cố & bảo trì');
   expect(header?.action).toBeUndefined();
   expect(screen.queryByRole('button', { name: 'Thông báo sự cố và bảo trì' })).toBeNull();
 });
@@ -1033,19 +1068,14 @@ it('returns Staff from the submitted-report shortcut to the incident report list
   fireEvent.click(screen.getByText('Xem báo cáo đã gửi'));
   expect(s.go).toHaveBeenCalledWith('staff-incidents');
 });
-it('separates Staff incident content, linked WorkOrders, and history into distinct tabs', async () => {
+it('shows Staff incident context, linked WorkOrders and history on one screen', async () => {
   s.params = { incidentId: id };
   render(<IncidentDetailScreen />);
   await screen.findByText('Ống nước bị vỡ trong phòng');
-  expect(screen.queryByText('Khắc phục rò nước')).toBeNull();
-
-  fireEvent.click(screen.getByRole('tab', { name: 'Công việc liên quan' }));
-  await screen.findByText('Khắc phục rò nước');
-  expect(screen.queryByText('Đã kiểm tra thực tế')).toBeNull();
-
-  fireEvent.click(screen.getByRole('tab', { name: 'Lịch sử' }));
-  await screen.findByText('Đã kiểm tra thực tế');
-  expect(screen.queryByText('Khắc phục rò nước')).toBeNull();
+  expect((await screen.findAllByText('Khắc phục rò nước')).length).toBeGreaterThan(0);
+  expect((await screen.findAllByText('Đã kiểm tra thực tế')).length).toBeGreaterThan(0);
+  expect(screen.queryByRole('tab', { name: 'Công việc liên quan' })).toBeNull();
+  expect(screen.queryByRole('tab', { name: 'Lịch sử' })).toBeNull();
 });
 it('returns from a linked WorkOrder to the exact source Incident report', async () => {
   s.params = { workOrderId: wid, returnTo: 'incident-detail', incidentId: id };
@@ -1057,8 +1087,7 @@ it('returns from a linked WorkOrder to the exact source Incident report', async 
 it('opens a linked WorkOrder with its exact Incident return context', async () => {
   s.params = { incidentId: id };
   render(<IncidentDetailScreen />);
-  fireEvent.click(await screen.findByRole('tab', { name: 'Công việc liên quan' }));
-  await screen.findByText(/Khắc phục rò nước/);
+  await screen.findAllByText(/Khắc phục rò nước/);
   fireEvent.click(screen.getByText('Xem chi tiết lệnh sửa chữa'));
   expect(s.go).toHaveBeenCalledWith('maintenance-detail', {
     workOrderId: wid,
@@ -1071,7 +1100,7 @@ it('returns from an embedded WorkOrder to the Staff work list', async () => {
   render(<MaintenanceDetailScreen />);
   await screen.findByText(/Kết quả yêu cầu/);
   fireEvent.click(screen.getByText('Về danh sách công việc'));
-  expect(s.go).toHaveBeenCalledWith('work-orders', { tab: 'maintenance' });
+  expect(s.go).toHaveBeenCalledWith('work-orders');
 });
 it('shows Tenant report photos only even if an unexpected internal evidence kind is returned', async () => {
   s.role = 'Tenant';
@@ -1096,6 +1125,61 @@ it('shows Tenant report photos only even if an unexpected internal evidence kind
   expect(s.request.mock.calls.some(([path]) => /\/evidence\/evidence-[12]$/.test(path))).toBe(
     false,
   );
+});
+it.each(['Staff', 'Owner'] as const)(
+  '%s Incident detail shows only original Report evidence without a WorkOrder link',
+  async (role) => {
+    s.role = role;
+    s.params = { incidentId: id };
+    s.request.mockImplementation(async (path, init) => {
+      if (path.endsWith('/evidence'))
+        return [
+          { id: 'report-evidence', workOrderId: null, kind: 'Report' },
+          { id: 'linked-report-evidence', workOrderId: wid, kind: 'Report' },
+          { id: 'inspection-evidence', workOrderId: wid, kind: 'Inspection' },
+          { id: 'completion-evidence', workOrderId: wid, kind: 'Completion' },
+        ].map((item) => ({
+          activityId: null,
+          contentType: 'image/png',
+          length: 8,
+          ...item,
+        }));
+      if (path.includes('/evidence/')) return new Promise(() => {});
+      return respond(path, init);
+    });
+    render(<IncidentDetailScreen />);
+    await screen.findByText(/Ảnh báo cáo · image\/png/);
+    expect(screen.queryByText(/Ảnh kiểm tra ·/)).toBeNull();
+    expect(screen.queryByText(/Ảnh kết quả ·/)).toBeNull();
+    expect(screen.getAllByText('Tải ảnh minh chứng')).toHaveLength(1);
+    expect(
+      s.request.mock.calls.some(
+        ([path]) =>
+          path.includes('linked-report-evidence') ||
+          path.includes('inspection-evidence') ||
+          path.includes('completion-evidence'),
+      ),
+    ).toBe(false);
+  },
+);
+it('does not render an empty text node in an evidence View while its thumbnail is loading', () => {
+  s.request.mockReturnValue(new Promise(() => {}));
+  expect(() =>
+    render(
+      <EvidenceImage
+        incidentId={id}
+        evidence={{
+          id: eid,
+          workOrderId: wid,
+          activityId: null,
+          kind: 'Completion',
+          contentType: 'image/png',
+          length: 8,
+        }}
+      />,
+    ),
+  ).not.toThrow();
+  expect(screen.getByText(/Ảnh kết quả · image\/png/)).toBeTruthy();
 });
 it('uploads Inspection evidence then submits the proposal using the WorkOrder version and exact DTO', async () => {
   render(<IncidentActionPanel report={report} work={work} role="Staff" />);
@@ -1129,23 +1213,43 @@ it('requires completion evidence before making any mutation', async () => {
   await screen.findByText(/Cần ít nhất một ảnh kết quả/);
   expect(mutations()).toHaveLength(0);
 });
-it.each(['progress', 'blocker', 'submit'])(
+it('keeps separate Staff action drafts and their photos when switching actions', async () => {
+  work.status = 'InProgress';
+  render(<IncidentActionPanel report={report} work={work} role="Staff" />);
+  choose('Chọn thao tác', 'progress');
+  choose('Nội dung cập nhật', 'Đã kiểm tra đường ống');
+  await photo();
+  fireEvent.click(screen.getByRole('button', { name: 'Quay lại chọn thao tác' }));
+  choose('Chọn thao tác', 'blocker');
+  expect((screen.getByLabelText('Nội dung cập nhật') as HTMLInputElement).value).toBe('');
+  choose('Nội dung cập nhật', 'Đang chờ vật tư');
+  fireEvent.click(screen.getByRole('button', { name: 'Quay lại chọn thao tác' }));
+  choose('Chọn thao tác', 'progress');
+  expect((screen.getByLabelText('Nội dung cập nhật') as HTMLInputElement).value).toBe(
+    'Đã kiểm tra đường ống',
+  );
+  await screen.findByAltText('Ảnh hiện trường 1');
+  confirm();
+  fireEvent.click(screen.getByRole('button', { name: 'Cập nhật tiến độ' }));
+  await waitFor(() => expect(mutations()).toHaveLength(2));
+  expect(JSON.parse(mutations()[1][1].body)).toEqual({
+    version: 7,
+    note: 'Đã kiểm tra đường ống',
+    evidenceIds: [eid],
+  });
+});
+it.each(['progress', 'blocker'])(
   'sends authorized Staff %s using real Completion evidence and version',
   async (action) => {
     work.status = 'InProgress';
     render(<IncidentActionPanel report={report} work={work} role="Staff" />);
     choose('Chọn thao tác', action);
-    choose(action === 'submit' ? 'Kết quả sửa chữa' : 'Nội dung cập nhật', 'Đã kiểm tra đường ống');
+    choose('Nội dung cập nhật', 'Đã kiểm tra đường ống');
     await photo();
     confirm();
     fireEvent.click(
       screen.getByRole('button', {
-        name:
-          action === 'progress'
-            ? 'Cập nhật tiến độ'
-            : action === 'blocker'
-              ? 'Báo vướng mắc'
-              : 'Gửi kết quả nghiệm thu',
+        name: action === 'progress' ? 'Cập nhật tiến độ' : 'Báo vướng mắc',
       }),
     );
     await waitFor(() => expect(mutations()).toHaveLength(2));
@@ -1153,12 +1257,109 @@ it.each(['progress', 'blocker', 'submit'])(
     expect(JSON.parse(mutations()[1][1].body)).toMatchObject({ version: 7, evidenceIds: [eid] });
   },
 );
+it('submits Staff completion result, cost and evidence using the exact WorkOrder contract', async () => {
+  work = {
+    ...work,
+    status: 'InProgress',
+    assignmentMode: 'ProposalRequired',
+    planApproved: true,
+    estimatedCost: 150000,
+  };
+  render(<IncidentActionPanel report={report} work={work} role="Staff" />);
+  choose('Chọn thao tác', 'submit');
+  choose('Kết quả sửa chữa', 'Đã thay gioăng và kiểm tra không còn rò nước');
+  choose('Chi phí thực tế (VND)', '150000');
+  expect(screen.queryByLabelText('Lý do chênh lệch chi phí so với dự toán')).toBeNull();
+  expect(screen.queryByLabelText('Hiện trạng tài sản sau xử lý')).toBeNull();
+  expect(screen.queryByLabelText('Trạng thái tài sản sau xử lý')).toBeNull();
+  await photo();
+  confirm();
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi kết quả nghiệm thu' }));
+  await waitFor(() => expect(mutations()).toHaveLength(2));
+  expect(mutations()[0][0]).toContain(`/incidents/${id}/evidence?kind=3&workOrderId=${wid}`);
+  expect(mutations()[1][0]).toBe(`/api/v1/work-orders/${wid}/submit`);
+  expect(JSON.parse(mutations()[1][1].body)).toEqual({
+    version: 7,
+    result: 'Đã thay gioăng và kiểm tra không còn rò nước',
+    actualCost: 150000,
+    costVarianceReason: null,
+    assetCondition: null,
+    assetStatus: 0,
+    evidenceIds: [eid],
+  });
+});
+it('requires a reason when Staff reports a cost different from the approved estimate', async () => {
+  work = {
+    ...work,
+    status: 'InProgress',
+    assignmentMode: 'ProposalRequired',
+    planApproved: true,
+    estimatedCost: 150000,
+  };
+  render(<IncidentActionPanel report={report} work={work} role="Staff" />);
+  choose('Chọn thao tác', 'submit');
+  choose('Kết quả sửa chữa', 'Đã hoàn tất sửa chữa');
+  choose('Chi phí thực tế (VND)', '120000');
+  expect(screen.getByLabelText('Lý do chênh lệch chi phí so với dự toán')).toBeTruthy();
+  await photo();
+  confirm();
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi kết quả nghiệm thu' }));
+  await screen.findByText(/Lý do chênh lệch chi phí: cần nhập nội dung/);
+  expect(mutations()).toHaveLength(0);
+
+  choose('Lý do chênh lệch chi phí so với dự toán', 'Dùng linh kiện thay thế có giá thấp hơn');
+  confirm();
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi kết quả nghiệm thu' }));
+  await waitFor(() => expect(mutations()).toHaveLength(2));
+  expect(JSON.parse(mutations()[1][1].body)).toMatchObject({
+    version: 7,
+    actualCost: 120000,
+    costVarianceReason: 'Dùng linh kiện thay thế có giá thấp hơn',
+  });
+});
+it('requires post-processing condition and one status choice only when the WorkOrder has a linked asset', async () => {
+  work = {
+    ...work,
+    status: 'InProgress',
+    assetId: eid,
+    assignmentMode: 'DirectExecution',
+    directCostLimit: 200000,
+  };
+  render(<IncidentActionPanel report={report} work={work} role="Staff" />);
+  choose('Chọn thao tác', 'submit');
+  choose('Kết quả sửa chữa', 'Đã thay bóng đèn');
+  choose('Chi phí thực tế (VND)', '100000');
+  expect(screen.getByLabelText('Hiện trạng tài sản sau xử lý')).toBeTruthy();
+  expect(screen.getByLabelText('Trạng thái tài sản sau xử lý')).toBeTruthy();
+  choose('Hiện trạng tài sản sau xử lý', 'Đã thay bóng mới, hoạt động bình thường');
+  choose('Trạng thái tài sản sau xử lý', '1');
+  await photo();
+  confirm();
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi kết quả nghiệm thu' }));
+  await waitFor(() => expect(mutations()).toHaveLength(2));
+  expect(JSON.parse(mutations()[1][1].body)).toEqual({
+    version: 7,
+    result: 'Đã thay bóng đèn',
+    actualCost: 100000,
+    costVarianceReason: null,
+    assetCondition: 'Đã thay bóng mới, hoạt động bình thường',
+    assetStatus: 1,
+    evidenceIds: [eid],
+  });
+});
 it.each(['PendingApproval', 'PendingVerification'] as const)(
   'Owner has state-gated mobile quick decisions for %s without Staff execution actions',
   (status) => {
     s.role = 'Owner';
     work.status = status;
-    render(<IncidentActionPanel report={report} work={work} role="Owner" />);
+    render(
+      <IncidentActionPanel
+        report={report}
+        work={work}
+        role="Owner"
+        verificationReady={status === 'PendingVerification'}
+      />,
+    );
     expect(
       screen.getByRole('button', {
         name: status === 'PendingApproval' ? 'Quyết định phương án' : 'Nghiệm thu hoàn thành',
@@ -1202,6 +1403,23 @@ it('refreshes a fresh cached Owner order after another Staff session resubmits',
   s.params = { workOrderId: wid };
   report.status = 'InProgress';
   work = { ...work, status: 'InProgress', assignmentMode: 'DirectExecution', directCostLimit: 0 };
+  const completionActivityId = '88888888-8888-4888-8888-888888888888';
+  s.request.mockImplementation(async (path, init) =>
+    path === `/api/v1/work-orders/${wid}/evidence`
+      ? work.completionActivityId
+        ? [
+            {
+              id: 'completion-evidence',
+              workOrderId: wid,
+              activityId: completionActivityId,
+              kind: 'Completion',
+              contentType: 'image/png',
+              length: 8,
+            },
+          ]
+        : []
+      : respond(path, init),
+  );
   let action: WorkspaceHeaderAction | undefined;
   const register = (value: WorkspaceHeaderAction) => {
     action = value;
@@ -1217,7 +1435,15 @@ it('refreshes a fresh cached Owner order after another Staff session resubmits',
   expect(screen.queryByRole('button', { name: 'Nghiệm thu hoàn thành' })).toBeNull();
   const detailPath = '/api/v1/work-orders/' + wid;
   const before = s.request.mock.calls.filter(([path]) => path === detailPath).length;
-  work = { ...work, status: 'PendingVerification', version: 8, result: 'Kết quả gửi lại' };
+  work = {
+    ...work,
+    status: 'PendingVerification',
+    version: 8,
+    result: 'Kết quả gửi lại',
+    actualCost: 0,
+    completionActivityId,
+    completionSubmittedAt: '2026-12-16T08:00:00Z',
+  };
   await act(async () => action?.onRefresh());
   await screen.findByRole('button', { name: 'Nghiệm thu hoàn thành' });
   expect(screen.getByText(/Kết quả gửi lại/)).toBeTruthy();
@@ -1248,7 +1474,7 @@ it('sends one confirmed Owner plan decision with the current version and idempot
   expect(s.success).toHaveBeenCalledOnce();
 });
 
-it('sends rework conditions with the current version and a new explicitly approved cost limit', async () => {
+it('sends Owner rework as a reason-only command with the current WorkOrder version', async () => {
   s.role = 'Owner';
   work = {
     ...work,
@@ -1259,11 +1485,9 @@ it('sends rework conditions with the current version and a new explicitly approv
   };
   render(<IncidentActionPanel report={report} work={work} role="Owner" />);
   choose('Chọn thao tác', 'rework');
-  choose('Lý do yêu cầu làm lại', 'Còn rò rỉ sau sửa chữa');
-  choose('Nội dung công việc', 'Thay gioăng và kiểm tra lại');
-  choose('Kết quả cần đạt', 'Không còn rò nước');
-  choose('Hạn hoàn thành (dd/MM/yyyy HH:mm)', '07/11/2099 15:00');
-  choose('Chi phí tối đa (VND)', '150000');
+  choose('Lý do yêu cầu làm lại', 'Còn rò');
+  expect(screen.queryByLabelText('Nội dung công việc')).toBeNull();
+  expect(screen.queryByLabelText('Chi phí tối đa (VND)')).toBeNull();
   confirm();
   fireEvent.click(screen.getByRole('button', { name: 'Yêu cầu làm lại' }));
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận gửi' }));
@@ -1271,31 +1495,204 @@ it('sends rework conditions with the current version and a new explicitly approv
   expect(mutations()[0][0]).toBe(`/api/v1/work-orders/${wid}/rework`);
   expect(JSON.parse(mutations()[0][1].body)).toEqual({
     version: 7,
-    reason: 'Còn rò rỉ sau sửa chữa',
-    description: 'Thay gioăng và kiểm tra lại',
-    expectedOutcome: 'Không còn rò nước',
-    targetCompletionAt: '2099-11-07T15:00:00+07:00',
-    maxCost: 150000,
+    note: 'Còn rò',
   });
 });
 
-it('rejects actual cost above the approved limit before calling the verify API', async () => {
+it('Owner verification accepts the Staff submission using only the current version', async () => {
   s.role = 'Owner';
   work = {
     ...work,
     status: 'PendingVerification',
-    assignmentMode: 'DirectExecution',
-    directCostLimit: 110000,
+    result: 'Đã thay gioăng',
+    actualCost: 100000,
+    completionSubmittedAt: '2026-12-16T08:00:00Z',
   };
-  render(<IncidentActionPanel report={report} work={work} role="Owner" />);
-  choose('Chọn thao tác', 'verify');
-  choose('Chi phí thực tế (VND, nhập 0 nếu không có)', '110001');
-  choose('Kết quả xác nhận', 'Đã sửa xong');
+  render(<IncidentActionPanel report={report} work={work} role="Owner" verificationReady />);
+  fireEvent.click(screen.getByRole('button', { name: 'Nghiệm thu hoàn thành' }));
+  expect(screen.queryByLabelText('Chi phí thực tế (VND, nhập 0 nếu không có)')).toBeNull();
+  expect(screen.queryByLabelText('Kết quả xác nhận')).toBeNull();
+  expect(screen.queryByLabelText('Trạng thái tài sản sau xử lý')).toBeNull();
   confirm();
   fireEvent.click(screen.getByRole('button', { name: 'Nghiệm thu hoàn thành' }));
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận gửi' }));
-  await screen.findByText(/Chi phí thực tế không được vượt mức đã duyệt/);
+  await waitFor(() => expect(mutations()).toHaveLength(1));
+  expect(mutations()[0][0]).toBe(`/api/v1/work-orders/${wid}/verify`);
+  expect(JSON.parse(mutations()[0][1].body)).toEqual({ version: 7 });
+});
+
+it.each([
+  {
+    label: 'approved estimate',
+    assignmentMode: 'ProposalRequired' as const,
+    estimatedCost: 110000,
+    directCostLimit: null,
+  },
+  {
+    label: 'direct execution limit',
+    assignmentMode: 'DirectExecution' as const,
+    estimatedCost: null,
+    directCostLimit: 110000,
+  },
+])('rejects Staff actual cost above the $label before upload', async (limit) => {
+  work = {
+    ...work,
+    status: 'InProgress',
+    assignmentMode: limit.assignmentMode,
+    estimatedCost: limit.estimatedCost,
+    directCostLimit: limit.directCostLimit,
+  };
+  render(<IncidentActionPanel report={report} work={work} role="Staff" />);
+  choose('Chọn thao tác', 'submit');
+  choose('Kết quả sửa chữa', 'Đã sửa xong');
+  choose('Chi phí thực tế (VND)', '110001');
+  await photo();
+  confirm();
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi kết quả nghiệm thu' }));
+  await screen.findByText(/Chi phí thực tế không được vượt hạn mức đã duyệt/);
   expect(mutations()).toHaveLength(0);
+});
+
+it('shows the Staff submission details and both Owner verification decisions on WorkOrder detail', async () => {
+  s.role = 'Owner';
+  s.params = { workOrderId: wid };
+  work = {
+    ...work,
+    status: 'PendingVerification',
+    assetId: eid,
+    result: 'Đã thay gioăng và kiểm tra không còn rò',
+    actualCost: 120000,
+    costVarianceReason: 'Dùng linh kiện thay thế có giá thấp hơn',
+    assetConditionAfter: 'Đã thay mới, hoạt động bình thường',
+    assetStatusAfter: 'Active',
+    completionActivityId: '77777777-7777-4777-8777-777777777777',
+    completionSubmittedAt: '2026-12-16T08:00:00Z',
+  };
+  s.request.mockImplementation(async (path, init) =>
+    path === `/api/v1/work-orders/${wid}/evidence`
+      ? [
+          {
+            id: 'completion-evidence',
+            workOrderId: wid,
+            activityId: work.completionActivityId,
+            kind: 'Completion',
+            contentType: 'image/png',
+            length: 8,
+          },
+        ]
+      : respond(path, init),
+  );
+  render(<MaintenanceDetailScreen />);
+  await screen.findByText('Chi tiết lệnh sửa chữa');
+  expect(screen.getByText(/Kết quả Staff đã gửi: Đã thay gioăng/)).toBeTruthy();
+  expect(screen.getByText(/Chi phí thực tế Staff gửi: 120\.000/)).toBeTruthy();
+  expect(screen.getByText(/Lý do chênh lệch chi phí: Dùng linh kiện/)).toBeTruthy();
+  expect(screen.getByText(/Hiện trạng tài sản sau xử lý: Đã thay mới/)).toBeTruthy();
+  expect(screen.getByText(/Trạng thái tài sản sau xử lý: Hoạt động/)).toBeTruthy();
+  expect(screen.getByText(/Staff gửi kết quả lúc:/)).toBeTruthy();
+  await screen.findByRole('button', { name: 'Nghiệm thu hoàn thành' });
+  expect(screen.getByRole('button', { name: 'Yêu cầu làm lại' })).toBeTruthy();
+  expect(screen.queryByLabelText('Chi phí thực tế (VND, nhập 0 nếu không có)')).toBeNull();
+  expect(screen.queryByLabelText('Kết quả xác nhận')).toBeNull();
+});
+
+it('shows the Staff completion submission summary in the Staff WorkOrder overview', async () => {
+  s.role = 'Staff';
+  s.params = { workOrderId: wid };
+  work = {
+    ...work,
+    status: 'PendingVerification',
+    assetId: eid,
+    result: 'Đã thay vòi nước và thử áp lực',
+    actualCost: 95000,
+    costVarianceReason: 'Vật tư thực tế thấp hơn dự toán',
+    assetConditionAfter: 'Vòi mới, không rò rỉ',
+    assetStatusAfter: 'Active',
+    completionActivityId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    completionSubmittedAt: '2026-12-16T08:30:00Z',
+  };
+  render(<MaintenanceDetailScreen />);
+  await screen.findByText('Kết quả sửa chữa');
+  expect(screen.getByText('Kết quả Staff đã gửi')).toBeTruthy();
+  expect(screen.getByText('Đã thay vòi nước và thử áp lực')).toBeTruthy();
+  expect(screen.getByText('Chi phí thực tế')).toBeTruthy();
+  expect(screen.getByText(/95\.000/)).toBeTruthy();
+  expect(screen.getByText('Lý do chênh lệch chi phí')).toBeTruthy();
+  expect(screen.getByText('Vật tư thực tế thấp hơn dự toán')).toBeTruthy();
+  expect(screen.getByText('Hiện trạng tài sản sau xử lý')).toBeTruthy();
+  expect(screen.getByText('Vòi mới, không rò rỉ')).toBeTruthy();
+  expect(screen.getByText('Trạng thái tài sản sau xử lý')).toBeTruthy();
+  expect(screen.getByText('Hoạt động')).toBeTruthy();
+  expect(screen.getByText('Staff gửi kết quả lúc')).toBeTruthy();
+});
+
+it('keeps legacy PendingVerification rework available and hides Verify until the new submission fields exist', async () => {
+  s.role = 'Owner';
+  s.params = { workOrderId: wid };
+  const completionActivityId = '99999999-9999-4999-8999-999999999999';
+  work = {
+    ...work,
+    status: 'PendingVerification',
+    assetId: eid,
+    result: 'Kết quả sửa chữa cũ',
+    actualCost: null,
+    completionActivityId,
+    completionSubmittedAt: null,
+    assetConditionAfter: null,
+    assetStatusAfter: null,
+  };
+  s.request.mockImplementation(async (path, init) =>
+    path === `/api/v1/work-orders/${wid}/evidence`
+      ? [
+          {
+            id: 'legacy-completion-evidence',
+            workOrderId: wid,
+            activityId: completionActivityId,
+            kind: 'Completion',
+            contentType: 'image/png',
+            length: 8,
+          },
+        ]
+      : respond(path, init),
+  );
+  render(<MaintenanceDetailScreen />);
+  await screen.findByText(/Bản gửi nghiệm thu chưa đủ dữ liệu để nghiệm thu/);
+  expect(screen.getByText(/chi phí thực tế, thời điểm gửi kết quả/)).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Yêu cầu làm lại' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Nghiệm thu hoàn thành' })).toBeNull();
+  choose('Chọn thao tác', 'rework');
+  choose('Lý do yêu cầu làm lại', 'Bản gửi cũ thiếu chi phí thực tế');
+  confirm();
+  fireEvent.click(screen.getByRole('button', { name: 'Yêu cầu làm lại' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận gửi' }));
+  await waitFor(() => expect(mutations()).toHaveLength(1));
+  expect(JSON.parse(mutations()[0][1].body)).toEqual({
+    version: 7,
+    note: 'Bản gửi cũ thiếu chi phí thực tế',
+  });
+});
+
+it('hides Owner Verify when the Completion photo is not linked to the submit activity', async () => {
+  s.role = 'Owner';
+  s.params = { workOrderId: wid };
+  work = {
+    ...work,
+    status: 'PendingVerification',
+    result: 'Đã hoàn tất sửa chữa',
+    actualCost: 100000,
+    completionActivityId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    completionSubmittedAt: '2026-12-16T09:00:00Z',
+    assetId: null,
+    assetConditionAfter: null,
+    assetStatusAfter: null,
+  };
+  s.request.mockImplementation(async (path, init) =>
+    path === `/api/v1/work-orders/${wid}/evidence` ? [] : respond(path, init),
+  );
+  render(<MaintenanceDetailScreen />);
+  await screen.findByText(/Còn thiếu: ảnh kết quả/);
+  expect(screen.getByRole('button', { name: 'Yêu cầu làm lại' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Nghiệm thu hoàn thành' })).toBeNull();
 });
 
 it.each(['Assigned', 'InProgress', 'Verified', 'Cancelled'] as const)(
@@ -1348,7 +1745,7 @@ it('Staff submits a separate emergency response result with safety state, repair
   );
   render(<IncidentActionPanel report={report} role="Staff" />);
   choose('Chọn thao tác', 'emergency-response/submit');
-  choose('Kết quả ứng phó đã thực hiện', 'Đã cô lập khu vực và ngắt nguồn nguy hiểm.');
+  choose('Kết quả ứng phó đã thực hiện', 'Đã ngắt');
   choose('Tình trạng an toàn hiện tại', 'TemporarilyContained');
   choose(
     'Nguy cơ còn tồn tại và biện pháp kiểm soát',
@@ -1363,7 +1760,7 @@ it('Staff submits a separate emergency response result with safety state, repair
   expect(mutations()[1][0]).toBe(`/api/v1/incidents/${id}/emergency-response/submit`);
   expect(JSON.parse(mutations()[1][1].body)).toMatchObject({
     version: 5,
-    result: 'Đã cô lập khu vực và ngắt nguồn nguy hiểm.',
+    result: 'Đã ngắt',
     safetyStatus: 'TemporarilyContained',
     remainingRisk: 'Đường ống vẫn hỏng, khu vực đang được cô lập.',
     repairRequired: true,
@@ -1499,7 +1896,6 @@ it('does not offer execution controls for a WorkOrder assigned to another Staff 
   work.assignedStaffId = 'other-staff';
   render(<MaintenanceDetailScreen />);
   await screen.findByText(/Khắc phục rò nước/);
-  fireEvent.click(screen.getByRole('tab', { name: 'Phương án' }));
   expect(await screen.findByText(/Lệnh này được phân công cho nhân viên khác/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Gửi phương án sửa chữa' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Bắt đầu sửa chữa' })).toBeNull();
@@ -1570,16 +1966,16 @@ it('re-fetches WorkOrder detail after start instead of applying a local completi
     return respond(path, init);
   });
   render(<MaintenanceDetailScreen />);
-  fireEvent.click(await screen.findByRole('tab', { name: 'Thực hiện' }));
   await screen.findByRole('button', { name: 'Bắt đầu sửa chữa' });
-  choose('Chọn thao tác', 'start');
-  confirm();
+  expect(screen.queryByRole('checkbox')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Bắt đầu sửa chữa' }));
   await screen.findByRole('button', { name: 'Gửi kết quả nghiệm thu' });
   expect(
     s.request.mock.calls.filter(([path]) => path === `/api/v1/work-orders/${wid}`).length,
   ).toBeGreaterThanOrEqual(2);
   expect(screen.queryByRole('button', { name: 'Bắt đầu sửa chữa' })).toBeNull();
+  expect(mutations()).toHaveLength(1);
+  expect(JSON.parse(mutations()[0][1].body)).toEqual({ version: 7 });
 });
 it('allows direct execution to start without a proposal and displays the authorized cost limit', async () => {
   work = { ...work, assignmentMode: 'DirectExecution', directCostLimit: 50000, canStart: true };
@@ -1587,9 +1983,38 @@ it('allows direct execution to start without a proposal and displays the authori
   render(<MaintenanceDetailScreen />);
   await screen.findByText('Thực hiện trực tiếp');
   expect(screen.queryByRole('tab', { name: 'Phương án' })).toBeNull();
-  fireEvent.click(screen.getByRole('tab', { name: 'Thực hiện' }));
   await screen.findByRole('button', { name: 'Bắt đầu sửa chữa' });
   expect(screen.queryByRole('button', { name: 'Gửi phương án sửa chữa' })).toBeNull();
+});
+it('locks single-tap Staff start while pending and retries with the same key after failure', async () => {
+  work.status = 'PendingApproval';
+  work.planApproved = true;
+  work.canStart = true;
+  let rejectStart: (reason: Error) => void = () => {};
+  const pending = new Promise((_, reject) => {
+    rejectStart = reject;
+  });
+  s.request.mockImplementation(async (path, init) => {
+    if (path === `/api/v1/work-orders/${wid}/start` && init?.method === 'POST') return pending;
+    return respond(path, init);
+  });
+  render(<IncidentActionPanel report={report} work={work} role="Staff" />);
+  const start = screen.getByRole('button', { name: 'Bắt đầu sửa chữa' });
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  fireEvent.click(start);
+  fireEvent.click(start);
+  expect(mutations()).toHaveLength(1);
+  await act(async () => rejectStart(new Error('Connection failed')));
+  await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(false));
+  expect(s.success).not.toHaveBeenCalled();
+  s.request.mockImplementation(respond);
+  fireEvent.click(start);
+  await waitFor(() => expect(mutations()).toHaveLength(2));
+  expect(JSON.parse(mutations()[1][1].body)).toEqual({ version: 7 });
+  expect(mutations()[1][1].headers['Idempotency-Key']).toBeTruthy();
+  expect(mutations()[1][1].headers['Idempotency-Key']).toBe(
+    mutations()[0][1].headers['Idempotency-Key'],
+  );
 });
 
 it.each(['Submitted', 'InProgress'] as const)(
@@ -1743,7 +2168,7 @@ it('Owner edits the global fast repair policy only after confirmation and sends 
 
 it('Staff cannot open the global policy editor', async () => {
   render(<MaintenanceListScreen />);
-  await screen.findByText('Xử lý sự cố & Bảo trì');
+  await screen.findByRole('tab', { name: 'Công việc sửa chữa' });
   expect(screen.queryByRole('button', { name: 'Chính sách sửa nhanh' })).toBeNull();
   expect(
     s.request.mock.calls.some(([path]) => path === '/api/v1/work-orders/fast-repair-policy'),

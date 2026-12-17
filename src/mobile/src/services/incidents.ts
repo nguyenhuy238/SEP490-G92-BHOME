@@ -94,7 +94,12 @@ export interface WorkOrder {
   approvedById: string | null;
   approvedAt: string | null;
   result: string | null;
+  completionActivityId?: string | null;
+  completionSubmittedAt?: string | null;
   actualCost: number | null;
+  costVarianceReason?: string | null;
+  assetConditionAfter?: string | null;
+  assetStatusAfter?: string | null;
   verifiedById: string | null;
   verifiedAt: string | null;
   version: number;
@@ -311,23 +316,20 @@ export interface WorkCommands {
   start: WorkAction;
   progress: WorkAction;
   blocker: WorkAction;
-  submit: WorkAction;
-  rework: {
+  submit: {
     version: number;
-    reason: string;
-    description: string;
-    expectedOutcome: string;
-    targetCompletionAt: string;
-    maxCost: number;
-  };
-  verify: {
-    version: number;
-    actualCost: number;
     result: string;
+    actualCost: number;
     costVarianceReason: string | null;
     assetCondition: string | null;
     assetStatus: number;
+    evidenceIds: string[];
   };
+  rework: {
+    version: number;
+    note: string;
+  };
+  verify: { version: number };
   cancel: IncidentDecision;
   revoke: { version: number; reason: string };
 }
@@ -542,6 +544,7 @@ export const incidentLabels: Record<string, string> = {
   Inspection: 'Ảnh kiểm tra',
   Completion: 'Ảnh kết quả',
   Direct: 'Ảnh xử lý trực tiếp',
+  EmergencyResponse: 'Ảnh ứng phó khẩn cấp',
   submitted: 'Gửi báo cáo',
   reviewed: 'Đã tiếp nhận báo cáo',
   assigned: 'Phân công sửa chữa',
@@ -561,6 +564,16 @@ export const incidentLabels: Record<string, string> = {
   work_order_cancelled: 'Hủy lệnh sửa chữa',
   work_order_revoked: 'Thu hồi phân công',
   direct_completed: 'Hoàn tất xử lý trực tiếp',
+  fast_repair_started: 'Bắt đầu sửa nhanh',
+  fast_repair_blocked: 'Dừng sửa nhanh, xin duyệt phương án',
+  direct_execution_fallback: 'Chuyển sang phương án có duyệt',
+  asset_proposed: 'Đề xuất liên kết tài sản',
+  asset_confirmed: 'Owner xác nhận tài sản liên quan',
+  asset_rejected: 'Owner từ chối liên kết tài sản',
+  emergency_response_submitted: 'Gửi kết quả ứng phó khẩn cấp',
+  emergency_response_confirmed_close: 'Owner xác nhận an toàn và đóng sự cố',
+  emergency_response_confirmed_repair: 'Owner xác nhận kiểm soát và chuyển sửa chữa',
+  emergency_response_rework: 'Owner yêu cầu ứng phó lại',
   resolved: 'Giải quyết sự cố',
   reject: 'Từ chối báo cáo',
   duplicate: 'Đánh dấu trùng',

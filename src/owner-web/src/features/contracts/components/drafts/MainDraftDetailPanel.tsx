@@ -238,9 +238,18 @@ export function MainDraftDetailPanel({
             {draft.preparation.locationName} · Phòng {draft.preparation.roomNumber}
           </Typography>
           <Typography>{draft.preparation.residents.map((r) => r.fullName).join(', ')}</Typography>
-          {draft.preparation.charges.map((p) => (
-            <Typography key={p.id}>
-              {p.name}: {formatDraftMoney(p.rate)}
+          {draft.preparation.charges
+            .filter((p) => !draft.preparation.personFees?.some((fee) => fee.policyId === p.id))
+            .map((p) => (
+              <Typography key={p.id}>
+                {p.name}: {formatDraftMoney(p.rate)}
+              </Typography>
+            ))}
+          {draft.preparation.personFees?.map((fee) => (
+            <Typography key={fee.policyId}>
+              {fee.name}: {fee.payingCount} người · {formatDraftMoney(fee.monthlyAmount)}/tháng
+              {fee.minimumChargeAge != null && ` · Miễn dưới ${fee.minimumChargeAge} tuổi`}
+              {fee.exemptNames.length > 0 && ` (${fee.exemptNames.join(', ')})`}
             </Typography>
           ))}
           <Typography>

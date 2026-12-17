@@ -66,7 +66,8 @@ public sealed record PolicyWrite(Guid LocationId, Guid? RoomId,
     [property: System.Text.Json.Serialization.JsonRequired]
     [Range(typeof(decimal), "0", "99999999999999.9999")] decimal Rate,
     DateOnly EffectiveFrom, DateOnly? EffectiveTo, [StringLength(500)] string Reason = "",
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? RoomTypeId = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? RoomTypeId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)][Range(1, 150)] int? MinimumChargeAge = null);
 public sealed record PolicyReplacement(PolicyWrite Policy, [Range(1, int.MaxValue)] int ExpectedVersion);
 public sealed record PolicyUpdate(PolicyWrite Policy, [Range(1, int.MaxValue)] int ExpectedVersion);
 public sealed record PolicyEnd(DateOnly EffectiveTo, [Range(1, int.MaxValue)] int Version,
@@ -87,6 +88,8 @@ public sealed record PolicyDto(Guid Id, Guid LocationId, Guid? RoomId,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? RoomTypeId = null,
     DateOnly? LastContractEndDate = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? MinimumChargeAge { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? UseActualResidents { get; init; }
     public int BindingContractCount { get; init; }
     public bool CanEditInPlace { get; init; }
     public Guid? FamilyId { get; init; }

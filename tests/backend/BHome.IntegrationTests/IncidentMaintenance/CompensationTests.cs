@@ -5,6 +5,7 @@ using BHome.Application.Contracts;
 using BHome.Application.IncidentMaintenance;
 using BHome.Application.PaymentsDebt;
 using BHome.Domain.IncidentMaintenance;
+using BHome.Domain.PropertyManagement;
 using BHome.Infrastructure.Persistence;
 using BHome.IntegrationTests.Compact24;
 using Microsoft.EntityFrameworkCore;
@@ -109,7 +110,9 @@ public sealed partial class IncidentApiTests
         upload.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
         var evidence = (await Ok<IncidentCommandResult>(await w.Staff.Client.SendAsync(upload))).ResourceId!.Value;
         var work = (await Work(w.Staff, id))!;
-        await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Orders}/{id}/submit", new WorkOrderAction(work.Version, "Synthetic repair completed", [evidence])));
+        await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Orders}/{id}/submit",
+            new WorkOrderCompletionSubmission(work.Version, "Synthetic repair completed", 100000m, null,
+                work.AssetId is null ? null : "Repaired", work.AssetId is null ? null : AssetStatus.Active, [evidence])));
         await Ok<IncidentCommandResult>(await Verify(w, id));
         return (w, id, evidence);
     }

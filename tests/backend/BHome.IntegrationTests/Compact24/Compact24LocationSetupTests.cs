@@ -131,6 +131,35 @@ public sealed partial class Compact24OwnerSetupTests
     }
 
     [CompactPostgresFact]
+    public async Task LocationSetupRoomElectricityOverrideReplacesDefaultOnlyWithinItsEffectivePeriod()
+    {
+        var w = await Seed(); using var owner = await Client(w.Owner);
+        var draft = SetupDraft(); var from = draft.RentEffectiveFrom; var to = from.AddDays(7);
+        var standard = new SetupFeeInput(null, ChargeCategory.Electricity, "ELECTRICITY", "Điện", ChargingMethod.Metered, 2500m, from, null);
+        var special = standard with { RoomKey = draft.Rooms[0].Key, Rate = 2000m, EffectiveTo = to };
+        draft = draft with { Fees = [standard, special], Policy = null };
+        Assert.Equal(HttpStatusCode.Conflict, (await Keyed(owner, SetupRoute, draft with { Fees = [standard, special, special with { Rate = 1900m }] }, Guid.NewGuid())).StatusCode);
+        var result = await Read<LocationSetupResult>(await Keyed(owner, SetupRoute, draft, Guid.NewGuid()));
+        await using var scope = fixture.Factory!.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
+        var rooms = await db.Set<Room>().AsNoTracking().Where(r => r.LocationId == result.Location.Id).OrderBy(r => r.RoomNumber).ToArrayAsync();
+        Assert.Equal(2, rooms.Length);
+        async Task<PolicyDto> Electricity(Guid room, DateOnly date)
+        {
+            var prices = (await owner.GetFromJsonAsync<ResolvedPrices>($"/api/v1/rooms/{room}/prices?effectiveOn={date:yyyy-MM-dd}"))!;
+            return Assert.Single(prices.Charges, fee => fee.ChargeCode == "ELECTRICITY");
+        }
+        var first = await Electricity(rooms[0].Id, from);
+        Assert.Equal(2000m, first.Rate); Assert.Equal(rooms[0].Id, first.RoomId);
+        var second = await Electricity(rooms[1].Id, from);
+        Assert.Equal(2500m, second.Rate); Assert.Null(second.RoomId);
+        var expired = await Electricity(rooms[0].Id, to.AddDays(1));
+        Assert.Equal(second.Id, expired.Id); Assert.Equal(2500m, expired.Rate);
+        var store = scope.ServiceProvider.GetRequiredService<ISetupWorkspaceStore>();
+        Assert.Empty(await store.ListAsync(result.Location.Id, "OperatingPolicy", default));
+    }
+
+    [CompactPostgresFact]
     public async Task LocationSetupRollsBackAfterLateOperationInsertFailure()
     {
         var w = await Seed(); using var owner = await Client(w.Owner); var draft = SetupDraft(); var key = Guid.NewGuid();

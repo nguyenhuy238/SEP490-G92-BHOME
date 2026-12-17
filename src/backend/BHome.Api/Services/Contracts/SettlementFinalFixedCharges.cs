@@ -10,7 +10,8 @@ public sealed record FinalFixedChargeContext(SettlementChargeContext Context, Gu
     BillingSchedule? Schedule, decimal MonthlyRent, string SignedContractHash, int OccupiedDays, Guid[] RecipientUserIds,
     IReadOnlyList<string> MissingInputs, IReadOnlyList<PolicyDto>? ContractCharges = null,
     PersonMonthOccupancy? People = null, Guid? RentCycleId = null,
-    DateOnly? RentPeriodStart = null, DateOnly? RentPeriodEnd = null, DateOnly? RentCycleAnchor = null);
+    DateOnly? RentPeriodStart = null, DateOnly? RentPeriodEnd = null, DateOnly? RentCycleAnchor = null,
+    IReadOnlyList<BillingOccupancy>? Occupancies = null);
 public sealed record FinalFixedChargePreview(string ChargeCode, string Name, DateOnly BillingPeriod, string Reference,
     [property: System.Text.Json.Serialization.JsonNumberHandling(System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString | System.Text.Json.Serialization.JsonNumberHandling.WriteAsString)] decimal? Amount,
     FixedChargeSource? Calculation, Guid? ExistingReceivableId, IReadOnlyList<string> MissingInputs);
@@ -56,7 +57,11 @@ public sealed partial class SettlementReceivablesService
                 calculated = v2Rent
                     ? FixedChargeCalculation.CalculateContractRent(chargePeriod, source.RentPeriodEnd!.Value,
                         source.RentCycleId!.Value, policy, schedule, coverage)
-                    : FixedChargeCalculation.Calculate(chargePeriod, policy, schedule, source.SignedContractHash, source.OccupiedDays, coverage, source.People);
+                    : FixedChargeCalculation.Calculate(chargePeriod, policy, schedule, source.SignedContractHash, source.OccupiedDays, coverage,
+                        policy.UseActualResidents == true
+                            ? source.Occupancies is not null && source.People is not null
+                                ? PersonMonthOccupancy.ForPolicy(chargePeriod, source.Occupancies, policy, source.People) : null
+                            : source.People);
             }
             catch (Exception error) when (error is OverflowException or ArgumentOutOfRangeException) { throw ContractException.Invalid("settlement_amount_out_of_range"); }
             var existing = source.Context.View.Receivables.FirstOrDefault(r => r.Charge.ChargeLines().Any(line => line.FixedCharge == calculated.Source))?.Charge.Id;

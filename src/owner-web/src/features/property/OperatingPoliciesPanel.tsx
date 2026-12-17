@@ -27,9 +27,13 @@ import { ErrorState, LoadingState } from '../../components/common/PortalUI';
 import { usePropertySetupApi } from './usePropertySetupApi';
 import { useSetupAction } from './useSetupAction';
 
-const policyStatusLabel = (status: string) =>
-  status === 'Published' ? 'Sẵn sàng sử dụng' : status === 'Draft' ? 'Chưa sử dụng' : status;
-const policyDateLabel = (date: string) => date.split('-').reverse().join('/');
+const policyTimestamp = (document: SetupDocument<OperatingPolicyInput>) =>
+  document.recordedAt
+    ? new Date(document.recordedAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })
+    : 'Chưa ghi nhận';
+const familyId = (document: SetupDocument<OperatingPolicyInput>) =>
+  document.data.familyId ?? document.id;
+const edition = (document: SetupDocument<OperatingPolicyInput>) => document.data.edition ?? 1;
 
 export function OperatingPoliciesPanel({ locationId }: { locationId: string }) {
   const api = usePropertySetupApi();
@@ -53,11 +57,39 @@ export function OperatingPoliciesPanel({ locationId }: { locationId: string }) {
   if (policies.error)
     return <ErrorState error={policies.error} retry={() => void policies.refetch()} />;
   const latest = new Map<string, SetupDocument<OperatingPolicyInput>>();
+  const eligible = new Map<string, SetupDocument<OperatingPolicyInput>>();
+  const today = businessToday();
   for (const policy of policies.data) {
-    const key = policy.data.familyId ?? policy.id;
+    const key = familyId(policy);
     const prior = latest.get(key);
-    if (!prior || (policy.data.edition ?? 1) > (prior.data.edition ?? 1)) latest.set(key, policy);
+    if (!prior || edition(policy) > edition(prior)) latest.set(key, policy);
+    if (policy.status === 'Published' && policy.data.effectiveFrom <= today) {
+      const active = eligible.get(key);
+      if (
+        !active ||
+        edition(policy) > edition(active) ||
+        (edition(policy) === edition(active) && policy.version > active.version)
+      )
+        eligible.set(key, policy);
+    }
   }
+  const current = [...eligible.values()].sort(
+    (a, b) =>
+      b.data.effectiveFrom.localeCompare(a.data.effectiveFrom) ||
+      (b.recordedAt ?? '').localeCompare(a.recordedAt ?? '') ||
+      edition(b) - edition(a) ||
+      b.version - a.version ||
+      b.id.localeCompare(a.id),
+  )[0];
+  const policyStatusLabel = (policy: SetupDocument<OperatingPolicyInput>) => {
+    if (policy.status !== 'Published')
+      return policy.status === 'Draft' ? 'Chưa sử dụng' : policy.status;
+    if (current?.id === policy.id) return 'Đang áp dụng';
+    const active = eligible.get(familyId(policy));
+    if (policy.data.effectiveFrom > today && (!active || edition(active) < edition(policy)))
+      return 'Chờ áp dụng (lịch cũ)';
+    return 'Đã thay thế';
+  };
   const filtered = [...latest.values()].filter(
     (policy) =>
       (!status || policy.status === status) &&
@@ -140,11 +172,17 @@ export function OperatingPoliciesPanel({ locationId }: { locationId: string }) {
             >
               <Chip
                 size="small"
-                color={policy.status === 'Published' ? 'success' : 'default'}
-                label={policyStatusLabel(policy.status)}
+                color={
+                  current?.id === policy.id
+                    ? 'success'
+                    : policyStatusLabel(policy).startsWith('Chờ')
+                      ? 'warning'
+                      : 'default'
+                }
+                label={policyStatusLabel(policy)}
               />
               <Typography variant="body2" color="text.secondary">
-                Hiệu lực {policyDateLabel(policy.data.effectiveFrom)}
+                Phiên bản {edition(policy)} · Cập nhật {policyTimestamp(policy)}
               </Typography>
             </Stack>
             <Typography
@@ -174,6 +212,11 @@ export function OperatingPoliciesPanel({ locationId }: { locationId: string }) {
               </Button>
               <Button onClick={() => setHistoryId(policy.id)}>Lịch sử sửa đổi</Button>
               {owner && <Button onClick={() => setEditing(policy)}>Chỉnh sửa</Button>}
+              {owner && policyStatusLabel(policy).startsWith('Chờ') && (
+                <Button variant="contained" onClick={() => setEditing(policy)}>
+                  Áp dụng ngay
+                </Button>
+              )}
             </Stack>
           </Stack>
         </Paper>
@@ -196,10 +239,9 @@ export function OperatingPoliciesPanel({ locationId }: { locationId: string }) {
         <DialogContent>
           {preview && (
             <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1, mb: 2 }}>
-              <Chip size="small" variant="outlined" label={policyStatusLabel(preview.status)} />
+              <Chip size="small" variant="outlined" label={policyStatusLabel(preview)} />
               <Typography variant="body2" color="text.secondary">
-                Phiên bản {preview.data.edition ?? 1} · Hiệu lực từ{' '}
-                {policyDateLabel(preview.data.effectiveFrom)}
+                Phiên bản {edition(preview)} · Cập nhật {policyTimestamp(preview)}
               </Typography>
             </Stack>
           )}
@@ -222,23 +264,19 @@ export function OperatingPoliciesPanel({ locationId }: { locationId: string }) {
               ) : history.error ? (
                 <ErrorState error={history.error} retry={() => void history.refetch()} />
               ) : history.data?.length ? (
-                history.data.map((revision) => (
+                [...history.data].reverse().map((revision) => (
                   <Stack
                     key={revision.id}
                     spacing={1}
                     sx={{ py: 2, borderTop: '1px solid', borderColor: 'divider' }}
                   >
                     <Typography sx={{ fontWeight: 700 }}>
-                      Phiên bản {revision.data.edition ?? 1} · {policyStatusLabel(revision.status)}{' '}
-                      ·{' '}
+                      Phiên bản {revision.data.edition ?? 1} · {policyStatusLabel(revision)} ·{' '}
                       {revision.recordedAt
                         ? new Date(revision.recordedAt).toLocaleString('vi-VN', {
                             timeZone: 'Asia/Ho_Chi_Minh',
                           })
                         : ''}
-                    </Typography>
-                    <Typography variant="body2" color="text.secondary">
-                      Hiệu lực từ {policyDateLabel(revision.data.effectiveFrom)}
                     </Typography>
                     <Typography sx={{ fontWeight: 700 }}>{revision.data.title}</Typography>
                     <Typography sx={{ whiteSpace: 'pre-wrap' }}>{revision.data.content}</Typography>
@@ -272,7 +310,10 @@ function PolicyEditor({
   const source = document?.data;
   const [title, setTitle] = useState(source?.title ?? '');
   const [content, setContent] = useState(source?.content ?? '');
-  const [date, setDate] = useState(() => source?.effectiveFrom ?? businessToday());
+  const [scheduled, setScheduled] = useState(
+    () => !!source && document?.status === 'Published' && source.effectiveFrom > businessToday(),
+  );
+  const [documentId, setDocumentId] = useState(document?.id ?? null);
   const [version, setVersion] = useState(document?.version ?? 0);
   return (
     <Paper sx={{ p: 2 }}>
@@ -282,15 +323,14 @@ function PolicyEditor({
         onSubmit={(event) => {
           event.preventDefault();
           action.run(async () => {
-            await api.saveReadyPolicy(document?.id ?? null, {
+            await api.saveReadyPolicy(documentId, {
               locationId,
               title,
               content,
-              effectiveFrom: date,
               expectedVersion: version,
             });
             onClose();
-          }, 'Đã lưu nội quy. Hợp đồng đã chốt được giữ nguyên.');
+          }, 'Đã lưu nội quy. Thay đổi được áp dụng ngay; hợp đồng đã chốt được giữ nguyên.');
         }}
       >
         <TextField
@@ -307,38 +347,39 @@ function PolicyEditor({
           value={content}
           onChange={(event) => setContent(event.target.value)}
         />
-        <TextField
-          required
-          type="date"
-          label="Ngày hiệu lực nội quy"
-          slotProps={{ inputLabel: { shrink: true } }}
-          value={date}
-          onChange={(event) => setDate(event.target.value)}
-        />
-        {document?.status === 'Published' && (
-          <Typography variant="body2" color="text.secondary">
-            Khi thay đổi nội dung, hãy chọn ngày hiệu lực mới sau ngày hiệu lực của phiên bản cũ. Hệ
-            thống tạo phiên bản mới; hợp đồng đã chốt vẫn giữ nguyên nội quy.
-          </Typography>
+        <Typography variant="body2" color="text.secondary">
+          Nội quy được áp dụng ngay sau khi lưu. Khi thay đổi nội dung đã công bố, hệ thống tạo
+          phiên bản mới; hợp đồng đã chốt vẫn giữ nguyên nội quy.
+        </Typography>
+        {scheduled && (
+          <Alert severity="warning">
+            Phiên bản này đang chờ theo lịch cũ. Chọn “Lưu và áp dụng ngay” để công bố nội dung này
+            ngay bây giờ. Lịch sử cũ vẫn được bảo toàn.
+          </Alert>
         )}
         {action.error && <Alert severity="error">{action.error}</Alert>}
         {document && (
           <ConflictReload
             error={action.rawError}
             reload={async () => {
-              const latest = await api.request<SetupDocument<OperatingPolicyInput>>(
-                `/api/v1/operating-policies/${encodeURIComponent(document.id)}`,
-              );
+              const revisions = await api.policyFamilyRevisions(documentId ?? document.id);
+              const latest = [...revisions].sort(
+                (a, b) => edition(b) - edition(a) || b.version - a.version,
+              )[0];
+              if (!latest) throw new Error('Không tìm thấy phiên bản nội quy.');
+              setDocumentId(latest.id);
               setTitle(latest.data.title);
               setContent(latest.data.content);
-              setDate(latest.data.effectiveFrom);
+              setScheduled(
+                latest.status === 'Published' && latest.data.effectiveFrom > businessToday(),
+              );
               setVersion(latest.version);
             }}
           />
         )}
         <Stack direction="row">
           <Button type="submit" variant="contained" disabled={action.busy}>
-            Lưu
+            {scheduled ? 'Lưu và áp dụng ngay' : 'Lưu'}
           </Button>
           <Button disabled={action.busy} onClick={onClose}>
             Hủy

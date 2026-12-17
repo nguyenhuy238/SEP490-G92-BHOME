@@ -3,6 +3,7 @@ using BHome.Application.IncidentMaintenance;
 using BHome.Application.Jobs;
 using BHome.Domain.IdentityAccess;
 using BHome.Domain.IncidentMaintenance;
+using BHome.Domain.PropertyManagement;
 using NSubstitute;
 
 namespace BHome.Application.UnitTests.IncidentMaintenance;
@@ -46,9 +47,21 @@ public sealed class IncidentServiceTests
     [Fact]
     public void NonAssigneeProjectionHidesAmountsAndVendorButRetainsOperationalState()
     {
-        var work = new MaintenanceWorkOrder { EstimatedCost = 900000, ActualCost = 1000000, Vendor = "Private vendor", Status = WorkOrderStatus.Assigned };
+        var work = new MaintenanceWorkOrder
+        {
+            EstimatedCost = 900000,
+            ActualCost = 1000000,
+            CostVarianceReason = "Private cost variance",
+            AssetConditionAfter = "Repaired",
+            AssetStatusAfter = AssetStatus.Active,
+            CompletionSubmittedAt = DateTimeOffset.UtcNow,
+            Vendor = "Private vendor",
+            Status = WorkOrderStatus.Assigned
+        };
         var view = IncidentProjection.Work(work, DateTimeOffset.UtcNow, false);
-        Assert.Null(view.ActualCost); Assert.Null(view.EstimatedCost); Assert.Null(view.Vendor); Assert.Equal("Assigned", view.Status);
+        Assert.Null(view.ActualCost); Assert.Null(view.EstimatedCost); Assert.Null(view.Vendor); Assert.Null(view.CostVarianceReason);
+        Assert.Equal("Repaired", view.AssetConditionAfter); Assert.Equal(AssetStatus.Active.ToString(), view.AssetStatusAfter);
+        Assert.NotNull(view.CompletionSubmittedAt); Assert.Equal("Assigned", view.Status);
     }
     [Fact]
     public async Task RevocationPreservesIncidentAndBlocksReasonOnlyOrEvidenceFreeResolution()
@@ -122,10 +135,13 @@ public sealed class IncidentServiceTests
         repository.Received(1).Add(Arg.Is<object>(value => value is IncidentActivity && ((IncidentActivity)value).Action == "progress" && ((IncidentActivity)value).Note == "First update"));
         repository.Received(1).Add(Arg.Is<object>(value => value is IncidentActivity && ((IncidentActivity)value).Action == "progress" && ((IncidentActivity)value).Note == "Second update"));
         work.Submit(Guid.NewGuid());
+        work.Result = "Staff completion";
+        work.ActualCost = 10000;
+        work.CompletionSubmittedAt = DateTimeOffset.UtcNow;
         var owner = new User(Roles.Owner);
         repository.ActiveRoleAsync(owner.UserId!.Value, Roles.Owner, default).Returns(true);
         Assert.Equal("direct_cost_limit_exceeded", (await Assert.ThrowsAsync<IncidentException>(() =>
-            Service(repository, owner).VerifyAsync(work.Id, new(work.Version, 10000, "Fixed", "Variance", null), Guid.NewGuid(), default))).Code);
+            Service(repository, owner).VerifyAsync(work.Id, new WorkOrderVerification(work.Version), Guid.NewGuid(), default))).Code);
         Assert.Equal(WorkOrderStatus.PendingVerification, work.Status);
         repository.DidNotReceive().Add(Arg.Is<object>(value => value is MaintenanceExpense));
     }

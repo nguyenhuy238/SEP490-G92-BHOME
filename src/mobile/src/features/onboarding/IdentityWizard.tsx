@@ -21,6 +21,7 @@ import {
 import { captureService } from '../../services/captureService';
 import {
   confirmedIdentity,
+  displayDate,
   emptyIdentity,
   identityFields,
   mergeIdentity,
@@ -51,6 +52,7 @@ interface Props {
   visible?: boolean;
   personLabel?: string;
   mode?: 'capture' | 'verify';
+  reopenConfirmed?: boolean;
   onModeChange?: (mode: 'capture' | 'verify') => void;
   onDismiss?: () => void;
   onComplete: () => void;
@@ -77,6 +79,7 @@ export function IdentityWizard({
   visible = true,
   personLabel = 'Người ở',
   mode = 'capture',
+  reopenConfirmed = false,
   onModeChange,
   onDismiss,
   onComplete,
@@ -92,7 +95,13 @@ export function IdentityWizard({
   const { resetScroll } = useWorkspace();
   const { api, session } = useSession();
   const [localStep, setLocalStep] = useState<'capture' | 'verify' | 'done'>('capture');
-  const step = localStep === 'done' ? 'done' : modal ? mode : localStep;
+  const step = reopenConfirmed
+    ? 'verify'
+    : localStep === 'done'
+      ? 'done'
+      : modal
+        ? mode
+        : localStep;
   const setStep = (next: 'capture' | 'verify' | 'done') => {
     setLocalStep(next);
     if (next !== 'done') onModeChange?.(next);
@@ -118,6 +127,12 @@ export function IdentityWizard({
     progressCallback.current?.(captureProgress.current);
   };
   const [fields, setFields] = useState(emptyIdentity);
+  const [confirmedView, setConfirmedView] = useState<{
+    confirmedAt: string | null;
+    canCorrect: boolean;
+  }>();
+  const [reload, setReload] = useState(0);
+  const [editedConfirmed, setEditedConfirmed] = useState(false);
   const [sources, setSources] = useState<Partial<Record<keyof IdentityFields, string>>>({});
   const [uncertain, setUncertain] = useState<Partial<Record<keyof IdentityFields, string>>>({});
   const current = useRef(fields);
@@ -143,9 +158,10 @@ export function IdentityWizard({
   useEffect(() => {
     unsavedChangesCallback.current = onUnsavedChanges;
   }, [onUnsavedChanges]);
-  const hasUnsavedChanges =
-    step !== 'done' &&
-    (Object.values(fields).some((value) => value.trim()) || !!placeOfIssue.trim());
+  const hasUnsavedChanges = reopenConfirmed
+    ? editedConfirmed
+    : step !== 'done' &&
+      (Object.values(fields).some((value) => value.trim()) || !!placeOfIssue.trim());
   useEffect(() => {
     unsavedChangesCallback.current?.(hasUnsavedChanges);
   }, [hasUnsavedChanges]);
@@ -155,6 +171,28 @@ export function IdentityWizard({
   const lock = useRef(false);
   const generation = useRef(0);
   const abort = useRef<AbortController | null>(null);
+  useEffect(() => {
+    if (!reopenConfirmed || !visible || !active || !api) return;
+    const controller = new AbortController();
+    void captureService(api)
+      .confirmedIdentity(residentId, controller.signal)
+      .then(({ identity, ...permission }) => {
+        if (controller.signal.aborted) return;
+        const loaded = emptyIdentity();
+        for (const [key] of identityFields)
+          loaded[key] = key.startsWith('dateOf')
+            ? displayDate(identity[key] ?? '')
+            : (identity[key] ?? '');
+        current.current = loaded;
+        setFields(loaded);
+        setConfirmedView(permission);
+      })
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) setError(errorMessage(reason));
+      });
+    return () => controller.abort();
+  }, [active, api, reopenConfirmed, residentId, reload, setError, visible]);
+  const readOnly = reopenConfirmed && !(confirmedView?.canCorrect && confirmedView.confirmedAt);
   const wasVisible = useRef(visible && active);
   useEffect(() => {
     const shown = visible && active;
@@ -173,15 +211,16 @@ export function IdentityWizard({
   useEffect(() => {
     if (Platform.OS === 'ios') void enableAppSwitcherProtectionAsync().catch(() => {});
     const suspend = () => {
-      if (confirmed.current) return;
+      if (confirmed.current && !reopenConfirmed) return;
       generation.current++;
       abort.current?.abort();
       lock.current = false;
       setBusy(false);
       setChecked(false);
-      statusCallback.current?.(
-        Object.values(current.current).some(Boolean) ? 'pending' : 'unscanned',
-      );
+      if (!reopenConfirmed)
+        statusCallback.current?.(
+          Object.values(current.current).some(Boolean) ? 'pending' : 'unscanned',
+        );
       setNotice(
         'Ảnh tạm đã xóa. Thông tin đã nhập được giữ trong phiên này, hãy kiểm tra lại trước khi xác nhận.',
       );
@@ -201,7 +240,7 @@ export function IdentityWizard({
       sub.remove();
       if (Platform.OS === 'ios') void disableAppSwitcherProtectionAsync().catch(() => {});
     };
-  }, [modal, setNotice]);
+  }, [modal, reopenConfirmed, setNotice]);
   const acceptProposal = (proposal: Proposal, face: IdentitySide = side) => {
     // A retake fills gaps. An observed disagreement must not erase a successful
     // earlier read or a Staff edit; keep that value and ask for comparison.
@@ -402,6 +441,7 @@ export function IdentityWizard({
     if (summary) onVerifiedSummary?.(summary);
     current.current = emptyIdentity();
     setFields(emptyIdentity());
+    setEditedConfirmed(false);
     setSources({});
     setChecked(false);
     setPlaceOfIssue('');
@@ -442,7 +482,14 @@ export function IdentityWizard({
     }
   };
   const save = async () => {
-    if (lock.current || confirmed.current || alreadyConfirmed || !checked) return;
+    if (
+      lock.current ||
+      readOnly ||
+      (!reopenConfirmed && confirmed.current) ||
+      alreadyConfirmed ||
+      !checked
+    )
+      return;
     setAttempted(true);
     let input: ReturnType<typeof confirmedIdentity>;
     try {
@@ -457,6 +504,10 @@ export function IdentityWizard({
       setError('Chỉ Staff được phân công mới được lưu thông tin.');
       return;
     }
+    if (reopenConfirmed && !editedConfirmed) {
+      finishVerification();
+      return;
+    }
     setBusy(true);
     lock.current = true;
     setError('');
@@ -467,10 +518,11 @@ export function IdentityWizard({
     const timeout = setTimeout(() => controller.abort(), 20000);
     try {
       if (!preview) {
-        const result = await api!.json<{ id: string; verificationStatus: number }>(
-          `/api/v1/capture/residents/${residentId}/confirm`,
+        const result = await captureService(api!).confirmIdentity(
+          residentId,
           input,
           controller.signal,
+          reopenConfirmed ? (confirmedView?.confirmedAt ?? undefined) : undefined,
         );
         if (result.id !== residentId || result.verificationStatus !== 1)
           throw new Error('Chưa nhận được xác nhận lưu hồ sơ. Vui lòng kiểm tra lại.');
@@ -564,6 +616,7 @@ export function IdentityWizard({
         modal &&
         Platform.OS === 'web' &&
         step === 'verify' &&
+        !readOnly &&
         (preview || session?.roles.includes('Staff'))
           ? confirmationActions
           : undefined
@@ -579,6 +632,26 @@ export function IdentityWizard({
         <Heading title="Không có quyền xác nhận CCCD" />
         <Text>Chỉ Staff thuộc cơ sở được phân công được thực hiện thao tác này.</Text>
         <Action onPress={modal ? closeFlow : onCancel}>Quay lại</Action>
+      </Box>,
+    );
+  if (reopenConfirmed && !confirmedView)
+    return wrap(
+      <Box>
+        {!error ? (
+          <ActivityIndicator accessibilityLabel="Đang tải CCCD đã xác nhận" />
+        ) : (
+          <>
+            <Text accessibilityRole="alert">{error}</Text>
+            <Button
+              onPress={() => {
+                setError('');
+                setReload((value) => value + 1);
+              }}
+            >
+              Tải lại thông tin
+            </Button>
+          </>
+        )}
       </Box>,
     );
   if (step === 'done')
@@ -739,8 +812,10 @@ export function IdentityWizard({
         </Box>
       ) : (
         <Box>
-          <Pill tone="amber">Chờ bạn kiểm tra và xác nhận</Pill>
-          {typeof __DEV__ !== 'undefined' && __DEV__ && (
+          <Pill tone={reopenConfirmed ? 'blue' : 'amber'}>
+            {reopenConfirmed ? 'Đã xác minh CCCD' : 'Chờ bạn kiểm tra và xác nhận'}
+          </Pill>
+          {!reopenConfirmed && typeof __DEV__ !== 'undefined' && __DEV__ && (
             <Button
               mode="outlined"
               icon="lightning-bolt-outline"
@@ -777,10 +852,12 @@ export function IdentityWizard({
               Điền nhanh dữ liệu test
             </Button>
           )}
-          <Text variant="bodySmall" style={ui.muted}>
-            Kiểm tra số CCCD, họ tên và ngày sinh. Bổ sung phần còn thiếu, tích ô đối chiếu rồi bấm
-            Xác nhận thông tin để tiếp tục.
-          </Text>
+          {!readOnly && (
+            <Text variant="bodySmall" style={ui.muted}>
+              Kiểm tra số CCCD, họ tên và ngày sinh. Bổ sung phần còn thiếu, tích ô đối chiếu rồi
+              bấm Xác nhận thông tin để tiếp tục.
+            </Text>
+          )}
           {[
             ...identityFields.filter(([key]) => key !== 'dateOfIssue'),
             identityFields.find(([key]) => key === 'dateOfIssue')!,
@@ -790,7 +867,8 @@ export function IdentityWizard({
               current.current = next;
               setFields(next);
               if (key === 'fullName') unaccentedName.current = false;
-              statusCallback.current?.('pending');
+              if (reopenConfirmed) setEditedConfirmed(true);
+              else statusCallback.current?.('pending');
               setChecked(false);
               setUncertain((previous) => ({ ...previous, [key]: undefined }));
               setSources((before) => ({ ...before, [key]: 'Staff nhập / chỉnh sửa' }));
@@ -809,7 +887,7 @@ export function IdentityWizard({
                     label={fieldLabel}
                     accessibilityLabel={label}
                     value={fields[key]}
-                    disabled={busy}
+                    disabled={busy || readOnly}
                     error={error}
                     onBlur={onBlur}
                     onChange={onChange}
@@ -821,7 +899,7 @@ export function IdentityWizard({
                     style={{ minHeight: 50, backgroundColor: c.white }}
                     label={fieldLabel}
                     value={fields[key]}
-                    disabled={busy}
+                    disabled={busy || readOnly}
                     error={error}
                     onBlur={onBlur}
                     keyboardType={key === 'citizenIdentityNumber' ? 'number-pad' : 'default'}
@@ -842,11 +920,13 @@ export function IdentityWizard({
                 >
                   {fieldErrors[key] && (scanned || attempted || touched[key])
                     ? fieldErrors[key]
-                    : uncertain[key]
-                      ? `Cần đối chiếu: ${uncertain[key]}`
-                      : key === 'dateOfIssue' && !fields.dateOfIssue
-                        ? 'Chưa đọc được Ngày cấp. Vui lòng nhập theo giấy tờ.'
-                        : (sources[key] ?? 'Chưa có dữ liệu • Có thể nhập thủ công')}
+                    : reopenConfirmed
+                      ? null
+                      : uncertain[key]
+                        ? `Cần đối chiếu: ${uncertain[key]}`
+                        : key === 'dateOfIssue' && !fields.dateOfIssue
+                          ? 'Chưa đọc được Ngày cấp. Vui lòng nhập theo giấy tờ.'
+                          : (sources[key] ?? 'Chưa có dữ liệu • Có thể nhập thủ công')}
                 </Text>
               </View>
             );
@@ -856,21 +936,23 @@ export function IdentityWizard({
               Nơi cấp đọc từ ảnh: {placeOfIssue} (thông tin tham khảo, chưa lưu vào hồ sơ).
             </Text>
           )}
-          {(!modal || Platform.OS !== 'web') && confirmationActions}
-          {(['front', 'back'] as const).map((face) => (
-            <Button
-              key={face}
-              disabled={busy}
-              onPress={() => {
-                setChecked(false);
-                setSide(face);
-                setStep('capture');
-                resetScroll();
-              }}
-            >
-              Chụp lại mặt {face === 'front' ? 'trước' : 'sau'}
-            </Button>
-          ))}
+          {readOnly && <Text>Hồ sơ này chỉ có thể xem.</Text>}
+          {!readOnly && (!modal || Platform.OS !== 'web') && confirmationActions}
+          {!reopenConfirmed &&
+            (['front', 'back'] as const).map((face) => (
+              <Button
+                key={face}
+                disabled={busy}
+                onPress={() => {
+                  setChecked(false);
+                  setSide(face);
+                  setStep('capture');
+                  resetScroll();
+                }}
+              >
+                Chụp lại mặt {face === 'front' ? 'trước' : 'sau'}
+              </Button>
+            ))}
         </Box>
       )}
       {busy && (

@@ -14,13 +14,7 @@ export const emptyCaptureProgress = (): CaptureProgress => ({
   back: 'unscanned',
 });
 export interface OnboardingPerson {
-  member?: {
-    fullName: string;
-    dateOfBirth: string;
-    relationship: string;
-    phone: string;
-    citizenNumber: string;
-  };
+  member?: HouseholdMemberFields;
   key: string;
   label: string;
   email?: string;
@@ -30,6 +24,12 @@ export interface OnboardingPerson {
   captureProgress?: CaptureProgress;
   creationUncertain?: boolean;
   verificationError?: string;
+}
+export interface HouseholdMemberFields {
+  fullName: string;
+  dateOfBirth: string;
+  relationship: string;
+  phone: string;
 }
 export const onboardingSteps = [
   { key: 'room', label: 'Chọn phòng' },

@@ -7,6 +7,22 @@ namespace BHome.Infrastructure.Contracts;
 
 internal static class ContractResidentDisplay
 {
+    internal static DateOnly? ConfirmedBirthDate(Resident resident, IIdentityProtection protection)
+    {
+        var household = resident.ResidentType == ResidentType.CoOccupant && resident.HouseholdConfirmedAt != null && resident.HouseholdProfile != "{}";
+        if (!household && resident.VerificationStatus != IdentityVerificationStatus.Verified) return null;
+        var json = household ? resident.HouseholdProfile : resident.IdentityData;
+        if (string.IsNullOrWhiteSpace(json) || json == "{}") return null;
+        var envelope = JsonSerializer.Deserialize<EncryptedIdentity>(json) ?? throw new JsonException("Invalid identity envelope.");
+        var bytes = protection.Decrypt(envelope, new(resident.OwnerUserId, resident.Id));
+        try
+        {
+            var birthDate = household ? JsonSerializer.Deserialize<HouseholdMemberInput>(bytes)?.DateOfBirth :
+                JsonSerializer.Deserialize<IdentityConfirmation>(bytes) is { HumanConfirmed: true } identity ? identity.DateOfBirth : null;
+            return birthDate == default(DateOnly) ? null : birthDate;
+        }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+    }
     internal static (string Name, string? Number) Read(Resident resident, IIdentityProtection? protection)
     {
         if (protection is null) return (resident.DisplayLabel, null);

@@ -32,7 +32,8 @@ public sealed record InvoiceView(Guid Id, Guid RoomId, Guid LocationId, string R
 public sealed record TenantInvoicePeriodView(DateOnly BillingPeriod, DateOnly BusinessDate, bool HasInvoice, IReadOnlyList<DateOnly> DraftDates);
 public sealed record InvoiceScope(Guid Actor, bool Owner, bool Tenant);
 public sealed record InvoiceListFilter(Guid? LocationId = null, DateOnly? BillingPeriod = null, InvoiceStatus? Status = null);
-public sealed record BillingOccupancy(Contract Contract, IReadOnlyList<Guid> TenantIds, bool ContactsComplete = true);
+public sealed record BillingOccupancy(Contract Contract, IReadOnlyList<Guid> TenantIds, bool ContactsComplete = true,
+    IReadOnlyDictionary<Guid, DateOnly?>? BirthDates = null);
 public sealed record BillingReading(MeterReading Reading, DateOnly ReadingDate, decimal? BillablePrevious = null,
     decimal? BillableConsumption = null, decimal AlreadyBilledQuantity = 0, string? PreviousPricingSnapshot = null,
     bool FullyCovered = false, string? CoverageSnapshot = null, IReadOnlyList<string>? MissingInputs = null);

@@ -37,6 +37,7 @@ vi.mock('../lib/toast', () => ({
 }));
 vi.mock('expo-router', () => ({
   useFocusEffect: (callback: () => void) => useEffect(callback, [callback]),
+  usePreventRemove: () => () => {},
   router: { canGoBack: () => false, back: vi.fn() },
 }));
 vi.mock('../components/ContextPortal', () => ({
@@ -363,9 +364,13 @@ it('validates description after interaction, retains overlong text and explains 
   render(<IncidentReportForm />);
   await screen.findByText('Phòng M101');
   expect(screen.queryByRole('alert')).toBeNull();
-  describeIncident('Quá ngắn');
+  describeIncident('   ');
   fireEvent.blur(screen.getByLabelText('Mô tả sự cố'));
-  expect(screen.getByRole('alert').textContent).toContain('10 đến 8.000');
+  expect(screen.getByRole('alert').textContent).toContain('Nhập mô tả sự cố');
+  expect((screen.getByText('Gửi báo cáo') as HTMLButtonElement).disabled).toBe(true);
+  describeIncident('Hỏng vòi');
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect((screen.getByText('Gửi báo cáo') as HTMLButtonElement).disabled).toBe(false);
   const long = 'a'.repeat(8001);
   describeIncident(long);
   expect((screen.getByLabelText('Mô tả sự cố') as HTMLTextAreaElement).value).toHaveLength(8001);

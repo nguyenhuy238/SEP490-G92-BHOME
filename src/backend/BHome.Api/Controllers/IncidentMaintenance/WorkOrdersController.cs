@@ -62,9 +62,9 @@ public sealed class WorkOrdersController(IncidentService service) : ControllerBa
     [HttpPost("{id:guid}/blocker"), Authorize(Policy = Permissions.WorkOrders.Execute)]
     public Task<IncidentCommandResult> Blocker(Guid id, WorkOrderAction input, CancellationToken t) => service.ActAsync(id, "blocker", input, Key(), t);
     [HttpPost("{id:guid}/submit"), Authorize(Policy = Permissions.WorkOrders.Execute)]
-    public Task<IncidentCommandResult> Submit(Guid id, WorkOrderAction input, CancellationToken t) => service.ActAsync(id, "submit", input, Key(), t);
+    public Task<IncidentCommandResult> Submit(Guid id, WorkOrderCompletionSubmission input, CancellationToken t) => service.SubmitCompletionAsync(id, input, Key(), t);
     [HttpPost("{id:guid}/verify"), Authorize(Policy = Permissions.WorkOrders.Verify)]
-    public Task<IncidentCommandResult> Verify(Guid id, MaintenanceVerification input, CancellationToken t) => service.VerifyAsync(id, input, Key(), t);
+    public Task<IncidentCommandResult> Verify(Guid id, WorkOrderVerification input, CancellationToken t) => service.VerifyAsync(id, input, Key(), t);
     [HttpPost("{id:guid}/rework"), Authorize(Policy = Permissions.WorkOrders.Verify)]
     public Task<IncidentCommandResult> Rework(Guid id, WorkOrderRework input, CancellationToken t) => service.ReworkAsync(id, input, Key(), t);
     [HttpPost("{id:guid}/cancel"), Authorize(Policy = Permissions.Incidents.Manage)]

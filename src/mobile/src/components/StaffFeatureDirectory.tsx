@@ -70,6 +70,15 @@ export function StaffFeatureDirectory({
             ))}
           </View>
         ))}
+        <StaffFeatureCard
+          title="Nội quy & chính sách"
+          description="Quy định tại cơ sở được phân công"
+          icon="book-open-variant"
+          color={staffColors.blue}
+          background={staffColors.blueSoft}
+          onPress={() => onOpen('location-policies')}
+          shortcut
+        />
       </View>
     </View>
   );

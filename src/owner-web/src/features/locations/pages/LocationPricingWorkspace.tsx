@@ -365,6 +365,8 @@ export function LocationPricingWorkspace({
                             sx={{ display: 'block' }}
                           >
                             /{policyUnit(policy)}
+                            {policy.minimumChargeAge != null &&
+                              ` · Miễn dưới ${policy.minimumChargeAge} tuổi`}
                           </Typography>
                         </>
                       ),
@@ -465,6 +467,9 @@ export function LocationPricingWorkspace({
           <Stack spacing={2}>
             <Typography>Mã khoản thu: {detail?.chargeCode}</Typography>
             <Typography>Phạm vi: {detail && scopeLabel(detail)}</Typography>
+            {detail?.minimumChargeAge != null && (
+              <Typography>Miễn phí cho người dưới {detail.minimumChargeAge} tuổi.</Typography>
+            )}
             <Typography>
               Đơn giá: {detail && formatBillingDecimal(detail.rate)} đ/
               {detail && policyUnit(detail)}

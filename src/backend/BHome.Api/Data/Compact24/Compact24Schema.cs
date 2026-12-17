@@ -62,6 +62,9 @@ public static class Compact24Schema
         VerifyReferenceAsync(db, Script, token, previousWorkOrderGuard: true);
     internal static async Task<bool> VerifyWorkOrderUpgradeTargetAsync(Compact24DbContext db, CancellationToken token) =>
         await VerifyAsync(db, token) || await VerifyReferenceAsync(db, Script, token, beforeAdvanceRent: true);
+    // Local-only upgrade source: exact public schema before the PA1 extension.
+    internal static Task<bool> VerifyPreAdvanceRentAsync(Compact24DbContext db, CancellationToken token) =>
+        VerifyReferenceAsync(db, Script, token, beforeAdvanceRent: true);
 
     // These profiles are used only for SELECT-based verification, never executed as SQL.
     private static async Task<bool> VerifyReferenceAsync(Compact24DbContext db, string reference, CancellationToken token, bool propertyRefresh = false,
