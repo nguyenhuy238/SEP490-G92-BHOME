@@ -19,6 +19,7 @@ import {
   type IncidentPhoto,
 } from '../../services/incidents';
 import { useIncidentMutation, useIncidentQuery } from './useIncidentData';
+import { useIncidentDraftGuard } from './useIncidentDraftGuard';
 import { TenantIncidentReportForm } from './TenantIncidentReportForm';
 import { operationalTasks } from '../../services/operationalTasks';
 import { moveInInventoryClient } from '../../services/moveInInventory';
@@ -72,12 +73,18 @@ function ReportForm() {
     !!params.locationId &&
     idPattern.test(params.locationId);
   const fromAnyInventory = fromInventory || fromLocationInventory;
+  const fromRoomContext =
+    role === 'Staff' &&
+    !fromAnyInventory &&
+    !!params.locationId && idPattern.test(params.locationId) &&
+    !!params.roomId && idPattern.test(params.roomId);
+  const hasLocationContext = fromAnyInventory || fromRoomContext;
   const initialLocation =
-    fromAnyInventory && params.locationId && idPattern.test(params.locationId)
+    hasLocationContext && params.locationId && idPattern.test(params.locationId)
       ? params.locationId
       : '';
   const initialRoom =
-    fromAnyInventory && params.roomId && idPattern.test(params.roomId) ? params.roomId : '';
+    hasLocationContext && params.roomId && idPattern.test(params.roomId) ? params.roomId : '';
   const enabled = !preview && !!session && (role === 'Staff' || role === 'Tenant');
   const staff = useStaffIncidentScope(enabled && role === 'Staff', {
     locationId: initialLocation,
@@ -88,7 +95,7 @@ function ReportForm() {
     [assetPage, setAssetPage] = useState(1);
   const [tenantRoom, setTenantRoom] = useState(''),
     [assetId, setAssetId] = useState(
-      fromAnyInventory && params.assetId && idPattern.test(params.assetId) ? params.assetId : '',
+      hasLocationContext && params.assetId && idPattern.test(params.assetId) ? params.assetId : '',
     );
   const [common, setCommon] = useState(fromLocationInventory && !!params.commonArea),
     [commonArea, setCommonArea] = useState(fromLocationInventory ? (params.commonArea ?? '') : '');
@@ -107,7 +114,17 @@ function ReportForm() {
   const [linking, setLinking] = useState(false);
   const [linkError, setLinkError] = useState('');
   const changedScope = useRef(false);
-  const mutation = useIncidentMutation();
+  const mutation = useIncidentMutation({ successMessage: 'Đã gửi báo cáo sự cố thành công' });
+  const allowExit = useIncidentDraftGuard(
+    enabled && (!!description.trim() || photos.length > 0 || !!pendingIncidentId ||
+      !!existingIncidentId.trim() || mutation.busy || linking),
+    () => {
+      if (pendingIncidentId || mutation.busy || linking) return;
+      setDescription('');
+      setPhotos([]);
+      setExistingIncidentId('');
+    },
+  );
   useEffect(() => {
     if (!api || !enabled || !fromInventory || !params.inventoryEvidenceIds) return;
     const ids = params.inventoryEvidenceIds
@@ -178,7 +195,7 @@ function ReportForm() {
     params.assetId &&
     idPattern.test(params.assetId) &&
     locationId === initialLocation &&
-    roomId === initialRoom &&
+    (roomId || '') === initialRoom &&
     (!common || (fromLocationInventory && commonName === params.commonArea))
       ? params.assetId
       : '';
@@ -303,6 +320,7 @@ function ReportForm() {
           await client.updateItem(params.inventoryTaskId!, item.id, command, linkKey(command));
         }
         inventoryLinkKey.current = null;
+        allowExit();
         go('task-detail', { taskId: params.inventoryTaskId! });
         return;
       }
@@ -334,6 +352,7 @@ function ReportForm() {
         await client.saveItem(params.inventoryTaskId!, item.id, command, linkKey(command));
       }
       inventoryLinkKey.current = null;
+      allowExit();
       go('move-in-inventory', { taskId: params.inventoryTaskId! });
     } catch (failure) {
       setLinkError(errorMessage(failure));
@@ -388,6 +407,8 @@ function ReportForm() {
         setPendingIncidentId(result.incidentId);
         await linkInventoryIncident(result.incidentId);
       } else {
+        allowExit();
+        setDescription('');
         go('incident-detail', { incidentId: result.incidentId });
       }
     }
@@ -399,7 +420,9 @@ function ReportForm() {
         detail={
           fromLocationInventory
             ? 'Thông tin tài sản đã được điền sẵn'
-            : 'Phòng, thiết bị hoặc khu vực chung'
+            : fromRoomContext
+              ? 'Thông tin phòng đã được điền sẵn'
+              : 'Mô tả vấn đề để chủ cơ sở tiếp nhận và phân công xử lý'
         }
       />
       {fromAnyInventory && (
@@ -419,6 +442,7 @@ function ReportForm() {
         </Box>
       )}
       <Box>
+        <Heading title="1. Vị trí xảy ra sự cố" />
         {role === 'Staff' ? (
           <>
             <QueryState {...staff.locations} />
@@ -430,6 +454,8 @@ function ReportForm() {
             {staff.location && <QueryState {...staff.rooms} />}
             <ChoiceField
               label="Phòng"
+              searchable
+              placeholder="Chọn phòng cần báo cáo"
               value={common ? '' : staff.area}
               options={staff.rooms.data ?? []}
               disabled={common || mutation.busy || !enabled || fromAnyInventory}
@@ -437,7 +463,6 @@ function ReportForm() {
                 changedScope.current = true;
                 staff.selectArea(id);
                 setAssetId('');
-                setPhotos([]);
               }}
             />
           </>
@@ -459,7 +484,7 @@ function ReportForm() {
                 setPhotos([]);
               }}
             />
-            {rooms.data && (
+            {rooms.data && rooms.data.totalCount > 20 && (
               <Pagination
                 page={roomPage}
                 total={rooms.data.totalCount}
@@ -500,17 +525,18 @@ function ReportForm() {
             disabled={mutation.busy || fromAnyInventory}
           />
         )}
-        {!!locationId && (
+        {!!locationId && (common ? !!commonName : !!roomId) && (
           <>
             <QueryState {...(role === 'Staff' ? staff.assets : assets)} />
             <ChoiceField
               label="Tài sản liên quan (tùy chọn)"
+              searchable
               value={selectedAsset}
               disabled={mutation.busy || fromAnyInventory}
               options={[{ id: '', label: 'Không chọn tài sản' }, ...assetOptions]}
               onChange={setAssetId}
             />
-            {role === 'Tenant' && assets.data && (
+            {role === 'Tenant' && assets.data && assets.data.totalCount > 20 && (
               <Pagination
                 page={assetPage}
                 total={assets.data.totalCount}
@@ -521,7 +547,7 @@ function ReportForm() {
                 }}
               />
             )}
-            {role === 'Staff' && staff.assets.data && (
+            {role === 'Staff' && staff.assets.data && staff.assets.data.totalCount > 100 && (
               <Pagination
                 page={staff.page}
                 total={staff.assets.data.totalCount}
@@ -537,6 +563,7 @@ function ReportForm() {
         )}
       </Box>
       <Box>
+        <Heading title="2. Mức độ và nội dung" />
         <ChoiceField
           label="Mức độ"
           value={severity}
@@ -554,19 +581,32 @@ function ReportForm() {
           </Text>
         )}
         <Input
+          placeholder="Ví dụ: Bình nóng lạnh không hoạt động từ sáng nay…"
           label="Mô tả sự cố (10–8000 ký tự)"
           value={description}
           onChange={setDescription}
           multiline
           disabled={mutation.busy}
         />
+        <Heading title="3. Ảnh hiện trường (tùy chọn)" />
         <IncidentEvidencePicker
           value={photos}
           onChange={setPhotos}
           disabled={mutation.busy || !enabled}
         />
       </Box>
+      {enabled && !valid && !pendingIncidentId && (
+        <Text style={ui.muted} accessibilityRole="status">
+          {!locationId ? 'Chưa xác định được cơ sở được phân công.' :
+            common ? (!commonName || commonName.length > 200 ? 'Nhập tên khu vực chung (tối đa 200 ký tự).' : 'Nhập mô tả từ 10 đến 8.000 ký tự.') :
+            !roomId ? 'Chọn phòng xảy ra sự cố.' : 'Nhập mô tả từ 10 đến 8.000 ký tự.'}
+        </Text>
+      )}
+      <Text style={ui.muted}>Sau khi gửi, bạn có thể theo dõi và xử lý sự cố trong cùng hồ sơ khi được phân công.</Text>
       <Action
+        icon="send-outline"
+        minHeight={48}
+        loading={mutation.busy}
         disabled={
           !enabled ||
           !valid ||
@@ -577,7 +617,7 @@ function ReportForm() {
         }
         onPress={() => void submit()}
       >
-        Gửi báo cáo sự cố
+        {mutation.busy ? 'Đang gửi báo cáo…' : 'Gửi báo cáo sự cố'}
       </Action>
       {fromLocationInventory && !pendingIncidentId && (
         <Box>
@@ -624,6 +664,7 @@ function ReportForm() {
       {!!mutation.error && (
         <Text accessibilityRole="alert" style={ui.red}>
           {mutation.error}
+          {'\n'}Nội dung và ảnh vẫn được giữ. Hãy thử lại báo cáo này thay vì tạo báo cáo khác.
         </Text>
       )}
       <Action

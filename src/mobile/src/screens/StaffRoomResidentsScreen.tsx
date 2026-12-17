@@ -522,6 +522,14 @@ function RoomResidents({ roomId, locationId }: { roomId: string; locationId?: st
                   <Text style={styles.metricLabel}>Chờ xác minh</Text>
                 </View>
               </View>
+              <Button
+                mode="contained-tonal"
+                icon="alert-circle-outline"
+                contentStyle={styles.touch}
+                onPress={() => go('report-incident', { locationId: scope.location, roomId: room.id })}
+              >
+                Báo cáo sự cố phòng này
+              </Button>
               <Text style={styles.sectionLabel}>Cư dân trong phòng</Text>
             </View>
           ) : undefined

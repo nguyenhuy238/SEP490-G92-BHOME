@@ -43,6 +43,7 @@ vi.mock('../features/workspace/WorkspaceProvider', () => ({
 }));
 vi.mock('expo-router', () => ({
   useFocusEffect: (callback: () => void) => useEffect(callback, [callback]),
+  usePreventRemove: () => () => {},
 }));
 vi.mock('../lib/toast', () => ({
   conciseMessage: (value: string) => value,

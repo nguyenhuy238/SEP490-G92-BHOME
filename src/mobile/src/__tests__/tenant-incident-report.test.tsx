@@ -37,6 +37,7 @@ vi.mock('../lib/toast', () => ({
 }));
 vi.mock('expo-router', () => ({
   useFocusEffect: (callback: () => void) => useEffect(callback, [callback]),
+  usePreventRemove: () => () => {},
   router: { canGoBack: () => false, back: vi.fn() },
 }));
 vi.mock('../components/ContextPortal', () => ({

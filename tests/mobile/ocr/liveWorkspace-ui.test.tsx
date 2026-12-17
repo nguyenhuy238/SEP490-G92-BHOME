@@ -52,6 +52,7 @@ vi.mock('expo-router', () => ({
     back: mocks.back,
   },
   useFocusEffect: (callback: () => void) => useEffect(callback, [callback]),
+  usePreventRemove: () => () => {},
   useLocalSearchParams: () => ({
     taskId: mocks.taskId,
     invoiceId: mocks.invoiceId,
@@ -1018,7 +1019,7 @@ it('previews floating DEV samples and excludes deleted photos from the submitted
     const post = fetcher.mock.calls.find(([, init]) => init?.method === 'POST');
     expect(JSON.parse(post![1]!.body as string).evidenceIds).toEqual([remainingId]);
     expect(screen.queryByRole('group', { name: 'Công cụ ảnh mẫu DEV' })).toBeNull();
-    expect(revoke).toHaveBeenCalledWith(remainingUri);
+    await waitFor(() => expect(revoke).toHaveBeenCalledWith(remainingUri));
     revoke.mockRestore();
   } finally {
     allowDemo.mockRestore();

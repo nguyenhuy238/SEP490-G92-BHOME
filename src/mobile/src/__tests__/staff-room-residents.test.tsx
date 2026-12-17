@@ -1,4 +1,4 @@
-﻿// @vitest-environment jsdom
+// @vitest-environment jsdom
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -299,6 +299,12 @@ describe('Staff resident directory', () => {
     view.rerender(<RoomOverview />);
     expect((screen.getByLabelText('Tìm phòng hoặc cư dân') as HTMLInputElement).value).toBe('101');
     expect(screen.queryByText('Phòng 102')).toBeNull();
+  });
+  it('opens incident reporting with the exact authorized room context', () => {
+    route.params = { locationId: 'loc-1', roomId: 'room-1' };
+    render(<RoomOverview />);
+    fireEvent.click(screen.getByText('Báo cáo sự cố phòng này'));
+    expect(mockWorkspace.go).toHaveBeenCalledWith('report-incident', { locationId: 'loc-1', roomId: 'room-1' });
   });
   it('limits each page to 12 rooms for 60 rooms and 120 residents; resets page on search', () => {
     mockScope.rooms = Array.from({ length: 60 }, (_, i) => ({

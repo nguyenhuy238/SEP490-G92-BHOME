@@ -36,11 +36,13 @@ vi.mock('../features/workspace/WorkspaceProvider', () => ({
     go: s.go,
     staffLocationId: '44444444-4444-4444-8444-444444444444',
     selectStaffLocation: vi.fn(),
+    registerExitGuard: vi.fn(() => () => {}),
   }),
 }));
 vi.mock('expo-router', () => ({
   useFocusEffect: (cb: () => void) => useEffect(cb, [cb]),
   useLocalSearchParams: () => s.params,
+  usePreventRemove: () => () => {},
 }));
 vi.mock('../components/ContextPortal', () => ({
   ContextPortal: ({ children }: { children: React.ReactNode }) => children,
@@ -60,7 +62,14 @@ vi.mock('expo-image-picker', () => ({
   }),
 }));
 vi.mock('expo-file-system', () => ({
+  Paths: { cache: { uri: 'file:///cache' } },
+  Directory: class { create() {} },
   File: class {
+    uri = 'file:///synthetic.png';
+    exists = true;
+    create() {}
+    write() {}
+    delete() {}
     size = 8;
     async bytes() {
       return new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -461,14 +470,14 @@ it('opens a proactive work order and permits Staff actions without an Incident r
   };
   render(<MaintenanceDetailScreen />);
   expect(await screen.findByText(/Kiểm tra phòng trống tổng hợp/)).toBeTruthy();
-  fireEvent.click(screen.getByRole('tab', { name: 'Phương án' }));
   expect(await screen.findByText('Gửi phương án sửa chữa')).toBeTruthy();
+  expect(screen.queryByRole('tab', { name: 'Phương án' })).toBeNull();
   expect(
     s.request.mock.calls.some(([path]) => path === `/api/v1/work-orders/${wid}/evidence`),
   ).toBe(true);
   expect(s.request.mock.calls.some(([path]) => path.includes('/incidents/null'))).toBe(false);
 });
-it('shows the saved proposal of a verified WorkOrder in its own tab without mutation controls', async () => {
+it('shows the saved proposal and result of a verified WorkOrder together without mutation controls', async () => {
   s.params = { workOrderId: wid };
   work = {
     ...work,
@@ -488,14 +497,13 @@ it('shows the saved proposal of a verified WorkOrder in its own tab without muta
   render(<MaintenanceDetailScreen />);
   await screen.findByText('Thông tin công việc');
   expect(screen.getByText('Đã thay bóng')).toBeTruthy();
-  expect(screen.queryByText('Thay bóng mới')).toBeNull();
   expect(screen.queryByText(/Chưa ở bước bắt đầu/)).toBeNull();
-  fireEvent.click(screen.getByRole('tab', { name: 'Phương án' }));
+  expect(screen.queryByRole('tab', { name: 'Phương án' })).toBeNull();
   expect(await screen.findByText('Thay bóng mới')).toBeTruthy();
   expect(screen.getByText('Đèn hỏng')).toBeTruthy();
   expect(screen.getByText('60 phút')).toBeTruthy();
   expect(screen.getByText('Đã được duyệt')).toBeTruthy();
-  expect(screen.queryByText('Đã thay bóng')).toBeNull();
+  expect(screen.getByText('Đã thay bóng')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Gửi phương án sửa chữa' })).toBeNull();
   expect(mutations()).toHaveLength(0);
 });
@@ -555,7 +563,7 @@ it('retains the controlled maintenance queue page and resets it on filter change
   expect(setStatus).toHaveBeenCalledWith('Verified');
   expect(setPage).toHaveBeenCalledWith(1);
 });
-it('loads authenticated WorkOrder thumbnails only after Staff opens the progress tab', async () => {
+it('loads authenticated WorkOrder thumbnails alongside the progress timeline without a tab switch', async () => {
   s.platform = 'web';
   s.params = { workOrderId: wid };
   s.request.mockImplementation(async (path, init) => {
@@ -576,15 +584,9 @@ it('loads authenticated WorkOrder thumbnails only after Staff opens the progress
   });
   render(<MaintenanceDetailScreen />);
   await screen.findByText(/Khắc phục rò nước/);
-  expect(
-    s.request.mock.calls.some(([path]) =>
-      path.startsWith(`/api/v1/work-orders/${wid}/evidence/${eid}`),
-    ),
-  ).toBe(false);
-
   expect(screen.queryByRole('tab', { name: 'Ảnh' })).toBeNull();
   expect(screen.queryByRole('tab', { name: 'Lịch sử' })).toBeNull();
-  fireEvent.click(screen.getByRole('tab', { name: 'Tiến độ' }));
+  expect(screen.queryByRole('tab', { name: 'Tiến độ' })).toBeNull();
   const image = await screen.findByAltText('Ảnh minh chứng đã tải từ máy chủ');
   expect(image.getAttribute('src')).toMatch(/^blob:/);
   expect(screen.getByText('Đã kiểm tra thực tế')).toBeTruthy();
@@ -1013,7 +1015,7 @@ it('opens the new Staff incident report from the compact list action', async () 
   await screen.findByText('Ống nước bị vỡ trong phòng');
   fireEvent.click(screen.getByRole('button', { name: 'Báo cáo sự cố mới' }));
   expect(s.go).toHaveBeenCalledWith('report-incident');
-  expect(screen.queryByText('Báo cáo sự cố mới')).toBeNull();
+  expect(screen.getByText('Báo cáo sự cố mới')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Thông báo sự cố và bảo trì' })).toBeNull();
   const requestCount = s.request.mock.calls.length;
   fireEvent.click(screen.getByRole('button', { name: 'Tải lại danh sách báo cáo' }));
@@ -1034,7 +1036,7 @@ it('registers the Staff report title without a duplicate incident inbox bell', a
   );
   await screen.findByText('Ống nước bị vỡ trong phòng');
   const header = registered.current as WorkspaceHeaderAction | null;
-  expect(header?.title).toBe('Báo cáo sự cố');
+  expect(header?.title).toBe('Sự cố & bảo trì');
   expect(header?.action).toBeUndefined();
   expect(screen.queryByRole('button', { name: 'Thông báo sự cố và bảo trì' })).toBeNull();
 });
@@ -1064,19 +1066,14 @@ it('returns Staff from the submitted-report shortcut to the incident report list
   fireEvent.click(screen.getByText('Xem báo cáo đã gửi'));
   expect(s.go).toHaveBeenCalledWith('staff-incidents');
 });
-it('separates Staff incident content, linked WorkOrders, and history into distinct tabs', async () => {
+it('shows Staff incident context, linked WorkOrders and history on one screen', async () => {
   s.params = { incidentId: id };
   render(<IncidentDetailScreen />);
   await screen.findByText('Ống nước bị vỡ trong phòng');
-  expect(screen.queryByText('Khắc phục rò nước')).toBeNull();
-
-  fireEvent.click(screen.getByRole('tab', { name: 'Công việc liên quan' }));
-  await screen.findByText('Khắc phục rò nước');
-  expect(screen.queryByText('Đã kiểm tra thực tế')).toBeNull();
-
-  fireEvent.click(screen.getByRole('tab', { name: 'Lịch sử' }));
-  await screen.findByText('Đã kiểm tra thực tế');
-  expect(screen.queryByText('Khắc phục rò nước')).toBeNull();
+  expect((await screen.findAllByText('Khắc phục rò nước')).length).toBeGreaterThan(0);
+  expect((await screen.findAllByText('Đã kiểm tra thực tế')).length).toBeGreaterThan(0);
+  expect(screen.queryByRole('tab', { name: 'Công việc liên quan' })).toBeNull();
+  expect(screen.queryByRole('tab', { name: 'Lịch sử' })).toBeNull();
 });
 it('returns from a linked WorkOrder to the exact source Incident report', async () => {
   s.params = { workOrderId: wid, returnTo: 'incident-detail', incidentId: id };
@@ -1088,8 +1085,7 @@ it('returns from a linked WorkOrder to the exact source Incident report', async 
 it('opens a linked WorkOrder with its exact Incident return context', async () => {
   s.params = { incidentId: id };
   render(<IncidentDetailScreen />);
-  fireEvent.click(await screen.findByRole('tab', { name: 'Công việc liên quan' }));
-  await screen.findByText(/Khắc phục rò nước/);
+  await screen.findAllByText(/Khắc phục rò nước/);
   fireEvent.click(screen.getByText('Xem chi tiết lệnh sửa chữa'));
   expect(s.go).toHaveBeenCalledWith('maintenance-detail', {
     workOrderId: wid,
@@ -1214,6 +1210,27 @@ it('requires completion evidence before making any mutation', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Gửi kết quả nghiệm thu' }));
   await screen.findByText(/Cần ít nhất một ảnh kết quả/);
   expect(mutations()).toHaveLength(0);
+});
+it('keeps separate Staff action drafts and their photos when switching actions', async () => {
+  work.status = 'InProgress';
+  render(<IncidentActionPanel report={report} work={work} role="Staff" />);
+  choose('Chọn thao tác', 'progress');
+  choose('Nội dung cập nhật', 'Đã kiểm tra đường ống');
+  await photo();
+  fireEvent.click(screen.getByRole('button', { name: 'Quay lại chọn thao tác' }));
+  choose('Chọn thao tác', 'blocker');
+  expect((screen.getByLabelText('Nội dung cập nhật') as HTMLInputElement).value).toBe('');
+  choose('Nội dung cập nhật', 'Đang chờ vật tư');
+  fireEvent.click(screen.getByRole('button', { name: 'Quay lại chọn thao tác' }));
+  choose('Chọn thao tác', 'progress');
+  expect((screen.getByLabelText('Nội dung cập nhật') as HTMLInputElement).value).toBe('Đã kiểm tra đường ống');
+  await screen.findByAltText('Ảnh hiện trường 1');
+  confirm();
+  fireEvent.click(screen.getByRole('button', { name: 'Cập nhật tiến độ' }));
+  await waitFor(() => expect(mutations()).toHaveLength(2));
+  expect(JSON.parse(mutations()[1][1].body)).toEqual({
+    version: 7, note: 'Đã kiểm tra đường ống', evidenceIds: [eid],
+  });
 });
 it.each(['progress', 'blocker'])(
   'sends authorized Staff %s using real Completion evidence and version',
@@ -1873,7 +1890,6 @@ it('does not offer execution controls for a WorkOrder assigned to another Staff 
   work.assignedStaffId = 'other-staff';
   render(<MaintenanceDetailScreen />);
   await screen.findByText(/Khắc phục rò nước/);
-  fireEvent.click(screen.getByRole('tab', { name: 'Phương án' }));
   expect(await screen.findByText(/Lệnh này được phân công cho nhân viên khác/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Gửi phương án sửa chữa' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Bắt đầu sửa chữa' })).toBeNull();
@@ -1944,16 +1960,16 @@ it('re-fetches WorkOrder detail after start instead of applying a local completi
     return respond(path, init);
   });
   render(<MaintenanceDetailScreen />);
-  fireEvent.click(await screen.findByRole('tab', { name: 'Thực hiện' }));
   await screen.findByRole('button', { name: 'Bắt đầu sửa chữa' });
-  choose('Chọn thao tác', 'start');
-  confirm();
+  expect(screen.queryByRole('checkbox')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Bắt đầu sửa chữa' }));
   await screen.findByRole('button', { name: 'Gửi kết quả nghiệm thu' });
   expect(
     s.request.mock.calls.filter(([path]) => path === `/api/v1/work-orders/${wid}`).length,
   ).toBeGreaterThanOrEqual(2);
   expect(screen.queryByRole('button', { name: 'Bắt đầu sửa chữa' })).toBeNull();
+  expect(mutations()).toHaveLength(1);
+  expect(JSON.parse(mutations()[0][1].body)).toEqual({ version: 7 });
 });
 it('allows direct execution to start without a proposal and displays the authorized cost limit', async () => {
   work = { ...work, assignmentMode: 'DirectExecution', directCostLimit: 50000, canStart: true };
@@ -1961,9 +1977,34 @@ it('allows direct execution to start without a proposal and displays the authori
   render(<MaintenanceDetailScreen />);
   await screen.findByText('Thực hiện trực tiếp');
   expect(screen.queryByRole('tab', { name: 'Phương án' })).toBeNull();
-  fireEvent.click(screen.getByRole('tab', { name: 'Thực hiện' }));
   await screen.findByRole('button', { name: 'Bắt đầu sửa chữa' });
   expect(screen.queryByRole('button', { name: 'Gửi phương án sửa chữa' })).toBeNull();
+});
+it('locks single-tap Staff start while pending and retries with the same key after failure', async () => {
+  work.status = 'PendingApproval';
+  work.planApproved = true;
+  work.canStart = true;
+  let rejectStart: (reason: Error) => void = () => {};
+  const pending = new Promise((_, reject) => { rejectStart = reject; });
+  s.request.mockImplementation(async (path, init) => {
+    if (path === `/api/v1/work-orders/${wid}/start` && init?.method === 'POST') return pending;
+    return respond(path, init);
+  });
+  render(<IncidentActionPanel report={report} work={work} role="Staff" />);
+  const start = screen.getByRole('button', { name: 'Bắt đầu sửa chữa' });
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  fireEvent.click(start);
+  fireEvent.click(start);
+  expect(mutations()).toHaveLength(1);
+  await act(async () => rejectStart(new Error('Connection failed')));
+  await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(false));
+  expect(s.success).not.toHaveBeenCalled();
+  s.request.mockImplementation(respond);
+  fireEvent.click(start);
+  await waitFor(() => expect(mutations()).toHaveLength(2));
+  expect(JSON.parse(mutations()[1][1].body)).toEqual({ version: 7 });
+  expect(mutations()[1][1].headers['Idempotency-Key']).toBeTruthy();
+  expect(mutations()[1][1].headers['Idempotency-Key']).toBe(mutations()[0][1].headers['Idempotency-Key']);
 });
 
 it.each(['Submitted', 'InProgress'] as const)(
@@ -2117,7 +2158,7 @@ it('Owner edits the global fast repair policy only after confirmation and sends 
 
 it('Staff cannot open the global policy editor', async () => {
   render(<MaintenanceListScreen />);
-  await screen.findByText('Xử lý sự cố & Bảo trì');
+  await screen.findByRole('tab', { name: 'Công việc sửa chữa' });
   expect(screen.queryByRole('button', { name: 'Chính sách sửa nhanh' })).toBeNull();
   expect(
     s.request.mock.calls.some(([path]) => path === '/api/v1/work-orders/fast-repair-policy'),

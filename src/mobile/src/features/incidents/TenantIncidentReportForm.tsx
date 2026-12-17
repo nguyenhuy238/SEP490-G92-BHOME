@@ -27,6 +27,7 @@ import {
 } from '../../components/TenantIncidentPhotos';
 import { IncidentLookupDialog } from './IncidentLookupDialog';
 import { useIncidentMutation } from './useIncidentData';
+import { useIncidentDraftGuard } from './useIncidentDraftGuard';
 import { reportColors as c, reportUi as s } from './TenantIncidentStyle';
 
 const roomPrefix = `${incidentRoot}/reporting-rooms?`;
@@ -50,6 +51,15 @@ export function TenantIncidentReportForm() {
   const [photos, setPhotos] = useState<TenantIncidentPhoto[]>([]),
     [picking, setPicking] = useState(false);
   const mutation = useIncidentMutation({ successMessage: 'Đã gửi báo cáo sự cố thành công' });
+  const allowExit = useIncidentDraftGuard(
+    enabled && (!!description.trim() || photos.length > 0 || mutation.busy || picking),
+    () => {
+      if (mutation.busy || picking) return;
+      setDescription('');
+      setDescriptionTouched(false);
+      setPhotos([]);
+    },
+  );
   const candidateRoom =
     room ??
     (rooms.data?.totalCount === 1 && rooms.data.items.length === 1 ? rooms.data.items[0] : null);
@@ -116,6 +126,7 @@ export function TenantIncidentReportForm() {
       },
     );
     if (result) {
+      allowExit();
       setPhotos([]);
       setDescription('');
       setDescriptionTouched(false);
@@ -337,6 +348,7 @@ export function TenantIncidentReportForm() {
         />
       </View>
       <View style={{ gap: 8 }}>
+        <Text style={s.helper}>Sau khi gửi, bạn có thể theo dõi tiến trình xử lý trong báo cáo đã gửi. Chủ cơ sở sẽ tiếp nhận và phản hồi.</Text>
         {!!error && <Text style={s.helper}>{error}</Text>}
         {!!mutation.error && (
           <Text accessibilityRole="alert" style={s.error}>

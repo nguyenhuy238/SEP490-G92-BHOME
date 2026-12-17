@@ -97,6 +97,8 @@ import {
   matchesCommonCatalog,
   matchesRoomTemplate,
   matchesFeeTemplate,
+  createRoomFeeOverride,
+  groupSetupFees,
   mergeCatalogAssets,
   newType,
   newDraft,
@@ -664,6 +666,22 @@ export function LocationSetupWizard({
         },
       ],
     });
+  };
+
+  const addRoomFee = (fee: DraftFee) => {
+    if (!draft.rooms.length || !fee.name.trim() || !fee.chargeCode.trim()) return;
+    const pending = draft.fees.find(
+      (item) =>
+        item.roomKey === '' &&
+        item.chargeCode.trim().toUpperCase() === fee.chargeCode.trim().toUpperCase(),
+    );
+    if (pending) {
+      setEditingFeeKey(pending.key);
+      return;
+    }
+    const derived = createRoomFeeOverride(fee, uid());
+    patch({ fees: [...draft.fees, derived] });
+    setEditingFeeKey(derived.key);
   };
 
   const copyGroups = (data: LocationSetupSource) => [
@@ -2103,271 +2121,322 @@ export function LocationSetupWizard({
                           }}
                         >
                           <Typography sx={{ fontWeight: 700 }}>
-                            Biểu phí bổ sung ({draft.fees.length})
+                            Biểu phí áp dụng tại cơ sở ({draft.fees.length})
                           </Typography>
-                          <Button
-                            startIcon={<Plus size={16} />}
-                            onClick={() => {
-                              const fee = newFee();
-                              patch({ fees: [...draft.fees, fee] });
-                              setEditingFeeKey(fee.key);
-                            }}
-                          >
-                            Thêm khoản phí
-                          </Button>
                         </Stack>
-                        {draft.fees.map((fee) => (
-                          <Accordion
-                            key={fee.key}
-                            variant="outlined"
-                            disableGutters
-                            expanded={
-                              editingFeeKey === fee.key || (!!fee.requiresRoom && !fee.roomKey)
-                            }
-                            onChange={(_, expanded) => setEditingFeeKey(expanded ? fee.key : '')}
+                        {!!draft.fees.length && (
+                          <Typography variant="body2" color="text.secondary">
+                            Mức phí riêng của phòng được ưu tiên thay cho mức mặc định có cùng mã
+                            khoản thu trong thời gian hiệu lực.
+                          </Typography>
+                        )}
+                        {groupSetupFees(draft.fees).map((group) => (
+                          <Stack
+                            key={group[0].key}
+                            spacing={1}
                             sx={{
-                              boxShadow: 'none',
-                              borderRadius: '12px !important',
-                              '&:before': { display: 'none' },
-                              minWidth: 0,
+                              border: '1px solid',
+                              borderColor: 'divider',
+                              borderRadius: 2,
+                              p: 1,
                             }}
                           >
-                            <AccordionSummary
-                              expandIcon={<ChevronDown size={18} />}
-                              aria-label={`Chỉnh sửa ${fee.name || 'khoản phí mới'}`}
-                              sx={{
-                                px: 1.5,
-                                '& .MuiAccordionSummary-content': { minWidth: 0, my: 1.25 },
-                              }}
-                            >
-                              <Box
+                            {group.map((fee) => (
+                              <Accordion
+                                key={fee.key}
+                                variant="outlined"
+                                disableGutters
+                                expanded={
+                                  editingFeeKey === fee.key || (!!fee.requiresRoom && !fee.roomKey)
+                                }
+                                onChange={(_, expanded) =>
+                                  setEditingFeeKey(expanded ? fee.key : '')
+                                }
                                 sx={{
-                                  display: 'grid',
-                                  gridTemplateColumns: {
-                                    xs: 'minmax(0,1fr)',
-                                    sm: 'minmax(0,1fr) minmax(0,auto)',
-                                  },
-                                  gap: 1,
-                                  alignItems: 'center',
-                                  width: '100%',
+                                  boxShadow: 'none',
+                                  borderRadius: '12px !important',
+                                  '&:before': { display: 'none' },
                                   minWidth: 0,
-                                  pr: 1,
                                 }}
                               >
-                                <Box sx={{ minWidth: 0 }}>
-                                  <Typography sx={{ fontWeight: 650, overflowWrap: 'anywhere' }}>
-                                    {fee.name || 'Khoản phí mới'}
-                                  </Typography>
-                                  <Typography
-                                    variant="caption"
-                                    color="text.secondary"
-                                    sx={{ display: 'block', overflowWrap: 'anywhere' }}
-                                  >
-                                    {categories[fee.category]} ·{' '}
-                                    {fee.roomKey === null
-                                      ? 'Toàn cơ sở'
-                                      : draft.rooms.find((room) => room.key === fee.roomKey)
-                                          ?.roomNumber || 'Cần chọn phòng đích'}
-                                  </Typography>
-                                  <Typography
-                                    variant="caption"
-                                    color="text.secondary"
-                                    sx={{ display: 'block' }}
-                                  >
-                                    Từ {dateLabel(fee.effectiveFrom)}
-                                    {fee.effectiveTo ? ` đến ${dateLabel(fee.effectiveTo)}` : ''}
-                                  </Typography>
-                                </Box>
-                                <Box sx={{ minWidth: 0, textAlign: { sm: 'right' } }}>
-                                  <Typography
+                                <AccordionSummary
+                                  expandIcon={<ChevronDown size={18} />}
+                                  aria-label={`Chỉnh sửa ${fee.name || 'khoản phí mới'}`}
+                                  sx={{
+                                    px: 1.5,
+                                    '& .MuiAccordionSummary-content': { minWidth: 0, my: 1.25 },
+                                  }}
+                                >
+                                  <Box
                                     sx={{
-                                      fontWeight: 750,
-                                      fontVariantNumeric: 'tabular-nums',
-                                      overflowWrap: 'anywhere',
+                                      display: 'grid',
+                                      gridTemplateColumns: {
+                                        xs: 'minmax(0,1fr)',
+                                        sm: 'minmax(0,1fr) minmax(0,auto)',
+                                      },
+                                      gap: 1,
+                                      alignItems: 'center',
+                                      width: '100%',
+                                      minWidth: 0,
+                                      pr: 1,
                                     }}
                                   >
-                                    {validMoney(fee.rate) ? money(fee.rate) : 'Chưa nhập giá'}
-                                  </Typography>
-                                  <Typography variant="caption" color="text.secondary">
-                                    /{feeUnitLabel(fee.category, fee.method)}
-                                  </Typography>
-                                </Box>
-                              </Box>
-                            </AccordionSummary>
-                            <AccordionDetails
-                              sx={{
-                                px: 1.5,
-                                pb: 1.5,
-                                pt: 1,
-                                borderTop: '1px solid',
-                                borderColor: 'divider',
-                              }}
-                            >
-                              <Grid container spacing={1.5}>
-                                <Grid size={{ xs: 12, sm: 6 }}>
-                                  <TextField
-                                    fullWidth
-                                    size="small"
-                                    label="Tên khoản thu"
-                                    value={fee.name}
-                                    onChange={(e) => updateFee(fee.key, { name: e.target.value })}
-                                  />
-                                </Grid>
-                                <Grid size={{ xs: 12, sm: 6 }}>
-                                  <TextField
-                                    fullWidth
-                                    size="small"
-                                    label="Mã khoản thu"
-                                    value={fee.chargeCode}
-                                    disabled={fee.category !== 3}
-                                    onChange={(e) =>
-                                      updateFee(fee.key, {
-                                        chargeCode: e.target.value.toUpperCase(),
-                                      })
-                                    }
-                                  />
-                                </Grid>
-                                <Grid size={{ xs: 12, sm: 6 }}>
-                                  <TextField
-                                    fullWidth
-                                    select
-                                    size="small"
-                                    label="Loại khoản thu"
-                                    value={fee.category}
-                                    onChange={(e) => {
-                                      const category = Number(
-                                        e.target.value,
-                                      ) as SetupFee['category'];
-                                      updateFee(fee.key, {
-                                        category,
-                                        method: category === 1 || category === 2 ? 1 : 0,
-                                        rate: '',
-                                        ...(category === 1
-                                          ? { chargeCode: 'ELECTRICITY' }
-                                          : category === 2
-                                            ? { chargeCode: 'WATER' }
-                                            : { chargeCode: '' }),
-                                      });
-                                    }}
-                                  >
-                                    {categories.slice(1).map((label, index) => (
-                                      <MenuItem key={label} value={index + 1}>
-                                        {label}
-                                      </MenuItem>
-                                    ))}
-                                  </TextField>
-                                </Grid>
-                                <Grid size={{ xs: 12, sm: 6 }}>
-                                  <TextField
-                                    fullWidth
-                                    select
-                                    size="small"
-                                    label="Phương thức tính"
-                                    value={fee.method}
-                                    disabled={fee.category !== 3}
-                                    onChange={(e) =>
-                                      updateFee(fee.key, {
-                                        method: Number(e.target.value) as SetupFee['method'],
-                                        rate: '',
-                                      })
-                                    }
-                                  >
-                                    {fee.category === 3 && [
-                                      <MenuItem key={0} value={0}>
-                                        Cố định/phòng/tháng
-                                      </MenuItem>,
-                                      <MenuItem key={2} value={2}>
-                                        Cố định/người/tháng
-                                      </MenuItem>,
-                                    ]}
-                                    {fee.category !== 3 && (
-                                      <MenuItem value={1}>
-                                        Theo chỉ số ({fee.category === 2 ? 'm³' : 'kWh'})
-                                      </MenuItem>
-                                    )}
-                                  </TextField>
-                                </Grid>
-                                <Grid size={{ xs: 12, sm: 6 }}>
-                                  <MoneyField
-                                    fullWidth
-                                    size="small"
-                                    label={`Đơn giá (VND/${feeUnitLabel(fee.category, fee.method)})`}
-                                    value={fee.rate}
-                                    allowDecimal
-                                    onValueChange={(raw) => updateFee(fee.key, { rate: raw })}
-                                  />
-                                </Grid>
-                                <Grid size={{ xs: 12, sm: 6 }}>
-                                  <TextField
-                                    fullWidth
-                                    select
-                                    size="small"
-                                    label="Phạm vi áp dụng"
-                                    value={fee.roomKey === null ? 'location' : fee.roomKey}
-                                    onChange={(e) =>
-                                      updateFee(fee.key, {
-                                        roomKey:
-                                          e.target.value === 'location' ? null : e.target.value,
-                                      })
-                                    }
-                                  >
-                                    <MenuItem value="location" disabled={fee.requiresRoom}>
-                                      Toàn cơ sở
-                                    </MenuItem>
-                                    <MenuItem value="">Chọn phòng đích</MenuItem>
-                                    {draft.rooms.map((room) => (
-                                      <MenuItem key={room.key} value={room.key}>
-                                        {room.roomNumber}
-                                      </MenuItem>
-                                    ))}
-                                  </TextField>
-                                </Grid>
-                                <Grid size={{ xs: 12, sm: 6 }}>
-                                  <TextField
-                                    fullWidth
-                                    size="small"
-                                    type="date"
-                                    label="Hiệu lực từ"
-                                    value={fee.effectiveFrom}
-                                    onChange={(e) =>
-                                      updateFee(fee.key, { effectiveFrom: e.target.value })
-                                    }
-                                    slotProps={{ inputLabel: { shrink: true } }}
-                                  />
-                                </Grid>
-                                <Grid size={{ xs: 12, sm: 6 }}>
-                                  <TextField
-                                    fullWidth
-                                    size="small"
-                                    type="date"
-                                    label="Hiệu lực đến"
-                                    value={fee.effectiveTo ?? ''}
-                                    onChange={(e) =>
-                                      updateFee(fee.key, { effectiveTo: e.target.value || null })
-                                    }
-                                    slotProps={{ inputLabel: { shrink: true } }}
-                                  />
-                                </Grid>
-                                <Grid size={12}>
-                                  <Button
-                                    color="error"
-                                    size="small"
-                                    onClick={() =>
-                                      patch({
-                                        fees: draft.fees.filter((item) => item.key !== fee.key),
-                                      })
-                                    }
-                                  >
-                                    Bỏ khoản phí
-                                  </Button>
-                                </Grid>
-                              </Grid>
-                            </AccordionDetails>
-                          </Accordion>
+                                    <Box sx={{ minWidth: 0 }}>
+                                      <Typography
+                                        sx={{ fontWeight: 650, overflowWrap: 'anywhere' }}
+                                      >
+                                        {fee.name || 'Khoản phí mới'}
+                                      </Typography>
+                                      <Typography
+                                        variant="caption"
+                                        color="text.secondary"
+                                        sx={{ display: 'block', overflowWrap: 'anywhere' }}
+                                      >
+                                        {categories[fee.category]} ·{' '}
+                                        {fee.roomKey === null
+                                          ? 'Mặc định · Toàn cơ sở'
+                                          : `Mức phí riêng · ${draft.rooms.find((room) => room.key === fee.roomKey)?.roomNumber || 'Cần chọn phòng đích'}`}
+                                      </Typography>
+                                      <Typography
+                                        variant="caption"
+                                        color="text.secondary"
+                                        sx={{ display: 'block' }}
+                                      >
+                                        Từ {dateLabel(fee.effectiveFrom)}
+                                        {fee.effectiveTo
+                                          ? ` đến ${dateLabel(fee.effectiveTo)}`
+                                          : ''}
+                                      </Typography>
+                                    </Box>
+                                    <Box sx={{ minWidth: 0, textAlign: { sm: 'right' } }}>
+                                      <Typography
+                                        sx={{
+                                          fontWeight: 750,
+                                          fontVariantNumeric: 'tabular-nums',
+                                          overflowWrap: 'anywhere',
+                                        }}
+                                      >
+                                        {validMoney(fee.rate) ? money(fee.rate) : 'Chưa nhập giá'}
+                                      </Typography>
+                                      <Typography variant="caption" color="text.secondary">
+                                        /{feeUnitLabel(fee.category, fee.method)}
+                                      </Typography>
+                                    </Box>
+                                  </Box>
+                                </AccordionSummary>
+                                <AccordionDetails
+                                  sx={{
+                                    px: 1.5,
+                                    pb: 1.5,
+                                    pt: 1,
+                                    borderTop: '1px solid',
+                                    borderColor: 'divider',
+                                  }}
+                                >
+                                  <Grid container spacing={1.5}>
+                                    <Grid size={{ xs: 12, sm: 6 }}>
+                                      <TextField
+                                        fullWidth
+                                        size="small"
+                                        label="Tên khoản thu"
+                                        value={fee.name}
+                                        disabled={!!fee.roomOverride}
+                                        onChange={(e) =>
+                                          updateFee(fee.key, { name: e.target.value })
+                                        }
+                                      />
+                                    </Grid>
+                                    <Grid size={{ xs: 12, sm: 6 }}>
+                                      <TextField
+                                        fullWidth
+                                        size="small"
+                                        label="Mã khoản thu"
+                                        value={fee.chargeCode}
+                                        disabled={
+                                          !!fee.roomOverride ||
+                                          !!fee.sourceId ||
+                                          group.some((item) => item.roomOverride) ||
+                                          fee.category !== 3
+                                        }
+                                        onChange={(e) =>
+                                          updateFee(fee.key, {
+                                            chargeCode: e.target.value.toUpperCase(),
+                                          })
+                                        }
+                                      />
+                                    </Grid>
+                                    <Grid size={{ xs: 12, sm: 6 }}>
+                                      <TextField
+                                        fullWidth
+                                        select
+                                        size="small"
+                                        label="Loại khoản thu"
+                                        value={fee.category}
+                                        disabled={
+                                          !!fee.roomOverride ||
+                                          !!fee.sourceId ||
+                                          group.some((item) => item.roomOverride)
+                                        }
+                                        onChange={(e) => {
+                                          const category = Number(
+                                            e.target.value,
+                                          ) as SetupFee['category'];
+                                          updateFee(fee.key, {
+                                            category,
+                                            method: category === 1 || category === 2 ? 1 : 0,
+                                            rate: '',
+                                            ...(category === 1
+                                              ? { chargeCode: 'ELECTRICITY' }
+                                              : category === 2
+                                                ? { chargeCode: 'WATER' }
+                                                : { chargeCode: '' }),
+                                          });
+                                        }}
+                                      >
+                                        {categories.slice(1).map((label, index) => (
+                                          <MenuItem key={label} value={index + 1}>
+                                            {label}
+                                          </MenuItem>
+                                        ))}
+                                      </TextField>
+                                    </Grid>
+                                    <Grid size={{ xs: 12, sm: 6 }}>
+                                      <TextField
+                                        fullWidth
+                                        select
+                                        size="small"
+                                        label="Phương thức tính"
+                                        value={fee.method}
+                                        disabled={
+                                          !!fee.roomOverride ||
+                                          !!fee.sourceId ||
+                                          group.some((item) => item.roomOverride) ||
+                                          fee.category !== 3
+                                        }
+                                        onChange={(e) =>
+                                          updateFee(fee.key, {
+                                            method: Number(e.target.value) as SetupFee['method'],
+                                            rate: '',
+                                          })
+                                        }
+                                      >
+                                        {fee.category === 3 && [
+                                          <MenuItem key={0} value={0}>
+                                            Cố định/phòng/tháng
+                                          </MenuItem>,
+                                          <MenuItem key={2} value={2}>
+                                            Cố định/người/tháng
+                                          </MenuItem>,
+                                        ]}
+                                        {fee.category !== 3 && (
+                                          <MenuItem value={1}>
+                                            Theo chỉ số ({fee.category === 2 ? 'm³' : 'kWh'})
+                                          </MenuItem>
+                                        )}
+                                      </TextField>
+                                    </Grid>
+                                    <Grid size={{ xs: 12, sm: 6 }}>
+                                      <MoneyField
+                                        fullWidth
+                                        size="small"
+                                        label={`Đơn giá (VND/${feeUnitLabel(fee.category, fee.method)})`}
+                                        value={fee.rate}
+                                        allowDecimal
+                                        onValueChange={(raw) => updateFee(fee.key, { rate: raw })}
+                                      />
+                                    </Grid>
+                                    <Grid size={{ xs: 12, sm: 6 }}>
+                                      <TextField
+                                        fullWidth
+                                        select
+                                        size="small"
+                                        label="Phạm vi áp dụng"
+                                        value={fee.roomKey === null ? 'location' : fee.roomKey}
+                                        onChange={(e) =>
+                                          updateFee(fee.key, {
+                                            roomKey:
+                                              e.target.value === 'location' ? null : e.target.value,
+                                          })
+                                        }
+                                      >
+                                        <MenuItem value="location" disabled={fee.requiresRoom}>
+                                          Toàn cơ sở
+                                        </MenuItem>
+                                        <MenuItem value="">Chọn phòng đích</MenuItem>
+                                        {draft.rooms.map((room) => (
+                                          <MenuItem key={room.key} value={room.key}>
+                                            {room.roomNumber}
+                                          </MenuItem>
+                                        ))}
+                                      </TextField>
+                                    </Grid>
+                                    <Grid size={{ xs: 12, sm: 6 }}>
+                                      <TextField
+                                        fullWidth
+                                        size="small"
+                                        type="date"
+                                        label="Hiệu lực từ"
+                                        value={fee.effectiveFrom}
+                                        onChange={(e) =>
+                                          updateFee(fee.key, { effectiveFrom: e.target.value })
+                                        }
+                                        slotProps={{ inputLabel: { shrink: true } }}
+                                      />
+                                    </Grid>
+                                    <Grid size={{ xs: 12, sm: 6 }}>
+                                      <TextField
+                                        fullWidth
+                                        size="small"
+                                        type="date"
+                                        label="Hiệu lực đến"
+                                        value={fee.effectiveTo ?? ''}
+                                        onChange={(e) =>
+                                          updateFee(fee.key, {
+                                            effectiveTo: e.target.value || null,
+                                          })
+                                        }
+                                        slotProps={{ inputLabel: { shrink: true } }}
+                                      />
+                                    </Grid>
+                                    <Grid size={12}>
+                                      {(fee.roomKey === null ||
+                                        (group.every((item) => item.roomKey !== null) &&
+                                          group[0].key === fee.key)) && (
+                                        <Button
+                                          size="small"
+                                          startIcon={<Plus size={16} />}
+                                          disabled={
+                                            !draft.rooms.length ||
+                                            !fee.name.trim() ||
+                                            !fee.chargeCode.trim()
+                                          }
+                                          onClick={() => addRoomFee(fee)}
+                                        >
+                                          Thiết lập mức phí riêng
+                                        </Button>
+                                      )}
+                                      <Button
+                                        color="error"
+                                        size="small"
+                                        onClick={() =>
+                                          patch({
+                                            fees: draft.fees.filter((item) => item.key !== fee.key),
+                                          })
+                                        }
+                                      >
+                                        Bỏ khoản phí
+                                      </Button>
+                                    </Grid>
+                                  </Grid>
+                                </AccordionDetails>
+                              </Accordion>
+                            ))}
+                          </Stack>
                         ))}
                         {!draft.fees.length && (
                           <Typography color="text.secondary" variant="body2">
-                            Chọn mẫu hoặc tạo khoản thu mới.
+                            Chọn mẫu biểu phí bên trái. Nếu chưa có mẫu phù hợp, hãy thêm mẫu biểu
+                            phí mới.
                           </Typography>
                         )}
                       </Stack>
@@ -2414,10 +2483,7 @@ export function LocationSetupWizard({
                         <Box
                           sx={{
                             display: 'grid',
-                            gridTemplateColumns: {
-                              xs: 'minmax(0,1fr)',
-                              sm: 'minmax(0,1fr) minmax(160px,220px)',
-                            },
+                            gridTemplateColumns: 'minmax(0,1fr)',
                             gap: 1.5,
                           }}
                         >
@@ -2427,14 +2493,9 @@ export function LocationSetupWizard({
                             value={draft.policyTitle}
                             onChange={(e) => patch({ policyTitle: e.target.value })}
                           />
-                          <TextField
-                            fullWidth
-                            type="date"
-                            label="Ngày hiệu lực nội quy"
-                            value={draft.policyDate}
-                            onChange={(e) => patch({ policyDate: e.target.value })}
-                            slotProps={{ inputLabel: { shrink: true } }}
-                          />
+                          <Typography variant="body2" color="text.secondary">
+                            Nội quy được công bố ngay khi hoàn tất thiết lập.
+                          </Typography>
                         </Box>
                         <Divider />
                         <Stack
@@ -2449,16 +2510,6 @@ export function LocationSetupWizard({
                           <Typography sx={{ fontWeight: 700 }}>
                             Điều khoản đã chọn ({draft.rules.length})
                           </Typography>
-                          <Button
-                            startIcon={<Plus size={16} />}
-                            onClick={() => {
-                              const rule = { key: uid(), title: '', content: '' };
-                              patch({ rules: [...draft.rules, rule] });
-                              setEditingRuleKey(rule.key);
-                            }}
-                          >
-                            Thêm riêng
-                          </Button>
                         </Stack>
                         <Stack
                           component="ol"
@@ -2568,7 +2619,7 @@ export function LocationSetupWizard({
                           <Box sx={{ py: 3, textAlign: 'center' }}>
                             <Typography sx={{ fontWeight: 650 }}>Chưa chọn điều khoản</Typography>
                             <Typography variant="body2" color="text.secondary">
-                              Chọn mẫu bên trái hoặc thêm điều khoản riêng. Có thể bổ sung sau.
+                              Chọn mẫu nội quy bên trái hoặc bỏ qua. Có thể bổ sung sau.
                             </Typography>
                           </Box>
                         )}
@@ -2606,7 +2657,7 @@ export function LocationSetupWizard({
                       'Loại phòng có tài sản',
                       draft.roomTypes.filter((type) => type.assets.length).length,
                     ],
-                    ['Biểu phí bổ sung', draft.fees.length],
+                    ['Biểu phí áp dụng', draft.fees.length],
                     ['Điều khoản nội quy', draft.rules.length],
                   ].map(([label, count]) => (
                     <Grid key={label} size={{ xs: 6, md: 2.4 }}>
@@ -2775,7 +2826,7 @@ export function LocationSetupWizard({
                 {draft.rules.length > 0 && (
                   <Paper variant="outlined" sx={{ p: 2 }}>
                     <Typography sx={{ fontWeight: 700 }}>
-                      {draft.policyTitle} – công bố từ {dateLabel(draft.policyDate)}
+                      {draft.policyTitle} – công bố khi hoàn tất thiết lập
                     </Typography>
                     {draft.rules.map((rule) => (
                       <Box key={rule.key} sx={{ mt: 1 }}>

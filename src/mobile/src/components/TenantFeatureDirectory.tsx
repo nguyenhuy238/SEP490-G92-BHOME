@@ -50,6 +50,12 @@ export const tenantFeatureGroups: {
         icon: 'card-account-details-outline',
         screen: 'residence',
       },
+      {
+        title: 'Nội quy & chính sách',
+        detail: 'Quy định tại cơ sở đang thuê',
+        icon: 'book-open-variant',
+        screen: 'location-policies',
+      },
     ],
   },
   {
@@ -129,6 +135,7 @@ export function TenantFeatureDirectory({
             tenantFeatureGroups[2].items[0],
             tenantFeatureGroups[0].items[3],
             tenantFeatureGroups[2].items[2],
+            tenantFeatureGroups[0].items[5],
           ],
         },
       ];

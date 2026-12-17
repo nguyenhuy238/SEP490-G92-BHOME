@@ -49,6 +49,7 @@ export const screenRoles = {
   'meter-reading': ['Staff'],
   'tenant-home': ['Tenant'],
   'tenant-features': ['Tenant'],
+  'location-policies': ['Tenant', 'Staff'],
   'tenant-room': ['Tenant'],
   'tenant-handovers': ['Tenant'],
   'tenant-requests': ['Tenant'],

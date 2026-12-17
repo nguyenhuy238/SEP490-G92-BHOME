@@ -460,7 +460,10 @@ export function propertySetupClient(request: SetupRequest) {
         input,
         id ? 'PUT' : 'POST',
       ),
-    saveReadyPolicy: (id: string | null, input: OperatingPolicyInput) =>
+    saveReadyPolicy: (
+      id: string | null,
+      input: Omit<OperatingPolicyInput, 'effectiveFrom'> & { effectiveFrom?: string },
+    ) =>
       write<SetupDocument<OperatingPolicyInput>>(
         `/api/v1/operating-policies${id ? '/' + encodeURIComponent(id) : ''}/ready`,
         input,

@@ -99,6 +99,11 @@ public sealed class UtilitySourceReadingsController(UtilityWorkspaceService serv
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None), RequestSizeLimit(65536)]
 public sealed class OperatingPoliciesController(OperatingPolicyService service, BHome.Application.Contracts.ContractService contracts) : ControllerBase
 {
+    [HttpGet("staff/locations/{locationId:guid}/current-operating-policy"), Authorize(Roles = Roles.Staff)]
+    public async Task<ActionResult<CurrentOperatingPolicy?>> StaffCurrent(Guid locationId, CancellationToken t) =>
+        new JsonResult(await service.StaffCurrentAsync(locationId, t));
+    [HttpGet("tenant/location-policies"), Authorize(Roles = Roles.Tenant)]
+    public Task<IReadOnlyList<TenantLocationPolicy>> TenantCurrent([FromServices] BHome.Application.Notifications.INotificationWorkspace rooms, CancellationToken t) => service.TenantCurrentAsync(rooms, t);
     [HttpGet("operating-policies"), Authorize(Roles = Roles.Owner + "," + Roles.Staff)] public Task<IReadOnlyList<SetupDocument>> List([FromQuery] Guid locationId, CancellationToken t) => service.ReadPoliciesAsync(locationId, t);
     [HttpGet("operating-policies/{id:guid}"), Authorize(Roles = Roles.Owner + "," + Roles.Staff)] public Task<SetupDocument> Get(Guid id, CancellationToken t) => service.ReadPolicyAsync(id, t);
     [HttpGet("operating-policies/{id:guid}/versions"), Authorize(Roles = Roles.Owner + "," + Roles.Staff)]
