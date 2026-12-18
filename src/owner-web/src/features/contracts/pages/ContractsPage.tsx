@@ -1,6 +1,6 @@
 import { TextField } from '../../../components/common/ValidatedForm';
 import { useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useLocation, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import {
   Alert,
@@ -66,15 +66,15 @@ function LiveContractsPage() {
     [status, setStatus] = useState(''),
     [location, setLocation] = useState(deepParams.get('locationId') ?? '');
   const selected = deepParams.get('contractId') ?? '';
+  const openSigning = deepParams.get('section') === 'signing';
+  const navigationKey = useLocation().key;
   const [selectedLocation, setSelectedLocation] = useState('');
   function setSelected(id: string) {
     setDeepParams((previous) => {
       const next = new URLSearchParams(previous);
       if (id) next.set('contractId', id);
-      else {
-        next.delete('contractId');
-        next.delete('section');
-      }
+      else next.delete('contractId');
+      next.delete('section');
       return next;
     });
   }
@@ -414,7 +414,7 @@ function LiveContractsPage() {
             overflowWrap: 'anywhere',
           }}
         >
-          {selected && mainDraft ? (
+          {selected && mainDraft && !openSigning ? (
             <Box sx={{ p: { xs: 1.5, sm: 2 }, overflowY: 'auto', flex: 1 }}>
               <MainDraftDetailPanel
                 key={selected}
@@ -429,7 +429,8 @@ function LiveContractsPage() {
           ) : (
             selected && (
               <ContractDetailPanel
-                key={selected}
+                key={openSigning ? `${selected}:${navigationKey}` : selected}
+                openSigning={openSigning}
                 api={api}
                 id={selected}
                 actorId={actorId}

@@ -30,6 +30,7 @@ import {
 } from '../../../../../../packages/client-core/src/contracts';
 import { apiBaseUrl, isMockMode } from '../../../services/config';
 import { PageHeader } from '../../../components/common/PortalUI';
+import { MoneyField } from '../../../components/common/MoneyField';
 import { templateApi } from '../../contract-templates/templateApi';
 import { AutomaticTermsEditor } from '../../contract-templates/AutomaticTermsEditor';
 
@@ -302,11 +303,10 @@ function LiveHoldingSettingsPage({ embedded }: { embedded: boolean }) {
               <Typography variant="h6" sx={{ fontWeight: 700 }}>
                 Mô phỏng tiền giữ chỗ
               </Typography>
-              <TextField
+              <MoneyField
                 label="Giá thuê tháng tham khảo (VNĐ)"
                 value={referenceRent}
-                onChange={(e) => setReferenceRent(e.target.value)}
-                slotProps={{ htmlInput: { inputMode: 'numeric' } }}
+                onValueChange={setReferenceRent}
               />
               <Stack direction="row" sx={{ justifyContent: 'space-between' }}>
                 <Typography variant="body2">Số ngày giữ chỗ</Typography>

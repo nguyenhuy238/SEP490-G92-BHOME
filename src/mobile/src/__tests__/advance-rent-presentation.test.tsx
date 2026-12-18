@@ -47,8 +47,8 @@ it.each([AdvanceRentDetails, AdvanceRentText])(
   'shows each period and amount separately without a Registered label',
   (Component) => {
     render(<Component summary={summary} />);
-    expect(screen.getByText('Kỳ 1')).toBeTruthy();
-    expect(screen.getByText('Kỳ 2')).toBeTruthy();
+    expect(screen.getByText('Tháng 1')).toBeTruthy();
+    expect(screen.getByText('Tháng 2')).toBeTruthy();
     expect(screen.getByText('03/12/2026 – 31/12/2026')).toBeTruthy();
     expect(screen.getByText('01/01/2027 – 03/01/2027')).toBeTruthy();
     expect(screen.getByText('Tổng thanh toán đăng ký').parentElement?.textContent).toContain(
@@ -65,10 +65,12 @@ it('retains backend payment states and keeps shared funded periods separate', ()
       summary={{ ...summary, roomPaidPeriods: [{ ...summary.periods[0], status: 'PAID' }] }}
     />,
   );
-  expect(screen.getByText('Các kỳ đã thanh toán chung của phòng')).toBeTruthy();
-  expect(screen.getByText('1 kỳ đã được thanh toán chung')).toBeTruthy();
+  expect(screen.getByText('Các tháng đã thanh toán chung của phòng')).toBeTruthy();
+  expect(screen.getByText('1 tháng đã được thanh toán chung')).toBeTruthy();
   expect(screen.getByText('Đã thanh toán')).toBeTruthy();
-  expect(screen.getByText('Số kỳ đã thanh toán đủ').parentElement?.textContent).toContain('0 kỳ');
+  expect(screen.getByText('Số tháng đã thanh toán đủ').parentElement?.textContent).toContain(
+    '0 tháng',
+  );
 });
 
 it('renders the saved schedule as rows while preserving all surrounding clauses', () => {
@@ -92,8 +94,8 @@ it.each([
 
 it('does not invent periods for an empty schedule', () => {
   render(<AdvanceRentDetails summary={{ ...summary, periods: [] }} />);
-  expect(screen.queryByText('Kỳ 1')).toBeNull();
-  expect(screen.queryByText('Chi tiết các kỳ tiền thuê')).toBeNull();
+  expect(screen.queryByText('Tháng 1')).toBeNull();
+  expect(screen.queryByText('Các tháng tiền thuê')).toBeNull();
 });
 
 it('renders V2 backend term totals and anniversary labels but keeps historical V1 display', () => {
@@ -112,18 +114,16 @@ it('renders V2 backend term totals and anniversary labels but keeps historical V
     ],
   };
   const view = render(<AdvanceRentDetails summary={v2} agreement />);
-  expect(
-    screen.getByText('Các kỳ tiền thuê theo chu kỳ phòng (ngày kết thúc được tính)'),
-  ).toBeTruthy();
+  expect(screen.getByText('Các tháng tiền thuê theo chu kỳ phòng')).toBeTruthy();
   expect(screen.getByText('03/12/2026 – 02/01/2027')).toBeTruthy();
   expect(screen.getByText('Tổng tiền thuê toàn thời hạn').parentElement?.textContent).toContain(
     '13.800.000',
   );
   expect(screen.getByText('Thời hạn hợp đồng').parentElement?.textContent).toContain('6 tháng');
-  expect(screen.getByText('Đơn giá thuê mỗi kỳ')).toBeTruthy();
+  expect(screen.getByText('Giá thuê mỗi tháng')).toBeTruthy();
   expect(screen.getByText(/không theo ngày đầu tháng/)).toBeTruthy();
   view.rerender(<AdvanceRentDetails summary={{ ...v2, rentPeriodVersion: undefined }} agreement />);
-  expect(screen.getByText('Chi tiết các kỳ tiền thuê')).toBeTruthy();
+  expect(screen.getByText('Các tháng tiền thuê')).toBeTruthy();
   expect(screen.getByText('Giá thuê tháng')).toBeTruthy();
   expect(screen.queryByText('Tổng tiền thuê toàn thời hạn')).toBeNull();
   expect(screen.queryByText(/không theo ngày đầu tháng/)).toBeNull();
