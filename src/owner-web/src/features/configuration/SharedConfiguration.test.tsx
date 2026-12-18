@@ -775,7 +775,8 @@ it('keeps each resource summary and its allowed actions visible on a 390px viewp
   assets.unmount();
   mount(<ApiConfigurationLibraryPage kind="policy" />);
   const policy = await screen.findByRole('table', { name: 'Nội quy & chính sách' });
-  expect(within(policy).getByText('Hiệu lực từ: 01/12/2026')).toBeVisible();
+  expect(within(policy).getByText(/^Cập nhật:/)).toBeVisible();
+  expect(within(policy).queryByText(/Hiệu lực từ:/)).toBeNull();
   expect(within(policy).queryByRole('button', { name: 'Áp dụng' })).toBeNull();
 });
 it('uses a room-asset checklist and persists the selected catalog version and per-item quantity', async () => {

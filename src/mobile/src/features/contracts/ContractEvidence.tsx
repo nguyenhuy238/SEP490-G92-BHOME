@@ -1,7 +1,7 @@
 import { UserFeedbackError } from '../../../../../packages/client-core/src/api';
 import { ContractNotice } from './ContractNotice';
 import { useFeedbackState } from '../../lib/useFeedbackState';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Image, Platform, View } from 'react-native';
 import { Button, Text } from 'react-native-paper';
 import { Directory, File, Paths } from 'expo-file-system';
@@ -15,6 +15,11 @@ import {
   contractError,
   type ContractClient,
 } from '../../../../../packages/client-core/src/contracts';
+import type { DraftPreviewInfo } from '../../../../../packages/client-core/src/mainDrafts';
+
+const HandoverPdfPreview = React.lazy(() =>
+  import('./signing/ContractPdfPreview').then((module) => ({ default: module.ContractPdfPreview })),
+);
 
 function finalReadingAccessError(cause: unknown): string {
   const status = (cause as { status?: number } | null)?.status;
@@ -71,6 +76,21 @@ export function ContractEvidence({
     [error, setError] = useFeedbackState('warning', false),
     [previewUri, setPreviewUri] = useState(''),
     [thumbnailState, setThumbnailState] = useState({ key: '', uri: '', error: '' });
+  const [pdfPreviewVisible, setPdfPreviewVisible] = useState(false);
+  const handoverPreviewClient = useMemo(() => {
+    const base = `/api/v1/contracts/${encodeURIComponent(contractId)}/handover/preview`;
+    const query = handoverDocumentId ? `?documentId=${encodeURIComponent(handoverDocumentId)}` : '';
+    return {
+      previewInfo: (_id: string, _file: string, signal?: AbortSignal) =>
+        api.transport<DraftPreviewInfo>(base + query, { signal }),
+      previewPage: (_id: string, _file: string, page: number, signal?: AbortSignal) =>
+        api.transport<Uint8Array<ArrayBuffer>>(
+          `${base}/pages/${page}${query}`,
+          { signal },
+          'bytes',
+        ),
+    };
+  }, [api, contractId, handoverDocumentId]);
   const thumbnailKey = `${contractId}:${evidenceId ?? ''}:${readingId ?? ''}:${draftHandoverEvidence}:${finalMeterReading}`;
   const thumbnailUri =
     localThumbnailUri || (thumbnailState.key === thumbnailKey ? thumbnailState.uri : '');
@@ -202,7 +222,7 @@ export function ContractEvidence({
     abort.current = controller;
     try {
       if (Platform.OS === 'web') {
-        if (view && pdf) tab = openPdfWindow();
+        if (view && (pdf || draftHandoverPdf || handoverDocumentId)) tab = openPdfWindow();
         const blob = draftHandoverEvidence
           ? await api.transport<Blob>(
               `/api/v1/contracts/${encodeURIComponent(contractId)}/handover/draft/evidence/${encodeURIComponent(evidenceId!)}`,
@@ -239,7 +259,7 @@ export function ContractEvidence({
           tab?.close();
           return;
         }
-        if (pdf && !draftHandoverPdf && !handoverDocumentId) {
+        if (pdf || draftHandoverPdf || handoverDocumentId) {
           const bytes = new Uint8Array(await blob.arrayBuffer());
           try {
             if (controller.signal.aborted) {
@@ -249,7 +269,9 @@ export function ContractEvidence({
             deliverWebDocument(
               bytes,
               true,
-              (testOnly ? 'TEST-ONLY-' : '') + contractPdfName(contractKind, contractId),
+              draftHandoverPdf || handoverDocumentId
+                ? 'bien-ban-ban-giao.pdf'
+                : (testOnly ? 'TEST-ONLY-' : '') + contractPdfName(contractKind, contractId),
               tab,
             );
           } finally {
@@ -397,7 +419,42 @@ export function ContractEvidence({
                 Tải ảnh
               </Button>
             </>
-          ) : pdf && Platform.OS === 'web' && !draftHandoverPdf && !handoverDocumentId ? (
+          ) : draftHandoverPdf || handoverDocumentId ? (
+            <>
+              <Button
+                disabled={busy}
+                loading={busy}
+                onPress={() =>
+                  Platform.OS === 'web'
+                    ? void download(true)
+                    : setPdfPreviewVisible((value) => !value)
+                }
+              >
+                {pdfPreviewVisible ? 'Đóng PDF bàn giao' : (label ?? 'Xem PDF bàn giao')}
+              </Button>
+              {pdfPreviewVisible && Platform.OS !== 'web' && (
+                <React.Suspense fallback={<Text>Đang mở biên bản PDF…</Text>}>
+                  <HandoverPdfPreview
+                    client={handoverPreviewClient}
+                    contractId={contractId}
+                    document={{ id: handoverDocumentId ?? contractId }}
+                    busy={false}
+                    previewErrorCode={null}
+                    onRegenerate={() => setPdfPreviewVisible(false)}
+                    onOpenPdf={() => undefined}
+                    onOpenDocx={() => undefined}
+                    hasDocx={false}
+                    hideUnavailableActions
+                    title="Biên bản bàn giao PDF"
+                    openInside
+                  />
+                </React.Suspense>
+              )}
+              <Button disabled={busy} onPress={() => void download()}>
+                {Platform.OS === 'web' ? 'Tải PDF bàn giao' : 'Chia sẻ hoặc lưu PDF bàn giao'}
+              </Button>
+            </>
+          ) : pdf && Platform.OS === 'web' ? (
             <>
               {!downloadOnly && (
                 <Button disabled={busy} loading={busy} onPress={() => void download(true)}>

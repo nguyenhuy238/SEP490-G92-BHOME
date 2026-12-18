@@ -1,4 +1,5 @@
 using BHome.Domain.Common;
+using BHome.Domain.PropertyManagement;
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -45,6 +46,10 @@ public sealed class MaintenanceWorkOrder : AuditableEntity
     public string? Result { get; set; }
     public Guid? CompletionActivityId { get; set; }
     public decimal? ActualCost { get; set; }
+    public string? CostVarianceReason { get; set; }
+    public string? AssetConditionAfter { get; set; }
+    public AssetStatus? AssetStatusAfter { get; set; }
+    public DateTimeOffset? CompletionSubmittedAt { get; set; }
     public Guid? VerifiedById { get; set; }
     public DateTimeOffset? VerifiedAt { get; set; }
     public int Version { get; set; } = 1;
@@ -88,7 +93,16 @@ public sealed class MaintenanceWorkOrder : AuditableEntity
     public void Rework()
     {
         Require(Status == WorkOrderStatus.PendingVerification);
-        Status = WorkOrderStatus.InProgress; CompletionActivityId = null;
+        Status = WorkOrderStatus.InProgress;
+        CompletionActivityId = null;
+        Result = null;
+        ActualCost = null;
+        CostVarianceReason = null;
+        AssetConditionAfter = null;
+        AssetStatusAfter = null;
+        CompletionSubmittedAt = null;
+        VerifiedById = null;
+        VerifiedAt = null;
     }
     public void Cancel()
     {

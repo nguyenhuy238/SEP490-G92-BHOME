@@ -92,6 +92,35 @@ it('opens a termination notification directly in the dedicated Owner review', as
   );
   expect(mocks.target).toHaveBeenCalledWith(id);
 });
+it.each(['CONTRACT_SIGNING_REQUIRED', 'CONTRACT_SIGNING_INVITATION'])(
+  'opens the signing section for %s after authorization',
+  async (eventType) => {
+    mocks.list.mockResolvedValue({
+      items: [
+        {
+          id,
+          title: 'Hợp đồng cần ký',
+          summary: '',
+          category: 'Contract',
+          eventType,
+          relatedObjectType: 'Contract',
+          createdAt: '2026-11-21T00:00:00Z',
+          readAt: null,
+        },
+      ],
+      totalCount: 1,
+    });
+    mocks.target.mockResolvedValue({ objectType: 'Contract', objectId: id });
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Hợp đồng cần ký' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('route')).toHaveTextContent(
+        `/contracts?contractId=${id}&section=signing`,
+      ),
+    );
+    expect(mocks.target).toHaveBeenCalledWith(id);
+  },
+);
 it('keeps the inbox visible when opening a revoked target fails', async () => {
   mocks.list.mockResolvedValue({
     items: [

@@ -2,6 +2,7 @@ using BHome.Application.Common;
 using System.Text.Json;
 using BHome.Application.Contracts;
 using BHome.Application.IdentityAccess;
+using BHome.Application.Notifications;
 using BHome.Domain.IdentityAccess;
 using BHome.Domain.TenantContracts;
 
@@ -32,8 +33,12 @@ public sealed class OperatingPolicyService(ISetupWorkspaceStore store, ICurrentU
     public async Task<SetupDocument> SaveReadyAsync(Guid? id, OperatingPolicyWrite input, CancellationToken t)
     {
         Owner(); await Scope(input.LocationId, true, t);
+        // No date in the Owner one-save request means publish immediately. Explicit
+        // dates remain supported for legacy clients and already scheduled policies.
+        var immediate = input.EffectiveFrom == default;
+        var today = clock.BusinessToday();
+        if (immediate) input = input with { EffectiveFrom = today };
         input = input with { Title = Text(input.Title, 150), Content = Text(input.Content, 12000) };
-        if (input.EffectiveFrom == default) throw new PropertyException(400, "effective_date_required");
         return await Store.TransactionAsync(input.LocationId, async () =>
         {
             var before = id is { } existing ? await Document(existing, "OperatingPolicy", true, t) : null;
@@ -52,18 +57,18 @@ public sealed class OperatingPolicyService(ISetupWorkspaceStore store, ICurrentU
                 var old = Read<OperatingPolicyWrite>(before);
                 if (before.Status == "Published")
                 {
-                    if (old.Title == input.Title && old.Content == input.Content && old.EffectiveFrom == input.EffectiveFrom) return before;
-                    var today = clock.BusinessToday();
-                    if (input.EffectiveFrom < today || input.EffectiveFrom <= old.EffectiveFrom)
+                    if (old.Title == input.Title && old.Content == input.Content &&
+                        (immediate ? old.EffectiveFrom <= today : old.EffectiveFrom == input.EffectiveFrom)) return before;
+                    if (!immediate && (input.EffectiveFrom < today || input.EffectiveFrom <= old.EffectiveFrom))
                         throw new PropertyException(409, "policy_successor_date_invalid");
                     previous = before.Id; nextId = Guid.NewGuid(); edition++; expected = 0;
                 }
             }
-            if (all.Any(d => d.Id != nextId && d.Status == "Published" && Read<OperatingPolicyWrite>(d).EffectiveFrom == input.EffectiveFrom))
+            if (!immediate && all.Any(d => d.Id != nextId && d.Status == "Published" && Read<OperatingPolicyWrite>(d).EffectiveFrom == input.EffectiveFrom))
                 throw new PropertyException(409, "policy_effective_date_conflict");
             var saved = await Store.SaveAsync(nextId, input.LocationId, "OperatingPolicy", "Published",
                 new { input.LocationId, input.Title, input.Content, input.EffectiveFrom, familyId = family, edition, previousVersionId = previous }, expected, Actor, t);
-            await Store.NotifyPolicyPublicationAsync(input.LocationId, saved.Id, t);
+            if (input.EffectiveFrom <= today) await Store.NotifyPolicyPublicationAsync(input.LocationId, saved.Id, t);
             return saved;
         }, t);
     }
@@ -88,11 +93,50 @@ public sealed class OperatingPolicyService(ISetupWorkspaceStore store, ICurrentU
             if ((await Store.ListAsync(doc.LocationId, "OperatingPolicy", t)).Any(d => d.Status == "Published" && Read<OperatingPolicyWrite>(d).EffectiveFrom == input.EffectiveFrom))
                 throw new PropertyException(409, "policy_effective_date_conflict");
             var published = await Store.SaveAsync(id, doc.LocationId, doc.Kind, "Published", input, version, Actor, t);
-            await Store.NotifyPolicyPublicationAsync(doc.LocationId, id, t); return published;
+            if (input.EffectiveFrom <= clock.BusinessToday()) await Store.NotifyPolicyPublicationAsync(doc.LocationId, id, t);
+            return published;
         }, t);
     }
     public async Task<IReadOnlyList<SetupDocument>> ReadPoliciesAsync(Guid location, CancellationToken t) =>
         (await ListAsync(location, "OperatingPolicy", t)).Where(d => User.IsInRole(Roles.Owner) || d.Status == "Published").ToArray();
+
+    // Within a family the newest eligible edition supersedes all predecessors,
+    // including an older scheduled edition whose date arrives after an immediate save.
+    // Keep a single location-wide policy, with deterministic same-day selection.
+    private static SetupDocument? SelectPolicy(IEnumerable<SetupDocument> documents, DateOnly date) => documents
+        .Where(d => d.Status == "Published" && Read<OperatingPolicyWrite>(d).EffectiveFrom <= date)
+        .GroupBy(Family)
+        .Select(group => group.OrderByDescending(Edition).ThenByDescending(d => d.Version).ThenByDescending(d => d.Id).First())
+        .OrderByDescending(d => Read<OperatingPolicyWrite>(d).EffectiveFrom)
+        .ThenByDescending(d => d.RecordedAt).ThenByDescending(Edition).ThenByDescending(d => d.Version).ThenByDescending(d => d.Id)
+        .FirstOrDefault();
+
+    // Match selection used for contract binding, without changing signed snapshots.
+    private async Task<CurrentOperatingPolicy?> CurrentAsync(Guid location, CancellationToken t)
+    {
+        var selected = SelectPolicy(await Store.ListAsync(location, "OperatingPolicy", t), clock.BusinessToday());
+        if (selected is null) return null;
+        var policy = Read<OperatingPolicyWrite>(selected);
+        return new(selected.Id, policy.Title, policy.Content, policy.EffectiveFrom, Edition(selected), selected.RecordedAt);
+    }
+
+    public async Task<CurrentOperatingPolicy?> StaffCurrentAsync(Guid location, CancellationToken t)
+    {
+        if (!await Access.CanAccessAsync(new(location, null), [Roles.Staff], t))
+            throw new PropertyException(404, "resource_not_found");
+        return await CurrentAsync(location, t);
+    }
+
+    public async Task<IReadOnlyList<TenantLocationPolicy>> TenantCurrentAsync(INotificationWorkspace rooms, CancellationToken t)
+    {
+        if (!User.IsInRole(Roles.Tenant)) throw new PropertyException(403, "tenant_required");
+        var authorizedRooms = await rooms.RoomsAsync(Actor, clock.BusinessToday(), null, t);
+        var result = new List<TenantLocationPolicy>();
+        foreach (var group in authorizedRooms.GroupBy(r => r.LocationId))
+            result.Add(new(group.Key, group.First().LocationName, group.Select(r => r.RoomNumber).Distinct().ToArray(),
+                await CurrentAsync(group.Key, t)));
+        return result;
+    }
     public async Task<SetupDocument> ReadPolicyAsync(Guid id, CancellationToken t)
     {
         var doc = await Document(id, "OperatingPolicy", false, t);
@@ -114,8 +158,7 @@ public sealed class OperatingPolicyService(ISetupWorkspaceStore store, ICurrentU
     {
         if (contract.OperatingPolicySnapshot.Length > 0) return;
         var location = await Store.RoomLocationAsync(contract.RoomId, t) ?? throw new PropertyException(404, "room_not_found");
-        var doc = (await Store.ListAsync(location, "OperatingPolicy", t)).Where(d => d.Status == "Published" && Read<OperatingPolicyWrite>(d).EffectiveFrom <= contract.StartDate)
-            .OrderByDescending(d => Read<OperatingPolicyWrite>(d).EffectiveFrom).FirstOrDefault();
+        var doc = SelectPolicy(await Store.ListAsync(location, "OperatingPolicy", t), contract.StartDate);
         if (doc is null) return;
         var binding = Binding(doc); contract.OperatingPolicySnapshot = JsonSerializer.Serialize(binding, Json);
         // Contract.Terms is legal, human-readable content. Keep policy identity/version/hash
@@ -223,3 +266,6 @@ public sealed class OperatingPolicyService(ISetupWorkspaceStore store, ICurrentU
         }, 0, Actor, t);
     }
 }
+
+public sealed record CurrentOperatingPolicy(Guid Id, string Title, string Content, DateOnly EffectiveFrom, int Version, DateTimeOffset? RecordedAt = null);
+public sealed record TenantLocationPolicy(Guid LocationId, string LocationName, IReadOnlyList<string> RoomNumbers, CurrentOperatingPolicy? Policy);

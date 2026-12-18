@@ -568,7 +568,7 @@ export function TenantIncidents() {
             <Button onPress={() => setCreate(false)}>Đóng</Button>
             <Button
               onPress={() => {
-                if (description.trim().length < 10) setError('Nhập ít nhất 10 ký tự mô tả sự cố.');
+                if (!description.trim()) setError('Nhập mô tả sự cố.');
                 else {
                   setError('');
                   setCreate(false);

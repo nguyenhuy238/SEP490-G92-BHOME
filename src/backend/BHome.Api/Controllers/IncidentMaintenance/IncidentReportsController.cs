@@ -15,7 +15,7 @@ public sealed class IncidentSubmitForm
     [StringLength(200)] public string? CommonArea { get; set; }
     public Guid? AssetId { get; set; }
     [Required] public IncidentSeverity? Severity { get; set; }
-    [Required, StringLength(8000, MinimumLength = 10)] public string Description { get; set; } = "";
+    [Required, StringLength(8000)] public string Description { get; set; } = "";
     [MaxLength(5)] public List<IFormFile> Images { get; set; } = [];
 }
 

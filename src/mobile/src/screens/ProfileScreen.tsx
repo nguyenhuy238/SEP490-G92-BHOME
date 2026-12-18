@@ -147,7 +147,7 @@ export function ProfileScreen() {
           label="Đổi mật khẩu"
           onPress={() => go('security')}
         />
-        {!tenant && (
+        {!tenant && !staff && (
           <>
             <View style={[styles.divider, { marginHorizontal: 16 }]} />
             <ProfileSettingRow

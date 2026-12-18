@@ -9,6 +9,8 @@ using BHome.Application.Storage;
 using BHome.Domain.TenantContracts;
 using BHome.Infrastructure.Persistence.Compact24;
 using BHome.LocalDevelopment;
+using iText.Kernel.Pdf.Canvas.Parser;
+using iText.Kernel.Pdf.Canvas.Parser.Listener;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
@@ -177,12 +179,11 @@ public sealed class MainDraftReleaseBeforeAccountsTests
         {
             using var rendered = new iText.Kernel.Pdf.PdfDocument(new iText.Kernel.Pdf.PdfReader(new MemoryStream(pdf)));
             var householdText = BHome.IntegrationTests.Contracts.ContractPdfRendererTests.Text(rendered);
+            // Content order keeps a wrapped name together before the other cells in the row.
             var nameText = string.Join("\n", Enumerable.Range(1, rendered.GetNumberOfPages()).Select(page =>
-                iText.Kernel.Pdf.Canvas.Parser.PdfTextExtractor.GetTextFromPage(rendered.GetPage(page),
-                    new iText.Kernel.Pdf.Canvas.Parser.Listener.FilteredTextEventListener(
-                        new iText.Kernel.Pdf.Canvas.Parser.Listener.LocationTextExtractionStrategy(),
-                        new iText.Kernel.Pdf.Canvas.Parser.Filter.TextRegionEventFilter(new iText.Kernel.Geom.Rectangle(90, 0, 160, 842))))));
-            Assert.Contains("SYNTHETICEDITEDCHILD", System.Text.RegularExpressions.Regex.Replace(nameText, @"\s", ""));
+                PdfTextExtractor.GetTextFromPage(rendered.GetPage(page), new SimpleTextExtractionStrategy())));
+            Assert.Matches(@"\bSYNTHETIC\s+EDITED\s+CHILD\b", nameText);
+            Assert.DoesNotMatch(@"\bSYNTHETIC\s+CHILD\b", nameText);
             Assert.Contains("Tổng số người cư trú: 2 người", householdText);
             Assert.DoesNotContain("Thành viên cùng ở:", householdText);
         }

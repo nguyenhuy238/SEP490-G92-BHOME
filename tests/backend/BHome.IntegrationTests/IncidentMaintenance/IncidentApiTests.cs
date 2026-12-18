@@ -155,16 +155,23 @@ public sealed partial class IncidentApiTests(IncidentFixture fixture) : IClassFi
         Assert.True(before.PlanApproved); Assert.True(before.CanStart); Assert.Equal("PendingApproval", before.Status);
         await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Orders}/{work}/start", new WorkOrderAction(before.Version)));
     }
-    private static async Task Complete(Workspace w, Guid incident, Guid work)
+    private static async Task<HttpResponseMessage> SubmitCompletion(Workspace w, Guid work, Guid evidence,
+        decimal actualCost = 100000m, string? costVarianceReason = null, string result = "Synthetic completed result")
+    {
+        var state = (await Work(w.Staff, work))!;
+        return await Send(w.Staff, $"{Orders}/{work}/submit", new WorkOrderCompletionSubmission(state.Version, result,
+            actualCost, costVarianceReason, state.AssetId is null ? null : "Repaired",
+            state.AssetId is null ? null : AssetStatus.Active, [evidence]));
+    }
+    private static async Task Complete(Workspace w, Guid incident, Guid work, decimal actualCost = 100000m, string? costVarianceReason = null)
     {
         var evidence = await Upload(w.Staff, incident, IncidentEvidenceKind.Completion, work);
-        var state = (await Work(w.Staff, work))!;
-        await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Orders}/{work}/submit", new WorkOrderAction(state.Version, "Synthetic completed result", [evidence])));
+        await Ok<IncidentCommandResult>(await SubmitCompletion(w, work, evidence, actualCost, costVarianceReason));
     }
-    private static async Task<HttpResponseMessage> Verify(Workspace w, Guid work, Guid? key = null, decimal cost = 100000m)
+    private static async Task<HttpResponseMessage> Verify(Workspace w, Guid work, Guid? key = null)
     {
         var state = (await Work(w.Owner, work))!;
-        return await Send(w.Owner, $"{Orders}/{work}/verify", new MaintenanceVerification(state.Version, cost, "Synthetic verification", cost != 100000m ? "Synthetic variance reason" : null, "Repaired"), key);
+        return await Send(w.Owner, $"{Orders}/{work}/verify", new WorkOrderVerification(state.Version), key);
     }
 
     [CompactPostgresFact]
@@ -188,19 +195,49 @@ public sealed partial class IncidentApiTests(IncidentFixture fixture) : IClassFi
         await ProposeAndStart(w, work);
         await AssertFinance("0", "0", "0", "0");
         var running = (await Work(w.Staff, work))!;
-        Assert.Equal(HttpStatusCode.Conflict, (await Send(w.Staff, $"{Orders}/{work}/submit", new WorkOrderAction(running.Version, "Missing evidence"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(w.Staff, $"{Orders}/{work}/submit",
+            new WorkOrderCompletionSubmission(running.Version, "Missing evidence", 100000m, null, "Repaired", AssetStatus.Active, []))).StatusCode);
         await Complete(w, incident, work);
         var state = (await Work(w.Owner, work))!;
         Assert.Equal(HttpStatusCode.BadRequest, (await Send(w.Owner, $"{Orders}/{work}/rework", new WorkOrderAction(state.Version))).StatusCode);
-        await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Orders}/{work}/rework", new WorkOrderAction(state.Version, "Synthetic rework")));
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(w.Owner, $"{Orders}/{work}/rework", new WorkOrderAction(state.Version, "   "))).StatusCode);
+        await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Orders}/{work}/rework", new WorkOrderAction(state.Version, "Xem lại")));
         state = (await Work(w.Owner, work))!;
         Assert.Equal("ProposalRequired", state.AssignmentMode);
         Assert.Equal(100000m, state.EstimatedCost);
-        await Complete(w, incident, work);
-        Assert.Equal(HttpStatusCode.Conflict, (await Verify(w, work, cost: 100001m)).StatusCode);
+        Assert.Null(state.ActualCost); Assert.Null(state.CostVarianceReason); Assert.Null(state.AssetConditionAfter);
+        Assert.Null(state.AssetStatusAfter); Assert.Null(state.CompletionSubmittedAt); Assert.Null(state.CompletionActivityId); Assert.Null(state.Result);
+        var overBudgetEvidence = await Upload(w.Staff, incident, IncidentEvidenceKind.Completion, work);
+        Assert.Equal(HttpStatusCode.Conflict, (await SubmitCompletion(w, work, overBudgetEvidence, 100001m, "Over approved estimate")).StatusCode);
+        var completionEvidence = await Upload(w.Staff, incident, IncidentEvidenceKind.Completion, work);
+        state = (await Work(w.Staff, work))!;
+        var completion = new WorkOrderCompletionSubmission(state.Version, "Synthetic completed result", 100000m,
+            null, "Repaired", AssetStatus.Active, [completionEvidence]);
+        var submitKey = Guid.NewGuid();
+        var submitResponses = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ =>
+            Send(w.Staff, $"{Orders}/{work}/submit", completion, submitKey)));
+        foreach (var response in submitResponses) await Ok<IncidentCommandResult>(response);
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(w.Staff, $"{Orders}/{work}/submit",
+            completion with { ActualCost = 99999m, CostVarianceReason = "Changed after submit" }, submitKey)).StatusCode);
         await AssertFinance("0", "0", "0", "0");
         var key = Guid.NewGuid(); state = (await Work(w.Owner, work))!;
-        var verification = new MaintenanceVerification(state.Version, 100000m, "Synthetic verification", null, "Repaired");
+        Assert.Equal(100000m, state.ActualCost);
+        Assert.Equal("Synthetic completed result", state.Result);
+        Assert.NotNull(state.CompletionSubmittedAt);
+        Assert.NotNull(state.CompletionActivityId);
+        Assert.Equal("Repaired", state.AssetConditionAfter);
+        Assert.Equal(AssetStatus.Active.ToString(), state.AssetStatusAfter);
+        var linkedCompletionEvidence = (await w.Owner.Client.GetFromJsonAsync<IReadOnlyList<IncidentEvidenceView>>($"{Orders}/{work}/evidence"))!
+            .Single(e => e.Id == completionEvidence);
+        Assert.Equal(state.CompletionActivityId, linkedCompletionEvidence.ActivityId);
+        await using (var submittedScope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var submittedDb = submittedScope.ServiceProvider.GetFixturePersistence();
+            Assert.Equal(AssetStatus.UnderRepair, (await submittedDb.Set<Asset>().SingleAsync(a => a.Id == w.Asset)).Status);
+            Assert.Empty(await submittedDb.Set<MaintenanceHistory>().Where(h => h.WorkOrderId == work).ToArrayAsync());
+            Assert.Empty(await submittedDb.Set<MaintenanceExpense>().Where(e => e.WorkOrderId == work).ToArrayAsync());
+        }
+        var verification = new WorkOrderVerification(state.Version);
         var responses = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => Send(w.Owner, $"{Orders}/{work}/verify", verification, key)));
         foreach (var response in responses) await Ok<IncidentCommandResult>(response);
         await AssertFinance("100000", "0", "100000", "0");
@@ -273,9 +310,9 @@ public sealed partial class IncidentApiTests(IncidentFixture fixture) : IClassFi
         var w = await Setup(); var incident = await Create(w); await Review(w, incident);
         var work = await Assign(w, incident);
         await ProposeAndStart(w, work);
-        await Complete(w, incident, work);
+        await Complete(w, incident, work, actualCost: 0, costVarianceReason: "No actual expenditure");
         var state = (await Work(w.Owner, work))!;
-        var verification = new MaintenanceVerification(state.Version, 0, "Synthetic zero-cost completion", "No actual expenditure", "Repaired");
+        var verification = new WorkOrderVerification(state.Version);
         var key = Guid.NewGuid();
         await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Orders}/{work}/verify", verification, key));
         await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Orders}/{work}/verify", verification, key));
@@ -427,17 +464,21 @@ public sealed partial class IncidentApiTests(IncidentFixture fixture) : IClassFi
         Assert.Equal(HttpStatusCode.BadRequest, (await SendJson(w.Staff,
             $"{Base}/{incident}/emergency-response/submit", missingRepairChoice, Guid.NewGuid())).StatusCode);
         report = (await Report(w.Staff, incident))!;
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(w.Staff, $"{Base}/{incident}/emergency-response/submit",
+            new EmergencyResponseSubmission(report.Version, "   ", "TemporarilyContained", "Còn rò rỉ", true, [photo]))).StatusCode);
         await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Base}/{incident}/emergency-response/submit",
-            new EmergencyResponseSubmission(report.Version, "Đã cô lập tạm thời, cần tiếp tục khắc phục đường ống.",
+            new EmergencyResponseSubmission(report.Version, "Cô lập",
                 "TemporarilyContained", "Đường ống cần thay thế, khu vực đang được cô lập.", true, [photo])));
         Assert.Equal(HttpStatusCode.Conflict, (await UploadResponse(w.Staff, incident, IncidentEvidenceKind.EmergencyResponse, null, Image())).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await UploadResponse(w.Staff, incident, IncidentEvidenceKind.EmergencyAction, null, Image())).StatusCode);
         report = (await Report(w.Owner, incident))!;
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(w.Owner, $"{Base}/{incident}/emergency-response/decision",
+            new EmergencyResponseDecision(report.Version, "RequireRework", "   "))).StatusCode);
         await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Base}/{incident}/emergency-response/decision",
-            new EmergencyResponseDecision(report.Version, "RequireRework", "Cần kiểm tra thêm khu vực liền kề và xác nhận không còn rò rỉ.")));
+            new EmergencyResponseDecision(report.Version, "RequireRework", "Xem lại")));
         report = (await Report(w.Staff, incident))!;
         Assert.Equal("ReworkRequired", report.EmergencyResponseStatus);
-        Assert.Contains("Cần kiểm tra thêm", report.EmergencyResponseDecisionNote);
+        Assert.Equal("Xem lại", report.EmergencyResponseDecisionNote);
         var nextPhoto = await Upload(w.Staff, incident, IncidentEvidenceKind.EmergencyResponse);
         report = (await Report(w.Staff, incident))!;
         await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Base}/{incident}/emergency-response/submit",
@@ -699,20 +740,23 @@ public sealed partial class IncidentApiTests(IncidentFixture fixture) : IClassFi
             .Single(e => e.Id == oldEvidence.Id);
         Assert.Equal(oldEvidence.ActivityId, retained.ActivityId);
         Assert.Equal(HttpStatusCode.BadRequest, (await Send(w.Staff, $"{Orders}/{work}/submit",
-            new WorkOrderAction(state.Version, "Attempt to reuse old completion evidence", [oldEvidence.Id]))).StatusCode);
+            new WorkOrderCompletionSubmission(state.Version, "Attempt to reuse old completion evidence", 100000m,
+                null, "Repaired", AssetStatus.Active, [oldEvidence.Id]))).StatusCode);
         var history = (await w.Owner.Client.GetFromJsonAsync<IncidentPage<IncidentActivityView>>($"{Orders}/{work}/history?pageSize=100"))!;
         var reworkActivity = Assert.Single(history.Items, h => h.Action == "rework");
         Assert.Equal(rework.Reason, reworkActivity.Note);
         Assert.Contains(oldEvidence.ActivityId!.Value.ToString(), reworkActivity.DataJson!);
         Assert.Contains("Initial repair description", reworkActivity.DataJson!);
 
-        await Complete(w, incident, work);
+        var revisedCompletionPhoto = await Upload(w.Staff, incident, IncidentEvidenceKind.Completion, work);
+        state = (await Work(w.Staff, work))!;
+        Assert.Equal(HttpStatusCode.Conflict, (await SubmitCompletion(w, work, revisedCompletionPhoto, 150001m)).StatusCode);
+        await Ok<IncidentCommandResult>(await SubmitCompletion(w, work, revisedCompletionPhoto, 150000m));
         var allEvidence = await w.Owner.Client.GetFromJsonAsync<IReadOnlyList<IncidentEvidenceView>>($"{Orders}/{work}/evidence");
         var completionEvidence = allEvidence!.Where(e => e.Kind == "Completion" && e.ActivityId is not null).ToArray();
         Assert.Equal(2, completionEvidence.Length);
         Assert.NotEqual(oldEvidence.ActivityId, completionEvidence.Single(e => e.Id != oldEvidence.Id).ActivityId);
-        Assert.Equal(HttpStatusCode.Conflict, (await Verify(w, work, cost: 150001m)).StatusCode);
-        await Ok<IncidentCommandResult>(await Verify(w, work, cost: 150000m));
+        await Ok<IncidentCommandResult>(await Verify(w, work));
         report = (await Report(w.Owner, incident))!;
         Assert.Null(report.Type);
         Assert.Null(report.Category);
@@ -747,10 +791,11 @@ public sealed partial class IncidentApiTests(IncidentFixture fixture) : IClassFi
         state = (await Work(w.Staff, work))!;
         await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Orders}/{work}/progress", new WorkOrderAction(state.Version, "Second progress")));
         Assert.Null((await Work(w.Staff, work))!.ProposedSolution);
-        await Complete(w, incident, work);
-        Assert.Equal(HttpStatusCode.Conflict, (await Verify(w, work, cost: 10000)).StatusCode);
+        var completionPhoto = await Upload(w.Staff, incident, IncidentEvidenceKind.Completion, work);
+        Assert.Equal(HttpStatusCode.Conflict, (await SubmitCompletion(w, work, completionPhoto, 10000m)).StatusCode);
+        await Ok<IncidentCommandResult>(await SubmitCompletion(w, work, completionPhoto, 5000m));
         var verificationKey = Guid.NewGuid();
-        await Ok<IncidentCommandResult>(await Verify(w, work, verificationKey, cost: 5000));
+        await Ok<IncidentCommandResult>(await Verify(w, work, verificationKey));
         Assert.Equal("Resolved", (await Report(w.Owner, incident))!.Status);
         Assert.Equal(5000, Assert.Single((await w.Owner.Client.GetFromJsonAsync<ExpenseView[]>($"{Base}/{incident}/expenses"))!).Amount);
         var history = (await w.Owner.Client.GetFromJsonAsync<IncidentPage<IncidentActivityView>>($"{Orders}/{work}/history?pageSize=100"))!;
@@ -899,7 +944,7 @@ public sealed partial class IncidentApiTests(IncidentFixture fixture) : IClassFi
         var w = await Setup(); var incident = await Create(w); await Review(w, incident); var work = await Assign(w, incident);
         await ProposeAndStart(w, work); await Complete(w, incident, work); var state = (await Work(w.Owner, work))!;
         var responses = await Task.WhenAll(
-            Send(w.Owner, $"{Orders}/{work}/verify", new MaintenanceVerification(state.Version, 100000, "Verified", null, "Fixed")),
+            Send(w.Owner, $"{Orders}/{work}/verify", new WorkOrderVerification(state.Version)),
             Send(w.Owner, $"{Orders}/{work}/cancel", new IncidentDecision(state.Version, "Cancelled", AssetStatus: AssetStatus.NeedsRepair, AssetCondition: "Pending repair")));
         Assert.Single(responses, r => r.IsSuccessStatusCode); Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Conflict);
         var final = (await Work(w.Owner, work))!;
@@ -914,7 +959,9 @@ public sealed partial class IncidentApiTests(IncidentFixture fixture) : IClassFi
         var created = await Ok<IncidentCommandResult>(await Submit(w.Tenant, w, key: key));
         Assert.Equal(created, await Ok<IncidentCommandResult>(await Submit(w.Tenant, w, key: key)));
         Assert.Equal(HttpStatusCode.Conflict, (await Submit(w.Tenant, w, key: key, description: "Different description")).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await Submit(w.Tenant, w, description: "short")).StatusCode);
+        var shortReport = await Ok<IncidentCommandResult>(await Submit(w.Tenant, w, description: "Leak"));
+        Assert.Equal("Leak", (await Report(w.Owner, shortReport.IncidentId!.Value))!.Description);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Submit(w.Tenant, w, description: "   ")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await Submit(w.Tenant, w, photo: [1, 2, 3])).StatusCode);
         var report = (await Report(w.Owner, created.IncidentId!.Value))!;
         Assert.Equal(HttpStatusCode.BadRequest, (await Send(w.Owner, $"{Base}/{report.Id}/duplicate",
@@ -1074,18 +1121,34 @@ public sealed partial class IncidentApiTests(IncidentFixture fixture) : IClassFi
         await ProposeAndStart(w, work); await ProposeAndStart(w, second);
         var foreign = await Upload(w.Staff, incident, IncidentEvidenceKind.Completion, second);
         state = (await Work(w.Staff, work))!;
-        Assert.Equal(HttpStatusCode.BadRequest, (await Send(w.Staff, $"{Orders}/{work}/submit", new WorkOrderAction(state.Version, "Completed", [foreign]))).StatusCode);
-        await Complete(w, incident, work); state = (await Work(w.Owner, work))!;
-        Assert.Equal(HttpStatusCode.BadRequest, (await Send(w.Owner, $"{Orders}/{work}/verify", new { version = state.Version, result = "Missing amount", assetCondition = "Fixed" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(w.Staff, $"{Orders}/{work}/submit",
+            new WorkOrderCompletionSubmission(state.Version, "Completed", 100000m, null, "Fixed", AssetStatus.Active, [foreign]))).StatusCode);
+        var completionPhoto = await Upload(w.Staff, incident, IncidentEvidenceKind.Completion, work);
+        state = (await Work(w.Staff, work))!;
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(w.Staff, $"{Orders}/{work}/submit",
+            new { version = state.Version, result = "Missing amount", evidenceIds = new[] { completionPhoto }, assetCondition = "Fixed", assetStatus = AssetStatus.Active })).StatusCode);
         foreach (var cost in new[] { -1m, 0.5m })
-            Assert.Equal(HttpStatusCode.BadRequest, (await Send(w.Owner, $"{Orders}/{work}/verify", new MaintenanceVerification(state.Version, cost, "Invalid amount", "Variance", "Fixed"))).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await Send(w.Owner, $"{Orders}/{work}/verify", new MaintenanceVerification(state.Version, 200000, "Different amount", "Variance supplied", "Fixed"))).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await Send(w.Staff, $"{Orders}/{work}/submit",
+                new WorkOrderCompletionSubmission(state.Version, "Invalid amount", cost, "Variance", "Fixed", AssetStatus.Active, [completionPhoto]))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(w.Staff, $"{Orders}/{work}/submit",
+            new WorkOrderCompletionSubmission(state.Version, "Missing asset outcome", 100000m, null, null, null, [completionPhoto]))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(w.Staff, $"{Orders}/{work}/submit",
+            new WorkOrderCompletionSubmission(state.Version, "Missing variance reason", 90000m, null, "Fixed", AssetStatus.Active, [completionPhoto]))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(w.Staff, $"{Orders}/{work}/submit",
+            new WorkOrderCompletionSubmission(state.Version, "Over approved estimate", 200000m, "Variance supplied", "Fixed", AssetStatus.Active, [completionPhoto]))).StatusCode);
+        await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Orders}/{work}/submit",
+            new WorkOrderCompletionSubmission(state.Version, "Completed", 100000m, null, "Fixed", AssetStatus.Active, [completionPhoto])));
+        state = (await Work(w.Owner, work))!;
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(w.Owner, $"{Orders}/{work}/verify",
+            new { version = state.Version, actualCost = 100000, result = "Owner override", assetCondition = "Fixed", assetStatus = AssetStatus.Active })).StatusCode);
         var rework = new WorkOrderRework(state.Version, "Owner authorizes a revised repair cap after rework",
             "Updated proposal repair description", "Complete the revised repair scope", DateTimeOffset.UtcNow.AddDays(4), 200000m);
         await Ok<IncidentCommandResult>(await Send(w.Owner, $"{Orders}/{work}/rework", rework));
-        await Complete(w, incident, work);
-        Assert.Equal(HttpStatusCode.Conflict, (await Verify(w, work, cost: 200001m)).StatusCode);
-        await Ok<IncidentCommandResult>(await Verify(w, work, cost: 200000m));
+        var revisedPhoto = await Upload(w.Staff, incident, IncidentEvidenceKind.Completion, work);
+        state = (await Work(w.Staff, work))!;
+        Assert.Equal(HttpStatusCode.Conflict, (await SubmitCompletion(w, work, revisedPhoto, 200001m, "Over revised cap")).StatusCode);
+        await Ok<IncidentCommandResult>(await SubmitCompletion(w, work, revisedPhoto, 200000m));
+        await Ok<IncidentCommandResult>(await Verify(w, work));
     }
 
     [CompactPostgresFact]
@@ -1128,7 +1191,7 @@ public sealed partial class IncidentApiTests(IncidentFixture fixture) : IClassFi
         await ProposeAndStart(w, work); await Complete(w, incident, work);
         var state = (await Work(w.Owner, work))!; var report = (await Report(w.Owner, incident))!;
         var results = await Task.WhenAll(
-            Send(w.Owner, $"{Orders}/{work}/verify", new MaintenanceVerification(state.Version, 100000, "Verified", null, "Fixed")),
+            Send(w.Owner, $"{Orders}/{work}/verify", new WorkOrderVerification(state.Version)),
             Send(w.Owner, $"{Base}/{incident}/work-orders", new WorkOrderAssign(report.Version, w.Staff.Id, "Additional work", DateTimeOffset.UtcNow.AddDays(1))));
         Assert.True(results[0].IsSuccessStatusCode);
         Assert.True(results[1].IsSuccessStatusCode || results[1].StatusCode == HttpStatusCode.Conflict);

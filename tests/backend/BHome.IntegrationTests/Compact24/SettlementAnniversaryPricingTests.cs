@@ -123,6 +123,8 @@ namespace BHome.IntegrationTests.Contracts
             Assert.Equal(root.Id, result.RentCycleId);
             Assert.Equal(anchor, result.RentCycleAnchor);
             Assert.Equal(scenario == "first-period" ? anchor : anniversary, result.RentPeriodStart);
+            Assert.Equal(result.RentPeriodStart, result.ServicePeriodStart);
+            Assert.Equal(result.RentPeriodEnd, result.ServicePeriodEnd);
             Assert.NotNull(result.Schedule);
             var rentPolicy = Assert.Single(result.ContractCharges!, p => p.Category == ChargeCategory.Rent);
             if (scenario == "mid-cycle")

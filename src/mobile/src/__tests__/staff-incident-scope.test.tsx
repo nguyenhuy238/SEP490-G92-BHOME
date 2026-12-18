@@ -59,6 +59,20 @@ it('keeps inventory reporting on the assigned source Location and Room', () => {
   expect(state.query).toHaveBeenCalledWith('/api/v1/capture/locations/inventory-location/rooms');
 });
 
+it('prefills common-area reporting even when the source room is an empty string', () => {
+  const { result } = renderHook(() =>
+    useStaffIncidentScope(true, {
+      locationId: 'inventory-location',
+      roomId: '',
+      commonArea: 'Hallway',
+    }),
+  );
+  expect(result.current.area).toBe('common');
+  expect(state.query).toHaveBeenCalledWith(
+    '/api/v1/assets?locationId=inventory-location&page=1&pageSize=100',
+  );
+});
+
 it('stops scoped queries when the source Location assignment is revoked', () => {
   const { result, rerender } = renderHook(() =>
     useStaffIncidentScope(true, {

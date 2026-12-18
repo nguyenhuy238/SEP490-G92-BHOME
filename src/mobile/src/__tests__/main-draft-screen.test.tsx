@@ -320,6 +320,29 @@ function fill() {
     fireEvent.click(screen.getByRole('button', { name: '1 năm' }));
   }
 }
+it('shows Staff the server calculated person fee and the exempt resident', async () => {
+  const original = state.request.getMockImplementation()!;
+  state.request.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path.includes('/preparation?'))
+      return {
+        ...preparation,
+        personFees: [
+          {
+            policyId: 'fee',
+            name: 'Vệ sinh',
+            minimumChargeAge: 6,
+            payingCount: 2,
+            exemptNames: ['TRẺ KIỂM THỬ'],
+            monthlyAmount: '100000',
+          },
+        ],
+      };
+    return original(path, init);
+  });
+  setup();
+  expect(await screen.findByText('Vệ sinh · 2 người trả phí')).toBeTruthy();
+  expect(screen.getByText(/Miễn dưới 6 tuổi.*TRẺ KIỂM THỬ/)).toBeTruthy();
+});
 it('reopens a legacy draft with six proposed months and saves before Owner preview', async () => {
   state.roles = ['Owner'];
   const original = state.request.getMockImplementation()!;
@@ -492,14 +515,14 @@ it('shows existing shared paid dates and their count during MAIN creation withou
     return original(path, init);
   });
   setup();
-  await screen.findByText('Các kỳ đã thanh toán chung của phòng');
-  expect(screen.getByText('2 kỳ đã thanh toán chung · 1 kỳ chưa sử dụng')).toBeTruthy();
+  await screen.findByText('Các tháng đã thanh toán chung của phòng');
+  expect(screen.getByText('2 tháng đã thanh toán chung · 1 tháng chưa sử dụng')).toBeTruthy();
   expect(screen.queryByText('01/12/2026 – 31/12/2026')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Các kỳ đã thanh toán chung của phòng' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Các tháng đã thanh toán chung của phòng' }));
   expect(screen.getByText('01/12/2026 – 31/12/2026')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Chi tiết tính tiền' }));
-  expect(screen.getByText('Số kỳ đăng ký').parentElement?.textContent).toContain('1 kỳ');
-  expect(screen.getByText('0 kỳ')).toBeTruthy();
+  expect(screen.getByText('Số tháng đăng ký').parentElement?.textContent).toContain('1 tháng');
+  expect(screen.getByText('0 tháng')).toBeTruthy();
   expect(screen.queryByLabelText('Số tháng trả trước')).toBeNull();
   expect(screen.getByText('Không phát sinh khoản thanh toán trong lần đăng ký này.')).toBeTruthy();
   expect(state.request.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);

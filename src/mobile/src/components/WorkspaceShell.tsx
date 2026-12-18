@@ -213,11 +213,13 @@ export function WorkspaceShell({
   const staffIncidentList = staff && screen === 'staff-incidents' && !preview;
   const tenantRoom = role === 'Tenant' && screen === 'tenant-room' && !preview;
   const tenantPageTitle =
-    screen === 'security'
-      ? 'Đổi mật khẩu'
-      : tenant && !preview
-        ? tenantPageTitles[screen]
-        : undefined;
+    screen === 'location-policies'
+      ? 'Nội quy & chính sách'
+      : screen === 'security'
+        ? 'Đổi mật khẩu'
+        : tenant && !preview
+          ? tenantPageTitles[screen]
+          : undefined;
   const tenantResidence = role === 'Tenant' && screen === 'residence' && !preview;
   const tenantLedger = role === 'Tenant' && screen === 'billing-history' && !preview;
   const tenantIncidentForm = role === 'Tenant' && screen === 'incidents';

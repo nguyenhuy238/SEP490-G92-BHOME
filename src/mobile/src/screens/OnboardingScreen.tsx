@@ -9,8 +9,10 @@ import { MainContractProgress } from '../features/contracts/main/MainContractPro
 import { MainDraftScreen } from '../features/contracts/main/MainDraftScreen';
 import { useWorkspace } from '../features/workspace/WorkspaceProvider';
 import { useSession } from '../lib/SessionProvider';
-import { captureService } from '../services/captureService';
+import { captureHouseholdService, captureService } from '../services/captureService';
 import { errorMessage, MobileApiError } from '../lib/api';
+import { inputDate } from '../lib/identity';
+import { randomUUID } from '../lib/randomUUID';
 import { useCaptureScope } from '../features/onboarding/useCaptureScope';
 import { WorkspaceFooter } from '../components/WorkspaceFooter';
 import { IdentityWizard } from '../features/onboarding/IdentityWizard';
@@ -20,6 +22,8 @@ import { HoldingMainStart } from '../features/contracts/holding/HoldingMainStart
 import { roomInventoryBlocker } from '../features/contracts/roomInventoryEligibility';
 import { HoldingRoomPicker } from '../features/contracts/holding/HoldingRoomPicker';
 import { contractClient } from '../../../../packages/client-core/src/contracts';
+import type { HouseholdMember } from '../../../../packages/client-core/src/households';
+import { UserFeedbackError } from '../../../../packages/client-core/src/api';
 import {
   allIdentitiesConfirmed,
   peopleReady,
@@ -121,6 +125,11 @@ function NewResidentOnboarding() {
     residentIds: string[];
   } | null>(null);
   const [contractOpen, setContractOpen] = useState(false);
+  const [householdSaved, setHouseholdSaved] = useState(false);
+  const householdKeys = useRef(new Map<string, string>());
+  const householdAttempt = useRef<{ signature: string; version: number; key: string } | undefined>(
+    undefined,
+  );
   const [discarded, setDiscarded] = useState(false);
   const serial = useRef(1);
   const lock = useRef(false);
@@ -130,10 +139,12 @@ function NewResidentOnboarding() {
     !discarded &&
     step === 2 &&
     !contractOpen &&
-    identityOpen &&
     people.some(
       (person) =>
-        person.key === identityKey && person.status !== 'confirmed' && person.hasUnsavedIdentity,
+        (identityOpen && person.key === identityKey && person.hasUnsavedIdentity) ||
+        (person.status !== 'confirmed' &&
+          person.member &&
+          Object.values(person.member).some((value) => value.trim())),
     );
   const disablePrevention = usePreventRemove(dirty, ({ repeat }) => requestNavigation(repeat));
   useFocusEffect(
@@ -205,10 +216,12 @@ function NewResidentOnboarding() {
     selectableRooms.some((r) => r.id === scope.room && r.remainingCapacity !== 0);
   const peopleValid = people.length <= maxPeople && peopleReady(people, representative);
   const allConfirmed = allIdentitiesConfirmed(people);
+  const readyForDraft = allIdentitiesConfirmed(people.filter((p) => !p.member));
   const created = people.some((p) => !!p.residentId);
   const confirmedCount = people.filter((p) => p.status === 'confirmed').length;
   const completedCount = confirmedCount;
-  const pendingPerson = people.find((p) => !p.residentId || p.status !== 'confirmed') ?? people[0];
+  const pendingPerson =
+    people.find((p) => !p.member && (!p.residentId || p.status !== 'confirmed')) ?? people[0];
   const recognizing = people.some((p) => p.status === 'recognizing');
   const checkSavedIdentities = async () => {
     if (!api || preview || lock.current || recognizing || !scope.location) return;
@@ -232,7 +245,8 @@ function NewResidentOnboarding() {
       );
       if (
         people.some(
-          (p) => p.status !== 'confirmed' && (!p.residentId || !verified.has(p.residentId)),
+          (p) =>
+            !p.member && p.status !== 'confirmed' && (!p.residentId || !verified.has(p.residentId)),
         )
       )
         setError(
@@ -249,7 +263,7 @@ function NewResidentOnboarding() {
     person: OnboardingPerson,
     entryMode: 'capture' | 'verify' = person.status === 'pending' ? 'verify' : 'capture',
   ) => {
-    if (lock.current || recognizing || person.creationUncertain) return;
+    if (lock.current || recognizing || person.creationUncertain || person.member) return;
     if (!roomValid || !peopleValid) {
       setError('Kiểm tra phòng và thông tin người ở trước khi tiếp tục.');
       return;
@@ -314,6 +328,100 @@ function NewResidentOnboarding() {
           }
         } else setError(errorMessage(e));
       }
+    } finally {
+      lock.current = false;
+      if (alive.current) setBusy(false);
+    }
+  };
+  const prepareDraft = async () => {
+    if (!roomValid || !peopleValid || !readyForDraft || preview || lock.current) return;
+    const primaryId = people.find((p) => p.key === representative)!.residentId!;
+    const openDraft = (residentIds: string[]) => {
+      setContractInput({ roomId: scope.room, representativeResidentId: primaryId, residentIds });
+      setContractOpen(true);
+      resetScroll();
+    };
+    setError('');
+    const reduced = people.filter((p) => p.member);
+    if (householdSaved || (!reduced.length && !householdKeys.current.size)) {
+      openDraft(people.map((p) => p.residentId!));
+      return;
+    }
+    if (!api) return;
+    lock.current = true;
+    setBusy(true);
+    try {
+      const members: HouseholdMember[] = reduced.map((person) => {
+        const { fullName, dateOfBirth, relationship, phone } = person.member!;
+        if (
+          !fullName.trim() ||
+          fullName.trim().length > 150 ||
+          !relationship.trim() ||
+          relationship.trim().length > 100
+        ) {
+          throw new UserFeedbackError(`Nhập họ tên và quan hệ hợp lệ cho ${person.label}.`);
+        }
+        let birthDate: string;
+        try {
+          const parsed = inputDate(dateOfBirth);
+          if (
+            !parsed ||
+            parsed > new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10)
+          )
+            throw new Error();
+          birthDate = parsed;
+        } catch {
+          throw new UserFeedbackError(`Nhập ngày sinh hợp lệ theo dd/MM/yyyy cho ${person.label}.`);
+        }
+        const clientKey = householdKeys.current.get(person.key) ?? randomUUID();
+        householdKeys.current.set(person.key, clientKey);
+        return {
+          clientKey,
+          fullName: fullName.trim(),
+          dateOfBirth: birthDate,
+          relationship: relationship.trim(),
+          phone: phone.trim() || null,
+          citizenNumber: null,
+        };
+      });
+      const service = captureHouseholdService(api);
+      const signature = JSON.stringify(members);
+      let attempt = householdAttempt.current;
+      if (!attempt || attempt.signature !== signature) {
+        const current = await service.get(primaryId);
+        const knownKeys = new Set(householdKeys.current.values());
+        if (current.draftId || current.members.some((member) => !knownKeys.has(member.clientKey))) {
+          throw new UserFeedbackError(
+            'Hồ sơ đại diện đã có danh sách người ở hoặc bản nháp khác. Hãy kiểm tra hồ sơ đã lưu.',
+          );
+        }
+        attempt = { signature, version: current.version, key: randomUUID() };
+        householdAttempt.current = attempt;
+      }
+      const saved = await service.save(primaryId, members, attempt.version, attempt.key);
+      if (!alive.current) return;
+      const memberIds = new Map(
+        saved.members.map((member) => [member.clientKey, member.residentId]),
+      );
+      const resolved = people.map((person) => ({
+        ...person,
+        residentId: person.member
+          ? memberIds.get(householdKeys.current.get(person.key)!)
+          : person.residentId,
+      }));
+      if (
+        saved.representativeResidentId !== primaryId ||
+        resolved.some((person) => !person.residentId)
+      )
+        throw new UserFeedbackError('Máy chủ chưa trả đủ hồ sơ người ở. Hãy thử lại.');
+      setPeople(resolved.map((person) => ({ ...person, status: 'confirmed' })));
+      setHouseholdSaved(members.length > 0);
+      householdAttempt.current = undefined;
+      openDraft(resolved.map((person) => person.residentId!));
+    } catch (e) {
+      if (e instanceof MobileApiError && e.code === 'household_version_changed')
+        householdAttempt.current = undefined;
+      if (alive.current) setError(errorMessage(e));
     } finally {
       lock.current = false;
       if (alive.current) setBusy(false);
@@ -479,6 +587,8 @@ function NewResidentOnboarding() {
             mode={mode}
             people={people}
             maxPeople={maxPeople}
+            rosterLocked={busy || (!!mainDraftId && householdSaved)}
+            canAddWithoutCccd={!mainDraftId}
             representative={representative}
             editing={editing}
             created={created}
@@ -505,6 +615,7 @@ function NewResidentOnboarding() {
               setEditing(key);
             }}
             onDelete={(key) => {
+              if (people.find((p) => p.key === key)?.member) setHouseholdSaved(false);
               const next = people.filter((p) => p.key !== key);
               setPeople(next);
               setEditing(next[0].key);
@@ -534,13 +645,19 @@ function NewResidentOnboarding() {
               );
             }}
             onManual={(person) => void openIdentity(person, 'verify')}
+            onMemberChange={(key, member) => {
+              if (busy || mainDraftId || key === representative) return;
+              setError('');
+              setHouseholdSaved(false);
+              patch(key, { member, status: 'unscanned' });
+            }}
             personLabel={personLabel}
             disabledFor={(person) => busy || recognizing || !!person.creationUncertain}
             onBack={() => move(0)}
             onContinue={() => move(2)}
           />
         )}
-        {step === 2 && created && !allConfirmed && !preview && (
+        {step === 2 && created && !readyForDraft && !preview && (
           <Button disabled={busy || recognizing} onPress={() => void checkSavedIdentities()}>
             Kiểm tra trạng thái đã lưu
           </Button>
@@ -551,10 +668,19 @@ function NewResidentOnboarding() {
           importantForAccessibility={step === 2 ? 'auto' : 'no-hide-descendants'}
         >
           {people
-            .filter((p) => !!p.residentId)
+            .filter(
+              (p) =>
+                !!p.residentId &&
+                !p.member &&
+                (preview ||
+                  p.status !== 'confirmed' ||
+                  (!contractOpen && identityOpen && p.key === identityKey && step === 2)),
+            )
             .map((person) => (
               <IdentityWizard
-                key={person.key}
+                key={
+                  person.status === 'confirmed' && !preview ? `${person.key}-confirmed` : person.key
+                }
                 residentId={person.residentId!}
                 locationId={scope.location}
                 roomId={scope.room}
@@ -564,6 +690,7 @@ function NewResidentOnboarding() {
                 visible={!contractOpen && identityOpen && identityKey === person.key && step === 2}
                 personLabel={personLabel(person)}
                 mode={identityMode}
+                reopenConfirmed={!preview && person.status === 'confirmed'}
                 captureRequest={
                   captureRequest?.personKey === person.key ? captureRequest : undefined
                 }
@@ -652,9 +779,11 @@ function NewResidentOnboarding() {
                 ? 'Chọn phòng còn chỗ trước khi tiếp tục.'
                 : !peopleValid
                   ? 'Kiểm tra danh sách người ở theo sức chứa của phòng.'
-                  : allConfirmed
-                    ? `Đã hoàn tất thông tin ${completedCount}/${people.length} người ở. Sẵn sàng tạo bản nháp hợp đồng.`
-                    : `Xác minh CCCD của ${personLabel(pendingPerson)} để tiếp tục.`}
+                  : readyForDraft && !allConfirmed
+                    ? 'Khi tiếp tục, bạn xác nhận thông tin của các thành viên chưa có CCCD.'
+                    : allConfirmed
+                      ? `Đã hoàn tất thông tin ${completedCount}/${people.length} người ở. Sẵn sàng tạo bản nháp hợp đồng.`
+                      : `Xác minh CCCD của ${personLabel(pendingPerson)} để tiếp tục.`}
             </Text>
             <Button
               mode="contained"
@@ -665,23 +794,9 @@ function NewResidentOnboarding() {
               contentStyle={styles.footerButtonContent}
               style={styles.footerButton}
               disabled={
-                !roomValid || !peopleValid || !allConfirmed || busy || recognizing || preview
+                !roomValid || !peopleValid || !readyForDraft || busy || recognizing || preview
               }
-              onPress={() => {
-                if (!roomValid || !peopleValid) return;
-                const representativePerson = people.find((p) => p.key === representative)!;
-                const ids =
-                  mode === 'individual'
-                    ? [representativePerson.residentId!]
-                    : people.map((p) => p.residentId!);
-                setContractInput({
-                  roomId: scope.room,
-                  representativeResidentId: representativePerson.residentId!,
-                  residentIds: ids,
-                });
-                setContractOpen(true);
-                resetScroll();
-              }}
+              onPress={() => void prepareDraft()}
             >
               Tiếp tục tạo hợp đồng
             </Button>

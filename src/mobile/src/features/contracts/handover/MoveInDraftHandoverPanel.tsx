@@ -545,6 +545,10 @@ export function MoveInDraftHandoverPanel({
     setActionError('');
   }
 
+  // Browser scrolling must not compete with the form/footer touch responder when
+  // submitting closes the modal. Keep native keyboard-aware ScrollView behavior.
+  const CorrectionBody = Platform.OS === 'web' ? View : ScrollView;
+
   async function run(
     command: () => Promise<unknown>,
     success: string,
@@ -1814,13 +1818,26 @@ export function MoveInDraftHandoverPanel({
                   </Button>
                 </Row>
               </View>
-              <ScrollView
-                style={{ flexShrink: 1 }}
-                keyboardShouldPersistTaps="handled"
-                contentContainerStyle={[
-                  wizardStyles.modalBody,
-                  compactPhone && wizardStyles.phoneModalBody,
-                ]}
+              <CorrectionBody
+                testID="handover-correction-body"
+                style={
+                  Platform.OS === 'web'
+                    ? [
+                        { flexShrink: 1, overflow: 'scroll' },
+                        wizardStyles.modalBody,
+                        compactPhone && wizardStyles.phoneModalBody,
+                      ]
+                    : { flexShrink: 1 }
+                }
+                {...(Platform.OS === 'web'
+                  ? {}
+                  : {
+                      keyboardShouldPersistTaps: 'handled' as const,
+                      contentContainerStyle: [
+                        wizardStyles.modalBody,
+                        compactPhone && wizardStyles.phoneModalBody,
+                      ],
+                    })}
               >
                 <Text style={ui.muted}>Mô tả nội dung cần chủ trọ kiểm tra và chỉnh sửa.</Text>
                 <Input
@@ -1835,7 +1852,7 @@ export function MoveInDraftHandoverPanel({
                     {actionError}
                   </Text>
                 )}
-              </ScrollView>
+              </CorrectionBody>
               <View
                 style={[wizardStyles.modalFooter, compactPhone && wizardStyles.phoneModalFooter]}
               >

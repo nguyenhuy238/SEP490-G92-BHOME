@@ -143,7 +143,7 @@ it('has only a camera action, appends immediate image previews, caps at 5 and re
   expect(revoke).toHaveBeenCalledWith(removed);
 });
 
-it('floats outside the inventory form and adds only local draft photos up to the limit', () => {
+it('floats outside the inventory form and adds only local draft photos up to the limit', async () => {
   vi.spyOn(localSample, 'useLocalSamplePhoto').mockReturnValue(true);
   vi.stubGlobal('__DEV__', true);
   vi.stubGlobal('location', { hostname: 'localhost', port: '8081' });
@@ -165,7 +165,10 @@ it('floats outside the inventory form and adds only local draft photos up to the
   for (let i = 0; i < 5; i++) {
     fireEvent.click(screen.getByRole('button', { name: 'Thêm ảnh mẫu DEV' }));
   }
-  expect(screen.getAllByRole('img')).toHaveLength(5);
+  await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(5));
+  expect(
+    screen.getAllByRole('img').every((image) => image.getAttribute('src')?.startsWith('blob:')),
+  ).toBe(true);
   expect(screen.getByRole('button', { name: 'Thêm ảnh mẫu DEV' })).toHaveProperty('disabled', true);
   expect(request).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Ẩn công cụ ảnh mẫu DEV' }));

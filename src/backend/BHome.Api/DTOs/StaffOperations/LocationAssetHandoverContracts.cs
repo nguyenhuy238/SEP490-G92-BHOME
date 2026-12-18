@@ -47,7 +47,7 @@ public sealed record LocationAssetHandoverApprove(
 public sealed record LocationAssetHandoverRework(
     [Range(1, int.MaxValue)] int TaskVersion,
     [Required, MinLength(1), MaxLength(1000)] Guid[] ItemIds,
-    [Required, MinLength(10), StringLength(2000)] string Note);
+    [Required, StringLength(2000)] string Note);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record LocationAssetHandoverSign(

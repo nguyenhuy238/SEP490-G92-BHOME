@@ -16,7 +16,7 @@ public sealed partial class InvoiceApiTests
     // Invoked by the Compact24 wrapper; this feature deliberately does not target the legacy source schema.
     internal async Task BoundChargesIgnoreNewRoomPricesAndRejectMissingSnapshot()
     {
-        var w = await Setup(includeService: true); await ConfirmUtilities(w);
+        var w = await Setup(includeService: true, monthsBeforePeriod: 2); await ConfirmUtilities(w);
         var tariff = await Success<SetupDocument>(await w.Owner.Client.PostAsJsonAsync("/api/v1/utility-tariffs", new UtilityTariffWrite(w.Location, UtilityType.Electricity, w.Period, null,
             "Synthetic supplier", "Synthetic selected classification", "Synthetic source reference", [new(10, 1000), new(null, 2000)], VndRounding.AwayFromZero, true)));
         Assert.Equal(HttpStatusCode.Conflict, (await w.Owner.Client.PostAsJsonAsync("/api/v1/utility-profiles", new UtilityProfileWrite(w.Location, w.Room, UtilityType.Electricity, tariff.Id, w.Period, null, true, false))).StatusCode);

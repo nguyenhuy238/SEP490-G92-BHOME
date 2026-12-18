@@ -14,7 +14,7 @@ internal sealed class CompactNotificationRepository(Compact24DbContext db, BHome
     private const string Visible = """
         n.record_kind='INBOX' AND n.recipient_user_id=@actor AND
         ((@owner AND n.event_data->>'audienceRole'='Owner') OR (@tenant AND n.event_data->>'audienceRole'='Tenant') OR
-         (@staff AND n.event_data->>'audienceRole'='Staff' AND (n.event_data->>'category'='Account' OR (n.event_data->>'category' IN ('Task','Incident','Announcement','Contract','Invoice') AND EXISTS(
+         (@staff AND n.event_data->>'audienceRole'='Staff' AND (n.event_data->>'category'='Account' OR (n.event_data->>'category' IN ('Task','Incident','Announcement','Contract','Invoice','OperatingPolicy') AND EXISTS(
            SELECT 1 FROM locations l WHERE l.id=n.location_id AND l.is_active AND EXISTS(
              SELECT 1 FROM jsonb_array_elements(l.staff_assignments) a WHERE (a->>'staffUserId')::uuid=@actor
              AND (a->>'startDate')::date<=@today AND (a->>'endDate')::date>=@today))))))
@@ -122,6 +122,24 @@ internal sealed class CompactNotificationRepository(Compact24DbContext db, BHome
             eventType = reader.IsDBNull(3) ? null : reader.GetString(3);
         }
         command.Parameters.AddWithValue("target", related);
+        // Old policy notices pointed to a contract. Resolve them to the same current
+        // Location policy screen without changing historical notification records.
+        if (type == "OperatingPolicy" || eventType == "OperatingPolicyPublished")
+        {
+            if (location is not { } policyLocation || (type == "OperatingPolicy" && related != policyLocation) || !(scope.Staff || scope.Tenant)) return null;
+            command.Parameters.AddWithValue("policyLocation", policyLocation);
+            if (scope.Staff && !await StaffEmploymentEligibility.IsEligibleAsync(db, scope.Actor, scope.Today, token)) return null;
+            command.CommandText = """
+                SELECT EXISTS(SELECT 1 FROM locations l WHERE l.id=@policyLocation AND l.is_active AND
+                  ((@staff AND EXISTS(SELECT 1 FROM jsonb_array_elements(l.staff_assignments) a WHERE (a->>'staffUserId')::uuid=@actor
+                    AND (a->>'startDate')::date<=@today AND (a->>'endDate')::date>=@today)) OR
+                   (@tenant AND EXISTS(SELECT 1 FROM rooms rm JOIN contracts c ON c.room_id=rm.id JOIN contract_residents cr ON cr.contract_id=c.id JOIN residents r ON r.id=cr.resident_id
+                     WHERE rm.location_id=l.id AND r.user_id=@actor AND c.status=3 AND c.contract_type<>'HOLDING'
+                       AND c.start_date<=@today AND COALESCE(c.actual_end_date,c.end_date)>=@today
+                       AND cr.residence_from<=@today AND (cr.residence_to IS NULL OR cr.residence_to>=@today)))))
+                """;
+            return (bool)(await command.ExecuteScalarAsync(token))! ? new("OperatingPolicy", policyLocation, policyLocation) : null;
+        }
         if (type == "MeterTask" && (eventType is "TASK_ASSIGNED" or "PERIODIC_METER_OVERDUE") && scope.Staff && location is { } meterLocation)
         {
             command.Parameters.AddWithValue("location", meterLocation);

@@ -8,9 +8,12 @@ import {
 import { formatInstant } from '../../../../../../packages/client-core/src/localization';
 import {
   formatBillingDecimal,
+  invoicePeriodLabel,
+  invoicePeriodRange,
   hasSettlementUsageCoverage,
   hasSettlementFixedCoverage,
   invoicePersonMonths,
+  invoiceAgeExemptionNote,
   missingBillingInput,
   type Invoice,
   type InvoiceLine,
@@ -31,7 +34,6 @@ export function TenantInvoiceSummary({
   payment?: InvoicePayment | null;
   onPay?: () => void;
 }) {
-  const period = invoice.billingPeriod.slice(0, 7).split('-').reverse().join('/');
   const state =
     invoice.status === 'Final' &&
     payment?.invoiceId === invoice.id &&
@@ -51,7 +53,10 @@ export function TenantInvoiceSummary({
       : null;
   return (
     <View style={invoiceUi.card}>
-      <Text style={invoiceUi.heading}>Hóa đơn tháng {period}</Text>
+      <Text style={invoiceUi.heading}>Hóa đơn · {invoicePeriodLabel(invoice)}</Text>
+      {invoicePeriodRange(invoice) && (
+        <Text style={invoiceUi.secondary}>{invoicePeriodRange(invoice)}</Text>
+      )}
       <View style={invoiceUi.row}>
         <Pill tone="neutral">{invoice.status === 'Final' ? 'Đã phát hành' : 'Bản nháp'}</Pill>
         {state && (
@@ -168,6 +173,9 @@ export function InvoiceChargeRow({
         <View style={invoiceUi.charge}>
           <View style={invoiceUi.chargeText}>
             <Text style={invoiceUi.title}>{name}</Text>
+            {invoiceAgeExemptionNote(line) && (
+              <Text style={invoiceUi.secondary}>{invoiceAgeExemptionNote(line)}</Text>
+            )}
             {rentPeriod && <Text style={invoiceUi.secondary}>Kỳ thuê: {rentPeriod}</Text>}
             {line.category === 'Rent' &&
               line.chargeCode === 'RENT' &&

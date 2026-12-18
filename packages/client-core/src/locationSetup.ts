@@ -59,6 +59,7 @@ export interface SetupFee {
   chargeCode: string;
   name: string;
   method: 0 | 1 | 2;
+  minimumChargeAge?: number | null;
   rate: number | string;
   effectiveFrom: string;
   effectiveTo: string | null;
@@ -66,7 +67,7 @@ export interface SetupFee {
 export interface SetupPolicy {
   title: string;
   content: string;
-  effectiveFrom: string;
+  effectiveFrom?: string;
 }
 export interface SetupSourceReference {
   id: string;
@@ -112,6 +113,7 @@ export interface SetupSourceFee {
   chargeCode: string;
   name: string;
   method: number | string;
+  minimumChargeAge?: number | null;
   rate: number | string;
   effectiveFrom: string;
   effectiveTo: string | null;

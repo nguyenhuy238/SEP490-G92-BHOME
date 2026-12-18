@@ -161,8 +161,10 @@ it('ignores late quotes after input changes and retries a failed quote without s
   });
   render(<HoldingSettingsPage />);
   const rent = await screen.findByRole('textbox', { name: 'Giá thuê tháng tham khảo (VNĐ)' });
+  expect(rent).toHaveValue('3.000.000');
   await waitFor(() => expect(pending).toHaveLength(1));
-  fireEvent.change(rent, { target: { value: '4000000' } });
+  fireEvent.change(rent, { target: { value: '4.000.000' } });
+  expect(rent).toHaveValue('4.000.000');
   expect(pending[0].signal?.aborted).toBe(true);
   await waitFor(() => expect(pending).toHaveLength(2));
   expect(pending[1].rent).toBe('4000000');

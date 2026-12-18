@@ -105,18 +105,16 @@ it('shows backend V2 rent-cycle period and full-term total without rewriting V1 
     ],
   };
   const { rerender } = render(<AdvanceRentOverview summary={v2} agreement />);
-  expect(
-    screen.getByText('Các kỳ tiền thuê theo chu kỳ phòng (ngày kết thúc được tính)'),
-  ).toBeVisible();
+  expect(screen.getByText('Các tháng tiền thuê theo chu kỳ phòng')).toBeVisible();
   expect(screen.getByText('15/12/2026 – 14/01/2027')).toBeVisible();
   expect(screen.getByText('Tổng tiền thuê toàn thời hạn').parentElement).toHaveTextContent(
     '18.000.000',
   );
   expect(screen.getByText('Thời hạn hợp đồng').parentElement).toHaveTextContent('6 tháng');
-  expect(screen.getByText('Đơn giá thuê mỗi kỳ')).toBeVisible();
+  expect(screen.getByText('Giá thuê mỗi tháng')).toBeVisible();
   expect(screen.getByText(/không theo ngày đầu tháng/)).toBeVisible();
   rerender(<AdvanceRentOverview summary={{ ...v2, rentPeriodVersion: undefined }} agreement />);
-  expect(screen.getByText('Chi tiết các kỳ tiền thuê')).toBeVisible();
+  expect(screen.getByText('Các tháng tiền thuê')).toBeVisible();
   expect(screen.getByText('Giá thuê tháng')).toBeVisible();
   expect(screen.queryByText('Tổng tiền thuê toàn thời hạn')).toBeNull();
   expect(screen.queryByText(/không theo ngày đầu tháng/)).toBeNull();

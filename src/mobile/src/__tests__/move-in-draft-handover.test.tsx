@@ -699,6 +699,10 @@ it('Tenant opens a correction modal without signing consent and sends a versione
   expect(screen.queryByLabelText('Ghi chú / nội dung cần sửa')).toBeNull();
   expect(screen.queryByLabelText('Lý do yêu cầu chỉnh sửa')).toBeNull();
   fireEvent.click(correction);
+  // Web modal uses browser overflow, without a nested RN ScrollView responder.
+  expect(
+    JSON.parse(screen.getByTestId('handover-correction-body').getAttribute('data-rn-style')!),
+  ).toMatchObject({ overflow: 'scroll', flexShrink: 1 });
   expect(screen.getByText('Yêu cầu chỉnh sửa biên bản')).toBeTruthy();
   const submit = screen.getByRole('button', { name: 'Gửi yêu cầu' });
   expect((submit as HTMLButtonElement).disabled).toBe(true);

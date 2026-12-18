@@ -172,7 +172,7 @@ public sealed partial class MainDraftApiTests
             var xml = DocxTemplateValidator.Read(docx.GetEntry("word/document.xml")!);
             var rows = xml.Descendants(ns + "tr").Select(row => row.Elements(ns + "tc").Select(DocxTemplateValidator.Text).ToArray()).ToArray();
             Assert.Single(rows, row => row.SequenceEqual(new[] { "Internet kiểm thử", "123.000", "phòng/tháng", "Cố định" }));
-            Assert.Single(rows, row => row.SequenceEqual(new[] { "Vệ sinh kiểm thử", "57.000", "người/tháng", "Theo sức chứa phòng" }));
+            Assert.Single(rows, row => row.SequenceEqual(new[] { "Vệ sinh kiểm thử", "57.000", "người/tháng", "Theo số cư dân thực tế" }));
             Assert.Single(rows, row => row.SequenceEqual(new[] { "1", "THÀNH VIÊN BẢNG KIỂM THỬ" }));
         }
         using (var document = new iText.Kernel.Pdf.PdfDocument(new iText.Kernel.Pdf.PdfReader(new MemoryStream(pdf))))
@@ -187,7 +187,7 @@ public sealed partial class MainDraftApiTests
                 Assert.Contains("57.000", text);
                 Assert.Contains("phòng/tháng", text);
                 Assert.Contains("người/tháng", text);
-                Assert.Contains("Theo sức chứa phòng", System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " "));
+                Assert.Contains("Theo số cư dân thực tế", System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " "));
                 Assert.Contains("THÀNH VIÊN BẢNG KIỂM THỬ", System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " "));
             }
             if (rentPaymentPeriods > 1)
@@ -302,7 +302,7 @@ public sealed partial class MainDraftApiTests
             using var reviewPdf = new iText.Kernel.Pdf.PdfDocument(new iText.Kernel.Pdf.PdfReader(new MemoryStream(reviewedBytes)));
             Assert.Equal(reviewPdf.GetNumberOfPages(), signedPdf.GetNumberOfPages());
             var finalText = System.Text.RegularExpressions.Regex.Replace(ContractPdfRendererTests.Text(signedPdf), @"\s+", " ");
-            foreach (var value in new[] { "Internet kiểm thử", "123.000", "phòng/tháng", "Vệ sinh kiểm thử", "57.000", "người/tháng", "Theo sức chứa phòng", "THÀNH VIÊN BẢNG KIỂM THỬ" })
+            foreach (var value in new[] { "Internet kiểm thử", "123.000", "phòng/tháng", "Vệ sinh kiểm thử", "57.000", "người/tháng", "Theo số cư dân thực tế", "THÀNH VIÊN BẢNG KIỂM THỬ" })
                 Assert.Contains(value, finalText);
             var signatures = new iText.Signatures.SignatureUtil(signedPdf);
             var names = signatures.GetSignatureNames();

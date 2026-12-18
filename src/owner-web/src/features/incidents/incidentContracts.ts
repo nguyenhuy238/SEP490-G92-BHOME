@@ -82,6 +82,11 @@ export interface WorkOrder {
   approvedAt: string | null;
   result: string | null;
   actualCost: number | null;
+  completionActivityId?: string | null;
+  completionSubmittedAt?: string | null;
+  costVarianceReason?: string | null;
+  assetConditionAfter?: string | null;
+  assetStatusAfter?: string | null;
   verifiedById: string | null;
   verifiedAt: string | null;
   version: number;
