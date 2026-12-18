@@ -35,7 +35,7 @@ internal sealed class CompactLocationAssignments(Compact24DbContext db, TimeProv
 
     public async Task<CreateAssignmentResult> CreateAssignmentAsync(Guid actor, Guid locationId, Guid staffId, DateOnly start, DateOnly end, CancellationToken token)
     {
-        if (actor == Guid.Empty || locationId == Guid.Empty || staffId == Guid.Empty || start > end) return new(CreateAssignmentStatus.InvalidDateRange);
+        if (actor == Guid.Empty || locationId == Guid.Empty || staffId == Guid.Empty || !ValidPeriod(start, end)) return new(CreateAssignmentStatus.InvalidDateRange);
         await using var tx = await db.Database.BeginTransactionAsync(token);
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({locationId.ToString()},0))", token);
         await db.Database.OpenConnectionAsync(token);
@@ -46,7 +46,7 @@ internal sealed class CompactLocationAssignments(Compact24DbContext db, TimeProv
         var owner = await db.Users.AnyAsync(u => u.Id == actor && u.IsActive && EF.Property<string[]>(u, "roles").Contains(Roles.Owner), token);
         if (!owner) throw new UnauthorizedAccessException("Owner authorization is required.");
         await LockStaffAsync(staffId, token);
-        if (!await StaffEmploymentEligibility.IsEligibleAsync(db, staffId, start, token))
+        if (!await StaffEmploymentEligibility.CoversAssignmentAsync(db, staffId, start, end, token))
             return new(CreateAssignmentStatus.StaffUnavailable);
         var assignments = JsonSerializer.Deserialize<Assignment[]>(stored, Json) ?? throw new InvalidOperationException("Invalid assignment data.");
         if (assignments.Any(a => a.Id == Guid.Empty || a.StaffUserId == Guid.Empty || a.StartDate > a.EndDate))
@@ -95,12 +95,12 @@ internal sealed class CompactLocationAssignments(Compact24DbContext db, TimeProv
     }
 
     public Task<ChangeAssignmentResult> ReplaceAssignmentAsync(Guid actorId, Guid locationId, Guid staffUserId,
-        DateOnly effectiveFrom, int expectedLocationVersion, string reason, CancellationToken token) =>
-        ChangeAsync(actorId, locationId, staffUserId, effectiveFrom, expectedLocationVersion, reason, token);
+        DateOnly effectiveFrom, DateOnly endDate, int expectedLocationVersion, string reason, CancellationToken token) =>
+        ChangeAsync(actorId, locationId, staffUserId, effectiveFrom, endDate, expectedLocationVersion, reason, token);
 
     public Task<ChangeAssignmentResult> RemoveAssignmentAsync(Guid actorId, Guid locationId, DateOnly effectiveFrom,
         int expectedLocationVersion, string reason, CancellationToken token) =>
-        ChangeAsync(actorId, locationId, null, effectiveFrom, expectedLocationVersion, reason, token);
+        ChangeAsync(actorId, locationId, null, effectiveFrom, null, expectedLocationVersion, reason, token);
 
     public Task<UpdateAssignmentPeriodResult> UpdateAssignmentPeriodAsync(Guid actor, Guid assignmentId,
         DateOnly start, DateOnly end, int expectedVersion, string reason, CancellationToken token) =>
@@ -113,7 +113,8 @@ internal sealed class CompactLocationAssignments(Compact24DbContext db, TimeProv
     private async Task<UpdateAssignmentPeriodResult> AmendAssignmentAsync(Guid actor, Guid assignmentId,
         DateOnly? start, DateOnly? end, int expectedVersion, string reason, CancellationToken token)
     {
-        if (actor == Guid.Empty || assignmentId == Guid.Empty || start > end || expectedVersion < 1 ||
+        if (actor == Guid.Empty || assignmentId == Guid.Empty ||
+            (start.HasValue != end.HasValue) || (start is { } from && end is { } until && !ValidPeriod(from, until)) || expectedVersion < 1 ||
             string.IsNullOrWhiteSpace(reason)) return new(UpdateAssignmentPeriodStatus.Invalid);
         await using var tx = await db.Database.BeginTransactionAsync(token);
         await db.Database.OpenConnectionAsync(token);
@@ -156,7 +157,7 @@ internal sealed class CompactLocationAssignments(Compact24DbContext db, TimeProv
                 current && start != old.StartDate || !current && start < today)
                 return new(UpdateAssignmentPeriodStatus.Invalid);
             await LockStaffAsync(old.StaffUserId, token);
-            if (!await StaffAvailableAsync(old.StaffUserId, start!.Value <= today ? today : start.Value, token)) return new(UpdateAssignmentPeriodStatus.StaffUnavailable);
+            if (!await StaffEmploymentEligibility.CoversAssignmentAsync(db, old.StaffUserId, start!.Value, end!.Value, token)) return new(UpdateAssignmentPeriodStatus.StaffUnavailable);
             if (assignments.Any(a => a.Id != assignmentId && a.StartDate <= end && start <= a.EndDate))
                 return new(UpdateAssignmentPeriodStatus.DateRangeOverlaps);
             changed = old with { StartDate = start!.Value, EndDate = end!.Value };
@@ -179,10 +180,11 @@ internal sealed class CompactLocationAssignments(Compact24DbContext db, TimeProv
     }
 
     private async Task<ChangeAssignmentResult> ChangeAsync(Guid actor, Guid locationId, Guid? nextStaff,
-        DateOnly effectiveFrom, int expectedVersion, string reason, CancellationToken token)
+        DateOnly effectiveFrom, DateOnly? endDate, int expectedVersion, string reason, CancellationToken token)
     {
         if (actor == Guid.Empty || locationId == Guid.Empty || expectedVersion < 1 ||
-            string.IsNullOrWhiteSpace(reason) || nextStaff == Guid.Empty) return new(ChangeAssignmentStatus.Invalid);
+            string.IsNullOrWhiteSpace(reason) || nextStaff == Guid.Empty ||
+            (nextStaff.HasValue && (endDate is not { } end || !ValidPeriod(effectiveFrom, end)))) return new(ChangeAssignmentStatus.Invalid);
         await using var tx = await db.Database.BeginTransactionAsync(token); await db.Database.OpenConnectionAsync(token);
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({locationId.ToString()},0))", token);
         await using var select = Command("SELECT staff_assignments::text,version,is_active FROM locations WHERE id=@id FOR UPDATE");
@@ -199,7 +201,7 @@ internal sealed class CompactLocationAssignments(Compact24DbContext db, TimeProv
             throw new UnauthorizedAccessException("Owner authorization is required.");
         if (nextStaff.HasValue && !active) return new(ChangeAssignmentStatus.Invalid);
         if (nextStaff is { } lockedStaff) await LockStaffAsync(lockedStaff, token);
-        if (nextStaff is { } staff && !await StaffAvailableAsync(staff, today, token))
+        if (nextStaff is { } staff && !await StaffEmploymentEligibility.CoversAssignmentAsync(db, staff, effectiveFrom, endDate!.Value, token))
             return new(ChangeAssignmentStatus.StaffUnavailable);
         var assignments = (JsonSerializer.Deserialize<Assignment[]>(stored, Json) ?? throw new InvalidOperationException("Invalid assignment data.")).ToList();
         var current = assignments.SingleOrDefault(a => a.StartDate <= today && a.EndDate >= today);
@@ -210,8 +212,9 @@ internal sealed class CompactLocationAssignments(Compact24DbContext db, TimeProv
         var now = clock.GetUtcNow(); Assignment? added = null;
         if (nextStaff is { } replacement)
         {
-            var future = assignments.Where(a => a.StartDate > effectiveFrom).Select(a => (DateOnly?)a.StartDate).Min();
-            added = new(Guid.NewGuid(), replacement, actor, now, effectiveFrom, future?.AddDays(-1) ?? DateOnly.MaxValue);
+            if (assignments.Any(a => a.StartDate <= endDate!.Value && effectiveFrom <= a.EndDate))
+                return new(ChangeAssignmentStatus.DateRangeOverlaps);
+            added = new(Guid.NewGuid(), replacement, actor, now, effectiveFrom, endDate!.Value);
             assignments.Add(added);
         }
         var json = JsonSerializer.Serialize(assignments.OrderBy(x => x.StartDate).ThenBy(x => x.Id), Json);
@@ -591,6 +594,8 @@ internal sealed class CompactLocationAssignments(Compact24DbContext db, TimeProv
         return (bool)(await query.ExecuteScalarAsync(token))!;
     }
     private NpgsqlCommand Command(string sql) => db.CreateSqlCommand(sql);
+    private static bool ValidPeriod(DateOnly start, DateOnly end) =>
+        start != DateOnly.MinValue && end != DateOnly.MaxValue && start <= end;
     private async Task LockStaffAsync(Guid staff, CancellationToken t)
     {
         await using var command = Command("SELECT id FROM users WHERE id=@id FOR SHARE"); command.Parameters.AddWithValue("id", staff);

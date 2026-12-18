@@ -38,6 +38,7 @@ export interface Incident {
   staffAvailable: boolean | null;
   escalationEnabled: boolean;
   createdAt: string;
+  incidentOccurredAt?: string | null;
   locationName?: string | null;
   roomNumber?: string | null;
   assetName?: string | null;
@@ -73,6 +74,18 @@ export interface WorkOrder {
   inspectionResult: string | null;
   proposedSolution: string | null;
   estimatedMinutes: number | null;
+  estimatedCompletionAt?: string | null;
+  effectiveCostLimit?: number | null;
+  costAdjustments?: Array<{
+    id: string;
+    previousCost: number;
+    requestedCost: number;
+    reason: string;
+    requestedAt: string;
+    status: 'Pending' | 'Approved' | 'Rejected' | 'Cancelled';
+    decidedAt?: string | null;
+    decisionReason?: string | null;
+  }> | null;
   estimatedCost: number | null;
   vendor: string | null;
   proposalVersion: number;

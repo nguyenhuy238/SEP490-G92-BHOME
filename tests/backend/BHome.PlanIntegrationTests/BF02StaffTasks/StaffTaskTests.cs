@@ -313,7 +313,7 @@ public sealed class StaffTaskTests(PlanSessions sessions)
         var location = await _tasks.Property.ReadAsync($"api/v1/locations/{l1}");
         var replace = await _api.PutAsync(
             $"api/v1/staff-location-assignments/{l1}",
-            new { staffUserId = newStaffUserId, effectiveFrom = PropertySetup.Day(0), locationVersion = PropertySetup.Version(location), reason = "Thay người phụ trách BF02-009" },
+            new { staffUserId = newStaffUserId, effectiveFrom = PropertySetup.Day(0), endDate = PropertySetup.Day(30), locationVersion = PropertySetup.Version(location), reason = "Thay người phụ trách BF02-009" },
             await sessions.TokenAsync("owner"));
         await PlanAssert.SuccessAsync(replace, "step 2 Owner replaces the responsible Staff");
 

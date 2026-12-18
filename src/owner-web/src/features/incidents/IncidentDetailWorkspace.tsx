@@ -920,6 +920,15 @@ function IncidentDetailBody({
                   value: incident.createdAt ? formatInstant(incident.createdAt) : 'Chưa có',
                   icon: CalendarDays,
                 },
+                ...(incident.incidentOccurredAt
+                  ? [
+                      {
+                        label: 'Thời điểm xảy ra',
+                        value: formatInstant(incident.incidentOccurredAt),
+                        icon: CalendarDays,
+                      },
+                    ]
+                  : []),
               ].map(({ label, value, icon: Icon }) => (
                 <Stack key={label} direction="row" spacing={1} sx={{ minWidth: 0 }}>
                   <Box sx={{ color: 'text.secondary', flexShrink: 0, pt: 0.25 }}>

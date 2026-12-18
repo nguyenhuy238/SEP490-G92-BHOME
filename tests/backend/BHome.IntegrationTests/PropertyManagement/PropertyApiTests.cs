@@ -31,6 +31,8 @@ public sealed class PropertyApiTests(AuthenticationDatabaseFixture fixture) : IC
         var user = new User { Id = id, UserName = id.ToString(), Email = $"{id:N}@example.invalid" };
         user = await BHome.IntegrationTests.Compact24.WorkflowTestUsers.CreateAsync(scope.ServiceProvider, user, role, Password, reuseOwner: true);
         id = user.Id;
+        if (role == Roles.Staff)
+            await BHome.IntegrationTests.Compact24.WorkflowTestUsers.AddAssignmentEmploymentAsync(scope.ServiceProvider, id, Today.AddDays(-1));
         var client = fixture.Factory.CreateClient();
         var login = await client.PostAsJsonAsync("/api/v1/auth/login", new { user.Email, password = Password });
         login.EnsureSuccessStatusCode();
@@ -105,7 +107,7 @@ public sealed class PropertyApiTests(AuthenticationDatabaseFixture fixture) : IC
             startDate = Today,
             endDate = Today
         });
-        Assert.Equal(HttpStatusCode.Created, assignment.StatusCode);
+        Assert.True(assignment.StatusCode == HttpStatusCode.Created, await assignment.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.OK,
             (await client.GetAsync($"/api/v1/rooms/{visible.Room.Id}/history")).StatusCode);
         Assert.Equal(HttpStatusCode.OK,
@@ -156,7 +158,7 @@ public sealed class PropertyApiTests(AuthenticationDatabaseFixture fixture) : IC
             startDate = Today,
             endDate = Today
         });
-        Assert.Equal(HttpStatusCode.Created, assignment.StatusCode);
+        Assert.True(assignment.StatusCode == HttpStatusCode.Created, await assignment.Content.ReadAsStringAsync());
         foreach (var route in new[] { $"locations/{visible.Location.Id}", $"rooms/{visible.Room.Id}",
                      $"assets/{asset.Id}", $"billing-policies/{policy.Id}",
                      $"rooms/{visible.Room.Id}/prices?effectiveOn={Today:yyyy-MM-dd}" })

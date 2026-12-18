@@ -155,6 +155,9 @@ const eventFields: Record<string, string> = {
   InspectionResult: 'Kết quả kiểm tra',
   Solution: 'Phương án',
   EstimatedMinutes: 'Thời gian dự kiến (phút)',
+  EstimatedCompletionAt: 'Dự kiến hoàn thành',
+  PreviousCost: 'Chi phí được duyệt trước đó',
+  DecisionReason: 'Lý do quyết định',
   EstimatedCost: 'Chi phí dự kiến',
   ProposalVersion: 'Phiên bản phương án',
   Approve: 'Phê duyệt',
@@ -196,11 +199,13 @@ export function eventFacts(value: string | null): { label: string; value: string
                       'EstimatedCost',
                       'ActualCost',
                       'RequestedCost',
+                      'PreviousCost',
                       'DirectCostLimit',
                       'MaxCost',
                     ].includes(key) && typeof entry === 'number'
                   ? incidentMoney(entry)
-                  : key === 'TargetCompletionAt' && typeof entry === 'string'
+                  : ['TargetCompletionAt', 'EstimatedCompletionAt'].includes(key) &&
+                      typeof entry === 'string'
                     ? incidentDate(entry)
                     : key === 'AssetStatus' && typeof entry === 'number'
                       ? (['Hoạt động', 'Cần sửa', 'Đang sửa', 'Ngừng sử dụng'][entry] ??
@@ -226,6 +231,23 @@ export function eventFacts(value: string | null): { label: string; value: string
     return [];
   }
 }
+// These work-order activities are restricted to Owner permissions by the API.
+// Classify them by action, not the current assignee (which may change over time).
+const ownerWorkActions = new Set([
+  'assigned',
+  'reassigned',
+  'plan_approved',
+  'plan_rejected',
+  'cost_adjustment_approved',
+  'cost_adjustment_rejected',
+  'verified',
+  'rework',
+  'work_order_cancelled',
+  'work_order_revoked',
+  'asset_confirmed',
+  'asset_rejected',
+]);
+
 export function IncidentTimeline({
   items,
   owner,
@@ -250,11 +272,13 @@ export function IncidentTimeline({
           <Heading title={incidentText(item.action)} detail={incidentDate(item.occurredAt)} />
           {!!item.actorId && (
             <Text style={ui.muted}>
-              {item.actorId === actorId
-                ? 'Bạn'
-                : item.actorId === assignedStaffId
-                  ? assignedStaffName || 'Nhân viên phụ trách'
-                  : 'Người thực hiện'}
+              {ownerWorkActions.has(item.action)
+                ? 'Owner'
+                : item.actorId === actorId
+                  ? 'Bạn'
+                  : item.actorId === assignedStaffId
+                    ? assignedStaffName || 'Nhân viên phụ trách'
+                    : 'Người thực hiện'}
             </Text>
           )}
           {!!item.note && <Text>{item.note}</Text>}

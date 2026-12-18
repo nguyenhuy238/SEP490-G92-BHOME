@@ -252,7 +252,6 @@ function LocationContentProbe() {
   return <span>Dữ liệu {staffLocationId}</span>;
 }
 it.each([
-  'staff-home',
   'work-orders',
   'meter-reading',
   'staff-handovers',
@@ -280,10 +279,7 @@ it.each([
     expect(within(dialog).getByText('Đổi cơ sở')).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cơ sở B' }));
     await waitFor(() => expect(screen.getByText('Dữ liệu loc-b')).toBeTruthy());
-    // Staff Home displays its location in the dashboard, not in the shell header.
-    // The probe above verifies that the dashboard receives the newly selected ID.
-    if (page === 'staff-home') expect(screen.queryByText('Cơ sở B')).toBeNull();
-    else expect(screen.getByText('Cơ sở B')).toBeTruthy();
+    expect(screen.getByText('Cơ sở B')).toBeTruthy();
     expect(screen.queryByText('Dữ liệu loc-a')).toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(state.push).not.toHaveBeenCalled();
@@ -292,6 +288,21 @@ it.each([
     expect(state.replace).not.toHaveBeenCalled();
   },
 );
+it('does not open the location picker from the Staff Home logo', async () => {
+  state.locationsEnabled = true;
+  state.locationRequest.mockResolvedValue([{ id: 'loc-a', label: 'Hòa Lạc' }]);
+  render(
+    <WorkspaceProvider>
+      <WorkspaceShell screen="staff-home">
+        <LocationContentProbe />
+      </WorkspaceShell>
+    </WorkspaceProvider>,
+  );
+  await screen.findByText('Dữ liệu loc-a');
+  fireEvent.click(screen.getByText('BHome Nhân viên'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByText('Dữ liệu loc-a')).toBeTruthy();
+});
 it('restricts the feature catalog to Tenant and returns to Home through normal back navigation', () => {
   expect(canOpenScreen('Tenant', 'tenant-features')).toBe(true);
   expect(canOpenScreen('Staff', 'tenant-features')).toBe(false);

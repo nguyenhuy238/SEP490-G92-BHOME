@@ -21,6 +21,7 @@ import {
 import { useIncidentMutation, useIncidentQuery } from './useIncidentData';
 import { useIncidentDraftGuard } from './useIncidentDraftGuard';
 import { TenantIncidentReportForm } from './TenantIncidentReportForm';
+import { IncidentDateTimeField, incidentLocalTime } from './IncidentDateTimeField';
 import { operationalTasks } from '../../services/operationalTasks';
 import { moveInInventoryClient } from '../../services/moveInInventory';
 import {
@@ -42,6 +43,8 @@ export function IncidentReportForm() {
   );
 }
 function ReportForm() {
+  const [incidentOccurredAt, setIncidentOccurredAt] = useState(() => incidentLocalTime());
+  const [occurrenceCheckedAt, setOccurrenceCheckedAt] = useState(() => Date.now());
   const { api, session } = useSession();
   const { role, preview, go } = useWorkspace();
   const params = useLocalSearchParams<{
@@ -214,6 +217,8 @@ function ReportForm() {
   const valid =
     !!locationId &&
     (common ? commonName.length > 0 && commonName.length <= 200 : !!roomId) &&
+    !!incidentOccurredAt &&
+    Date.parse(incidentOccurredAt) <= occurrenceCheckedAt &&
     !!description.trim() &&
     description.trim().length <= 8000;
   function linkKey(input: unknown) {
@@ -387,6 +392,7 @@ function ReportForm() {
       assetId: selectedAsset || null,
       severity: severity as 'Normal' | 'Emergency',
       description: description.trim(),
+      incidentOccurredAt,
     };
     const result = await mutation.run(
       JSON.stringify([input, photos.map((p) => p.id)]),
@@ -586,6 +592,18 @@ function ReportForm() {
             Ưu tiên đến nơi an toàn, liên hệ lực lượng khẩn cấp và chủ cơ sở nếu có nguy hiểm đến
             người.
           </Text>
+        )}
+        <IncidentDateTimeField
+          label="Thời điểm xảy ra sự cố"
+          value={incidentOccurredAt}
+          onChange={(value) => {
+            setIncidentOccurredAt(value);
+            setOccurrenceCheckedAt(Date.now());
+          }}
+          disabled={mutation.busy || linking || !!pendingIncidentId}
+        />
+        {(!incidentOccurredAt || Date.parse(incidentOccurredAt) > occurrenceCheckedAt) && (
+          <Text style={ui.red}>Chọn thời điểm xảy ra không nằm trong tương lai.</Text>
         )}
         <Input
           placeholder="Ví dụ: Bình nóng lạnh không hoạt động từ sáng nay…"

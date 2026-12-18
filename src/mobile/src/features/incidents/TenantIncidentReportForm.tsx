@@ -26,12 +26,15 @@ import {
   type TenantIncidentPhoto,
 } from '../../components/TenantIncidentPhotos';
 import { IncidentLookupDialog } from './IncidentLookupDialog';
+import { IncidentDateTimeField, incidentLocalTime } from './IncidentDateTimeField';
 import { useIncidentMutation } from './useIncidentData';
 import { useIncidentDraftGuard } from './useIncidentDraftGuard';
 import { reportColors as c, reportUi as s } from './TenantIncidentStyle';
 
 const roomPrefix = `${incidentRoot}/reporting-rooms?`;
 export function TenantIncidentReportForm() {
+  const [incidentOccurredAt, setIncidentOccurredAt] = useState(() => incidentLocalTime());
+  const [occurrenceCheckedAt, setOccurrenceCheckedAt] = useState(() => Date.now());
   const { api, session } = useSession();
   const { role, preview, go, requestNavigation } = useWorkspace();
   const enabled = !preview && role === 'Tenant' && !!session?.roles.includes('Tenant');
@@ -90,11 +93,14 @@ export function TenantIncidentReportForm() {
     assetId: chosenAsset?.assetId ?? null,
     severity,
     description: description.trim(),
+    incidentOccurredAt,
   };
   const error =
-    description.length > 8000
-      ? 'Mô tả không được vượt quá 8.000 ký tự.'
-      : incidentFormError(input, photos);
+    !incidentOccurredAt || Date.parse(incidentOccurredAt) > occurrenceCheckedAt
+      ? 'Chọn thời điểm sự cố không nằm trong tương lai.'
+      : description.length > 8000
+        ? 'Mô tả không được vượt quá 8.000 ký tự.'
+        : incidentFormError(input, photos);
   const busy = mutation.busy || picking;
   const assetPrefix = `${incidentRoot}/reporting-assets?locationId=${encodeURIComponent(input.locationId)}${input.roomId ? '&roomId=' + encodeURIComponent(input.roomId) : ''}&`;
   // Once drafting starts, a background lookup must not silently move the report to another room.
@@ -304,6 +310,15 @@ export function TenantIncidentReportForm() {
         <Text accessibilityRole="header" style={s.heading}>
           3. Mô tả sự cố
         </Text>
+        <IncidentDateTimeField
+          label="Thời điểm xảy ra sự cố"
+          value={incidentOccurredAt}
+          onChange={(value) => {
+            setIncidentOccurredAt(value);
+            setOccurrenceCheckedAt(Date.now());
+          }}
+          disabled={busy}
+        />
         <TextInput
           mode="outlined"
           label="Mô tả sự cố"

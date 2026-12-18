@@ -234,28 +234,42 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-it('loads the exact single assigned order and presents actions, linked work and history together', () => {
+it('shows the report first and opens linked work only from its separate tab', () => {
   render(<IncidentDetailScreen />);
-  expect(s.query).toHaveBeenCalledWith(`/api/v1/work-orders/${firstId}`);
-  expect(screen.getByTestId('action-panel').textContent).toBe(firstId);
+  expect(s.query).not.toHaveBeenCalledWith(`/api/v1/work-orders/${firstId}`);
+  expect(screen.queryByTestId('action-panel')).toBeNull();
   expect(screen.getByText('Đường ống bị rò')).toBeTruthy();
-  expect(screen.getByText('Mốc xử lý trước')).toBeTruthy();
+  expect(screen.queryByText('Mốc xử lý trước')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Xem chi tiết lệnh sửa chữa' })).toBeNull();
+  fireEvent.click(screen.getByRole('tab', { name: 'Lệnh sửa chữa' }));
   expect(screen.getByRole('button', { name: 'Xem chi tiết lệnh sửa chữa' })).toBeTruthy();
-  expect(screen.queryByRole('tab')).toBeNull();
+  expect(screen.queryByText('Đường ống bị rò')).toBeNull();
+  expect(screen.queryByText('Mốc xử lý trước')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Xem chi tiết lệnh sửa chữa' }));
+  expect(s.go).toHaveBeenCalledWith('maintenance-detail', {
+    workOrderId: firstId,
+    returnTo: 'incident-detail',
+    incidentId,
+  });
   expect(screen.queryByTestId('pager')).toBeNull();
 });
 
-it('requires explicit selection for multiple assigned work orders and guards switching', () => {
+it('lists multiple linked work orders without inline actions and guards switching tabs', () => {
   orders.push(order(secondId, 'Sửa vòi nước'));
   exact.set(secondId, orders[1]);
   total = orders.length;
   render(<IncidentDetailScreen />);
   expect(screen.queryByTestId('action-panel')).toBeNull();
   expect(s.query).not.toHaveBeenCalledWith(`/api/v1/work-orders/${firstId}`);
-  fireEvent.change(screen.getByLabelText('Chọn công việc để xử lý'), {
-    target: { value: secondId },
+  fireEvent.click(screen.getByRole('tab', { name: 'Lệnh sửa chữa' }));
+  expect(screen.getByText('Sửa ống nước')).toBeTruthy();
+  expect(screen.getByText('Sửa vòi nước')).toBeTruthy();
+  fireEvent.click(screen.getAllByRole('button', { name: 'Xem chi tiết lệnh sửa chữa' })[1]);
+  expect(s.go).toHaveBeenCalledWith('maintenance-detail', {
+    workOrderId: secondId,
+    returnTo: 'incident-detail',
+    incidentId,
   });
-  expect(screen.getByTestId('action-panel').textContent).toBe(secondId);
   expect(s.guard).toHaveBeenCalled();
 });
 
@@ -263,33 +277,38 @@ it('does not auto-select from an incomplete work list', () => {
   total = 21;
   render(<IncidentDetailScreen />);
   expect(screen.queryByTestId('action-panel')).toBeNull();
-  expect(screen.getByLabelText('Chọn công việc để xử lý')).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab', { name: 'Lệnh sửa chữa' }));
+  expect(screen.getByTestId('pager')).toBeTruthy();
 });
 
-it.each([
-  { locationId: 'other-location' },
-  { assignedStaffId: 'other-staff' },
-  { incidentId: 'other-incident' },
-  { status: 'Verified' as const },
-])(
-  'blocks inline actions when current detail no longer matches the authorized assignment (%j)',
+it.each([{ locationId: 'other-location' }, { incidentId: 'other-incident' }])(
+  'does not list orders outside the incident or location (%j)',
   (changes) => {
-    exact.set(firstId, { ...orders[0], ...changes });
+    orders[0] = { ...orders[0], ...changes };
     render(<IncidentDetailScreen />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Lệnh sửa chữa' }));
     expect(screen.queryByTestId('action-panel')).toBeNull();
-    expect(screen.getByText(/Công việc không còn thuộc phân công/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Xem chi tiết lệnh sửa chữa' })).toBeNull();
   },
 );
 
-it('keeps only one actionable panel when emergency response and repair coexist', () => {
+it('retains emergency response on the report tab but opens repair on its own screen', () => {
   report.severity = 'Emergency';
   render(<IncidentDetailScreen />);
   expect(screen.getByTestId('action-panel').textContent).toBe('emergency');
   expect(s.query).not.toHaveBeenCalledWith(`/api/v1/work-orders/${firstId}`);
-  fireEvent.click(screen.getByRole('button', { name: 'Xử lý công việc sửa chữa' }));
-  expect(screen.getByTestId('action-panel').textContent).toBe(firstId);
-  fireEvent.click(screen.getByRole('button', { name: 'Quay lại ứng phó khẩn cấp' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Lệnh sửa chữa' }));
+  expect(screen.queryByTestId('action-panel')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Xem chi tiết lệnh sửa chữa' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab', { name: 'Báo cáo' }));
   expect(screen.getByTestId('action-panel').textContent).toBe('emergency');
+});
+
+it('returns to the linked repair tab when the route requests it', () => {
+  s.params = { incidentId, tab: 'work' };
+  render(<IncidentDetailScreen />);
+  expect(screen.queryByText('Đường ống bị rò')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Xem chi tiết lệnh sửa chữa' })).toBeTruthy();
 });
 
 it('switches reports and repair queue in the same Staff workspace, preserving the legacy route', () => {

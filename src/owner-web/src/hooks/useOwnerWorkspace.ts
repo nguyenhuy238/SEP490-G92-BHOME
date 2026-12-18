@@ -138,7 +138,11 @@ export function useOwnerAction() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  async function run(work: () => Promise<unknown>, message = 'Đã lưu thay đổi trên máy chủ.') {
+  async function run(
+    work: () => Promise<unknown>,
+    message = 'Đã lưu thay đổi trên máy chủ.',
+    refetch = true,
+  ) {
     if (lock.current) return false;
     lock.current = true;
     setBusy(true);
@@ -146,7 +150,10 @@ export function useOwnerAction() {
     setNotice('');
     try {
       await work();
-      await cache.invalidateQueries({ queryKey: ['owner-workspace'] });
+      await cache.invalidateQueries({
+        queryKey: ['owner-workspace'],
+        ...(refetch ? {} : { refetchType: 'none' }),
+      });
       // Retire confirmed intents; preserve unresolved keys for a safe retry.
       for (const fingerprint of completed.current) keys.current.delete(fingerprint);
       completed.current.clear();

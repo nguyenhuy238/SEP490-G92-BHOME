@@ -354,8 +354,8 @@ export function StaffAssignments() {
           staff={staff}
           close={() => setIntent(undefined)}
           saved={async () => {
-            await refresh();
             setNotice('Đã cập nhật phân công.');
+            if (!(await refresh())) throw new Error('Không tải được danh sách phân công.');
           }}
         />
       )}
