@@ -13,6 +13,75 @@ namespace BHome.Infrastructure.UnitTests.Finance;
 
 public sealed class InvoiceContractCycleTests
 {
+    [Theory]
+    [InlineData(2026, 12, 0)]
+    [InlineData(2027, 1, 2)]
+    [InlineData(2027, 5, 6)]
+    [InlineData(2027, 6, 0)]
+    public void ScheduledMonthMapsToContractMonthAndSkipsCheckoutAndExpiryMonths(int year, int month, int ordinal)
+    {
+        var contract = new Contract
+        {
+            StartDate = new(2026, 12, 25),
+            EndDate = new(2027, 6, 24),
+            Kind = ContractKind.Main,
+            Status = ContractStatus.Active,
+            ActivatedAt = DateTimeOffset.UtcNow
+        };
+        var period = BillingReferenceContract.ContractPeriod(contract, new(year, month, 1));
+        if (ordinal == 0) { Assert.Null(period); return; }
+        Assert.NotNull(period);
+        Assert.Equal(ordinal, period.Month);
+        Assert.Equal(contract.StartDate.AddMonths(ordinal - 1), period.RentStart);
+        Assert.Equal(contract.StartDate.AddMonths(ordinal).AddDays(-1), period.RentEnd);
+        Assert.Equal(contract.StartDate.AddMonths(ordinal - 2), period.UsageStart);
+        Assert.Equal(period.RentStart.AddDays(-1), period.UsageEnd);
+    }
+
+    [Fact]
+    public void ContractMonthKeepsOriginalAnchorAcrossLeapFebruary()
+    {
+        var contract = new Contract
+        {
+            StartDate = new(2028, 1, 31),
+            EndDate = new(2028, 7, 30),
+            Kind = ContractKind.Main,
+            Status = ContractStatus.Active,
+            ActivatedAt = DateTimeOffset.UtcNow
+        };
+        var february = BillingReferenceContract.ContractPeriod(contract, new(2028, 2, 1))!;
+        Assert.Equal(new DateOnly(2028, 1, 31), february.UsageStart);
+        Assert.Equal(new DateOnly(2028, 2, 28), february.UsageEnd);
+        Assert.Equal(new DateOnly(2028, 2, 29), february.RentStart);
+        var march = BillingReferenceContract.ContractPeriod(contract, new(2028, 3, 1))!;
+        Assert.Equal(new DateOnly(2028, 2, 29), march.UsageStart);
+        Assert.Equal(new DateOnly(2028, 3, 30), march.UsageEnd);
+        Assert.Equal(new DateOnly(2028, 3, 31), march.RentStart);
+    }
+
+    [Fact]
+    public async Task NewInvoiceUsesOneSignedContractPeriodWithoutAdvancingAlreadyCoveredRent()
+    {
+        var (repository, coverage, invoice, cycle, _) = BillingScenario(new DateOnly(2027, 1, 1));
+        var reference = BillingReferenceContract.SelectContractPeriod(await repository.OccupanciesAsync(invoice.RoomId,
+            new(2026, 12, 1), new(2027, 2, 28), default), invoice.BillingPeriod)!;
+        var period = BillingReferenceContract.ContractPeriod(reference.Contract, invoice.BillingPeriod)!;
+        var rent = FixedChargeCalculation.CalculateContractRent(period.RentStart, period.RentEnd, cycle.Id!.Value,
+            RentPolicy(), new BillingSchedule { PartialMonth = PartialMonthRule.FullMonth }, []);
+        SetCoverage(coverage, new Dictionary<DateOnly, FixedChargeCoverage[]> { [period.RentStart] = [new(Guid.NewGuid(), rent.Source)] });
+        var schedule = new BillingSchedule { PartialMonth = PartialMonthRule.FullMonth, ContractPeriod = period };
+        invoice.ScheduleSnapshot = System.Text.Json.JsonSerializer.Serialize(schedule);
+        await InvoiceCalculator.CalculateAsync(repository, coverage, TimeProvider.System, invoice, schedule, default);
+        var line = Assert.Single(invoice.Lines, l => l.ChargeCode == "RENT");
+        Assert.Equal(0, line.Amount);
+        Assert.Contains("15/01/2027", line.Name);
+        Assert.Contains("14/02/2027", line.Name);
+        var service = Assert.Single(invoice.Lines, l => l.ChargeCode == "INTERNET");
+        Assert.Contains("15/12/2026", service.Name);
+        Assert.Contains("14/01/2027", service.Name);
+        Assert.Equal(150_000, invoice.Total);
+        Assert.Equal(period, InvoiceService.View(invoice).ContractPeriod);
+    }
     [Fact]
     public void CalendarInvoiceChargesOnlyTheFollowingMonthsActualAnniversaryAndSkipsInitialRoomCycle()
     {
@@ -195,7 +264,7 @@ public sealed class InvoiceContractCycleTests
         Assert.True(new DateOnly(2037, 1, 1) > window.Last); // Bounded SQL retrieval.
         Assert.Equal([actualAnniversary, new DateOnly(2026, 11, 15)],
             FixedChargeCoverageRepository.InvoiceMonthsForCharge(actualAnniversary, "RENT", v2Rent: false));
-        Assert.Equal([actualAnniversary],
+        Assert.Equal([actualAnniversary, new DateOnly(2026, 12, 1), new DateOnly(2027, 1, 1)],
             FixedChargeCoverageRepository.InvoiceMonthsForCharge(actualAnniversary, "INTERNET", v2Rent: true));
         Assert.Equal([new DateOnly(2026, 12, 1), new DateOnly(2026, 11, 1)],
             FixedChargeCoverageRepository.InvoiceMonthsForCharge(new DateOnly(2026, 12, 1), "RENT", v2Rent: false));

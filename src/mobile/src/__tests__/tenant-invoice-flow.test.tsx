@@ -962,8 +962,8 @@ describe('Tenant Invoice, VietQR Payment & Notification Flow', () => {
     setApi(fetcher);
     render(<TenantInvoicesScreen />);
 
-    expect(await screen.findByText('Hóa đơn tháng 11/2026')).toBeTruthy();
-    expect(screen.getByText('Hóa đơn tháng 10/2026')).toBeTruthy();
+    expect(await screen.findByText('Hóa đơn · Kỳ 11/2026')).toBeTruthy();
+    expect(screen.getByText('Hóa đơn · Kỳ 10/2026')).toBeTruthy();
     expect(await screen.findByText('Đã thanh toán một phần')).toBeTruthy();
     expect(screen.getByText('Đã thanh toán')).toBeTruthy();
     expect(screen.getByText('4.290.000 ₫')).toBeTruthy();
@@ -976,7 +976,7 @@ describe('Tenant Invoice, VietQR Payment & Notification Flow', () => {
     expect(
       screen.queryByText('Xem từng hóa đơn các kỳ trước và trạng thái thanh toán.'),
     ).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Xem hóa đơn phòng P202, kỳ 2026-10' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xem hóa đơn phòng P202, Kỳ 10/2026' }));
     expect(mocks.go).toHaveBeenCalledWith('invoice', { invoiceId: secondInvoiceId });
   });
 
@@ -999,7 +999,7 @@ describe('Tenant Invoice, VietQR Payment & Notification Flow', () => {
 
     expect(await screen.findByText('Chưa có hóa đơn kỳ này')).toBeTruthy();
     expect(await screen.findByText('Hóa đơn sẽ được phát hành trong ngày 27/11.')).toBeTruthy();
-    expect(await screen.findByText('Hóa đơn tháng 10/2026')).toBeTruthy();
+    expect(await screen.findByText('Hóa đơn · Kỳ 10/2026')).toBeTruthy();
     expect(
       fetcher.mock.calls.some(([url]) => String(url).endsWith('/invoices/current-period')),
     ).toBe(true);
@@ -1049,16 +1049,16 @@ describe('Tenant Invoice, VietQR Payment & Notification Flow', () => {
     });
     setApi(fetcher);
     render(<TenantInvoicesScreen />);
-    expect(await screen.findByText('Hóa đơn tháng 11/2026')).toBeTruthy();
+    expect(await screen.findByText('Hóa đơn · Kỳ 11/2026')).toBeTruthy();
     expect(screen.getByText('Chưa xác định thanh toán')).toBeTruthy();
     expect(screen.queryByText('Đã thanh toán')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Trang sau' }));
-    expect(await screen.findByText('Hóa đơn tháng 10/2026')).toBeTruthy();
-    expect(screen.queryByText('Hóa đơn tháng 11/2026')).toBeNull();
+    expect(await screen.findByText('Hóa đơn · Kỳ 10/2026')).toBeTruthy();
+    expect(screen.queryByText('Hóa đơn · Kỳ 11/2026')).toBeNull();
     expect(screen.queryByText('Chưa có hóa đơn kỳ này')).toBeNull();
     expect(screen.getByText('Trang 2 / 2')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Trang trước' }));
-    expect(await screen.findByText('Hóa đơn tháng 11/2026')).toBeTruthy();
+    expect(await screen.findByText('Hóa đơn · Kỳ 11/2026')).toBeTruthy();
   });
 
   it('Test 7: enforces Tenant access control on 403/404 without leaking unauthorized invoice data', async () => {

@@ -94,6 +94,15 @@ export function invoiceAgeExemptionNote(line: InvoiceLine): string | null {
   }
 }
 export interface Invoice {
+  contractPeriod?: {
+    month: number;
+    cycleId: string;
+    anchor: string;
+    rentStart: string;
+    rentEnd: string;
+    usageStart: string;
+    usageEnd: string;
+  } | null;
   prepaidRentAmount?: string;
   draftRemainingAfterPrepaidRent?: string | null;
   type?: 'PERIODIC' | 'FINAL' | 'AD_HOC';
@@ -112,6 +121,19 @@ export interface Invoice {
   finalizedAt: string | null;
   representativeTenantUserId: string;
   lines: InvoiceLine[];
+}
+export function invoicePeriodLabel(
+  invoice: Pick<Invoice, 'billingPeriod' | 'contractPeriod'>,
+): string {
+  return invoice.contractPeriod
+    ? `Tháng thứ ${invoice.contractPeriod.month} của hợp đồng`
+    : `Kỳ ${invoice.billingPeriod.slice(0, 7).split('-').reverse().join('/')}`;
+}
+export function invoicePeriodRange(invoice: Pick<Invoice, 'contractPeriod'>): string | null {
+  const period = invoice.contractPeriod;
+  if (!period) return null;
+  const date = (value: string) => value.split('-').reverse().join('/');
+  return `Tiền thuê: ${date(period.rentStart)} – ${date(period.rentEnd)} · Điện nước, dịch vụ: ${date(period.usageStart)} – ${date(period.usageEnd)}`;
 }
 export interface Page<T> {
   items: T[];

@@ -9,6 +9,23 @@ namespace BHome.Application.UnitTests.Contracts;
 public sealed class FixedChargeCalculationTests
 {
     [Fact]
+    public void ContractServicesKeepExactCrossMonthRangeAndAreNotChargedAgainAtSettlement()
+    {
+        var from = new DateOnly(2026, 12, 25);
+        var through = new DateOnly(2027, 1, 24);
+        var fee = Rent with { Category = ChargeCategory.ServiceFee, ChargeCode = "CLEANING", Method = ChargingMethod.FixedPerPersonPerMonth, Rate = 100000 };
+        var schedule = new BillingSchedule { PartialMonth = PartialMonthRule.FullMonth };
+        var people = PersonMonthOccupancy.ForRoomCapacity(3, 31);
+        var invoice = FixedChargeCalculation.CalculateContractService(from, through, fee, schedule, "signed", [], people);
+        Assert.Equal(300000m, invoice.Amount);
+        Assert.Equal(from, invoice.Source.BillingPeriod);
+        Assert.Equal(31, invoice.Source.PeriodDays);
+        var settlement = FixedChargeCalculation.CalculateContractService(from, through, fee, schedule, "signed",
+            [new(Guid.NewGuid(), invoice.Source)], people);
+        Assert.Equal(0m, settlement.Amount);
+        Assert.Empty(settlement.MissingInputs);
+    }
+    [Fact]
     public void CapacityBasedFeeIsUnchangedWhenANewOccupantJoinsAndNeverRecollected()
     {
         var fee = Rent with { Category = ChargeCategory.ServiceFee, ChargeCode = "CLEANING", Method = ChargingMethod.FixedPerPersonPerMonth, Rate = 100000 };

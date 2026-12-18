@@ -122,7 +122,24 @@ public sealed class Compact24PaymentRegressionTests
     [CompactPostgresFact] public Task NoUnallocatedNotice() => Run(t => t.UnallocatedTransferDoesNotCreatePaymentConfirmedNotification());
     [CompactPostgresFact] public Task AutomationConfig() => Run(t => t.AutomationPreviewAndHistoryRemainOwnerOnlyAndReflectSelectedPeriod());
     [CompactPostgresFact] public Task MeterAutomation() => Run(t => t.MeterJobAndManualRequestsShareRoomTypePeriodKeyAndHumanConfirmation());
-    [CompactPostgresFact] public Task VacantMeterAutomation() => Run(t => t.MeterJobIncludesVacantRoomsAndReportsMissingMetersWithoutDuplicating());
+    [CompactPostgresFact] public Task VacantMeterAutomation() => Run(t => t.MeterJobSkipsVacantRoomsWithoutReportingMissingMetersOrDuplicating());
+    [CompactPostgresTheory]
+    [InlineData("ends_today", false)]
+    [InlineData("ends_this_month", false)]
+    [InlineData("ends_next_month_first_day", true)]
+    [InlineData("ends_later", true)]
+    [InlineData("terminated", false)]
+    [InlineData("expired", false)]
+    [InlineData("pending_activation", false)]
+    [InlineData("not_activated", false)]
+    [InlineData("starts_next_month", false)]
+    [InlineData("actual_end_this_month", false)]
+    [InlineData("renewal", true)]
+    [InlineData("holding", false)]
+    [InlineData("one_eligible_occupant", true)]
+    public Task MeterTenancyEligibility(string scenario, bool createsTasks) =>
+        Run(t => t.MeterJobRequiresCurrentActivatedTenancyContinuingIntoNextMonth(scenario, createsTasks));
+    [CompactPostgresFact] public Task MeterDemoClockMonth() => Run(t => t.MeterJobUsesDemoClockMonthWhenRetryingOlderPeriod());
     [CompactPostgresFact] public Task PeriodicMeterOverdueNotices() => Run(t => t.PeriodicMeterOverdueNoticesUseBusinessTimeAndDistinctRooms());
     [CompactPostgresFact] public Task PeriodicScheduler() => Run(t => t.PeriodicSchedulerQueuesWorkOnBusinessDateWithoutDemoOptIn());
     [CompactPostgresFact] public Task MeterListMonthChange() => Run(t => t.MeterListSurvivesMonthChangeWithLegacyTasksWithoutDeadline());
@@ -130,6 +147,18 @@ public sealed class Compact24PaymentRegressionTests
     [CompactPostgresFact] public Task PeriodicMeterLocationResponsibility() => Run(t => t.PeriodicMeterTaskFollowsCurrentLocationStaffWithoutReassignment());
     [CompactPostgresFact] public Task ReplacedMeter() => Run(t => t.MeterReplacementDoesNotDuplicatePeriodTasksAndFutureScheduleDoesNotRunEarly());
     [CompactPostgresFact] public Task DraftAutomation() => Run(t => t.DraftJobRequiresSharedRepresentativeAndPreservesApprovedCorrectionOnReplay());
+    [CompactPostgresTheory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    [InlineData(5, true)]
+    [InlineData(6, false)]
+    public Task ContractMonthBilling(int offset, bool expected) =>
+        Run(t => t.ContractBillingKeepsConfiguredScheduleAndUsesSignedAnniversaryRanges(offset, expected));
+    [CompactPostgresTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ContractServiceCoverage(bool calendarOverlap) =>
+        Run(t => t.ContractServiceCoverageUsesActualRangeAcrossScheduledInvoiceMonths(calendarOverlap));
     [CompactPostgresFact] public Task FinalAutomation() => Run(t => t.ManualAndScheduledFinalizationCommitOneImmutableInvoiceAndIssuanceEvent());
     [CompactPostgresFact] public Task PendingFinal() => Run(t => t.AutomaticFinalizationRequiresAuthorizationAndMissingDataRemainsDraftWithoutRepeatedChanges());
     [CompactPostgresFact] public Task FinalCorrection() => Run(t => t.PendingAdjustmentBlocksAutomationAndApprovedCorrectionIsRevalidatedBeforeFinal());

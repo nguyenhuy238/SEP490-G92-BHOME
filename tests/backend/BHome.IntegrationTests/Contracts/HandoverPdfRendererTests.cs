@@ -108,17 +108,29 @@ public sealed class HandoverPdfRendererTests
             "Ảnh hiện trạng · SHA256 " + new string('B', 64), png.ToArray());
         var template = scope.ServiceProvider.GetRequiredService<IHandoverDraftPdfRenderer>();
 
-        var named = draft with { OwnerName = "Chủ nhà mẫu", TenantName = "Người thuê mẫu" };
+        var named = draft with { OwnerName = "Chủ nhà mẫu", TenantName = "Người thuê mẫu", ContractCode = "HDT-SYN-202612-001" };
         var draftPdf = await template.RenderDraftAsync(named, default);
         var signingPdf = await template.RenderSigningAsync(named, [photo], default);
         using var preview = new PdfDocument(new PdfReader(new MemoryStream(draftPdf)));
         using var signing = new PdfDocument(new PdfReader(new MemoryStream(signingPdf)));
         var content = ContractPdfRendererTests.Text(signing);
+        if (Environment.GetEnvironmentVariable("BHOME_HANDOVER_PDF_ARTIFACTS") is { Length: > 0 } artifacts)
+        {
+            Directory.CreateDirectory(artifacts);
+            await File.WriteAllBytesAsync(Path.Combine(artifacts, "handover-contract-code.pdf"), signingPdf);
+            var pages = scope.ServiceProvider.GetRequiredService<IContractSigningPages>();
+            for (var page = 1; page <= signing.GetNumberOfPages(); page++)
+                await File.WriteAllBytesAsync(Path.Combine(artifacts, $"handover-page-{page}.png"), pages.RenderPage(signingPdf, page, 1100));
+        }
         Assert.Contains("BẢN NHÁP", ContractPdfRendererTests.Text(preview));
         Assert.DoesNotContain("BẢN NHÁP", content);
         Assert.Contains("CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM", content);
         Assert.Contains("Độc lập - Tự do - Hạnh phúc", content);
         Assert.Contains("BIÊN BẢN BÀN GIAO PHÒNG Ở", content);
+        Assert.Contains("Căn cứ hợp đồng thuê phòng: HDT-SYN-202612-001", content);
+        Assert.DoesNotContain(draft.ContractId.ToString(), content);
+        Assert.DoesNotContain("Phiên bản", content);
+        Assert.Contains("HDT-SYN-202612-001", ContractPdfRendererTests.Text(preview));
         Assert.Contains("Bên giao (Chủ nhà): Chủ nhà mẫu", content);
         Assert.Contains("Bên nhận (Người thuê): Người thuê mẫu", content);
         Assert.Contains("Cơ sở: Cơ sở thử nghiệm", content);

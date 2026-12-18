@@ -53,7 +53,7 @@ public sealed partial class ContractLifecycleApiTests
         const string secret = "SYNTHETIC-BHOME-SEPAY-TEST-SIGNING-KEY-12345678";
         var w = await Setup();
         if (sharedDeposit) await ConfigureProperty(w);
-        await ConfigureMoveOutBillingAsync(w);
+        await ConfigureMoveOutBillingAsync(w, verifiedInitialRent && earlyTermination);
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetFixturePersistence();
@@ -69,8 +69,10 @@ public sealed partial class ContractLifecycleApiTests
             });
             await db.SaveChangesAsync();
         }
-        var firstPeriod = new DateOnly(Today.Year, Today.Month, 1);
-        var returnDate = Today.AddDays(verifiedInitialRent && !earlyTermination ? 18 : 30);
+        var firstPeriod = new DateOnly(Today.Year, Today.Month, 1).AddMonths(1);
+        var returnDate = verifiedInitialRent && earlyTermination
+            ? Today.AddMonths(1).AddDays(5)
+            : Today.AddDays(verifiedInitialRent && !earlyTermination ? 18 : 30);
         var earlyMeters = verifiedInitialRent && earlyTermination ? await InstallHandoverMeters(w) : [];
         var contractId = verifiedInitialRent
             ? (await Success<ContractId>(await Post(w.Staff, "/api/v1/contracts", Input(w) with
@@ -233,7 +235,7 @@ public sealed partial class ContractLifecycleApiTests
                         task.MeterId == meter.Id && task.ContractId == contractId && task.Purpose == ReadingPurpose.Initial);
                     await ConfirmInitialTask(w, initial.Id, 100);
                 }
-                AdvanceTo(firstPeriod.AddMonths(1).AddDays(-1));
+                AdvanceTo(returnDate.AddDays(-1));
                 foreach (var meter in earlyMeters)
                 {
                     var periodic = await Success<IdResult>(await Post(w.Owner, "/api/v1/capture/meter-tasks",
@@ -570,7 +572,11 @@ public sealed partial class ContractLifecycleApiTests
         var lines = sharedDeposit ? view.Receivables.Select(row => row.Charge).ToArray()
             : Assert.IsType<SettlementReceivable[]>(charge.Charge.Lines);
         Assert.Equal(2, lines.Count(row => row.Kind == "FinalUtility"));
-        var fixedCharge = Assert.Single(lines, row => row.Kind == "FinalFixed");
+        var fixedCharge = Assert.Single(lines, row => row.Kind == "FinalFixed" && row.FixedCharge?.ChargeCode == "CLEANING");
+        if (verifiedInitialRent && earlyTermination)
+            Assert.Equal(0m, Assert.Single(lines, row => row.Kind == "FinalFixed" && row.FixedCharge?.ChargeCode == "RENT").Amount);
+        else
+            Assert.Single(lines, row => row.Kind == "FinalFixed");
         Assert.Equal(30000m, fixedCharge.Amount);
         Assert.True(fixedCharge.Evidence.Count > 5);
         Assert.Contains(fixedCharge.Evidence, file => file.Id == proof);
@@ -1022,8 +1028,8 @@ public sealed partial class ContractLifecycleApiTests
             Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
         }
     }
-    private async Task ConfigureMoveOutBillingAsync(Workspace w) =>
+    private async Task ConfigureMoveOutBillingAsync(Workspace w, bool finalizeInScheduledMonth = false) =>
         _ = await Success<BillingSchedule>(await w.Owner.Client.PutAsJsonAsync("/test-probe/billing-schedules",
             new BillingScheduleWrite(w.Location, BillingRateDate.PeriodStart, BillingRentSource.RepresentativeContract,
-                PartialMonthRule.FullMonth, VndRounding.AwayFromZero, 1, 0, 1, 1, 10, 1, 0)));
+                PartialMonthRule.FullMonth, VndRounding.AwayFromZero, 1, 0, finalizeInScheduledMonth ? 2 : 1, finalizeInScheduledMonth ? 0 : 1, 10, 1, 0)));
 }

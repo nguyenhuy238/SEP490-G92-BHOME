@@ -16,6 +16,14 @@ const state = vi.hoisted(() => ({
   share: vi.fn(),
   write: vi.fn(),
   remove: vi.fn(),
+  preview: vi.fn(),
+}));
+
+vi.mock('../features/contracts/signing/ContractPdfPreview', () => ({
+  ContractPdfPreview: (props: { title: string }) => {
+    state.preview(props);
+    return <div data-testid="handover-pdf-viewer">{props.title}</div>;
+  },
 }));
 
 vi.mock('react-native', () => ({
@@ -101,8 +109,9 @@ function browserBlob(bytes: Uint8Array, type: string) {
   supportedBytes.set(bytes);
   const blob = new Blob([supportedBytes], { type });
   Object.defineProperty(blob, 'slice', {
-    value: () => ({ arrayBuffer: async () => supportedBytes.buffer }),
+    value: () => ({ arrayBuffer: async () => supportedBytes.slice().buffer }),
   });
+  Object.defineProperty(blob, 'arrayBuffer', { value: async () => supportedBytes.slice().buffer });
   return blob;
 }
 
@@ -114,9 +123,9 @@ beforeEach(() => {
     browserBlob(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), 'image/png'),
   );
   state.handoverDocument.mockResolvedValue(
-    new Blob([new Uint8Array([37, 80, 68, 70])], { type: 'application/pdf' }),
+    browserBlob(new Uint8Array([37, 80, 68, 70, 45]), 'application/pdf'),
   );
-  state.handoverDocumentBytes.mockResolvedValue(new Uint8Array([37, 80, 68, 70]));
+  state.handoverDocumentBytes.mockResolvedValue(new Uint8Array([37, 80, 68, 70, 45]));
   Object.defineProperty(URL, 'createObjectURL', {
     configurable: true,
     value: vi.fn(() => 'blob:private-test'),
@@ -551,6 +560,14 @@ it('uses an ephemeral private cached file for native thumbnails and deletes it o
 });
 
 it('opens the immutable PDF via authenticated final document endpoint on web', async () => {
+  const replace = vi.fn();
+  const tab = {
+    opener: null,
+    closed: false,
+    location: { replace },
+    close: vi.fn(),
+  } as unknown as Window;
+  vi.spyOn(window, 'open').mockReturnValue(tab);
   render(
     <ContractEvidence
       api={api}
@@ -568,8 +585,53 @@ it('opens the immutable PDF via authenticated final document endpoint on web', a
     ),
   );
   expect(state.transport).not.toHaveBeenCalled();
-  expect(HTMLAnchorElement.prototype.click).toHaveBeenCalledOnce();
+  await waitFor(() => expect(replace).toHaveBeenCalledWith('blob:private-test'));
+  expect(HTMLAnchorElement.prototype.click).not.toHaveBeenCalled();
+  window.dispatchEvent(new Event('pagehide'));
+  fireEvent.click(screen.getByRole('button', { name: 'Tải PDF bàn giao' }));
+  await waitFor(() => expect(HTMLAnchorElement.prototype.click).toHaveBeenCalledOnce());
 });
+
+it.each([false, true])(
+  'opens handover PDF inside the native app without invoking sharing (draft=%s)',
+  async (draft) => {
+    state.platform = 'android';
+    render(
+      <ContractEvidence
+        api={api}
+        contractId={contractId}
+        draftHandoverPdf={draft}
+        handoverDocumentId={draft ? undefined : documentId}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Xem PDF bàn giao' }));
+    await screen.findByTestId('handover-pdf-viewer');
+    const preview = state.preview.mock.lastCall![0] as {
+      client: {
+        previewInfo: (id: string, file: string, signal: AbortSignal) => Promise<unknown>;
+        previewPage: (
+          id: string,
+          file: string,
+          page: number,
+          signal: AbortSignal,
+        ) => Promise<unknown>;
+      };
+      openInside: boolean;
+    };
+    expect(preview.openInside).toBe(true);
+    const signal = new AbortController().signal;
+    await preview.client.previewInfo(contractId, draft ? contractId : documentId, signal);
+    await preview.client.previewPage(contractId, draft ? contractId : documentId, 2, signal);
+    const base = `/api/v1/contracts/${contractId}/handover/preview`;
+    const query = draft ? '' : `?documentId=${documentId}`;
+    expect(state.transport).toHaveBeenCalledWith(base + query, { signal });
+    expect(state.transport).toHaveBeenCalledWith(base + '/pages/2' + query, { signal }, 'bytes');
+    expect(state.share).not.toHaveBeenCalled();
+    expect(state.sharingAvailable).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng PDF bàn giao' }));
+    expect(screen.queryByTestId('handover-pdf-viewer')).toBeNull();
+  },
+);
 
 it('shares protected image bytes on native and deletes the temporary file', async () => {
   state.platform = 'ios';

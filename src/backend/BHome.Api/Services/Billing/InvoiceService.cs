@@ -60,7 +60,7 @@ public sealed class InvoiceService(IInvoiceRepository repository, ICurrentUser u
         var current = await repository.ListAsync(new(actor, false, true), 1, 1, null, t, new(BillingPeriod: period));
         if (current.TotalCount > 0) return new(period, today, true, []);
         var dates = new SortedSet<DateOnly>();
-        foreach (var location in await repository.TenantBillingLocationIdsAsync(actor, t))
+        foreach (var location in await repository.TenantBillingLocationIdsAsync(actor, t, period))
         {
             var schedule = await repository.ScheduleForPeriodAsync(location, period, t);
             if (schedule is not null)
@@ -84,7 +84,7 @@ public sealed class InvoiceService(IInvoiceRepository repository, ICurrentUser u
             if (!room.Location.IsActive) throw new InvoiceException(409, "billing_location_inactive");
             var plan = automation is null ? null : await automation.ForPeriodAsync(room.LocationId, x.BillingPeriod, t);
             var eligible = await repository.OccupanciesAsync(x.RoomId, x.BillingPeriod, x.BillingPeriod.AddMonths(1).AddDays(-1), t);
-            var reference = BillingReferenceContract.Select(eligible, x.BillingPeriod)
+            var reference = BillingReferenceContract.SelectContractPeriod(eligible, x.BillingPeriod)
                 ?? throw new InvoiceException(409, "no_reference_contract_for_period");
             if (expectedAutomationPlanId is { } expected)
             {
@@ -92,6 +92,7 @@ public sealed class InvoiceService(IInvoiceRepository repository, ICurrentUser u
             }
             var schedule = plan is null ? await repository.ScheduleForPeriodAsync(room.LocationId, x.BillingPeriod, t) ?? throw new InvoiceException(409, "billing_schedule_required") : BillingAutomationService.Calendar(plan);
             schedule.PartialMonth = PartialMonthRule.FullMonth;
+            schedule.ContractPeriod = BillingReferenceContract.ContractPeriod(reference.Contract, x.BillingPeriod);
             if (Today < InvoiceMath.CalendarDate(x.BillingPeriod, schedule.DraftDay, schedule.DraftMonthOffset))
                 throw new InvoiceException(409, "draft_date_not_reached");
             var invoice = new Invoice
@@ -113,11 +114,11 @@ public sealed class InvoiceService(IInvoiceRepository repository, ICurrentUser u
         }, t);
     }
 
-    private async Task ScheduledAuthority(Invoice invoice, Guid? expected, CancellationToken t)
+    private async Task ScheduledAuthority(Invoice invoice, Guid? expected, CancellationToken t, bool finalization = true)
     {
         if (expected is null) return;
         var plan = automation is null ? null : await automation.ForPeriodAsync(invoice.LocationId, invoice.BillingPeriod, t);
-        if (plan?.Id != expected || !await automation!.AuthorizedAsync(plan, Actor, invoice.BillingPeriod, true, t)) throw new InvoiceException(409, "automation_authorization_changed");
+        if (plan?.Id != expected || !await automation!.AuthorizedAsync(plan, Actor, invoice.BillingPeriod, finalization, t)) throw new InvoiceException(409, "automation_authorization_changed");
         var stored = JsonSerializer.Deserialize<BillingSchedule>(invoice.ScheduleSnapshot)!;
         var effective = BillingAutomationService.Calendar(plan);
         stored.PartialMonth = effective.PartialMonth = PartialMonthRule.FullMonth;
@@ -132,16 +133,24 @@ public sealed class InvoiceService(IInvoiceRepository repository, ICurrentUser u
         {
             var invoice = await repository.FindAsync(id, Scope, t) ?? throw new InvoiceException(404, "invoice_not_found");
             if (invoice.Status != InvoiceStatus.Draft || invoice.Version != version) throw new InvoiceException(409, "invoice_changed_or_final");
-            await ScheduledAuthority(invoice, expectedAutomationPlanId, t);
+            await ScheduledAuthority(invoice, expectedAutomationPlanId, t, finalization: false);
             var schedule = JsonSerializer.Deserialize<BillingSchedule>(invoice.ScheduleSnapshot)!;
             schedule.PartialMonth = PartialMonthRule.FullMonth;
+            var storedPeriod = schedule.ContractPeriod;
+            if (invoice.Type == "PERIODIC")
+            {
+                var reference = BillingReferenceContract.SelectContractPeriod(await repository.OccupanciesAsync(invoice.RoomId,
+                    invoice.BillingPeriod, invoice.BillingPeriod.AddMonths(1).AddDays(-1), t), invoice.BillingPeriod)
+                    ?? throw new InvoiceException(409, "no_reference_contract_for_period");
+                schedule.ContractPeriod = BillingReferenceContract.ContractPeriod(reference.Contract, invoice.BillingPeriod);
+            }
             if (expectedAutomationPlanId is not null)
             {
                 if (await repository.HasPendingAdjustmentsAsync(id, t)) throw new InvoiceException(409, "invoice_adjustment_pending");
                 var check = new Invoice { RoomId = invoice.RoomId, LocationId = invoice.LocationId, BillingPeriod = invoice.BillingPeriod, RepresentativeContractId = invoice.RepresentativeContractId };
                 await InvoiceCalculator.CalculateAsync(repository, fixedCoverage, clock, check, schedule, t, id);
                 if (check.MissingInputs.Contains("draft_correction_source_changed")) throw new InvoiceException(409, "approved_draft_requires_review");
-                if (invoice.RepresentativeContractId == check.RepresentativeContractId && Charges(invoice).SequenceEqual(Charges(check)) && invoice.MissingInputs.Order().SequenceEqual(check.MissingInputs.Order()) && check.Recipients.All(r => invoice.Recipients.Any(old => old.TenantUserId == r.TenantUserId))) return await PresentAsync(invoice, t);
+                if (storedPeriod == schedule.ContractPeriod && invoice.RepresentativeContractId == check.RepresentativeContractId && Charges(invoice).SequenceEqual(Charges(check)) && invoice.MissingInputs.Order().SequenceEqual(check.MissingInputs.Order()) && check.Recipients.All(r => invoice.Recipients.Any(old => old.TenantUserId == r.TenantUserId))) return await PresentAsync(invoice, t);
                 repository.RemoveLines(invoice);
                 foreach (var line in check.Lines) { line.InvoiceId = id; invoice.Lines.Add(line); repository.Add(line); }
                 foreach (var recipient in check.Recipients.Where(r => invoice.Recipients.All(old => old.TenantUserId != r.TenantUserId))) invoice.Recipients.Add(new() { InvoiceId = id, TenantUserId = recipient.TenantUserId });
@@ -168,6 +177,8 @@ public sealed class InvoiceService(IInvoiceRepository repository, ICurrentUser u
             var invoice = await repository.FindAsync(id, Scope, t) ?? throw new InvoiceException(404, "invoice_not_found");
             // The Room/period business key and lock make repeated/concurrent finalization a single effect.
             if (invoice.Status == InvoiceStatus.Final) return invoice;
+            if (invoice.Type == "PERIODIC" && JsonSerializer.Deserialize<BillingSchedule>(invoice.ScheduleSnapshot)?.ContractPeriod is null)
+                throw new InvoiceException(409, "draft_refresh_and_review_required");
             await ScheduledAuthority(invoice, expectedAutomationPlanId, t);
             if (invoice.Version != version) throw new InvoiceException(409, "invoice_changed_or_final");
             if (Today < invoice.ScheduledFinalDate) throw new InvoiceException(409, "finalization_date_not_reached");
@@ -177,6 +188,9 @@ public sealed class InvoiceService(IInvoiceRepository repository, ICurrentUser u
                 throw new InvoiceException(409, "invoice_adjustment_pending");
             var room = await repository.RoomAsync(invoice.RoomId, t) ?? throw new InvoiceException(404, "room_not_found");
             if (!room.Location.IsActive) throw new InvoiceException(409, "billing_location_inactive");
+            if (invoice.Type == "PERIODIC" && BillingReferenceContract.SelectContractPeriod(
+                await repository.OccupanciesAsync(invoice.RoomId, invoice.BillingPeriod, invoice.BillingPeriod.AddMonths(1).AddDays(-1), t), invoice.BillingPeriod) is null)
+                throw new InvoiceException(409, "no_reference_contract_for_period");
             var check = new Invoice
             {
                 RoomId = invoice.RoomId,
@@ -209,7 +223,8 @@ public sealed class InvoiceService(IInvoiceRepository repository, ICurrentUser u
 
     internal static InvoiceView View(Invoice i) => new(i.Id, i.RoomId, i.LocationId, i.RoomNumber, i.LocationName,
         i.BillingPeriod, i.Status.ToString(), i.Version, i.Total, i.MissingInputs, i.ScheduledFinalDate, i.DueDate, i.FinalizedAt,
-        i.RepresentativeTenantUserId, i.Lines.OrderBy(l => l.ChargeCode).Select(LineView).ToArray(), i.Type);
+        i.RepresentativeTenantUserId, i.Lines.OrderBy(l => l.ChargeCode).Select(LineView).ToArray(), i.Type,
+        ContractPeriod: string.IsNullOrWhiteSpace(i.ScheduleSnapshot) ? null : JsonSerializer.Deserialize<BillingSchedule>(i.ScheduleSnapshot)?.ContractPeriod);
 
     private static InvoiceLineView LineView(InvoiceItem line)
     {
