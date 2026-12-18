@@ -23,7 +23,12 @@ internal sealed class FixedChargeCoverageRepository(BHomePersistenceContext db) 
 
     internal static DateOnly[] InvoiceMonthsForCharge(DateOnly period, string code, bool v2Rent)
     {
-        if (code != "RENT") return [period];
+        if (code != "RENT")
+        {
+            var month = new DateOnly(period.Year, period.Month, 1);
+            // A contract usage period starting in December is billed by January's scheduled invoice.
+            return [period, month, month.AddMonths(1)];
+        }
         if (!v2Rent) return [period, period.AddMonths(-1)];
         var calendarMonth = new DateOnly(period.Year, period.Month, 1);
         return [calendarMonth, calendarMonth.AddMonths(-1)];
@@ -100,7 +105,10 @@ internal sealed class FixedChargeCoverageRepository(BHomePersistenceContext db) 
                     kind.GetString() is "FixedChargeCoverage/v1" or "FixedChargeCoverage/v2")
                 {
                     var source = json.RootElement.GetProperty("source").Deserialize<FixedChargeSource>()!;
-                    if (source.BillingPeriod == period)
+                    // Overlapping historical calendar charges require review when switching to contract periods.
+                    // Include their evidence so the calculation rejects a conflicting source instead of charging twice.
+                    if (source.BillingPeriod == period || code != "RENT" && source.PeriodDays > 0 &&
+                        source.BillingPeriod < period.AddMonths(1) && source.BillingPeriod.AddDays(source.PeriodDays - 1) >= period)
                         result.Add(new(row.line.Id, source, reduction, decisions.Select(d => d.Id).Order().ToArray()));
                     continue;
                 }
@@ -121,7 +129,10 @@ internal sealed class FixedChargeCoverageRepository(BHomePersistenceContext db) 
             SELECT line.value::text AS "Value" FROM contracts c CROSS JOIN LATERAL jsonb_array_elements(c.history) h
             CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(h->'state'->'lines')='array' THEN h->'state'->'lines' ELSE jsonb_build_array(h->'state') END) line
             WHERE c.room_id={roomId} AND h->>'recordType'={SettlementChargeRecords.ChargeKind}
-              AND line.value->'fixedCharge'->>'billingPeriod'={period.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)}
+              AND (line.value->'fixedCharge'->>'billingPeriod'={period.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)}
+                OR {code != "RENT"} AND (line.value->'fixedCharge'->>'billingPeriod')::date<{period.AddMonths(1)}
+                  AND (line.value->'fixedCharge'->>'billingPeriod')::date+
+                    COALESCE((line.value->'fixedCharge'->>'periodDays')::integer,0)-1>={period})
               AND line.value->'fixedCharge'->>'chargeCode'={code}
             """).Take(501).ToArrayAsync(token);
         if (records.Length > 500) throw ContractException.Conflict("fixed_charge_history_review_required");

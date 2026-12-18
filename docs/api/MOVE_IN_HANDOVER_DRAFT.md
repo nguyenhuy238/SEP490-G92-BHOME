@@ -1,5 +1,38 @@
 # Biên bản bàn giao phòng Draft — Main Contract
 
+## Cập nhật ngày 18/12/2026 — mã hợp đồng và xem PDF trên mobile
+
+Hộp thoại Tenant yêu cầu chỉnh sửa trên web dùng vùng cuộn trình duyệt thay
+`ScrollView` lồng, tránh tranh chấp touch responder khi gửi/đóng hộp thoại.
+Android/iOS giữ `ScrollView` và xử lý bàn phím hiện có. Không lọc console/LogBox;
+giữ thông báo thành công, lý do khi gửi lỗi và khả năng thử lại (UC-17).
+
+Theo yêu cầu người dùng (BF-03/BF-04, UC-17, GBR-01/02/04), PDF mới hiển thị
+`Căn cứ hợp đồng thuê phòng: <ContractCode>` thay GUID và bỏ phiên bản khỏi nội dung
+in. Mã lấy từ hợp đồng đã lưu; hợp đồng cũ chưa có mã hiển thị `Chưa cấp mã`, không
+tự chế mã thay thế. Metadata phiên bản, hash và lịch sử vẫn được giữ. PDF đã ký
+trước thay đổi không bị dựng lại hoặc sửa byte.
+
+Tenant/Owner/Staff có thể xem biên bản trong trình xem PDF nhiều trang hiện có của
+mobile; nút chia sẻ/lưu là thao tác riêng. Web mở tab đọc PDF từ Blob đã tải qua
+API xác thực. Không gửi token/object key lên URL hoặc gửi PDF đến dịch vụ xem ngoài.
+
+- `GET /api/v1/contracts/{id}/handover/preview?documentId={documentId}` trả
+  `{fileId,pages:[{number,width,height}]}`.
+- `GET /api/v1/contracts/{id}/handover/preview/pages/{page}?documentId={documentId}`
+  trả `image/png`, không cache, `X-Content-Type-Options: nosniff`.
+- Bỏ `documentId`: dùng đúng nguồn của `handover/draft/pdf`, gồm kiểm tra trạng thái
+  mà Tenant được xem và file Owner/Tenant đã ký khi có.
+- Có `documentId`: dùng đúng kiểm tra quyền hợp đồng, loại tài liệu, kích thước/hash
+  của `handover/documents/{documentId}`; không dựng lại PDF đã ký.
+- Sai scope/Tenant hoặc tài liệu không thuộc hợp đồng: 404; sai trang: 400.
+
+Nguồn: `ContractHandoverDraftService.cs`, `ContractHandoverDocumentService.cs`,
+`HandoverPdfRenderer.cs`, DTO bàn giao và `ContractsController.cs`.
+Client: `ContractEvidence.tsx` tái sử dụng `ContractPdfPreview.tsx`, không thêm thư viện
+native. Kiểm thử gồm nội dung PDF/mã hợp đồng, toàn vẹn chữ ký sau khi xem, quyền
+Tenant, giới hạn trang, xem trong app không gọi Sharing và tải PDF riêng trên web.
+
 Phạm vi: BF-03/BF-04, UC-17, GBR-01/02/03/04/18, quy trình bàn giao được yêu cầu ngày 19/11/2026.
 Triển khai **phần bàn giao bên cạnh quy trình tạo/ký/kích hoạt hợp đồng hiện có**; không thay endpoint hay rule tạo hợp đồng, không ký số thay Tenant, không đổi xác thực thanh toán.
 

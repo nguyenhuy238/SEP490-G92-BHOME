@@ -1,11 +1,34 @@
 import { expect, it, vi } from 'vitest';
 import {
   formatBillingDecimal,
+  invoicePeriodLabel,
+  invoicePeriodRange,
   hasSettlementUsageCoverage,
   type InvoiceLine,
 } from '../../../packages/client-core/src/invoices';
 import { formatDraftMoney } from '../../../packages/client-core/src/mainDrafts';
 import { formatContractMoney } from '../../../packages/client-core/src/contracts';
+
+it('shows the saved contract month and separate rent and usage ranges', () => {
+  const invoice = {
+    billingPeriod: '2027-01-01',
+    contractPeriod: {
+      month: 2,
+      cycleId: 'synthetic',
+      anchor: '2026-12-25',
+      rentStart: '2027-01-25',
+      rentEnd: '2027-02-24',
+      usageStart: '2026-12-25',
+      usageEnd: '2027-01-24',
+    },
+  };
+  expect(invoicePeriodLabel(invoice)).toBe('Tháng thứ 2 của hợp đồng');
+  expect(invoicePeriodRange(invoice)).toBe(
+    'Tiền thuê: 25/01/2027 – 24/02/2027 · Điện nước, dịch vụ: 25/12/2026 – 24/01/2027',
+  );
+  expect(invoicePeriodLabel({ billingPeriod: '2026-12-01' })).toBe('Kỳ 12/2026');
+  expect(invoicePeriodRange({})).toBeNull();
+});
 
 it('formats exact decimal billing strings without floating point loss or trailing storage zeros', () => {
   expect(formatBillingDecimal('3500.0000')).toBe('3.500');

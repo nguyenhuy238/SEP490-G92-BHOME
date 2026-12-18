@@ -83,6 +83,11 @@ public static class FixedChargeCalculation
         CalculateForRentCycle(start, end, cycleId, policy, schedule,
             occupiedDays ?? end.DayNumber - start.DayNumber + 1, coverage);
 
+    public static FixedChargeResult CalculateContractService(DateOnly start, DateOnly end, PolicyDto policy,
+        BillingSchedule schedule, string signedContractHash, IReadOnlyList<FixedChargeCoverage> coverage, PersonMonthOccupancy people, int? occupiedDays = null)
+        => CalculateCore(start, end.DayNumber - start.DayNumber + 1, policy, schedule, signedContractHash,
+            occupiedDays ?? end.DayNumber - start.DayNumber + 1, coverage, people, null);
+
     private static FixedChargeResult CalculateCore(DateOnly period, int days, PolicyDto policy, BillingSchedule schedule,
         string signedContractHash, int occupiedDays, IReadOnlyList<FixedChargeCoverage> coverage,
         PersonMonthOccupancy? people, Guid? rentCycleId)

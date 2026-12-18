@@ -161,6 +161,16 @@ it('loads authenticated page bytes into a real inline preview, opens all pages a
   expect(options.onOpenPdf).toHaveBeenCalledOnce();
   expect(options.onOpenDocx).toHaveBeenCalledOnce();
 });
+it('opens handover pages inside the app without calling the external PDF action', async () => {
+  const options = props();
+  render(<ContractPdfPreview {...options} title="Biên bản bàn giao PDF" openInside />);
+  await screen.findByAltText('Trang 1 của hợp đồng PDF');
+  expect(screen.getByText('Biên bản bàn giao PDF')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Xem PDF' }));
+  expect(await screen.findByRole('dialog')).toBeTruthy();
+  expect(options.onOpenPdf).not.toHaveBeenCalled();
+});
+
 it.each([false, true])(
   'updates PDF actions after generation without raw View text (hideUnavailableActions=%s)',
   async (hideUnavailableActions) => {

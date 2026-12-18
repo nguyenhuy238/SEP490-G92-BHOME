@@ -107,11 +107,11 @@ public sealed partial class InvoiceApiTests
         var rent = Assert.Single(draft.Lines, l => l.ChargeCode == "RENT");
         Assert.Equal(3000000, rent.Amount);
         using var rentSource = JsonDocument.Parse(rent.UtilityCalculationSnapshot!);
-        Assert.Equal(w.Period.AddMonths(1), rentSource.RootElement.GetProperty("source").GetProperty("BillingPeriod").Deserialize<DateOnly>());
+        Assert.Equal(draft.ContractPeriod!.RentStart, rentSource.RootElement.GetProperty("source").GetProperty("BillingPeriod").Deserialize<DateOnly>());
         var fee = Assert.Single(draft.Lines, l => l.ChargeCode == "CLEANING");
         Assert.Equal(3, fee.Quantity); Assert.Equal(300003, fee.Amount);
         using var feeSource = JsonDocument.Parse(fee.UtilityCalculationSnapshot!);
-        Assert.Equal(w.Period, feeSource.RootElement.GetProperty("source").GetProperty("BillingPeriod").Deserialize<DateOnly>());
+        Assert.Equal(draft.ContractPeriod!.UsageStart, feeSource.RootElement.GetProperty("source").GetProperty("BillingPeriod").Deserialize<DateOnly>());
         Assert.Equal("3", feeSource.RootElement.GetProperty("source").GetProperty("RoomCapacity").GetString());
     }
 

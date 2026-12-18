@@ -102,6 +102,18 @@ internal sealed class ContractSettlementLedger(BHomePersistenceContext db, ICont
         catch (JsonException) { return false; }
     }
 
+    // New periodic invoices use the issuance month as the header, not the
+    // preceding usage period. Keep the original semantics for historical rows.
+    private static ContractBillingPeriod? FrozenContractPeriod(Invoice invoice)
+    {
+        if (string.IsNullOrWhiteSpace(invoice.ScheduleSnapshot)) return null;
+        try { return JsonSerializer.Deserialize<BillingSchedule>(invoice.ScheduleSnapshot)?.ContractPeriod; }
+        catch (JsonException) { return null; }
+    }
+
+    private static bool SameCalendarMonth(DateOnly date, DateOnly month) =>
+        date.Year == month.Year && date.Month == month.Month;
+
     public async Task<bool> VerifiedInitialRentCoveredAsync(Guid id, DateOnly period, decimal rent, CancellationToken token)
     {
         var current = await NativeSettlementReads.ContractAsync(db, id, token) ?? throw ContractException.Missing();
@@ -364,14 +376,22 @@ internal sealed class ContractSettlementLedger(BHomePersistenceContext db, ICont
         var visibleInvoices = invoiceEntities.Where(i => allRecipients.Any(r => r.InvoiceId == i.Id && r.TenantUserId == c.TenantUserId)).ToArray();
         var cycle = ContractChargeSnapshot.RentCycleOf(c);
         var v2Rent = cycle.Version == AdvanceRentPlan.ContractMonthVersion;
+        var finalUsagePeriod = v2Rent
+            ? AdvanceRentPlan.ContractMonthContaining(cycle.Anchor, DateOnly.MaxValue, c.RentAmount, end)
+            : null;
+        var finalUsageMonth = finalUsagePeriod is null ? through
+            : new DateOnly(finalUsagePeriod.StartDate.Year, finalUsagePeriod.StartDate.Month, 1);
         foreach (var month in Enumerable.Range(0, (through.Year - start.Year) * 12 + through.Month - start.Month + 1).Select(n => start.AddMonths(n)))
         {
-            var hasPeriodic = visibleInvoices.Any(i => i.Type == "PERIODIC" && i.BillingPeriod == month && i.Status == InvoiceStatus.Final);
+            var hasPeriodic = visibleInvoices.Any(i => i.Type == "PERIODIC" && i.Status == InvoiceStatus.Final &&
+                (FrozenContractPeriod(i) is { } period ? SameCalendarMonth(period.UsageStart, month) : i.BillingPeriod == month));
             if (v2Rent)
             {
-                // Utility/service coverage remains calendar-based. Rent
-                // coverage is checked independently below by actual cycle.
-                if (month != through || !approvedCharges)
+                // An approved final inspection settles the last contract usage
+                // period, which can span two calendar months. Earlier completed
+                // usage periods still require issued invoices; rent is verified
+                // independently against the signed cycle below.
+                if (month < finalUsageMonth || !approvedCharges)
                     if (!hasPeriodic) blockers.Add("final_invoice_coverage_required:" + month.ToString("yyyy-MM"));
                 continue;
             }
@@ -386,7 +406,9 @@ internal sealed class ContractSettlementLedger(BHomePersistenceContext db, ICont
             var rentContract = chain.FirstOrDefault(v => v.StartDate <= month.AddMonths(1).AddDays(-1) && (v.ActualEndDate ?? v.EndDate) >= month);
             var rent = rentContract?.RentAmount ?? 0;
             var rentCovered = rentContract is not null && rent > 0 && (finalRentCharge ||
-                visibleInvoices.Any(i => i.Type == "PERIODIC" && i.Lines.Any(line => CoversRent(i, line, month, rent))) ||
+                visibleInvoices.Any(i => i.Type == "PERIODIC" && (FrozenContractPeriod(i) is { } period
+                    ? SameCalendarMonth(period.RentStart, month) && i.Lines.Any(line => CoversRent(i, line, period.RentStart, rent, period.CycleId))
+                    : i.Lines.Any(line => CoversRent(i, line, month, rent)))) ||
                 await InitialRentCoveredAsync(root, month, rent, t));
             if (!rentCovered || (month != through && !hasPeriodic)) blockers.Add("final_invoice_coverage_required:" + month.ToString("yyyy-MM"));
         }

@@ -41,8 +41,27 @@ internal sealed class InvoiceRepository(BHomePersistenceContext db, IIdentityPro
     }
     public Task<BillingSchedule?> ScheduleForPeriodAsync(Guid locationId, DateOnly period, CancellationToken t) =>
         BillingAutomationSchedules.ResolveCalendarAsync(db, locationId, period, t);
-    public async Task<IReadOnlyList<Guid>> TenantBillingLocationIdsAsync(Guid tenantId, CancellationToken t)
+    public async Task<IReadOnlyList<Guid>> TenantBillingLocationIdsAsync(Guid tenantId, CancellationToken t, DateOnly? scheduledMonth = null)
     {
+        if (scheduledMonth is { } period)
+        {
+            var candidates = db is Compact24DbContext native
+                ? from c in native.Set<Contract>().AsNoTracking()
+                  join room in native.Set<Room>().AsNoTracking() on c.RoomId equals room.Id
+                  join location in native.Set<BHome.Domain.Locations.Location>().AsNoTracking() on room.LocationId equals location.Id
+                  where c.TenantUserId == tenantId && c.Status == ContractStatus.Active && c.ActivatedAt != null && location.IsActive &&
+                    (c.ContractType == ContractKind.Main || c.ContractType == ContractKind.Renewal)
+                  select new { Contract = c, room.LocationId }
+                : from c in db.Set<Contract>().AsNoTracking()
+                  where c.TenantUserId == tenantId && c.Status == ContractStatus.Active && c.ActivatedAt != null && c.Room.Location.IsActive &&
+                    (c.Kind == ContractKind.Main || c.Kind == ContractKind.Renewal)
+                  select new { Contract = c, c.Room.LocationId };
+            var rows = await candidates.Take(501).ToArrayAsync(t);
+            if (rows.Length > 500) throw new InvoiceException(409, "billing_occupancy_review_required");
+            return rows.Where(row => BillingReferenceContract.ContractPeriod(db is Compact24DbContext
+                ? NativeContractSnapshot.Read(row.Contract) : row.Contract, period) is not null)
+                .Select(row => row.LocationId).Distinct().ToArray();
+        }
         if (db is Compact24DbContext compact)
         {
             return await (from c in compact.Set<BHome.Domain.TenantContracts.Contract>().AsNoTracking()

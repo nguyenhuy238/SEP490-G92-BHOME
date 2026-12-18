@@ -463,6 +463,26 @@ public sealed partial class Compact24OwnerSetupTests
         Assert.True(signatures.SignatureCoversWholeDocument(names[^1]));
         Assert.Equal("Confirmed", (await tenant.GetFromJsonAsync<HandoverView>(
             $"/api/v1/contracts/{id}/handover"))!.Status);
+        var previewRoute = $"/api/v1/contracts/{id}/handover/preview";
+        var preview = (await tenant.GetFromJsonAsync<DraftPreviewInfo>(previewRoute))!;
+        Assert.Equal(id, preview.FileId);
+        Assert.Equal(pdf.GetNumberOfPages(), preview.Pages.Count);
+        var documents = (await tenant.GetFromJsonAsync<ContractDocumentView[]>($"/api/v1/contracts/{id}/handover/documents"))!;
+        var document = Assert.Single(documents);
+        var finalPreview = (await tenant.GetFromJsonAsync<DraftPreviewInfo>($"{previewRoute}?documentId={document.Id}"))!;
+        Assert.Equal(document.Id, finalPreview.FileId);
+        var original = await tenant.GetByteArrayAsync($"/api/v1/contracts/{id}/handover/documents/{document.Id}");
+        var pageResponse = await tenant.GetAsync($"{previewRoute}/pages/1?documentId={document.Id}");
+        Assert.Equal(HttpStatusCode.OK, pageResponse.StatusCode);
+        Assert.Equal("image/png", pageResponse.Content.Headers.ContentType!.MediaType);
+        Assert.True(pageResponse.Headers.CacheControl!.NoStore);
+        Assert.True((await pageResponse.Content.ReadAsByteArrayAsync()).AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }));
+        Assert.Equal(HttpStatusCode.NotFound, (await otherTenant.GetAsync(previewRoute)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await otherTenant.GetAsync($"{previewRoute}/pages/1?documentId={document.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await tenant.GetAsync($"{previewRoute}?documentId={Guid.NewGuid()}")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await tenant.GetAsync($"{previewRoute}/pages/0")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await tenant.GetAsync($"{previewRoute}/pages/{preview.Pages.Count + 1}")).StatusCode);
+        Assert.Equal(SHA256.HashData(original), SHA256.HashData(await tenant.GetByteArrayAsync($"/api/v1/contracts/{id}/handover/documents/{document.Id}")));
     }
 
     [CompactPostgresTheory]
