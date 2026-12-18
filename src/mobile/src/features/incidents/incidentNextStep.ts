@@ -2,7 +2,7 @@ import type { Incident, WorkOrder } from '../../services/incidents';
 
 export function incidentNextStep(report: Incident, hasActiveWork = false): string {
   if (['Resolved', 'Rejected', 'Duplicate', 'Cancelled'].includes(report.status))
-    return 'Hồ sơ đã đóng. Có thể xem lại kết quả và lịch sử xử lý.';
+    return 'Hồ sơ đã đóng. Xem kết quả tại công việc sửa chữa liên quan nếu có.';
   if (report.severity === 'Emergency') {
     switch (report.emergencyResponseStatus) {
       case 'PendingOwnerConfirmation':

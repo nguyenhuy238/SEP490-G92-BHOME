@@ -650,6 +650,64 @@ it('shows Staff-submitted completion details and Owner confirms with version onl
   )!;
   expect(JSON.parse(call[1].body)).toEqual({ version: 9 });
 });
+it.each([true, false])(
+  'allows Owner to decide the exact pending cost adjustment (%s)',
+  async (approve) => {
+    const original = mocks.request.getMockImplementation()!;
+    mocks.request.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === '/api/v1/work-orders/work')
+        return {
+          id: 'work',
+          incidentId: 'incident',
+          locationId: 'location',
+          roomId: 'room',
+          assignedStaffId: 'staff-1',
+          status: 'InProgress',
+          assignmentMode: 'ProposalRequired',
+          description: 'Sửa ống nước',
+          estimatedCost: 100000,
+          effectiveCostLimit: 100000,
+          expectedOutcome: 'Ống không rò',
+          version: 9,
+          targetCompletionAt: '2027-01-01T03:00:00Z',
+          costAdjustments: [
+            {
+              id: 'adjustment-1',
+              previousCost: 100000,
+              requestedCost: 150000,
+              reason: 'Thay linh kiện',
+              status: 'Pending',
+              requestedAt: '2026-11-10T04:00:00Z',
+            },
+          ],
+        };
+      if (path.endsWith('/cost-adjustments/adjustment-1/decision') && init?.method === 'POST')
+        return { workOrderId: 'work' };
+      return original(path, init);
+    });
+    mount(<WorkOrderDetail id="work" />);
+    const title = approve ? 'Duyệt bổ sung chi phí' : 'Từ chối bổ sung chi phí';
+    const decision = await screen.findByRole('button', { name: title });
+    await vi.waitFor(() => expect(decision).toBeEnabled());
+    fireEvent.click(decision);
+    const dialog = await screen.findByRole('dialog', { name: title });
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'Đã xem báo giá' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận' }));
+    await vi.waitFor(() =>
+      expect(
+        mocks.request.mock.calls.some(
+          ([path, init]) =>
+            path.endsWith('/cost-adjustments/adjustment-1/decision') && init?.method === 'POST',
+        ),
+      ).toBe(true),
+    );
+    const call = mocks.request.mock.calls.find(
+      ([path, init]) =>
+        path.endsWith('/cost-adjustments/adjustment-1/decision') && init?.method === 'POST',
+    )!;
+    expect(JSON.parse(call[1].body)).toEqual({ version: 9, approve, reason: 'Đã xem báo giá' });
+  },
+);
 it('lets Owner request rework for a legacy pending submission but blocks verification without new fields', async () => {
   const original = mocks.request.getMockImplementation()!;
   mocks.request.mockImplementation(async (path: string, init?: RequestInit) => {

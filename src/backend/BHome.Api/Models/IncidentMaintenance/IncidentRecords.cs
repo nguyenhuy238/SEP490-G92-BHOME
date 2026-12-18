@@ -29,7 +29,14 @@ public sealed class MaintenanceWorkOrder : AuditableEntity
     public string? ProposedSolution { get; set; }
     public string? Vendor { get; set; }
     public int? EstimatedMinutes { get; set; }
+    [NotMapped] public DateTimeOffset? EstimatedCompletionAt { get; set; }
     public decimal? EstimatedCost { get; set; }
+    [NotMapped] public List<WorkOrderCostAdjustment> CostAdjustments { get; set; } = [];
+    public decimal OriginalCostLimit => DirectExecution ? DirectCostLimit ?? 0 : EstimatedCost ?? 0;
+    public decimal EffectiveCostLimit => CostAdjustments
+        .Where(x => x.Status == "Approved" && x.ProposalVersion == ProposalVersion && x.AssignmentMode == AssignmentMode)
+        .Select(x => x.RequestedCost).Append(OriginalCostLimit).Max();
+    public bool HasPendingCostAdjustment => CostAdjustments.Any(x => x.Status == "Pending");
     public bool UsesMaterials { get; set; }
     public int? FastRepairPolicyVersion { get; set; }
     public string? FastRepairCategory { get; set; }
@@ -106,11 +113,11 @@ public sealed class MaintenanceWorkOrder : AuditableEntity
     }
     public void Cancel()
     {
-        Require(IsOpen); Status = WorkOrderStatus.Cancelled; ClosureKind = "Cancelled";
+        Require(IsOpen); ClosePendingCostAdjustments(); Status = WorkOrderStatus.Cancelled; ClosureKind = "Cancelled";
     }
     public void Revoke()
     {
-        Require(IsOpen); Status = WorkOrderStatus.Cancelled; ClosureKind = "Revoked";
+        Require(IsOpen); ClosePendingCostAdjustments(); Status = WorkOrderStatus.Cancelled; ClosureKind = "Revoked";
     }
     public void StartFastRepair(int policyVersion, string category, DateTimeOffset now)
     {
@@ -121,15 +128,25 @@ public sealed class MaintenanceWorkOrder : AuditableEntity
     public void RequireNormalApproval()
     {
         Require(Status == WorkOrderStatus.InProgress && (FastRepairPolicyVersion is not null || DirectExecution));
+        ClosePendingCostAdjustments();
         AssignmentMode = "ProposalRequired";
         DirectCostLimit = null;
         FastRepairPolicyVersion = null; FastRepairCategory = null; FastRepairAuthorizedAt = null;
         ApprovedAt = null; ApprovedById = null; ApprovedProposalVersion = null;
         Status = WorkOrderStatus.Assigned;
     }
+    private void ClosePendingCostAdjustments()
+    {
+        for (var i = 0; i < CostAdjustments.Count; i++)
+            if (CostAdjustments[i].Status == "Pending") CostAdjustments[i] = CostAdjustments[i] with { Status = "Cancelled" };
+    }
     private static void Require(bool condition)
     { if (!condition) throw new InvalidOperationException("invalid_work_order_transition"); }
 }
+
+public sealed record WorkOrderCostAdjustment(Guid Id, decimal PreviousCost, decimal RequestedCost, string Reason,
+    Guid RequestedById, DateTimeOffset RequestedAt, string Status, int ProposalVersion, string AssignmentMode,
+    Guid? DecidedById = null, DateTimeOffset? DecidedAt = null, string? DecisionReason = null);
 
 public sealed class FastRepairPolicy : AuditableEntity
 {

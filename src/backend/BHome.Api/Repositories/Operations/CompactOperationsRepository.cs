@@ -1016,7 +1016,9 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
         if (previous is not null) periods.Remove(previous);
         periods.Add(new NativeStaffEmployment
         {
-            StartDate = input.StartDate, EndDate = input.EndDate, Status = input.Status
+            StartDate = input.StartDate,
+            EndDate = input.EndDate,
+            Status = input.Status
         });
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(now, "Asia/Ho_Chi_Minh").DateTime);
         await using var command = Command("""

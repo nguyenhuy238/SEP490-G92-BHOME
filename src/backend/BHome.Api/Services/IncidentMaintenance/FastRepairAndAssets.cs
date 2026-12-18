@@ -11,7 +11,8 @@ public sealed record FastRepairPolicyView(int Version, IReadOnlyList<string> Act
 public sealed record FastRepairPolicyWrite(int Version, string[] ActiveCategories);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record FastRepairStart(int Version, string Category, string InspectionResult, string Solution,
-    int EstimatedMinutes, [property: JsonRequired] decimal EstimatedCost, [property: JsonRequired] bool UsesMaterials);
+    int? EstimatedMinutes, [property: JsonRequired] decimal EstimatedCost, [property: JsonRequired] bool UsesMaterials,
+    DateTimeOffset? EstimatedCompletionAt = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record AssetLinkProposal(int Version, Guid? AssetId, string? Name, string? Category, string? Condition, string Reason);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -54,9 +55,17 @@ public sealed partial class IncidentService
             if (policy is null || !JsonSerializer.Deserialize<string[]>(policy.CategoriesJson)!.Contains(category, StringComparer.OrdinalIgnoreCase))
                 throw IncidentException.Conflict("fast_repair_category_inactive");
             if (input.EstimatedCost != 0 || input.UsesMaterials) throw IncidentException.Conflict("fast_repair_requires_normal_approval");
-            if (input.EstimatedMinutes < 1) throw IncidentException.Invalid("invalid_estimated_time");
+            var minutes = input.EstimatedMinutes;
+            if (input.EstimatedCompletionAt is { } completionAt)
+            {
+                var duration = Math.Ceiling((completionAt - Now).TotalMinutes);
+                if (duration < 1 || duration > int.MaxValue) throw IncidentException.Invalid("invalid_estimated_time");
+                minutes = (int)duration;
+            }
+            if (minutes is null or < 1) throw IncidentException.Invalid("invalid_estimated_time");
             order.InspectionResult = Text(input.InspectionResult); order.ProposedSolution = Text(input.Solution);
-            order.EstimatedMinutes = input.EstimatedMinutes; order.EstimatedCost = 0; order.UsesMaterials = false;
+            order.EstimatedMinutes = minutes; order.EstimatedCompletionAt = input.EstimatedCompletionAt;
+            order.EstimatedCost = 0; order.UsesMaterials = false;
             Transition(() => order.StartFastRepair(policy.Version, category, Now));
             if (order.AssetId is { } assetId)
             {

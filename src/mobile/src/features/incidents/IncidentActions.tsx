@@ -6,6 +6,7 @@ import { ChoiceField, Input } from '../../components/WorkflowControls';
 import { QueryState, Pagination } from '../../components/WorkspaceQueryState';
 import { IncidentEvidencePicker } from '../../components/IncidentEvidencePicker';
 import { IncidentLookupDialog } from './IncidentLookupDialog';
+import { IncidentDateTimeField, incidentLocalTime } from './IncidentDateTimeField';
 import { useSession } from '../../lib/SessionProvider';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
 import { useWorkspaceQuery } from '../workspace/useWorkspaceQuery';
@@ -59,6 +60,8 @@ const names: Record<string, string> = {
   start: 'Bắt đầu sửa chữa',
   progress: 'Cập nhật tiến độ',
   blocker: 'Báo vướng mắc',
+  'cost-adjustments': 'Đề nghị bổ sung chi phí',
+  'cost-adjustment-decision': 'Duyệt bổ sung chi phí',
   submit: 'Gửi kết quả nghiệm thu',
   verify: 'Nghiệm thu hoàn thành',
   rework: 'Yêu cầu làm lại',
@@ -158,6 +161,22 @@ function integer(value: string, label: string, required = true): number | null {
   if (!/^\d+$/.test(value.trim()) || !Number.isSafeInteger(Number(value)))
     throw new UserFeedbackError(`${label} phải là số nguyên không âm trong giới hạn nhập liệu.`);
   return Number(value);
+}
+function completionCostLimit(work: WorkOrder): number {
+  return (
+    work.effectiveCostLimit ??
+    (work.assignmentMode === 'DirectExecution'
+      ? (work.directCostLimit ?? 0)
+      : (work.estimatedCost ?? 0))
+  );
+}
+function requiresCompletionVariance(work: WorkOrder, actualCost: number): boolean {
+  return (
+    work.assignmentMode !== 'DirectExecution' &&
+    !work.fastRepairPolicyVersion &&
+    work.planApproved &&
+    actualCost !== completionCostLimit(work)
+  );
 }
 export function targetDate(value: string) {
   const match = /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2})$/.exec(value.trim());
@@ -751,6 +770,7 @@ export function IncidentActionPanel({
   );
   const needsPhotos = [
     'proposal',
+    'cost-adjustments',
     'progress',
     'blocker',
     'submit',
@@ -765,10 +785,11 @@ export function IncidentActionPanel({
     ['submit', 'direct-completion', ...(work ? ['cancel'] : [])].includes(action);
   const showSubmitVarianceReason =
     action === 'submit' &&
-    work?.assignmentMode !== 'DirectExecution' &&
-    work?.estimatedCost != null &&
-    !!values.cost?.trim() &&
-    Number(values.cost) !== work.estimatedCost;
+    !!work &&
+    /^\d+$/.test(values.cost?.trim() ?? '') &&
+    Number.isSafeInteger(Number(values.cost)) &&
+    Number(values.cost) <= completionCostLimit(work) &&
+    requiresCompletionVariance(work, Number(values.cost));
   const singleTapStart = (id: string) => role === 'Staff' && id === 'start';
   const draftKey = (id: string) => JSON.stringify([report.id, work?.id, id]);
   const activeAction = action;
@@ -830,23 +851,27 @@ export function IncidentActionPanel({
             : 0,
       };
       switch (action) {
-        case 'fast-repair-start':
+        case 'fast-repair-start': {
           if (
             policy.fetching ||
             policy.error ||
             !policy.data?.activeCategories.includes(values.fastCategory)
           )
             throw new UserFeedbackError('Chọn nhóm sửa nhanh đang được kích hoạt.');
+          const estimatedCompletionAt = required('completionAt', 'Dự kiến hoàn thành');
+          if (!(Date.parse(estimatedCompletionAt) > Date.now()))
+            throw new UserFeedbackError('Mốc hoàn thành phải sau thời điểm hiện tại.');
           input = {
             version,
             category: required('fastCategory', 'Nhóm sửa nhanh'),
             inspectionResult: required('inspection', 'Kết quả kiểm tra'),
             solution: required('solution', 'Cách xử lý'),
-            estimatedMinutes: integer(required('minutes', 'Thời gian dự kiến'), 'Thời gian')!,
+            estimatedCompletionAt,
             estimatedCost: 0,
             usesMaterials: false,
           };
           break;
+        }
         case 'fast-repair-fallback':
           input = { version, note: required('note', 'Lý do cần phương án thông thường') };
           break;
@@ -917,19 +942,16 @@ export function IncidentActionPanel({
           input = { version, reason: required('reason', 'Lý do', 2000) };
           break;
         case 'proposal': {
-          const minutes = integer(required('minutes', 'Thời gian dự kiến'), 'Thời gian dự kiến')!;
-          if (minutes < 1 || minutes > 2147483647)
-            throw new UserFeedbackError(
-              'Thời gian dự kiến phải từ 1 phút và trong giới hạn số nguyên.',
-            );
+          const estimatedCompletionAt = required('completionAt', 'Dự kiến hoàn thành');
+          if (!(Date.parse(estimatedCompletionAt) > Date.now()))
+            throw new UserFeedbackError('Mốc hoàn thành phải sau thời điểm hiện tại.');
           input = {
             version,
             inspectionResult: required('inspection', 'Kết quả kiểm tra'),
             solution: required('solution', 'Phương án'),
-            estimatedMinutes: minutes,
+            estimatedCompletionAt,
             estimatedCost: integer(values.cost ?? '', 'Chi phí dự kiến', false),
             evidenceIds,
-            ...(values.materials === 'true' ? { usesMaterials: true } : {}),
           };
           break;
         }
@@ -1030,25 +1052,47 @@ export function IncidentActionPanel({
         case 'blocker':
           input = { version, note: required('note', 'Nội dung cập nhật'), evidenceIds };
           break;
+        case 'cost-adjustments': {
+          const requestedCost = integer(required('cost', 'Tổng chi phí đề xuất mới'), 'Chi phí')!;
+          if (
+            !work ||
+            requestedCost <=
+              (work.effectiveCostLimit ?? work.directCostLimit ?? work.estimatedCost ?? 0)
+          )
+            throw new UserFeedbackError('Mức đề xuất mới phải cao hơn chi phí đã duyệt.');
+          input = {
+            version,
+            requestedCost,
+            reason: required('reason', 'Lý do phát sinh', 2000),
+            evidenceIds,
+          };
+          break;
+        }
+        case 'cost-adjustment-decision':
+          if (!['true', 'false'].includes(values.approve))
+            throw new UserFeedbackError('Chọn quyết định.');
+          input = {
+            version,
+            approve: values.approve === 'true',
+            reason:
+              values.approve === 'false'
+                ? required('reason', 'Lý do', 2000)
+                : values.reason?.trim() || null,
+          };
+          break;
         case 'submit': {
           if (!work) throw new UserFeedbackError('Không tìm thấy lệnh sửa chữa cần gửi kết quả.');
           if (!photos.length)
             throw new UserFeedbackError('Cần ít nhất một ảnh kết quả cho lần gửi nghiệm thu này.');
           const actualCost = integer(required('cost', 'Chi phí thực tế'), 'Chi phí thực tế')!;
-          const limit =
-            work.assignmentMode === 'DirectExecution'
-              ? (work.directCostLimit ?? 0)
-              : (work.estimatedCost ?? 0);
+          const limit = completionCostLimit(work);
           if (actualCost > limit)
             throw new UserFeedbackError(
-              'Chi phí thực tế không được vượt hạn mức đã duyệt. Hãy liên hệ Owner nếu cần điều chỉnh.',
+              'Chi phí thực tế không được vượt hạn mức đã duyệt. Hãy gửi đề nghị bổ sung chi phí.',
             );
-          const costVarianceReason =
-            work.assignmentMode !== 'DirectExecution' &&
-            work.estimatedCost != null &&
-            work.estimatedCost !== actualCost
-              ? required('variance', 'Lý do chênh lệch chi phí', 2000)
-              : null;
+          const costVarianceReason = requiresCompletionVariance(work, actualCost)
+            ? required('variance', 'Lý do chênh lệch chi phí', 2000)
+            : null;
           const linkedAsset = !!linkedAssetId;
           const assetStatus = linkedAsset
             ? Number(required('assetStatus', 'Chọn trạng thái tài sản'))
@@ -1117,6 +1161,17 @@ export function IncidentActionPanel({
           key('command'),
           signal,
         );
+      if (action === 'cost-adjustment-decision' && work) {
+        const pending = work.costAdjustments?.find((item) => item.status === 'Pending');
+        if (!pending) throw new UserFeedbackError('Yêu cầu không còn chờ duyệt.');
+        return client.costAdjustmentDecision(
+          work.id,
+          pending.id,
+          input as WorkCommands['cost-adjustment-decision'],
+          key('command'),
+          signal,
+        );
+      }
       if (work)
         return client.workCommand(
           work.id,
@@ -1156,17 +1211,19 @@ export function IncidentActionPanel({
   if (!actions.length) return null;
   const primaryAction =
     role === 'Owner'
-      ? actions.includes('cost-decision')
-        ? 'cost-decision'
-        : actions.includes('asset-decision')
-          ? 'asset-decision'
-          : actions.includes('plan-decision')
-            ? 'plan-decision'
-            : actions.includes('verify')
-              ? 'verify'
-              : actions.includes('reassign')
-                ? 'reassign'
-                : actions[0]
+      ? actions.includes('cost-adjustment-decision')
+        ? 'cost-adjustment-decision'
+        : actions.includes('cost-decision')
+          ? 'cost-decision'
+          : actions.includes('asset-decision')
+            ? 'asset-decision'
+            : actions.includes('plan-decision')
+              ? 'plan-decision'
+              : actions.includes('verify')
+                ? 'verify'
+                : actions.includes('reassign')
+                  ? 'reassign'
+                  : actions[0]
       : work
         ? actions.includes('start')
           ? 'start'
@@ -1207,7 +1264,11 @@ export function IncidentActionPanel({
             }
           : id === 'cost-decision' && pendingCostOptions.length === 1
             ? { entryId: pendingCostOptions[0].id }
-            : {}),
+            : id === 'proposal' || id === 'fast-repair-start'
+              ? { completionAt: incidentLocalTime(undefined, 60) }
+              : id === 'cost-adjustments' && action === 'submit'
+                ? { cost: values.cost ?? '' }
+                : {}),
     );
     setPhotos(draft?.photos ?? []);
     setConfirmed(false);
@@ -1402,17 +1463,17 @@ export function IncidentActionPanel({
         <>
           {field('inspection', 'Kết quả kiểm tra', false, true)}
           {field('solution', 'Phương án sửa chữa', false, true)}
-          {field('minutes', 'Thời gian dự kiến (phút)', true)}
-          {field('cost', 'Chi phí dự kiến (VND, tùy chọn)', true)}
-          <ChoiceField
-            label="Sử dụng vật tư"
-            value={values.materials ?? 'false'}
-            onChange={(value) => set('materials', value)}
-            options={[
-              { id: 'false', label: 'Không' },
-              { id: 'true', label: 'Có, kể cả vật tư tồn kho' },
-            ]}
+          <IncidentDateTimeField
+            label="Dự kiến hoàn thành"
+            value={values.completionAt ?? ''}
+            onChange={(value) => set('completionAt', value)}
+            disabled={mutation.busy}
           />
+          {!!work &&
+            Date.parse(values.completionAt ?? '') > Date.parse(work.targetCompletionAt) && (
+              <Text style={ui.red}>Dự kiến vượt hạn hoàn thành Owner giao.</Text>
+            )}
+          {field('cost', 'Chi phí dự kiến (VND, tùy chọn)', true)}
         </>
       )}
       {action === 'fast-repair-start' && (
@@ -1430,7 +1491,12 @@ export function IncidentActionPanel({
           )}
           {field('inspection', 'Kết quả kiểm tra', false, true)}
           {field('solution', 'Cách xử lý không dùng vật tư', false, true)}
-          {field('minutes', 'Thời gian dự kiến (phút)', true)}
+          <IncidentDateTimeField
+            label="Dự kiến hoàn thành"
+            value={values.completionAt ?? ''}
+            onChange={(value) => set('completionAt', value)}
+            disabled={mutation.busy}
+          />
         </>
       )}
       {action === 'fast-repair-fallback' &&
@@ -1565,6 +1631,47 @@ export function IncidentActionPanel({
         </>
       )}
       {action === 'rework' && field('reason', 'Lý do yêu cầu làm lại', false, true)}
+      {action === 'blocker' && actions.includes('cost-adjustments') && (
+        <Action secondary onPress={() => selectAction('cost-adjustments')}>
+          Phát sinh chi phí — đề nghị duyệt lại
+        </Action>
+      )}
+      {action === 'cost-adjustments' && (
+        <>
+          <Text>
+            Chi phí được duyệt:{' '}
+            {incidentMoney(
+              work?.effectiveCostLimit ?? work?.directCostLimit ?? work?.estimatedCost ?? 0,
+            )}
+          </Text>
+          {field('cost', 'Tổng chi phí đề xuất mới (VND)', true)}
+          {field('reason', 'Lý do phát sinh', false, true)}
+        </>
+      )}
+      {action === 'cost-adjustment-decision' && (
+        <>
+          {work?.costAdjustments
+            ?.filter((item) => item.status === 'Pending')
+            .map((item) => (
+              <Box key={item.id}>
+                <Text>Đã duyệt: {incidentMoney(item.previousCost)}</Text>
+                <Text>Đề xuất mới: {incidentMoney(item.requestedCost)}</Text>
+                <Text>{item.reason}</Text>
+              </Box>
+            ))}
+          <ChoiceField
+            label="Quyết định bổ sung chi phí"
+            value={values.approve ?? ''}
+            onChange={(value) => set('approve', value)}
+            options={[
+              { id: 'true', label: 'Phê duyệt' },
+              { id: 'false', label: 'Từ chối' },
+            ]}
+            disabled={mutation.busy}
+          />
+          {field('reason', 'Ý kiến Owner', false, true)}
+        </>
+      )}
       {['direct-completion', 'emergency-actions'].includes(action) && (
         <>
           {field(
@@ -1583,14 +1690,17 @@ export function IncidentActionPanel({
             {work?.assignmentMode === 'DirectExecution'
               ? 'Hạn mức chi phí được duyệt: '
               : 'Chi phí dự kiến đã duyệt: '}
-            {incidentMoney(
-              work?.assignmentMode === 'DirectExecution'
-                ? (work.directCostLimit ?? 0)
-                : (work?.estimatedCost ?? null),
-            )}
+            {incidentMoney(work ? completionCostLimit(work) : null)}
           </Text>
           {field('result', 'Kết quả sửa chữa', false, true)}
           {field('cost', 'Chi phí thực tế (VND)', true)}
+          {actions.includes('cost-adjustments') &&
+            !!work &&
+            Number(values.cost) > completionCostLimit(work) && (
+              <Action secondary onPress={() => selectAction('cost-adjustments')}>
+                Chi phí vượt hạn mức — đề nghị bổ sung
+              </Action>
+            )}
           {showSubmitVarianceReason &&
             field('variance', 'Lý do chênh lệch chi phí so với dự toán', false, true)}
         </>

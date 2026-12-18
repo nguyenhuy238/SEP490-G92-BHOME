@@ -175,6 +175,57 @@ public sealed partial class IncidentApiTests(IncidentFixture fixture) : IClassFi
     }
 
     [CompactPostgresFact]
+    public async Task CostAdjustmentApprovalPreservesOriginalEstimateAndOnlyVerificationCreatesExpense()
+    {
+        var w = await Setup(); var incident = await Create(w); await Review(w, incident); var work = await Assign(w, incident);
+        var path = $"{Orders}/{work}";
+        var state = (await Work(w.Staff, work))!;
+        var completionAt = DateTimeOffset.UtcNow.AddHours(2);
+        await Ok<IncidentCommandResult>(await Send(w.Staff, path + "/proposal", new RepairProposal(state.Version, "Inspection", "Repair", null, 100000m, [], EstimatedCompletionAt: completionAt)));
+        state = (await Work(w.Owner, work))!;
+        Assert.Equal(completionAt, state.EstimatedCompletionAt);
+        await Ok<IncidentCommandResult>(await Send(w.Owner, path + "/plan-decision", new PlanDecision(state.Version, true)));
+        state = (await Work(w.Staff, work))!;
+        await Ok<IncidentCommandResult>(await Send(w.Staff, path + "/start", new WorkOrderAction(state.Version)));
+        state = (await Work(w.Staff, work))!;
+        var request = new CostAdjustmentRequest(state.Version, 150000m, "Higher material cost");
+        var key = Guid.NewGuid();
+        var adjustment = await Ok<IncidentCommandResult>(await Send(w.Staff, path + "/cost-adjustments", request, key));
+        var replay = await Ok<IncidentCommandResult>(await Send(w.Staff, path + "/cost-adjustments", request, key));
+        Assert.Equal(adjustment.ResourceId, replay.ResourceId);
+        state = (await Work(w.Owner, work))!;
+        Assert.Equal(100000m, state.EffectiveCostLimit);
+        Assert.Single(state.CostAdjustments!);
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(w.Staff, path + "/cost-adjustments", request with { Version = state.Version, RequestedCost = 160000m })).StatusCode);
+        var decisionPath = path + $"/cost-adjustments/{adjustment.ResourceId}/decision";
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(w.Staff, decisionPath, new CostAdjustmentDecision(state.Version, true))).StatusCode);
+        var evidence = await Upload(w.Staff, incident, IncidentEvidenceKind.Completion, work);
+        Assert.Equal(HttpStatusCode.Conflict, (await SubmitCompletion(w, work, evidence, 100000m)).StatusCode);
+        state = (await Work(w.Owner, work))!;
+        await Ok<IncidentCommandResult>(await Send(w.Owner, decisionPath, new CostAdjustmentDecision(state.Version, false, "Need another quote")));
+        state = (await Work(w.Staff, work))!;
+        Assert.Equal(100000m, state.EffectiveCostLimit);
+        adjustment = await Ok<IncidentCommandResult>(await Send(w.Staff, path + "/cost-adjustments", new CostAdjustmentRequest(state.Version, 140000m, "New quote")));
+        state = (await Work(w.Owner, work))!;
+        await Ok<IncidentCommandResult>(await Send(w.Owner, path + $"/cost-adjustments/{adjustment.ResourceId}/decision", new CostAdjustmentDecision(state.Version, true)));
+        state = (await Work(w.Staff, work))!;
+        Assert.Equal(100000m, state.EstimatedCost);
+        Assert.Equal(140000m, state.EffectiveCostLimit);
+        Assert.Equal(new[] { "Rejected", "Approved" }, state.CostAdjustments!.Select(x => x.Status));
+        Assert.Equal(HttpStatusCode.Conflict, (await SubmitCompletion(w, work, evidence, 140001m, "Higher")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await SubmitCompletion(w, work, evidence, 100000m)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await SubmitCompletion(w, work, evidence, 130000m)).StatusCode);
+        await Ok<IncidentCommandResult>(await SubmitCompletion(w, work, evidence, 140000m));
+        state = (await Work(w.Owner, work))!;
+        Assert.Null(state.CostVarianceReason);
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+            Assert.Empty(await scope.ServiceProvider.GetFixturePersistence().Set<MaintenanceExpense>().Where(e => e.WorkOrderId == work).ToArrayAsync());
+        await Ok<IncidentCommandResult>(await Verify(w, work));
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+            Assert.Equal(140000m, (await scope.ServiceProvider.GetFixturePersistence().Set<MaintenanceExpense>().SingleAsync(e => e.WorkOrderId == work)).Amount);
+    }
+
+    [CompactPostgresFact]
     public async Task FullWorkflowRetainsReworkAndClosesOnlyAfterAllRequiredOrders()
     {
         var w = await Setup(); var incident = await Create(w); await Review(w, incident); var work = await Assign(w, incident);

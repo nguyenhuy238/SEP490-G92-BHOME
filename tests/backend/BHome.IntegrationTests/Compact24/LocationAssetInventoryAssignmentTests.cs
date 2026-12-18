@@ -83,7 +83,7 @@ public sealed class LocationAssetInventoryAssignmentTests(Compact24Fixture fixtu
         if (role == "Staff")
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT INTO staff_employments(id,staff_user_id,start_date,status)
-                VALUES ({Guid.NewGuid()},{user.Id},{new DateOnly(2020,1,1)},'Active')
+                VALUES ({Guid.NewGuid()},{user.Id},{new DateOnly(2020, 1, 1)},'Active')
                 """);
         return user;
     }

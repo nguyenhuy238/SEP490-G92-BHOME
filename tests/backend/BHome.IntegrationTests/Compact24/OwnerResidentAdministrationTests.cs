@@ -30,7 +30,7 @@ public sealed class OwnerResidentAdministrationTests(Compact24WorkflowFixture fi
                 new User { Id = Guid.NewGuid(), UserName = email, Email = email }, "Staff", WorkflowTestUsers.Password)).Id;
             await scope.ServiceProvider.GetFixturePersistence().Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT INTO staff_employments(id,staff_user_id,start_date,status)
-                VALUES ({Guid.NewGuid()},{secondId},{new DateOnly(2020,1,1)},'Active')
+                VALUES ({Guid.NewGuid()},{secondId},{new DateOnly(2020, 1, 1)},'Active')
                 """);
         }
         using var second = await Login(email);
