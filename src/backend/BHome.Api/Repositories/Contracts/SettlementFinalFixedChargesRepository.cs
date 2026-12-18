@@ -34,8 +34,21 @@ internal sealed partial class SettlementReceivablesRepository
         var inspection = await NativeSettlementReads.InspectionAsync(db, id, token);
         var snapshot = inspection is null ? null : JsonSerializer.Deserialize<HandoverSnapshot>(inspection.ObservedSnapshot);
         var end = snapshot?.Date ?? contract.ActualEndDate ?? contract.EndDate;
-        var period = new DateOnly(end.Year, end.Month, 1); var through = period.AddMonths(1).AddDays(-1);
+        var cycle = ContractChargeSnapshot.RentCycleOf(contract);
+        var anchor = cycle.Version == AdvanceRentPlan.ContractMonthVersion ? cycle.Anchor : contract.StartDate;
+        var servicePeriod = AdvanceRentPlan.ContractMonthContaining(anchor, DateOnly.MaxValue, contract.RentAmount, end)
+            ?? throw ContractException.Conflict("contract_rent_period_review_required");
+        var period = new DateOnly(end.Year, end.Month, 1);
         var invoice = await NativeSettlementReads.PeriodicInvoiceAsync(db, contract.RoomId, period, token);
+        // A pre-existing V1 contract may now have new contract-period invoices. Follow their
+        // frozen room cycle at settlement without rewriting the signed V1 contract snapshot.
+        var priorInvoice = invoice ?? await NativeSettlementReads.PeriodicInvoiceAsync(db, contract.RoomId, period.AddMonths(-1), token);
+        ContractBillingPeriod? invoicedPeriod = null;
+        if (!string.IsNullOrWhiteSpace(priorInvoice?.ScheduleSnapshot))
+            try { invoicedPeriod = JsonSerializer.Deserialize<BillingSchedule>(priorInvoice.ScheduleSnapshot)?.ContractPeriod; }
+            catch (JsonException) { missing.Add("billing_schedule_snapshot_invalid"); }
+        if (cycle.Version == AdvanceRentPlan.CalendarVersion && invoicedPeriod?.Anchor == anchor)
+            cycle = RentCycle.New(anchor, invoicedPeriod.CycleId);
         BillingSchedule? schedule = null;
         if (!string.IsNullOrWhiteSpace(invoice?.ScheduleSnapshot))
             try { schedule = JsonSerializer.Deserialize<BillingSchedule>(invoice.ScheduleSnapshot); } catch (JsonException) { missing.Add("billing_schedule_snapshot_invalid"); }
@@ -47,18 +60,18 @@ internal sealed partial class SettlementReceivablesRepository
             (await NativeSettlementReads.ContractAsync(db, representative, token) ?? throw new InvalidOperationException("Missing invoice representative contract.")) : contract;
         if (string.IsNullOrWhiteSpace(pricingContract.SnapshotHashOrEmpty)) missing.Add("signed_contract_snapshot_required");
         var invoices = new InvoiceRepository(db, identityProtection);
-        var occupancies = await invoices.OccupanciesAsync(contract.RoomId, period, through, token);
+        var occupancies = await invoices.OccupanciesAsync(contract.RoomId, servicePeriod.StartDate, servicePeriod.EndDate, token);
         foreach (var occupancy in occupancies.Where(o => o.Contract.Id == id)) occupancy.Contract.ActualEndDate = end;
         // Do not invent a personal share of the Room rent while other tenancies
         // continue. Its ordinary Room invoice remains the source of that debt.
         if (occupancies.Any(o => o.Contract.Id != id && (o.Contract.ActualEndDate ?? o.Contract.EndDate) > end))
             missing.Add("room_billing_period_still_open");
         if (occupancies.Count == 0 || occupancies.Any(o => !o.ContactsComplete)) missing.Add("occupant_account_email_required");
-        var occupiedDays = Enumerable.Range(0, through.Day).Count(day => occupancies.Any(o => o.Contract.StartDate <= period.AddDays(day) &&
-            (o.Contract.ActualEndDate ?? o.Contract.EndDate) >= period.AddDays(day)));
+        var occupiedDays = Enumerable.Range(0, servicePeriod.EndDate.DayNumber - servicePeriod.StartDate.DayNumber + 1)
+            .Count(day => occupancies.Any(o => o.Contract.StartDate <= servicePeriod.StartDate.AddDays(day) &&
+            (o.Contract.ActualEndDate ?? o.Contract.EndDate) >= servicePeriod.StartDate.AddDays(day)));
         if (occupiedDays == 0) missing.Add("fixed_charge_occupancy_required");
         var recipients = occupancies.SelectMany(o => o.TenantIds).Distinct().Order().ToArray();
-        var cycle = ContractChargeSnapshot.RentCycleOf(contract);
         var v2Rent = cycle.Version == AdvanceRentPlan.ContractMonthVersion;
         var charges = ContractBillingPrices.Read(pricingContract, contract.Room.LocationId, missing);
         foreach (var occupancy in occupancies.Where(o => o.Contract.Id != pricingContract.Id))
@@ -75,8 +88,12 @@ internal sealed partial class SettlementReceivablesRepository
         if (v2Rent)
         {
             var mode = ContractPaymentModes.Of(contract);
-            bool SameCycle(Contract candidate) => ContractChargeSnapshot.RentCycleOf(candidate) == cycle &&
-                ContractPaymentModes.Of(candidate) == mode;
+            bool SameCycle(Contract candidate)
+            {
+                var signed = ContractChargeSnapshot.RentCycleOf(candidate);
+                return (signed == cycle || invoicedPeriod is not null && signed.Version == AdvanceRentPlan.CalendarVersion && signed.Anchor == cycle.Anchor) &&
+                    ContractPaymentModes.Of(candidate) == mode;
+            }
             if (!SameCycle(pricingContract) || occupancies.Any(o => !SameCycle(o.Contract)))
                 missing.Add("room_rent_cycle_conflict");
             rentPeriod = AdvanceRentPlan.ContractMonthContaining(cycle.Anchor, DateOnly.MaxValue, contract.RentAmount, end);
@@ -123,6 +140,7 @@ internal sealed partial class SettlementReceivablesRepository
         return new(context, contract.Room.LocationId, period, end, schedule, monthlyRent, pricingContract.SnapshotHashOrEmpty,
             occupiedDays, recipients, missing.Distinct().ToArray(), charges,
             PersonMonthOccupancy.ForRoomCapacity(contract.Room.Capacity, occupiedDays),
-            cycle.Id, rentPeriod?.StartDate, rentPeriod?.EndDate, cycle.Id is null ? null : cycle.Anchor, occupancies);
+            cycle.Id, rentPeriod?.StartDate, rentPeriod?.EndDate, cycle.Id is null ? null : cycle.Anchor, occupancies,
+            servicePeriod.StartDate, servicePeriod.EndDate);
     }
 }

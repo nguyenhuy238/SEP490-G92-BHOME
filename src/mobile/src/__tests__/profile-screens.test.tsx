@@ -273,7 +273,7 @@ it.each([
     expect(s.go).toHaveBeenCalledWith('profile-edit');
     fireEvent.click(screen.getByRole('button', { name: 'Đổi mật khẩu' }));
     expect(s.go).toHaveBeenCalledWith('security');
-    if (role === 'Tenant') {
+    if (role === 'Tenant' || role === 'Staff') {
       expect(screen.queryByRole('button', { name: 'Thông báo của tôi' })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Yêu cầu dữ liệu cá nhân' })).toBeNull();
       expect(screen.queryByText('Hộ gia đình của tôi')).toBeNull();

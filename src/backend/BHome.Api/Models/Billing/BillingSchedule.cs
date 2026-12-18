@@ -20,7 +20,14 @@ public sealed class BillingSchedule : AuditableEntity
     public int DueDay { get; set; }
     public int DueMonthOffset { get; set; }
     public int Version { get; set; } = 1;
+    // Invoice-only snapshot; never a persisted Location schedule column.
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ContractBillingPeriod? ContractPeriod { get; set; }
 }
+
+public sealed record ContractBillingPeriod(int Month, Guid CycleId, DateOnly Anchor,
+    DateOnly RentStart, DateOnly RentEnd, DateOnly UsageStart, DateOnly UsageEnd);
 
 // Snapshot entitlements: former occupants retain access, new occupants never inherit old bills.
 public sealed class InvoiceRecipient
