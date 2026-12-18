@@ -531,7 +531,10 @@ it.each([false, true])(
       await act(async () => {});
       expect(screen.getByText('Hợp đồng đã được kích hoạt')).toBeTruthy();
       expect(screen.getByText('Thanh toán chung của phòng')).toBeTruthy();
+      expect(screen.queryByText('Tiền thuê bổ sung tự nguyện')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Xem chi tiết thanh toán' }));
       expect(screen.getByText('Tiền thuê bổ sung tự nguyện')).toBeTruthy();
+      expect(screen.getByText('Số tháng đăng ký').parentElement?.textContent).toContain('3 tháng');
       await act(async () =>
         fireEvent.click(screen.getByRole('button', { name: 'Tạo QR thanh toán' })),
       );

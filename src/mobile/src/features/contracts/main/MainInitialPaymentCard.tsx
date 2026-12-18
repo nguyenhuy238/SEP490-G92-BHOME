@@ -17,7 +17,7 @@ import { ContractLoading } from '../ContractLoading';
 import { HoldingInfoRow, HoldingSectionCard, HoldingStatusBadge } from '../holding/HoldingUi';
 import { PaymentStatusCountdown, PAYMENT_STATUS_REFRESH_MS } from '../PaymentStatusCountdown';
 import { AdvanceRentDetails } from './AdvanceRentDetails';
-import { InitialPaymentSummary } from './InitialPaymentSummary';
+import { InitialPaymentSummary, PaymentDisclosure } from './InitialPaymentSummary';
 
 function FlatPaymentSection({ title, children }: { title?: string; children: React.ReactNode }) {
   return (
@@ -124,6 +124,30 @@ export function MainInitialPaymentCard({
     return null;
   if (!data && !error) return <ContractLoading compact label="Đang tải thông tin thanh toán…" />;
   const Section = focused ? FlatPaymentSection : HoldingSectionCard;
+  const paymentDetails = data && (
+    <View style={styles.amountBlock}>
+      <HoldingInfoRow label="Tiền cọc yêu cầu" value={formatContractMoney(data.requiredDeposit)} />
+      <HoldingInfoRow
+        label="Tiền cọc đã thanh toán"
+        value={formatContractMoney(data.verifiedDeposit)}
+      />
+      <HoldingInfoRow
+        label="Tiền cọc còn thiếu"
+        value={formatContractMoney(data.outstandingDeposit ?? '0')}
+      />
+      <HoldingInfoRow
+        label="Tiền thuê tháng đầu"
+        value={formatContractMoney(data.firstMonthRent)}
+      />
+      {data.advanceRent && <AdvanceRentDetails summary={data.advanceRent} agreement />}
+      {Number(data.holdingCredit) > 0 && (
+        <HoldingInfoRow
+          label="Trong đó có tiền giữ chỗ đã chuyển thành tiền cọc"
+          value={formatContractMoney(data.holdingCredit)}
+        />
+      )}
+    </View>
+  );
   return (
     <>
       <Section
@@ -158,42 +182,25 @@ export function MainInitialPaymentCard({
               {!data.paid &&
                 data.availability !== 'PaymentProviderDisabled' &&
                 data.transferReference && <PaymentStatusCountdown checkedAt={checkedAt} />}
-              <View style={styles.amountBlock}>
-                <HoldingInfoRow
-                  label="Tiền cọc yêu cầu"
-                  value={formatContractMoney(data.requiredDeposit)}
-                />
-                <HoldingInfoRow
-                  label="Tiền cọc đã thanh toán"
-                  value={formatContractMoney(data.verifiedDeposit)}
-                />
-                <HoldingInfoRow
-                  label="Tiền cọc còn thiếu"
-                  value={formatContractMoney(data.outstandingDeposit ?? '0')}
-                />
-                <HoldingInfoRow
-                  label={
-                    roomCheckoutOnly
-                      ? 'Tiền thuê kỳ đầu trong yêu cầu chung'
-                      : 'Tiền thuê tháng đầu tiên'
+              {roomCheckoutOnly ? (
+                <PaymentDisclosure
+                  title="Xem chi tiết thanh toán"
+                  summary={
+                    data.paid
+                      ? undefined
+                      : `Còn phải thanh toán: ${formatContractMoney(data.outstandingAmount)}`
                   }
-                  value={formatContractMoney(data.firstMonthRent)}
-                />
-                {data.advanceRent && <AdvanceRentDetails summary={data.advanceRent} agreement />}
-                <Text style={styles.note}>
-                  {roomCheckoutOnly
-                    ? 'Số tiền còn thiếu của yêu cầu chung'
-                    : 'Tổng số tiền cần thanh toán'}
-                </Text>
-                <Text selectable style={styles.amount}>
-                  {formatContractMoney(data.outstandingAmount)}
-                </Text>
-              </View>
-              {Number(data.holdingCredit) > 0 && (
-                <HoldingInfoRow
-                  label="Trong đó có tiền giữ chỗ đã chuyển thành tiền cọc"
-                  value={formatContractMoney(data.holdingCredit)}
-                />
+                >
+                  {paymentDetails}
+                </PaymentDisclosure>
+              ) : (
+                <>
+                  {paymentDetails}
+                  <Text style={styles.note}>Tổng số tiền cần thanh toán</Text>
+                  <Text selectable style={styles.amount}>
+                    {formatContractMoney(data.outstandingAmount)}
+                  </Text>
+                </>
               )}
               {data.paid ? (
                 <Text style={ui.green}>
@@ -256,8 +263,8 @@ export function MainInitialPaymentCard({
                 </Text>
               </View>
               <Text style={styles.note}>
-                Chuyển đúng nội dung để hệ thống đối soát. Các kỳ thuê bổ sung là tự nguyện; hệ
-                thống chỉ ghi nhận các kỳ được thanh toán đủ và xử lý phần dư theo quy trình hiện
+                Chuyển đúng nội dung để hệ thống đối soát. Các tháng thuê bổ sung là tự nguyện; hệ
+                thống chỉ ghi nhận các tháng được thanh toán đủ và xử lý phần dư theo quy trình hiện
                 tại.
               </Text>
             </>

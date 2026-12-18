@@ -29,31 +29,38 @@ internal sealed class ContractSigningDocumentSource(BHomePersistenceContext db, 
             return await ReadHoldingAsync(contract, document, t);
         if (financialClauses is not null && contract.Kind == ContractKind.Main && contract.Status == ContractStatus.PendingSigning)
             await financialClauses.ValidateAsync(contract, false, t);
-        if (contract.DraftMetadata == "{}")
-        {
-            if (contract.Kind != ContractKind.Main) return null;
-            var currentMainDocumentVersion = mainRenderer?.DocumentVersion;
-            var existing = (await ContractDocumentPersistence.ListAsync(db, contract.Id, t)).Any(f =>
-                f.Kind == ContractFileKind.Preview && f.SnapshotHash == contract.SnapshotHashOrEmpty && f.TemplateId == "main-tenancy-docx-v1" &&
-                (currentMainDocumentVersion == null || f.TemplateVersion == currentMainDocumentVersion));
-            if (!existing)
-            {
-                // Reviewed Main drafts already persist their source; only Holding conversions need it generated here.
-                if (contract.HoldingContractId is null) return null;
-                // Never replace a document already handed to a signer or covered by signing evidence.
-                if (contract.Signatures.Any(s => s.Status != SignatureStatus.Failed) || contract.InternalAcceptance != "{}" ||
-                    (await NativeInvitationPersistence.ForContractAsync(db, contract.Id, t)).Any(i => i.SnapshotHash == contract.SnapshotHashOrEmpty &&
-                        i.RevokedAt == null && (i.AcceptedAt != null || i.ExpiresAt > (clock == null ? DateTimeOffset.UtcNow : clock.GetUtcNow())))) return null;
-                await CreateMainSourceAsync(contract, document, t);
-            }
-        }
+        if (contract.Kind != ContractKind.Main && contract.DraftMetadata == "{}") return null;
         if (contract.DraftMetadata != "{}" && contract.Status == ContractStatus.Draft || contract.SnapshotHashOrEmpty != document.SnapshotHash || ContractDocumentSnapshot.Hash(document) != document.SnapshotHash)
             throw ContractException.Conflict("signed_terms_changed");
-        var file = (await ContractDocumentPersistence.ListAsync(db, contract.Id, t)).SingleOrDefault(f =>
-            f.Kind == ContractFileKind.Preview && f.SnapshotHash == document.SnapshotHash && f.TemplateId == "main-tenancy-docx-v1" &&
-            (mainRenderer == null || f.TemplateVersion == mainRenderer.DocumentVersion))
-            ?? throw ContractException.Conflict("signing_source_document_required");
-        return await ReadFileAsync(file, t);
+
+        async Task<ContractDocumentFile[]> PreviewsAsync() =>
+            (await ContractDocumentPersistence.ListAsync(db, contract.Id, t))
+                .Where(f => f.Kind == ContractFileKind.Preview && f.SnapshotHash == document.SnapshotHash &&
+                    f.TemplateId == "main-tenancy-docx-v1").ToArray();
+
+        var previews = await PreviewsAsync();
+        var file = previews.SingleOrDefault(f => mainRenderer == null || f.TemplateVersion == mainRenderer.DocumentVersion);
+        if (file is null && contract.Kind == ContractKind.Main)
+        {
+            var canGenerate = contract.DraftMetadata == "{}" && contract.HoldingContractId is not null &&
+                !contract.Signatures.Any(s => s.Status != SignatureStatus.Failed) && contract.InternalAcceptance == "{}" &&
+                !(await NativeInvitationPersistence.ForContractAsync(db, contract.Id, t)).Any(i =>
+                    i.SnapshotHash == document.SnapshotHash && i.RevokedAt == null &&
+                    (i.AcceptedAt != null || i.ExpiresAt > (clock?.GetUtcNow() ?? DateTimeOffset.UtcNow)));
+            if (canGenerate)
+            {
+                await CreateMainSourceAsync(contract, document, t);
+                file = (await PreviewsAsync()).Single(f => f.TemplateVersion == mainRenderer!.DocumentVersion);
+            }
+            else
+            {
+                // Keep the released PDF available to existing signers across renderer upgrades.
+                file = previews.OrderByDescending(f => f.TemplateVersion).FirstOrDefault();
+            }
+        }
+        if (file is not null) return await ReadFileAsync(file, t);
+        if (contract.DraftMetadata != "{}") throw ContractException.Conflict("signing_source_document_required");
+        return null;
     }
 
     private async Task<byte[]?> ReadHoldingAsync(Contract contract, ContractDocument document, CancellationToken t)
