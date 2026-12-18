@@ -82,6 +82,7 @@ export function ContractDetailPanel({
   id,
   actorId,
   locationId,
+  openSigning = false,
   onChanged,
   onClose,
 }: {
@@ -89,6 +90,7 @@ export function ContractDetailPanel({
   id: string;
   actorId: string;
   locationId: string;
+  openSigning?: boolean;
   onChanged: (id?: string) => void;
   onClose?: () => void;
 }) {
@@ -97,7 +99,7 @@ export function ContractDetailPanel({
   const cache = useQueryClient();
   const [action, setAction] = useState<ContractAction | null>(null);
   const [returnSubmitted, setReturnSubmitted] = useState<string | null>(null);
-  const [tab, setTab] = useState(0);
+  const [tab, setTab] = useState(openSigning ? 2 : 0);
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const [copied, setCopied] = useState(false);
   const [keys] = useState(() => mutationKeys(() => crypto.randomUUID()));

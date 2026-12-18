@@ -75,10 +75,17 @@ export function useNotificationActions() {
           // Read-state synchronization must not block an authorized destination.
         }
         onNavigate?.();
+        const openSigning =
+          target.objectType === 'Contract' &&
+          ['CONTRACT_SIGNING_REQUIRED', 'CONTRACT_SIGNING_INVITATION'].includes(
+            item.eventType ?? '',
+          );
         navigate(
           item.eventType === 'CONTRACT_MOVE_OUT_REQUESTED' && target.objectType === 'Contract'
             ? `/contracts/${target.objectId}/termination-review`
-            : route,
+            : openSigning
+              ? `${route}&section=signing`
+              : route,
         );
       }, 'Không thể mở hồ sơ. Hồ sơ có thể đã thay đổi hoặc bạn không còn quyền truy cập.'),
   };

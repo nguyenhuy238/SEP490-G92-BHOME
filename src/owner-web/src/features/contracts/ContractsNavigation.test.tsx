@@ -12,9 +12,18 @@ vi.mock('../../../../../packages/client-core/src/auth', () => ({
   useAuth: () => ({ session: { userId: 'owner', roles: ['Owner'] } }),
 }));
 vi.mock('./components/detail/ContractDetailPanel', () => ({
-  ContractDetailPanel: ({ id, onClose }: { id: string; onClose: () => void }) => (
+  ContractDetailPanel: ({
+    id,
+    openSigning,
+    onClose,
+  }: {
+    id: string;
+    openSigning?: boolean;
+    onClose: () => void;
+  }) => (
     <>
       <span>Reviewed {id}</span>
+      {openSigning && <span>Signing {id}</span>}
       <button onClick={onClose}>Đóng chi tiết hợp đồng</button>
     </>
   ),
@@ -151,6 +160,10 @@ it('opens deep links, reacts to browser history and removes only detail paramete
   expect(await screen.findByText('Reviewed first')).toBeVisible();
   await act(async () => navigate('/contracts?contractId=second&filter=keep'));
   expect(await screen.findByText('Reviewed second')).toBeVisible();
+  await act(async () =>
+    navigate('/contracts?contractId=second&filter=keep&section=signing', { replace: true }),
+  );
+  expect(await screen.findByText('Signing second')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Đóng chi tiết hợp đồng' }));
   await waitFor(() => expect(screen.getByTestId('query')).toHaveTextContent('?filter=keep'));
   expect(screen.getByTestId('query')).not.toHaveTextContent('contractId');
