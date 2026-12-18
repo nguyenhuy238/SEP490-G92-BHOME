@@ -827,7 +827,7 @@ export function WorkOrderDetailWorkspace({
           )}
 
           {!embedded && tab === 'overview' && <WorkOrderProgress work={w} />}
-          {(showRepair || tab === 'plan' || tab === 'costs') && !!w.costAdjustments?.length && (
+          {tab === 'costs' && !!w.costAdjustments?.length && (
             <Section title="Phê duyệt bổ sung chi phí">
               <Field label="Hạn mức đang được duyệt">
                 {formatIncidentMoney(w.effectiveCostLimit ?? w.directCostLimit ?? w.estimatedCost)}

@@ -650,8 +650,8 @@ it('shows Staff-submitted completion details and Owner confirms with version onl
   )!;
   expect(JSON.parse(call[1].body)).toEqual({ version: 9 });
 });
-it.each([true, false])(
-  'allows Owner to decide the exact pending cost adjustment (%s)',
+it.each([true, false, null])(
+  'shows cost adjustments only in the costs tab and allows pending decisions (%s)',
   async (approve) => {
     const original = mocks.request.getMockImplementation()!;
     mocks.request.mockImplementation(async (path: string, init?: RequestInit) => {
@@ -662,11 +662,11 @@ it.each([true, false])(
           locationId: 'location',
           roomId: 'room',
           assignedStaffId: 'staff-1',
-          status: 'InProgress',
+          status: approve === null ? 'Verified' : 'InProgress',
           assignmentMode: 'ProposalRequired',
           description: 'Sửa ống nước',
           estimatedCost: 100000,
-          effectiveCostLimit: 100000,
+          effectiveCostLimit: approve === null ? 150000 : 100000,
           expectedOutcome: 'Ống không rò',
           version: 9,
           targetCompletionAt: '2027-01-01T03:00:00Z',
@@ -676,7 +676,7 @@ it.each([true, false])(
               previousCost: 100000,
               requestedCost: 150000,
               reason: 'Thay linh kiện',
-              status: 'Pending',
+              status: approve === null ? 'Approved' : 'Pending',
               requestedAt: '2026-11-10T04:00:00Z',
             },
           ],
@@ -686,6 +686,23 @@ it.each([true, false])(
       return original(path, init);
     });
     mount(<WorkOrderDetail id="work" />);
+    await screen.findByRole('tab', { name: 'Tổng quan' });
+    expect(screen.queryByText('Phê duyệt bổ sung chi phí')).not.toBeInTheDocument();
+    expect(screen.queryByText('Thay linh kiện')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Phương án & sửa chữa' }));
+    expect(screen.queryByText('Phê duyệt bổ sung chi phí')).not.toBeInTheDocument();
+    expect(screen.queryByText('Thay linh kiện')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Tiến độ' }));
+    expect(screen.queryByText('Phê duyệt bổ sung chi phí')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Chi phí' }));
+    expect(screen.getByText('Phê duyệt bổ sung chi phí')).toBeVisible();
+    expect(screen.getByText('Thay linh kiện')).toBeVisible();
+    if (approve === null) {
+      expect(screen.getByText('Đã duyệt')).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Duyệt bổ sung chi phí' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Từ chối bổ sung chi phí' })).not.toBeInTheDocument();
+      return;
+    }
     const title = approve ? 'Duyệt bổ sung chi phí' : 'Từ chối bổ sung chi phí';
     const decision = await screen.findByRole('button', { name: title });
     await vi.waitFor(() => expect(decision).toBeEnabled());
