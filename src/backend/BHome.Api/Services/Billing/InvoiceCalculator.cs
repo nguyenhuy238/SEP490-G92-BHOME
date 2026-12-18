@@ -289,7 +289,7 @@ internal static class InvoiceCalculator
                 { missing.Add("baseline_" + policy.Category); continue; }
                 quantity = (reading.BillableConsumption ?? reading.Reading.Consumption)!.Value;
                 amount = reading.FullyCovered ? 0 : InvoiceMath.Amount(policy.Rate, quantity, days, days, PartialMonthRule.FullMonth, schedule.Rounding, true);
-                if (reading.AlreadyBilledQuantity > 0 && !UtilityIncrementCalculation.FlatPolicyMatches(reading.PreviousPricingSnapshot, policy.Id, policy.Version, policy.Rate, schedule.Rounding))
+                if (!reading.FullyCovered && reading.AlreadyBilledQuantity > 0 && !UtilityIncrementCalculation.FlatPolicyMatches(reading.PreviousPricingSnapshot, policy.Id, policy.Version, policy.Rate, schedule.Rounding))
                     missing.Add("utility_increment_policy_changed");
                 snapshot = reading.FullyCovered
                     ? JsonSerializer.Serialize(new { kind = "CoveredBySettlement/v1", coverage = reading.CoverageSnapshot })

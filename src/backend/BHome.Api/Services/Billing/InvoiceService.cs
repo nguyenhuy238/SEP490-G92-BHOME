@@ -137,7 +137,7 @@ public sealed class InvoiceService(IInvoiceRepository repository, ICurrentUser u
             var schedule = JsonSerializer.Deserialize<BillingSchedule>(invoice.ScheduleSnapshot)!;
             schedule.PartialMonth = PartialMonthRule.FullMonth;
             var storedPeriod = schedule.ContractPeriod;
-            if (invoice.Type == "PERIODIC" && storedPeriod is null)
+            if (invoice.Type == "PERIODIC")
             {
                 var reference = BillingReferenceContract.SelectContractPeriod(await repository.OccupanciesAsync(invoice.RoomId,
                     invoice.BillingPeriod, invoice.BillingPeriod.AddMonths(1).AddDays(-1), t), invoice.BillingPeriod)

@@ -47,8 +47,17 @@ internal sealed partial class SettlementReceivablesRepository
         if (!string.IsNullOrWhiteSpace(priorInvoice?.ScheduleSnapshot))
             try { invoicedPeriod = JsonSerializer.Deserialize<BillingSchedule>(priorInvoice.ScheduleSnapshot)?.ContractPeriod; }
             catch (JsonException) { missing.Add("billing_schedule_snapshot_invalid"); }
-        if (cycle.Version == AdvanceRentPlan.CalendarVersion && invoicedPeriod?.Anchor == anchor)
-            cycle = RentCycle.New(anchor, invoicedPeriod.CycleId);
+        if (cycle.Version == AdvanceRentPlan.CalendarVersion && invoicedPeriod is not null &&
+            (invoicedPeriod.Anchor == anchor || priorInvoice!.Status == InvoiceStatus.Final &&
+                invoicedPeriod.RentStart <= end && end <= invoicedPeriod.RentEnd &&
+                priorInvoice.Recipients.Any(r => r.TenantUserId == contract.TenantUserId)))
+        {
+            // The issued room invoice fixes the cycle for legacy co-occupants,
+            // even when an individual joined after the representative tenant.
+            cycle = RentCycle.New(invoicedPeriod.Anchor, invoicedPeriod.CycleId);
+            servicePeriod = AdvanceRentPlan.ContractMonthContaining(cycle.Anchor, DateOnly.MaxValue, contract.RentAmount, end)
+                ?? throw ContractException.Conflict("contract_rent_period_review_required");
+        }
         BillingSchedule? schedule = null;
         if (!string.IsNullOrWhiteSpace(invoice?.ScheduleSnapshot))
             try { schedule = JsonSerializer.Deserialize<BillingSchedule>(invoice.ScheduleSnapshot); } catch (JsonException) { missing.Add("billing_schedule_snapshot_invalid"); }
@@ -91,7 +100,10 @@ internal sealed partial class SettlementReceivablesRepository
             bool SameCycle(Contract candidate)
             {
                 var signed = ContractChargeSnapshot.RentCycleOf(candidate);
-                return (signed == cycle || invoicedPeriod is not null && signed.Version == AdvanceRentPlan.CalendarVersion && signed.Anchor == cycle.Anchor) &&
+                return (signed == cycle || invoicedPeriod is not null && signed.Version == AdvanceRentPlan.CalendarVersion &&
+                    (signed.Anchor == cycle.Anchor || priorInvoice!.Status == InvoiceStatus.Final &&
+                        invoicedPeriod.RentStart <= end && end <= invoicedPeriod.RentEnd &&
+                        priorInvoice.Recipients.Any(r => r.TenantUserId == candidate.TenantUserId))) &&
                     ContractPaymentModes.Of(candidate) == mode;
             }
             if (!SameCycle(pricingContract) || occupancies.Any(o => !SameCycle(o.Contract)))
