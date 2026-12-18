@@ -6,28 +6,47 @@ import { createRequire } from 'node:module';
 import { pathToFileURL, URL } from 'node:url';
 import { chromium } from 'playwright-core';
 const config = JSON.parse(await fs.readFile(process.argv[2], 'utf8'));
+assert.equal(new URL(config.api).hostname, '127.0.0.1');
 const require = createRequire(path.join(config.root, 'src/owner-web/package.json'));
-process.env.VITE_API_BASE_URL = config.api;
+// Serve an isolated bundle: dev dependency optimization/HMR can interrupt login.
+process.env.VITE_API_BASE_URL = 'https://api.example.com';
 process.env.VITE_API_MODE = 'api';
-const { createServer } = await import(pathToFileURL(require.resolve('vite')).href);
-const server = await createServer({
+const { build, preview } = await import(pathToFileURL(require.resolve('vite')).href);
+await fs.mkdir(config.output, { recursive: true });
+const buildDir = await fs.mkdtemp(
+  path.join(config.root, 'src/owner-web/node_modules/.vite-task5-runtime-'),
+);
+const webConfig = {
   root: path.join(config.root, 'src/owner-web'),
   configFile: path.join(config.root, 'src/owner-web/vite.config.ts'),
-  server: { host: '127.0.0.1', port: Number(new URL(config.web).port), strictPort: true },
-});
-let browser;
+  define: { 'import.meta.env.DEV': 'true' },
+  build: { outDir: buildDir, emptyOutDir: false },
+  preview: {
+    host: '127.0.0.1',
+    port: Number(new URL(config.web).port),
+    strictPort: true,
+    proxy: { '/api': { target: config.api, changeOrigin: true } },
+  },
+};
+let browser, page, server;
+let stage = 'build';
 const evidence = [];
 const errors = [];
+const assetFailures = [];
 try {
-  await server.listen();
+  await build(webConfig);
+  server = await preview(webConfig);
+  stage = 'login';
   browser = await chromium.launch({
     executablePath: process.env.BHOME_TEST_BROWSER,
     headless: true,
   });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
+  page = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
   page.setDefaultTimeout(60000);
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('response', (r) => {
+    if (r.status() >= 400 && /\.(?:[cm]?js|css)$/.test(new URL(r.url()).pathname))
+      assetFailures.push({ status: r.status(), pathname: new URL(r.url()).pathname });
     if (new URL(r.url()).pathname.startsWith('/api/v1/'))
       evidence.push({
         method: r.request().method(),
@@ -35,11 +54,17 @@ try {
         status: r.status(),
       });
   });
+  page.on('requestfailed', (request) => {
+    const pathname = new URL(request.url()).pathname;
+    if (/\.(?:[cm]?js|css)$/.test(pathname))
+      assetFailures.push({ error: request.failure()?.errorText, pathname });
+  });
   await page.goto(config.web + '/login');
   await page.locator('#login-identifier').fill(config.email);
   await page.locator('#login-password').fill(config.password);
   await page.locator('button[type=submit]').click();
   await page.waitForURL('**/dashboard');
+  stage = 'missing-calendar';
   await page.goto(config.web + '/contracts?locationId=' + encodeURIComponent(config.location));
   const row = page.getByRole('row').filter({ hasText: 'NGƯỜI KIỂM THỬ' });
   // The Single-Owner CI fixture legitimately contains drafts from earlier cases.
@@ -85,6 +110,7 @@ try {
     });
   }
   assert.deepEqual(errors, []);
+  assert.deepEqual(assetFailures, []);
   await fs.writeFile(
     path.join(config.output, 'api-evidence.json'),
     JSON.stringify(
@@ -97,6 +123,7 @@ try {
         code: problem.code,
         formPreserved: true,
         errors,
+        assetFailures,
         requests: evidence,
       },
       null,
@@ -110,10 +137,26 @@ try {
   }
   await fs.writeFile(
     path.join(config.output, 'api-evidence.json'),
-    JSON.stringify({ passed: false, errors, requests: evidence }, null, 2),
+    JSON.stringify(
+      {
+        passed: false,
+        stage,
+        pathname: page ? new URL(page.url()).pathname : null,
+        errors,
+        assetFailures,
+        requests: evidence,
+      },
+      null,
+      2,
+    ),
   );
   throw e;
 } finally {
   await browser?.close();
-  await server.close();
+  if (server)
+    await new Promise((resolve, reject) => {
+      server.httpServer.close((error) => (error ? reject(error) : resolve()));
+      server.httpServer.closeAllConnections();
+    });
+  await fs.rm(buildDir, { recursive: true, force: true });
 }
