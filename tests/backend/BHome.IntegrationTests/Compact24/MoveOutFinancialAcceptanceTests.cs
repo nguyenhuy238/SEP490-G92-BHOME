@@ -397,6 +397,11 @@ namespace BHome.IntegrationTests.Contracts
                 Assert.False(await details.VerifiedInitialRentCoveredAsync(lastId, start.AddMonths(1), 3000000m, default));
             }
             var ready = await Success<ContractSettlementSummary>(await last.Owner.Client.GetAsync(Path(lastId, "move-out/settlement-summary")));
+            if (anniversary)
+            {
+                Assert.False(ready.Resolved);
+                Assert.Contains($"final_invoice_coverage_required:{start:yyyy-MM}", ready.UnresolvedItems);
+            }
             Assert.Equal(anchor, ready.DepositContractId);
             Assert.Equal(3000000m, ready.VerifiedSecurityDeposit);
             Assert.Equal(3000000m, ready.Calculation!.AvailableSecurityDeposit);
@@ -495,6 +500,13 @@ namespace BHome.IntegrationTests.Contracts
             }
             Assert.Equal("Payable", accepted.Settlement!.Status);
             Assert.Equal(500000m, accepted.Settlement.PayableAmount);
+            if (anniversary)
+            {
+                var pending = await Success<ContractSettlementSummary>(await last.Owner.Client.GetAsync(Path(lastId, "move-out/settlement-summary")));
+                Assert.False(pending.Resolved);
+                Assert.Contains("settlement_receivable_outstanding", pending.UnresolvedItems);
+                Assert.DoesNotContain(pending.UnresolvedItems, code => code.StartsWith("final_invoice_coverage_required:"));
+            }
             var receivableId = accepted.Settlement.PayableReceivableId!.Value;
             using var lastTenant = sepayHost.CreateClient();
             lastTenant.DefaultRequestHeaders.Authorization = last.Tenant.Client.DefaultRequestHeaders.Authorization;
