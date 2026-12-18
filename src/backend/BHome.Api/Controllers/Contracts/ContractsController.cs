@@ -159,6 +159,16 @@ public sealed class ContractsController(ContractService service, ContractExpiryS
     [HttpGet("{id:guid}/handover/draft/pdf"), ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> HandoverDraftPdf(Guid id, CancellationToken t)
     { var pdf = await service.HandoverDraftPdfAsync(id, t); return File(pdf, "application/pdf", "bien-ban-ban-giao-draft.pdf"); }
+    [HttpGet("{id:guid}/handover/preview")]
+    public Task<DraftPreviewInfo> HandoverPreview(Guid id, CancellationToken t, [FromQuery] Guid? documentId = null) =>
+        service.HandoverPreviewInfoAsync(id, documentId, t);
+    [HttpGet("{id:guid}/handover/preview/pages/{page:int}")]
+    public async Task<IActionResult> HandoverPreviewPage(Guid id, int page, CancellationToken t, [FromQuery] Guid? documentId = null)
+    {
+        var bytes = await service.HandoverPreviewPageAsync(id, documentId, page, t);
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        return File(bytes, "image/png");
+    }
     [HttpGet("{id:guid}/handover/draft/evidence/{fileId:guid}")]
     public async Task<IActionResult> HandoverDraftEvidence(Guid id, Guid fileId, CancellationToken t)
     => await ImageDeliveryResult.BufferedAsync(this, async (file, token) => { await service.CopyHandoverDraftEvidenceAsync(id, fileId, file, token); return "application/octet-stream"; }, _ => "anh-bang-chung-ban-giao", t);

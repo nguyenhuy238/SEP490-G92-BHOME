@@ -10,6 +10,7 @@ using BHome.Domain.Locations;
 using BHome.Domain.Notifications;
 using BHome.Domain.PropertyManagement;
 using BHome.Domain.StaffOperations;
+using BHome.Domain.TenantContracts;
 using BHome.Infrastructure.Persistence;
 using BHome.Infrastructure.Modules.Billing;
 using BHome.Infrastructure.Modules.Notifications;
@@ -137,7 +138,7 @@ public sealed partial class PaymentLedgerTests
         Assert.Equal(successor.Staff, (await store.Set<MeterReading>().SingleAsync(r => r.TaskId == taskId)).ConfirmedByUserId);
     }
     [Fact]
-    public async Task MeterJobIncludesVacantRoomsAndReportsMissingMetersWithoutDuplicating()
+    public async Task MeterJobSkipsVacantRoomsWithoutReportingMissingMetersOrDuplicating()
     {
         var (w, p, _) = await MeterWorkspace();
         Guid vacantId, incompleteId;
@@ -154,13 +155,90 @@ public sealed partial class PaymentLedgerTests
             await db.SaveChangesAsync();
         }
         var result = (await RunMeter(w))!;
-        Assert.Equal("PendingInputs", result.Status); Assert.Equal(5, result.CreatedCount);
-        Assert.Contains("active_meter_configuration_required", result.ExceptionsJson); Assert.Contains(incompleteId.ToString(), result.ExceptionsJson);
+        Assert.Equal("Completed", result.Status); Assert.Equal(2, result.CreatedCount);
+        Assert.DoesNotContain("active_meter_configuration_required", result.ExceptionsJson);
         await RunMeter(w);
         await using var check = fixture.Factory.Services.CreateAsyncScope();
         var tasks = await check.ServiceProvider.GetFixturePersistence().Set<OperationalTask>().Where(t => t.AutomationPlanId == p.Id).ToArrayAsync();
-        Assert.Equal(5, tasks.Length); Assert.Equal(2, tasks.Count(t => t.BillingRoomId == vacantId)); Assert.Single(tasks, t => t.BillingRoomId == incompleteId);
+        Assert.Equal(2, tasks.Length);
+        Assert.DoesNotContain(tasks, t => t.BillingRoomId == vacantId || t.BillingRoomId == incompleteId);
         Assert.All(tasks, t => Assert.Equal(w.Staff, t.AssignedStaffUserId));
+    }
+    [Theory]
+    [InlineData("ends_today", false)]
+    [InlineData("ends_this_month", false)]
+    [InlineData("ends_next_month_first_day", true)]
+    [InlineData("ends_later", true)]
+    [InlineData("terminated", false)]
+    [InlineData("expired", false)]
+    [InlineData("pending_activation", false)]
+    [InlineData("not_activated", false)]
+    [InlineData("starts_next_month", false)]
+    [InlineData("actual_end_this_month", false)]
+    [InlineData("renewal", true)]
+    [InlineData("holding", false)]
+    [InlineData("one_eligible_occupant", true)]
+    public async Task MeterJobRequiresCurrentActivatedTenancyContinuingIntoNextMonth(string scenario, bool createsTasks)
+    {
+        var (w, p, _) = await MeterWorkspace();
+        var nextMonth = CurrentPeriod().AddMonths(1);
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetFixturePersistence();
+            var today = TimeProvider.System.BusinessToday();
+            var contracts = await db.Set<Contract>().Where(c => c.RoomId == w.Room).ToArrayAsync();
+            foreach (var contract in contracts)
+            {
+                switch (scenario)
+                {
+                    case "ends_today": contract.EndDate = today; break;
+                    case "ends_this_month": contract.EndDate = nextMonth.AddDays(-1); break;
+                    case "ends_next_month_first_day": contract.EndDate = nextMonth; break;
+                    case "terminated": contract.Status = ContractStatus.Terminated; break;
+                    case "expired": contract.Status = ContractStatus.Expired; break;
+                    case "pending_activation": contract.Status = ContractStatus.PendingActivation; break;
+                    case "not_activated":
+                        contract.Status = ContractStatus.PendingActivation;
+                        contract.ActivatedAt = null;
+                        contract.ActivatedByUserId = null;
+                        break;
+                    case "starts_next_month": contract.StartDate = nextMonth; break;
+                    case "actual_end_this_month": contract.ActualEndDate = nextMonth.AddDays(-1); break;
+                    case "renewal": contract.Kind = ContractKind.Renewal; break;
+                    case "holding": contract.Kind = ContractKind.Holding; break;
+                    case "one_eligible_occupant":
+                        if (contract.Id != w.Contract) contract.EndDate = nextMonth.AddDays(-1);
+                        break;
+                }
+            }
+            await db.SaveChangesAsync();
+        }
+        var result = (await RunMeter(w))!;
+        Assert.Equal("Completed", result.Status);
+        Assert.Equal(createsTasks ? 2 : 0, result.CreatedCount);
+        await RunMeter(w);
+        await using var check = fixture.Factory.Services.CreateAsyncScope();
+        Assert.Equal(createsTasks ? 2 : 0, await check.ServiceProvider.GetFixturePersistence()
+            .Set<OperationalTask>().CountAsync(t => t.AutomationPlanId == p.Id));
+    }
+    [Fact]
+    public async Task MeterJobUsesDemoClockMonthWhenRetryingOlderPeriod()
+    {
+        var (w, p, _) = await MeterWorkspace();
+        var demoMonth = CurrentPeriod().AddMonths(1);
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetFixturePersistence();
+        foreach (var contract in await db.Set<Contract>().Where(c => c.RoomId == w.Room).ToArrayAsync())
+            contract.EndDate = demoMonth.AddDays(15);
+        await db.SaveChangesAsync();
+        var clock = new DemoBusinessClock(TimeProvider.System);
+        Assert.NotNull(clock.ChangeTime(new DateTimeOffset(demoMonth.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(7)), 0));
+        var engine = ActivatorUtilities.CreateInstance<BillingAutomationEngine>(scope.ServiceProvider, clock);
+        var result = await engine.ExecuteAsync(new(p.Id, CurrentPeriod()), "Meter", default);
+        Assert.NotNull(result);
+        Assert.Equal("Completed", result.Status);
+        Assert.Equal(0, result.CreatedCount);
+        Assert.False(await db.Set<OperationalTask>().AnyAsync(t => t.AutomationPlanId == p.Id));
     }
     internal async Task PeriodicMeterOverdueNoticesUseBusinessTimeAndDistinctRooms()
     {
@@ -174,7 +252,7 @@ public sealed partial class PaymentLedgerTests
         await db.SaveChangesAsync();
         await RunMeter(w);
         var tasks = await db.Set<OperationalTask>().AsNoTracking().Where(t => t.AutomationPlanId == p.Id).ToArrayAsync();
-        Assert.Equal(4, tasks.Length);
+        Assert.Equal(2, tasks.Length);
         var due = tasks.First().DueAt!.Value;
         var clock = new DemoBusinessClock(TimeProvider.System);
         var notifier = new BillingMeterOverdueNotifier(scope.ServiceProvider.GetRequiredService<BHomePersistenceContext>(), clock, scope.ServiceProvider.GetRequiredService<CompactNotificationWriter>());
@@ -187,8 +265,8 @@ public sealed partial class PaymentLedgerTests
         var rows = await notices.ToArrayAsync();
         var staff = Assert.Single(rows, n => n.RecipientUserId == w.Staff);
         var owner = Assert.Single(rows, n => n.RecipientUserId == w.Owner);
-        Assert.Contains("2 phòng", staff.Summary); Assert.Contains("SYN-VACANT", staff.Summary);
-        Assert.Contains("Nhân viên:", owner.Summary); Assert.Contains("2 phòng", owner.Summary);
+        Assert.Contains("1 phòng", staff.Summary); Assert.DoesNotContain("SYN-VACANT", staff.Summary);
+        Assert.Contains("Nhân viên:", owner.Summary); Assert.Contains("1 phòng", owner.Summary);
         Assert.Contains("EMAIL", staff.Channels); Assert.Contains("IN_APP", staff.Channels);
         Assert.Equal(new[] { "IN_APP" }, owner.Channels);
         Assert.DoesNotContain(rows, n => w.Tenants.Contains(n.RecipientUserId));

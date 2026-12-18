@@ -1,5 +1,61 @@
 # Billing automation
 
+## Chu kỳ hợp đồng — quyết định ngày 18/12/2026
+
+BF-05 / UC-20, UC-21 / JOB-09, JOB-10: yêu cầu người dùng trong phiên làm việc này
+thay quy tắc tháng dương lịch cho **hóa đơn định kỳ mới** bằng tháng thứ mấy của
+đợt thuê phòng. Giữ ngày giao việc, Draft, Final và hạn thanh toán đã cấu hình;
+không tự dời lịch đến ngày kỷ niệm hợp đồng và không suy đoán chỉ số điện nước.
+
+Ví dụ hợp đồng 25/12/2026–24/06/2027: tháng 12 không tạo nhiệm vụ/hóa đơn định kỳ.
+Theo lịch tháng 01, tạo hóa đơn tháng hợp đồng thứ 2: thuê 25/01–24/02,
+điện/nước/dịch vụ 25/12–24/01. Chỉ số và lượng tiêu thụ vẫn lấy từ bằng chứng
+Staff xác nhận thực tế theo lịch, không yêu cầu đợi 24/01. Hóa đơn thường cuối
+theo lịch tháng 05 thu thuê 25/05–24/06 và phí 25/04–24/05; tháng 06 không tạo
+nhiệm vụ/hóa đơn thường, phần cuối được chốt khi bàn giao trả phòng.
+
+Backend dùng ngày gốc của chu kỳ đã ký (hoặc ngày bắt đầu hợp đồng cũ), tính
+các mốc trực tiếp từ ngày gốc để không trôi ngày qua tháng 2/ngày 29–31.
+`BillingPeriod` vẫn là ngày đầu tháng **chạy lịch**, giữ nguyên khóa chống trùng,
+API lọc và queue. `InvoiceView.contractPeriod` là trường tùy chọn mới gồm
+`month`, `cycleId`, `anchor`, `rentStart`, `rentEnd`, `usageStart`, `usageEnd`;
+nội dung được lưu trong `ScheduleSnapshot.ContractPeriod` của hóa đơn mới,
+không thêm cột/bảng hay sửa snapshot hợp đồng đã ký. Owner/Tenant hiển thị số
+tháng hợp đồng và cả hai khoảng ngày từ snapshot này. Hóa đơn Final cũ giữ nguyên.
+Bản nháp cũ được chuyển sang kỳ hợp đồng khi Refresh/tự tính lại; nguồn điều chỉnh
+đã duyệt không còn khớp phải được review. Không phát hành bản nháp dương lịch cũ
+trước khi tính lại và kiểm tra theo kỳ mới.
+
+Điện nước vẫn cần giá đã ký, chỉ số xác nhận và baseline hợp lệ; thiếu dữ liệu
+giữ Draft/PendingInputs. Phí cố định giữ phương pháp tính theo điều khoản đã ký
+và lưu đúng khoảng ngày trong coverage để quyết toán không thu lại. Nguồn phí
+dương lịch cũ chồng lấn kỳ mới phải được review, không tự thu trùng. Tháng bắt đầu
+và tháng hết hạn cũng bị chặn khi tạo/phát hành định kỳ thủ công; không xóa task
+hoặc hóa đơn đã có. Quyền chốt Final vẫn cần Owner ủy quyền riêng; cập nhật Draft
+không đòi cờ ủy quyền Final.
+
+Các phần mô tả lịch sử bên dưới được đọc theo quyết định mới này đối với hóa đơn mới.
+
+### Tệp triển khai và kiểm thử của thay đổi
+
+| Trách nhiệm                             | Tệp sửa                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Xác định kỳ và snapshot/DTO             | [BillingReferenceContract.cs](../../src/backend/BHome.Api/Services/Billing/BillingReferenceContract.cs), [BillingSchedule.cs](../../src/backend/BHome.Api/Models/Billing/BillingSchedule.cs), [InvoiceContracts.cs](../../src/backend/BHome.Api/DTOs/Billing/InvoiceContracts.cs)                                                                                                                                                                                                                                      |
+| JOB-09/10                               | [BillingAutomationEngine.cs](../../src/backend/BHome.Api/BackgroundJobs/Billing/BillingAutomationEngine.cs), [BillingInvoiceAutomation.cs](../../src/backend/BHome.Api/BackgroundJobs/Billing/BillingInvoiceAutomation.cs)                                                                                                                                                                                                                                                                                             |
+| Tính/refresh/phát hành và lịch Tenant   | [InvoiceService.cs](../../src/backend/BHome.Api/Services/Billing/InvoiceService.cs), [InvoiceCalculator.cs](../../src/backend/BHome.Api/Services/Billing/InvoiceCalculator.cs), [InvoiceRepository.cs](../../src/backend/BHome.Api/Repositories/Billing/InvoiceRepository.cs)                                                                                                                                                                                                                                          |
+| Phí cố định, người ở và chống thu trùng | [FixedChargeCalculation.cs](../../src/backend/BHome.Api/Services/Billing/FixedChargeCalculation.cs), [PersonMonthOccupancy.cs](../../src/backend/BHome.Api/Services/Billing/PersonMonthOccupancy.cs), [FixedChargeCoverage.cs](../../src/backend/BHome.Api/Repositories/Billing/FixedChargeCoverage.cs)                                                                                                                                                                                                                |
+| Quyết toán cuối kỳ                      | [SettlementFinalFixedCharges.cs](../../src/backend/BHome.Api/Services/Contracts/SettlementFinalFixedCharges.cs), [SettlementFinalFixedChargesRepository.cs](../../src/backend/BHome.Api/Repositories/Contracts/SettlementFinalFixedChargesRepository.cs)                                                                                                                                                                                                                                                               |
+| Client và giao diện                     | [invoices.ts](../../packages/client-core/src/invoices.ts), [InvoicesPage.tsx](../../src/owner-web/src/features/invoices/pages/InvoicesPage.tsx), [TenantInvoiceCharges.tsx](../../src/mobile/src/features/tenant/billing/TenantInvoiceCharges.tsx), [TenantInvoicesScreen.tsx](../../src/mobile/src/features/tenant/billing/TenantInvoicesScreen.tsx)                                                                                                                                                                  |
+| Unit                                    | [InvoiceContractCycleTests.cs](../../tests/backend/BHome.Infrastructure.UnitTests/Finance/InvoiceContractCycleTests.cs), [FixedChargeCalculationTests.cs](../../tests/backend/BHome.Application.UnitTests/Contracts/FixedChargeCalculationTests.cs)                                                                                                                                                                                                                                                                    |
+| Tích hợp PostgreSQL                     | [BillingMeterAutomationTests.cs](../../tests/backend/BHome.IntegrationTests/PaymentsDebt/BillingMeterAutomationTests.cs), [BillingDraftAutomationTests.cs](../../tests/backend/BHome.IntegrationTests/PaymentsDebt/BillingDraftAutomationTests.cs), [Compact24WorkflowRegressionTests.cs](../../tests/backend/BHome.IntegrationTests/Compact24/Compact24WorkflowRegressionTests.cs), [SettlementAnniversaryPricingTests.cs](../../tests/backend/BHome.IntegrationTests/Compact24/SettlementAnniversaryPricingTests.cs) |
+| Giao diện/client                        | [Invoices.test.tsx](../../src/owner-web/src/features/invoices/Invoices.test.tsx), [invoiceFormatting.test.ts](../../tests/mobile/ocr/invoiceFormatting.test.ts)                                                                                                                                                                                                                                                                                                                                                        |
+
+Các ca nghiệm thu gồm: tháng đầu/cuối không tạo định kỳ, tháng thứ 2 và lần thu cuối
+đúng khoảng ngày, ngày 31/tháng nhuận, giữ ngày giao việc đã cấu hình, bản nháp cũ
+được chuyển khi tính lại, replay không tạo trùng, cập nhật Draft không cần quyền
+Final, hiển thị Owner/Tenant, coverage phí chồng lấn phải review, tiền thuê trả
+trước không bị dùng hai lần, và luồng trả phòng/quyết toán hiện hữu.
+
 ## Quyết định tích hợp 26/11/2026
 
 Khi chuẩn bị PR #174, người dùng xác nhận giữ quy tắc THuy: hóa đơn kỳ N thu
@@ -107,8 +163,21 @@ ngắn thời hạn sử dụng của profile. Request không đổi hoặc retr
 đã lưu không ghi thêm lịch sử. Không dùng dữ liệu cấu hình hiện tại để dựng lại
 snapshot của hợp đồng hoặc hóa đơn lịch sử.
 
-JOB-09 handler `billing-meter` nhận `{planId,billingPeriod}` từ queue hiện có. Scheduler
-JOB-02 được mở rộng bằng contributors, không thêm scheduler/queue thứ hai; expiry vẫn daily.
+JOB-09 handler `billing-meter` nhận `{planId,billingPeriod}` từ queue hiện có.
+Theo yêu cầu ngày 18/12/2026 (BF-05/UC-20/JOB-09), chỉ tạo nhiệm vụ điện nước tự động
+cho phòng còn ít nhất một hợp đồng Main/Renewal đã kích hoạt, trạng thái Active,
+ngày bắt đầu không sau ngày nghiệp vụ hiện tại và ngày kết thúc thực tế
+(`ActualEndDate ?? EndDate`) từ ngày đầu tháng kế tiếp trở đi. Ngày/tháng hiện tại
+lấy theo Asia/Ho_Chi_Minh và Demo clock khi được bật, kể cả khi chạy lại kỳ cũ.
+Phòng trống, hợp đồng chưa bắt đầu hoặc hết hạn trong tháng hiện tại được bỏ qua,
+không phát sinh lỗi thiếu đồng hồ cho những phòng này. Điều kiện được lọc ngay khi
+chọn phòng và kiểm tra lại trong transaction khóa Location/Room trước khi tạo nhiệm vụ.
+Không xóa nhiệm vụ/lịch sử đã tạo; không thay đổi nhiệm vụ ghi đầu kỳ, trả phòng thủ công
+hay quy tắc hóa đơn JOB-10. Kiểm thử hồi quy: phòng trống có/thiếu đồng hồ, các mốc
+hết hạn hôm nay/cuối tháng/đầu tháng sau, hợp đồng chưa kích hoạt/chưa bắt đầu/đã kết thúc,
+Renewal, Holding, nhiều người cùng phòng và chạy lặp không tạo trùng.
+
+Scheduler JOB-02 được mở rộng bằng contributors, không thêm scheduler/queue thứ hai; expiry vẫn daily.
 Contributor enqueue các kỳ hiện tại và hai kỳ trước (calendar hiện có cho offset tối đa 2),
 không enqueue trước ngày cấu hình; pending được đánh giá lại theo phút, Completed không
 tự enqueue lại. Task uniqueness là Room/type/period, kể cả task manual hoặc đã Cancelled;
