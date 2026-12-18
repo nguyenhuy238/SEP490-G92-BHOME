@@ -122,8 +122,11 @@ public sealed partial class MainDraftApiTests(ContractFixture fixture) : IClassF
         var downloaded = await w.Staff.GetAsync($"{Root}/{draft.Id}/documents/{docs.Docx.Id}"); await Success(downloaded);
         using var zip = new ZipArchive(new MemoryStream(await downloaded.Content.ReadAsByteArrayAsync()));
         using var content = zip.GetEntry("word/document.xml")!.Open(); var xml = XDocument.Load(content);
-        XNamespace ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"; var text = string.Join("\n", xml.Descendants(ns + "t").Select(n => n.Value));
-        Assert.Contains("NGƯỜI KIỂM THỬ", text); Assert.Contains("15/06/2021", text); Assert.Contains("18.000", text); Assert.Contains("3.100.000 đ/tháng", text);
+        XNamespace ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        var text = string.Join("\n", xml.Descendants(ns + "p")
+            .Select(paragraph => string.Concat(paragraph.Descendants(ns + "t").Select(run => run.Value))));
+        Assert.Contains("NGƯỜI KIỂM THỬ", text); Assert.Contains("15/06/2021", text); Assert.Contains("18.000", text);
+        Assert.Contains("Giá thuê: 3.100.000 đồng/tháng", text);
         Assert.Contains("Trách nhiệm chung", text); Assert.DoesNotContain("…", text); Assert.DoesNotContain("{{", text);
         var repeat = await w.Staff.PostAsync($"{Root}/{draft.Id}/documents", null); await Success(repeat);
         Assert.Equal(docs.Docx.Id, (await repeat.Content.ReadFromJsonAsync<MainDraftFiles>())!.Docx.Id);
