@@ -699,8 +699,12 @@ it.each([true, false, null])(
     expect(screen.getByText('Thay linh kiện')).toBeVisible();
     if (approve === null) {
       expect(screen.getByText('Đã duyệt')).toBeVisible();
-      expect(screen.queryByRole('button', { name: 'Duyệt bổ sung chi phí' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Từ chối bổ sung chi phí' })).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Duyệt bổ sung chi phí' }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Từ chối bổ sung chi phí' }),
+      ).not.toBeInTheDocument();
       return;
     }
     const title = approve ? 'Duyệt bổ sung chi phí' : 'Từ chối bổ sung chi phí';
