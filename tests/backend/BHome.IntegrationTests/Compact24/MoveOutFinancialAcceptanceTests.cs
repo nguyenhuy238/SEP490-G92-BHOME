@@ -334,8 +334,9 @@ namespace BHome.IntegrationTests.Contracts
             var lastId = occupants[2].ContractId;
             if (anniversary)
             {
-                // Calendar usage must still be finalized for the completed
-                // month, even though the first anniversary rent is paid.
+                // The tenancy crosses a calendar boundary but ends before the
+                // second anniversary. No new periodic invoice is allowed.
+                // Preserve actual confirmed readings for final settlement.
                 var calendar = new DateOnly(start.Year, start.Month, 1);
                 AdvanceTo(calendar.AddMonths(1).AddDays(-1));
                 foreach (var meter in meters)
@@ -345,26 +346,9 @@ namespace BHome.IntegrationTests.Contracts
                     Assert.Equal(1m, (await ConfirmInitialTask(w, periodic.Id, 101)).Consumption);
                 }
                 AdvanceTo(calendar.AddMonths(1));
-                using var ownerClient = sepayHost.CreateClient();
-                ownerClient.DefaultRequestHeaders.Authorization = w.Owner.Client.DefaultRequestHeaders.Authorization;
-                var owner = new Actor(ownerClient, w.Owner.Id);
-                var invoice = await Success<InvoiceView>(await Post(owner, "/api/v1/invoices/drafts",
-                    new DraftInvoiceInput(w.Room, calendar, anchor)));
-                Assert.Empty(invoice.MissingInputs);
-                Assert.DoesNotContain(invoice.Lines, line => line.ChargeCode == "RENT");
-                var finalized = await Success<InvoiceView>(await Post(owner, $"/api/v1/invoices/{invoice.Id}/finalize",
-                    new InvoiceFinalizeInput(invoice.Version)));
-                Assert.Equal("Final", finalized.Status);
-                Assert.DoesNotContain(finalized.Lines, line => line.ChargeCode == "RENT");
-                Assert.True(finalized.Total > 0);
-                using var invoiceTenant = sepayHost.CreateClient();
-                invoiceTenant.DefaultRequestHeaders.Authorization = last.Tenant.Client.DefaultRequestHeaders.Authorization;
-                var instructions = await Success<TransferInstructions>(await invoiceTenant.GetAsync(
-                    $"/api/v1/invoices/{invoice.Id}/transfer-instructions"));
-                Assert.Equal(finalized.Total, instructions.OutstandingAmount);
-                await SendVerifiedTestReceipt(webhook, secret, account, instructions.TransferReference!, instructions.OutstandingAmount);
-                Assert.Equal(0m, (await Success<InvoicePaymentView>(await invoiceTenant.GetAsync(
-                    $"/api/v1/invoices/{invoice.Id}/payment"))).OutstandingAmount);
+                var refused = await Post(w.Owner, "/api/v1/invoices/drafts", new DraftInvoiceInput(w.Room, calendar, anchor));
+                Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+                Assert.Contains("no_reference_contract_for_period", await refused.Content.ReadAsStringAsync());
             }
             if (renew)
             {
@@ -413,6 +397,11 @@ namespace BHome.IntegrationTests.Contracts
                 Assert.False(await details.VerifiedInitialRentCoveredAsync(lastId, start.AddMonths(1), 3000000m, default));
             }
             var ready = await Success<ContractSettlementSummary>(await last.Owner.Client.GetAsync(Path(lastId, "move-out/settlement-summary")));
+            if (anniversary)
+            {
+                Assert.False(ready.Resolved);
+                Assert.Contains($"final_invoice_coverage_required:{start:yyyy-MM}", ready.UnresolvedItems);
+            }
             Assert.Equal(anchor, ready.DepositContractId);
             Assert.Equal(3000000m, ready.VerifiedSecurityDeposit);
             Assert.Equal(3000000m, ready.Calculation!.AvailableSecurityDeposit);
@@ -511,6 +500,13 @@ namespace BHome.IntegrationTests.Contracts
             }
             Assert.Equal("Payable", accepted.Settlement!.Status);
             Assert.Equal(500000m, accepted.Settlement.PayableAmount);
+            if (anniversary)
+            {
+                var pending = await Success<ContractSettlementSummary>(await last.Owner.Client.GetAsync(Path(lastId, "move-out/settlement-summary")));
+                Assert.False(pending.Resolved);
+                Assert.Contains("settlement_receivable_outstanding", pending.UnresolvedItems);
+                Assert.DoesNotContain(pending.UnresolvedItems, code => code.StartsWith("final_invoice_coverage_required:"));
+            }
             var receivableId = accepted.Settlement.PayableReceivableId!.Value;
             using var lastTenant = sepayHost.CreateClient();
             lastTenant.DefaultRequestHeaders.Authorization = last.Tenant.Client.DefaultRequestHeaders.Authorization;

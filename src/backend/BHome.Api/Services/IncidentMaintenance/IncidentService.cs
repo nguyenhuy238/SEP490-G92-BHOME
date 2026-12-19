@@ -61,17 +61,21 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
         if (required && value is null || value is { } v && (v < 0 || v > 999_999_999_999_999_999m || decimal.Truncate(v) != v))
             throw IncidentException.Invalid("invalid_vnd_amount");
     }
-    private static void ValidateCompletionCost(MaintenanceWorkOrder order, decimal actualCost, string? varianceReason)
+    private static void ValidateCompletionCost(MaintenanceWorkOrder order, decimal actualCost, string? varianceReason, bool verifyingExistingSubmission = false)
     {
         if (!order.ExecutionAuthorized) throw IncidentException.Conflict("invalid_work_order_transition");
+        if (order.HasPendingCostAdjustment) throw IncidentException.Conflict("cost_adjustment_pending");
         if (order.FastRepairPolicyVersion is not null && (actualCost != 0 || order.UsesMaterials))
             throw IncidentException.Conflict("fast_repair_requires_normal_approval");
-        if (order.DirectExecution && actualCost > (order.DirectCostLimit ?? 0))
+        if (order.DirectExecution && actualCost > order.EffectiveCostLimit)
             throw IncidentException.Conflict("direct_cost_limit_exceeded");
-        if (!order.DirectExecution && actualCost > (order.EstimatedCost ?? 0))
+        if (!order.DirectExecution && actualCost > order.EffectiveCostLimit)
             throw IncidentException.Conflict("approved_cost_limit_exceeded");
+        // Compare against the currently authorized estimate, not the original proposal.
+        // Previously accepted submissions that matched the old estimate can still be verified.
         if (!order.DirectExecution && order.FastRepairPolicyVersion is null && order.PlanApproved &&
-            order.EstimatedCost is { } estimate && estimate != actualCost)
+            order.EffectiveCostLimit != actualCost &&
+            !(verifyingExistingSubmission && order.EstimatedCost == actualCost && varianceReason is null))
             _ = Text(varianceReason, 1, 2000);
         else if (varianceReason is not null)
             _ = Text(varianceReason, 1, 2000);
@@ -325,6 +329,7 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
             (input.RoomId.HasValue == !string.IsNullOrWhiteSpace(input.CommonArea)) || images.Count > MaximumImages)
             throw IncidentException.Invalid("invalid_incident_scope_or_evidence");
         var description = Text(input.Description); var commonArea = input.RoomId.HasValue ? null : Text(input.CommonArea, 1, 200);
+        if (input.IncidentOccurredAt > Now) throw IncidentException.Invalid("invalid_incident_time");
         var room = input.RoomId;
         var role = "";
         IncidentTenancy? tenancy = null;
@@ -371,6 +376,7 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
                 ReporterId = Actor,
                 ReporterRole = role,
                 Description = description,
+                IncidentOccurredAt = input.IncidentOccurredAt,
                 Severity = input.Severity
             };
             if (report.Severity == IncidentSeverity.Emergency)
@@ -713,11 +719,19 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
         WorkMutationAsync(id, input.Version, key, "propose", input, Permissions.WorkOrders.Execute, true, async (report, order) =>
         {
             Money(input.EstimatedCost);
-            if (input.EstimatedMinutes < 1) throw IncidentException.Invalid("invalid_estimated_time");
+            var minutes = input.EstimatedMinutes;
+            if (input.EstimatedCompletionAt is { } completionAt)
+            {
+                var duration = Math.Ceiling((completionAt - Now).TotalMinutes);
+                if (duration < 1 || duration > int.MaxValue) throw IncidentException.Invalid("invalid_estimated_time");
+                minutes = (int)duration;
+            }
+            if (minutes is null or < 1) throw IncidentException.Invalid("invalid_estimated_time");
             var inspection = Text(input.InspectionResult); var solution = Text(input.Solution);
             var evidence = await SelectEvidenceAsync(report, order, IncidentEvidenceKind.Inspection, input.EvidenceIds, t);
             Transition(order.Propose); order.InspectionResult = inspection; order.ProposedSolution = solution;
-            order.EstimatedCost = input.EstimatedCost; order.EstimatedMinutes = input.EstimatedMinutes;
+            order.EstimatedCost = input.EstimatedCost; order.EstimatedMinutes = minutes;
+            order.EstimatedCompletionAt = input.EstimatedCompletionAt;
             order.UsesMaterials = input.UsesMaterials;
             var activity = Activity(report, order, "proposal_submitted", "", false, new { input, order.ProposalVersion }); Link(evidence, activity.Id);
             await NotifyAsync(report, activity, await repository.RecipientsAsync(report.LocationId, Today, false, t), t); return new(report.IncidentId, id);
@@ -763,6 +777,47 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
             Link(evidence, activity.Id);
             var recipients = action == "blocker" ? await repository.RecipientsAsync(report.LocationId, Today, false, t) : [order.AssignedStaffId];
             await NotifyAsync(report, activity, recipients, t); return new(report.IncidentId, id);
+        }, t);
+
+    public async Task<IReadOnlyList<WorkOrderCostAdjustment>> CostAdjustmentsAsync(Guid id, CancellationToken t) =>
+        (await WorkOrderAsync(id, t)).CostAdjustments ?? throw IncidentException.Missing();
+
+    public Task<IncidentCommandResult> RequestCostAdjustmentAsync(Guid id, CostAdjustmentRequest input, Guid key, CancellationToken t) =>
+        WorkMutationAsync(id, input.Version, key, "cost-adjustment", input, Permissions.WorkOrders.Execute, true, async (report, order) =>
+        {
+            if (order.Status != WorkOrderStatus.InProgress || !order.ExecutionAuthorized || order.FastRepairPolicyVersion is not null)
+                throw IncidentException.Conflict("invalid_work_order_transition");
+            if (order.HasPendingCostAdjustment) throw IncidentException.Conflict("cost_adjustment_pending");
+            Money(input.RequestedCost, true);
+            if (input.RequestedCost <= order.EffectiveCostLimit) throw IncidentException.Invalid("invalid_cost_adjustment");
+            var reason = Text(input.Reason, 1, 2000);
+            var evidence = await SelectEvidenceAsync(report, order, IncidentEvidenceKind.Completion, input.EvidenceIds ?? [], t);
+            var adjustment = new WorkOrderCostAdjustment(Guid.NewGuid(), order.EffectiveCostLimit, input.RequestedCost,
+                reason, Actor, Now, "Pending", order.ProposalVersion, order.AssignmentMode);
+            order.CostAdjustments.Add(adjustment);
+            var activity = Activity(report, order, "cost_adjustment_requested", reason, false, adjustment);
+            Link(evidence, activity.Id);
+            await NotifyAsync(report, activity, await repository.RecipientsAsync(report.LocationId, Today, false, t), t);
+            return new(report.IncidentId, id, adjustment.Id);
+        }, t);
+
+    public Task<IncidentCommandResult> DecideCostAdjustmentAsync(Guid id, Guid requestId, CostAdjustmentDecision input, Guid key, CancellationToken t) =>
+        WorkMutationAsync(id, input.Version, key, "cost-adjustment-decision", new { requestId, input }, Permissions.WorkOrders.ApprovePlan, false, async (report, order) =>
+        {
+            if (order.Status != WorkOrderStatus.InProgress || !order.ExecutionAuthorized || order.FastRepairPolicyVersion is not null)
+                throw IncidentException.Conflict("invalid_work_order_transition");
+            if (input.Approve is null) throw IncidentException.Invalid("approval_decision_required");
+            var index = order.CostAdjustments.FindIndex(x => x.Id == requestId && x.Status == "Pending");
+            if (index < 0) throw IncidentException.Conflict("cost_adjustment_not_pending");
+            var previous = order.CostAdjustments[index];
+            if (previous.ProposalVersion != order.ProposalVersion || previous.AssignmentMode != order.AssignmentMode || previous.PreviousCost != order.EffectiveCostLimit)
+                throw IncidentException.Conflict("cost_adjustment_not_pending");
+            var reason = input.Approve.Value && string.IsNullOrWhiteSpace(input.Reason) ? null : Text(input.Reason, 1, 2000);
+            var decision = previous with { Status = input.Approve.Value ? "Approved" : "Rejected", DecidedById = Actor, DecidedAt = Now, DecisionReason = reason };
+            order.CostAdjustments[index] = decision;
+            var activity = Activity(report, order, input.Approve.Value ? "cost_adjustment_approved" : "cost_adjustment_rejected", reason ?? "", false, decision);
+            await NotifyAsync(report, activity, [order.AssignedStaffId], t);
+            return new(report.IncidentId, id, requestId);
         }, t);
 
     public Task<IncidentCommandResult> SubmitCompletionAsync(Guid id, WorkOrderCompletionSubmission input, Guid key, CancellationToken t) =>
@@ -824,6 +879,7 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
                 order.AssignmentMode,
                 order.DirectCostLimit,
                 order.EstimatedCost,
+                order.EffectiveCostLimit,
                 order.ProposalVersion,
                 order.ApprovedProposalVersion,
                 order.ApprovedById,
@@ -844,6 +900,13 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
             order.TargetCompletionAt = input.TargetCompletionAt.ToUniversalTime();
             order.AssignedStaffId = staff;
             // The Owner explicitly authorizes the renewed maximum; old terms remain in the event snapshot.
+            // Prior supplementary approvals must not override an explicitly renewed cap.
+            if (order.CostAdjustments.Any(x => x.Status == "Approved" && x.ProposalVersion == order.ProposalVersion && x.AssignmentMode == order.AssignmentMode))
+            {
+                order.ProposalVersion++;
+                if (order.PlanApproved || order.ApprovedAt is not null)
+                    order.ApprovedProposalVersion = order.ProposalVersion;
+            }
             if (order.DirectExecution || order.FastRepairPolicyVersion is not null)
             {
                 order.AssignmentMode = "DirectExecution";
@@ -880,7 +943,7 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
                 throw IncidentException.Conflict("completion_submission_required");
             Money(actualCost, true);
             if (order.AssetProposalPending) throw IncidentException.Conflict("asset_proposal_pending");
-            ValidateCompletionCost(order, actualCost, order.CostVarianceReason);
+            ValidateCompletionCost(order, actualCost, order.CostVarianceReason, verifyingExistingSubmission: true);
             if (order.AssetId is not null && (order.AssetStatusAfter is null || string.IsNullOrWhiteSpace(order.AssetConditionAfter)))
                 throw IncidentException.Conflict("asset_outcome_required");
             var evidence = (await repository.WorkEvidenceAsync(id, t)).Where(e => e.Kind == IncidentEvidenceKind.Completion &&
@@ -1076,8 +1139,8 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
                 Channels = BHome.Application.Notifications.NotificationEmailPolicy.Channels(notification.EventType, role, ["IN_APP", "PUSH"]),
                 Title = notification.HighPriority ? "Sự cố khẩn cấp có cập nhật" : "Sự cố và bảo trì có cập nhật",
                 Summary = notification.HighPriority ? "Ưu tiên an toàn và liên hệ cơ quan khẩn cấp phù hợp nếu có nguy hiểm tính mạng. Mở hồ sơ để ghi nhận ứng phó." : "Mở hồ sơ để xem nội dung và thao tác trong phạm vi được phân công.",
-                RelatedObjectType = report.IncidentId.HasValue ? "Incident" : "WorkOrder",
-                RelatedObjectId = report.IncidentId ?? activity.WorkOrderId ?? throw IncidentException.Missing(),
+                RelatedObjectType = report.IncidentId.HasValue && !activity.Action.StartsWith("cost_adjustment_", StringComparison.Ordinal) ? "Incident" : "WorkOrder",
+                RelatedObjectId = (activity.Action.StartsWith("cost_adjustment_", StringComparison.Ordinal) ? activity.WorkOrderId : report.IncidentId ?? activity.WorkOrderId) ?? throw IncidentException.Missing(),
                 CreatedAt = Now
             });
         }
@@ -1260,7 +1323,8 @@ public static class IncidentProjection
         EmergencyRepairRequired: tenant ? null : r.EmergencyRepairRequired,
         EmergencyResponseSubmittedAt: tenant ? null : r.EmergencyResponseSubmittedAt,
         EmergencyResponseDecision: tenant ? null : r.EmergencyResponseDecision,
-        EmergencyResponseDecisionNote: tenant ? null : r.EmergencyResponseDecisionNote);
+        EmergencyResponseDecisionNote: tenant ? null : r.EmergencyResponseDecisionNote,
+        IncidentOccurredAt: r.IncidentOccurredAt);
     public static WorkOrderView Work(MaintenanceWorkOrder w, DateTimeOffset now, bool financial) => new(w.Id, w.IncidentId,
         w.LocationId, w.RoomId, w.AssetId, w.AssignedStaffId, w.ExpectedOutcome, w.TargetCompletionAt, w.IsOpen && w.TargetCompletionAt < now,
         w.Status.ToString(), w.InspectionResult, w.ProposedSolution, w.EstimatedMinutes, financial ? w.EstimatedCost : null,
@@ -1274,5 +1338,8 @@ public static class IncidentProjection
         AssetConditionAfter: w.AssetConditionAfter,
         AssetStatusAfter: w.AssetStatusAfter?.ToString(),
         CompletionSubmittedAt: w.CompletionSubmittedAt,
-        CompletionActivityId: w.CompletionActivityId);
+        CompletionActivityId: w.CompletionActivityId,
+        EstimatedCompletionAt: w.EstimatedCompletionAt,
+        EffectiveCostLimit: financial && w.ExecutionAuthorized ? w.EffectiveCostLimit : null,
+        CostAdjustments: financial ? w.CostAdjustments : null);
 }

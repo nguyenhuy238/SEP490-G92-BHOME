@@ -32,7 +32,7 @@ export function ContractPaymentRow({
 
 export function RentPeriodList({
   periods,
-  title = 'Chi tiết các kỳ tiền thuê',
+  title = 'Các tháng tiền thuê',
   showRegistered = false,
 }: {
   periods: AdvanceRentPeriod[];
@@ -48,7 +48,7 @@ export function RentPeriodList({
       {periods.map((period, index) => (
         <View key={`${period.startDate}/${period.endDate}`} style={styles.period}>
           <ContractPaymentRow
-            label={`Kỳ ${index + 1}`}
+            label={`Tháng ${index + 1}`}
             value={formatContractMoney(period.amount)}
           />
           <Text selectable style={styles.date}>

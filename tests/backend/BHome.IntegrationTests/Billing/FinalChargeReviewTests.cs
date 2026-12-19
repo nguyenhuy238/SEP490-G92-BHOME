@@ -64,9 +64,8 @@ public sealed partial class InvoiceApiTests
         var water = (await Success<FinalUtilityPreview[]>(await w.Owner.Client.GetAsync(route + "/final-utilities"))).Single(p => p.UtilityType == "Water");
         await Success<SettlementReceivable>(await UtilityPost(w.Owner.Client, route + "/final-utilities", new FinalUtilityApprovalInput(UtilityType.Water, water.Reference, true), Guid.NewGuid()));
         var rent = Assert.Single(await Success<FinalFixedChargePreview[]>(await w.Owner.Client.GetAsync(route + "/final-fixed-charges")));
-        // The periodic invoice bills next month's rent. It cannot cover the
-        // current departure month's rent in this fixture, which has no initial payment.
-        Assert.Empty(rent.MissingInputs); Assert.Equal(3000000, rent.Amount);
+        // The new contract-period invoice already covers the departure rent.
+        Assert.Empty(rent.MissingInputs); Assert.Equal(0, rent.Amount);
         await Success<SettlementReceivable>(await UtilityPost(w.Owner.Client, route + "/final-fixed-charges", new FinalFixedChargeApproval(rent.ChargeCode, rent.Reference, true), Guid.NewGuid()));
         Assert.Equal(HttpStatusCode.Conflict, (await UtilityPost(w.Owner.Client, route + "/charge-review", new SettlementChargeReviewInput(review.Reference, "Stale source review", true), Guid.NewGuid())).StatusCode);
         review = await Success<SettlementChargeReviewPreview>(await w.Owner.Client.GetAsync(route + "/charge-review")); Assert.Empty(review.MissingInputs);

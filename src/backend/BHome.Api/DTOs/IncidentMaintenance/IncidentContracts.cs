@@ -7,7 +7,7 @@ namespace BHome.Application.IncidentMaintenance;
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record IncidentSubmit(Guid LocationId, Guid? RoomId, string? CommonArea, Guid? AssetId,
-    IncidentSeverity Severity, string Description);
+    IncidentSeverity Severity, string Description, DateTimeOffset? IncidentOccurredAt = null);
 public sealed record IncidentImage(byte[] Content);
 public sealed record IncidentPage<T>(IReadOnlyList<T> Items, int Page, int PageSize, int TotalCount);
 public sealed class IncidentQuery
@@ -39,8 +39,12 @@ public sealed record WorkOrderRevoke(int Version, string Reason);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record WorkOrderReassign(int Version, Guid StaffId, string Reason);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record RepairProposal(int Version, string InspectionResult, string Solution, int EstimatedMinutes,
-    decimal? EstimatedCost, Guid[] EvidenceIds, bool UsesMaterials = false);
+public sealed record RepairProposal(int Version, string InspectionResult, string Solution, int? EstimatedMinutes,
+    decimal? EstimatedCost, Guid[] EvidenceIds, bool UsesMaterials = false, DateTimeOffset? EstimatedCompletionAt = null);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record CostAdjustmentRequest(int Version, decimal RequestedCost, string Reason, Guid[]? EvidenceIds = null);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record CostAdjustmentDecision(int Version, [Required] bool? Approve, string? Reason = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record PlanDecision(int Version, [Required] bool? Approve, string? Reason = null, string? Vendor = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -78,7 +82,8 @@ public sealed record IncidentView(Guid Id, string Code, Guid LocationId, Guid? R
     string? EmergencyResponseStatus = null, string? EmergencyResponseResult = null,
     string? EmergencySafetyStatus = null, string? EmergencyRemainingRisk = null,
     bool? EmergencyRepairRequired = null, DateTimeOffset? EmergencyResponseSubmittedAt = null,
-    string? EmergencyResponseDecision = null, string? EmergencyResponseDecisionNote = null);
+    string? EmergencyResponseDecision = null, string? EmergencyResponseDecisionNote = null,
+    DateTimeOffset? IncidentOccurredAt = null);
 public sealed record WorkOrderView(Guid Id, Guid? IncidentId, Guid LocationId, Guid? RoomId, Guid? AssetId,
     Guid AssignedStaffId, string ExpectedOutcome, DateTimeOffset TargetCompletionAt, bool IsOverdue,
     string Status, string? InspectionResult, string? ProposedSolution, int? EstimatedMinutes, decimal? EstimatedCost,
@@ -91,7 +96,9 @@ public sealed record WorkOrderView(Guid Id, Guid? IncidentId, Guid LocationId, G
     string? LocationName = null, string? RoomNumber = null, string? AssetName = null,
     string? AssignedStaffName = null, string AssignmentMode = "ProposalRequired", string? ClosureKind = null, decimal? DirectCostLimit = null,
     string? CostVarianceReason = null, string? AssetConditionAfter = null, string? AssetStatusAfter = null,
-    DateTimeOffset? CompletionSubmittedAt = null, Guid? CompletionActivityId = null);
+    DateTimeOffset? CompletionSubmittedAt = null, Guid? CompletionActivityId = null,
+    DateTimeOffset? EstimatedCompletionAt = null, decimal? EffectiveCostLimit = null,
+    IReadOnlyList<WorkOrderCostAdjustment>? CostAdjustments = null);
 public sealed record IncidentActivityView(Guid Id, Guid? WorkOrderId, string Action, string Note,
     DateTimeOffset OccurredAt, Guid? ActorId, string? DataJson);
 // Deliberately excludes WorkOrder IDs, Staff identities, internal notes, costs, vendors and evidence.

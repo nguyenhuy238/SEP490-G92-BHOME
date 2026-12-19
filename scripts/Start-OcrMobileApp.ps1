@@ -87,6 +87,8 @@ function Wait-MobileApi([string]$Address) {
     }
     $connectionHint = if ($apiListening) {
         'API port 7240 is listening. Check the HTTP status, TLS diagnosis and readiness timeout above.'
+    } elseif ($script:ownedApi -and $script:ownedApi.HasExited) {
+        'The standalone API launcher exited before opening HTTPS port 7240. Check the build/startup error in the API logs; ECONNREFUSED is a symptom.'
     } else { 'No API HTTPS listener on port 7240 (ECONNREFUSED). Check startup exceptions or a paused debugger.' }
     $httpHint = if ($localHttp) { ' Local HTTP mode additionally requires HTTP 200 Healthy without redirect on port 5240.' } else { '' }
     throw "API HTTPS readiness failed. $connectionHint $logHint Read-only database check for the selected profile: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Test-Database.ps1 -EnvironmentFile `"$EnvironmentFile`". No TLS checks were bypassed.$httpHint"

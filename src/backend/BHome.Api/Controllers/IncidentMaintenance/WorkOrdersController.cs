@@ -63,6 +63,12 @@ public sealed class WorkOrdersController(IncidentService service) : ControllerBa
     public Task<IncidentCommandResult> Blocker(Guid id, WorkOrderAction input, CancellationToken t) => service.ActAsync(id, "blocker", input, Key(), t);
     [HttpPost("{id:guid}/submit"), Authorize(Policy = Permissions.WorkOrders.Execute)]
     public Task<IncidentCommandResult> Submit(Guid id, WorkOrderCompletionSubmission input, CancellationToken t) => service.SubmitCompletionAsync(id, input, Key(), t);
+    [HttpGet("{id:guid}/cost-adjustments")]
+    public Task<IReadOnlyList<WorkOrderCostAdjustment>> CostAdjustments(Guid id, CancellationToken t) => service.CostAdjustmentsAsync(id, t);
+    [HttpPost("{id:guid}/cost-adjustments"), Authorize(Policy = Permissions.WorkOrders.Execute)]
+    public Task<IncidentCommandResult> RequestCostAdjustment(Guid id, CostAdjustmentRequest input, CancellationToken t) => service.RequestCostAdjustmentAsync(id, input, Key(), t);
+    [HttpPost("{id:guid}/cost-adjustments/{requestId:guid}/decision"), Authorize(Policy = Permissions.WorkOrders.ApprovePlan)]
+    public Task<IncidentCommandResult> DecideCostAdjustment(Guid id, Guid requestId, CostAdjustmentDecision input, CancellationToken t) => service.DecideCostAdjustmentAsync(id, requestId, input, Key(), t);
     [HttpPost("{id:guid}/verify"), Authorize(Policy = Permissions.WorkOrders.Verify)]
     public Task<IncidentCommandResult> Verify(Guid id, WorkOrderVerification input, CancellationToken t) => service.VerifyAsync(id, input, Key(), t);
     [HttpPost("{id:guid}/rework"), Authorize(Policy = Permissions.WorkOrders.Verify)]

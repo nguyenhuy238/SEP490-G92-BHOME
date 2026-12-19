@@ -386,7 +386,7 @@ public sealed class IncidentTests(PlanSessions sessions)
         await IncidentFlow.OkJsonAsync(
             await _api.PutAsync(
                 $"api/v1/staff-location-assignments/{site.LocationId}",
-                new { staffUserId = newStaffId, locationVersion = IncidentFlow.Version(location), effectiveFrom = IncidentFlow.Today, reason = "Thay Staff phụ trách - kiểm thử BF07-012" },
+                new { staffUserId = newStaffId, locationVersion = IncidentFlow.Version(location), effectiveFrom = IncidentFlow.Today, endDate = PlanData.Iso(PlanData.TodayVietnam.AddDays(30)), reason = "Thay Staff phụ trách - kiểm thử BF07-012" },
                 owner),
             "Owner replaces the Staff of the Location");
 

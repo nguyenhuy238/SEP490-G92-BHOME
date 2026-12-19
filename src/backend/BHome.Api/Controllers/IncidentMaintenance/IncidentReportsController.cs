@@ -16,6 +16,7 @@ public sealed class IncidentSubmitForm
     public Guid? AssetId { get; set; }
     [Required] public IncidentSeverity? Severity { get; set; }
     [Required, StringLength(8000)] public string Description { get; set; } = "";
+    public DateTimeOffset? IncidentOccurredAt { get; set; }
     [MaxLength(5)] public List<IFormFile> Images { get; set; } = [];
 }
 
@@ -43,7 +44,7 @@ public sealed class IncidentReportsController(IncidentService service) : Control
                 await stream.CopyToAsync(memory, t); images.Add(new(memory.ToArray()));
             }
             var result = await service.SubmitAsync(new(input.LocationId, input.RoomId, input.CommonArea, input.AssetId,
-                input.Severity ?? throw IncidentException.Invalid("severity_required"), input.Description), images, key, t);
+                input.Severity ?? throw IncidentException.Invalid("severity_required"), input.Description, input.IncidentOccurredAt), images, key, t);
             return CreatedAtAction(nameof(Get), new { id = result.IncidentId }, result);
         }
         finally { foreach (var image in images) CryptographicOperations.ZeroMemory(image.Content); }

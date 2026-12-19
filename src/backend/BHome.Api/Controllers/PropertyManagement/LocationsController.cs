@@ -68,8 +68,10 @@ public sealed class StaffLocationAssignmentsController(ICurrentUser currentUser,
             ModelState.AddModelError("locationId", "Vui lòng chọn cơ sở.");
         if (request.StaffUserId == Guid.Empty)
             ModelState.AddModelError("staffUserId", "Vui lòng chọn nhân viên.");
-        if (request.StartDate > request.EndDate)
-            ModelState.AddModelError("endDate", "Ngày kết thúc không được trước ngày bắt đầu.");
+        if (request.StartDate == DateOnly.MinValue)
+            ModelState.AddModelError("startDate", "Vui lòng nhập ngày bắt đầu.");
+        if (request.EndDate == DateOnly.MinValue || request.EndDate == DateOnly.MaxValue || request.StartDate > request.EndDate)
+            ModelState.AddModelError("endDate", "Ngày kết thúc phải hữu hạn và không được trước ngày bắt đầu.");
         if (!ModelState.IsValid) return ValidationProblem(ModelState);
         var result = await locations.CreateAssignmentAsync(UserId, request.LocationId, request.StaffUserId,
             request.StartDate, request.EndDate, cancellationToken);
@@ -77,15 +79,10 @@ public sealed class StaffLocationAssignmentsController(ICurrentUser currentUser,
         {
             CreateAssignmentStatus.Created => CreatedAtAction(nameof(ListAssignments),
                 new { locationId = request.LocationId }, result.Assignment),
-            CreateAssignmentStatus.InvalidDateRange => ValidationProblem(),
+            CreateAssignmentStatus.InvalidDateRange => AssignmentProblem(400, "staff_assignment_invalid_period"),
             CreateAssignmentStatus.LocationNotFound => NotFound(),
-            CreateAssignmentStatus.StaffUnavailable => Problem(statusCode: 400,
-                title: "Nhân viên không còn đủ điều kiện phân công. Kiểm tra trạng thái tài khoản và thời gian làm việc."),
-            CreateAssignmentStatus.DateRangeOverlaps => Conflict(new ProblemDetails
-            {
-                Status = StatusCodes.Status409Conflict,
-                Title = "Cơ sở đã có phân công trong khoảng thời gian này. Kiểm tra lịch phân công trước khi lưu."
-            }),
+            CreateAssignmentStatus.StaffUnavailable => AssignmentProblem(400, "staff_assignment_staff_unavailable"),
+            CreateAssignmentStatus.DateRangeOverlaps => AssignmentProblem(409, "staff_assignment_overlap"),
             _ => throw new InvalidOperationException("Unsupported assignment result.")
         };
     }
@@ -121,7 +118,7 @@ public sealed class StaffLocationAssignmentsController(ICurrentUser currentUser,
     public async Task<ActionResult<ChangeAssignmentResult>> Replace(Guid locationId,
         ChangeStaffAssignmentRequest request, CancellationToken t) =>
         Result(await locations.ReplaceAssignmentAsync(UserId, locationId, request.StaffUserId,
-            request.EffectiveFrom, request.LocationVersion, request.Reason, t));
+            request.EffectiveFrom, request.EndDate, request.LocationVersion, request.Reason, t));
 
     [HttpPut("assignment/{assignmentId:guid}"), Authorize(Policy = Permissions.StaffAssignments.Manage)]
     public async Task<ActionResult<UpdateAssignmentPeriodResult>> UpdatePeriod(Guid assignmentId,
@@ -141,11 +138,11 @@ public sealed class StaffLocationAssignmentsController(ICurrentUser currentUser,
         result.Status switch
         {
             UpdateAssignmentPeriodStatus.Changed => Ok(result),
-            UpdateAssignmentPeriodStatus.Invalid => Problem(statusCode: 400, title: "Khoảng thời gian phân công không hợp lệ. Kiểm tra ngày bắt đầu và ngày kết thúc."),
+            UpdateAssignmentPeriodStatus.Invalid => AssignmentProblem(400, "staff_assignment_invalid_period"),
             UpdateAssignmentPeriodStatus.AssignmentNotFound => NotFound(),
-            UpdateAssignmentPeriodStatus.StaleVersion => Conflict(new ProblemDetails { Status = 409, Title = "Dữ liệu cơ sở đã thay đổi. Tải lại trước khi phân công." }),
-            UpdateAssignmentPeriodStatus.DateRangeOverlaps => Conflict(new ProblemDetails { Status = 409, Title = "Cơ sở đã có phân công trong khoảng thời gian này. Kiểm tra lịch phân công trước khi lưu." }),
-            UpdateAssignmentPeriodStatus.StaffUnavailable => Problem(statusCode: 400, title: "Nhân viên không còn đủ điều kiện phân công. Kiểm tra trạng thái tài khoản và thời gian làm việc."),
+            UpdateAssignmentPeriodStatus.StaleVersion => AssignmentProblem(409, "staff_assignment_stale_location"),
+            UpdateAssignmentPeriodStatus.DateRangeOverlaps => AssignmentProblem(409, "staff_assignment_overlap"),
+            UpdateAssignmentPeriodStatus.StaffUnavailable => AssignmentProblem(400, "staff_assignment_staff_unavailable"),
             _ => throw new InvalidOperationException("Unsupported assignment period result.")
         };
 
@@ -158,19 +155,28 @@ public sealed class StaffLocationAssignmentsController(ICurrentUser currentUser,
     private ActionResult<ChangeAssignmentResult> Result(ChangeAssignmentResult result) => result.Status switch
     {
         ChangeAssignmentStatus.Changed => Ok(result),
-        ChangeAssignmentStatus.Invalid => Problem(statusCode: 400, title: "Thông tin thay đổi phân công chưa hợp lệ. Kiểm tra nhân viên, thời gian và lý do."),
+        ChangeAssignmentStatus.Invalid => AssignmentProblem(400, "staff_assignment_invalid_change"),
         ChangeAssignmentStatus.LocationNotFound => NotFound(),
-        ChangeAssignmentStatus.StaffUnavailable => Problem(statusCode: 400, title: "Nhân viên không còn đủ điều kiện phân công. Kiểm tra trạng thái tài khoản và thời gian làm việc."),
-        ChangeAssignmentStatus.StaleVersion => Conflict(new ProblemDetails { Status = 409, Title = "Dữ liệu cơ sở đã thay đổi. Tải lại trước khi phân công." }),
-        ChangeAssignmentStatus.NoCurrentAssignment => Conflict(new ProblemDetails { Status = 409, Title = "Cơ sở chưa có phân công hiện tại. Tải lại và tạo phân công trước." }),
+        ChangeAssignmentStatus.StaffUnavailable => AssignmentProblem(400, "staff_assignment_staff_unavailable"),
+        ChangeAssignmentStatus.DateRangeOverlaps => AssignmentProblem(409, "staff_assignment_overlap"),
+        ChangeAssignmentStatus.StaleVersion => AssignmentProblem(409, "staff_assignment_stale_location"),
+        ChangeAssignmentStatus.NoCurrentAssignment => AssignmentProblem(409, "staff_assignment_current_required"),
         _ => throw new InvalidOperationException("Unsupported assignment change result.")
     };
+
+    private ObjectResult AssignmentProblem(int status, string code)
+    {
+        var problem = new ProblemDetails { Status = status };
+        problem.Extensions["code"] = code;
+        return new ObjectResult(problem) { StatusCode = status };
+    }
 
     private Guid UserId => currentUser.UserId ?? throw new InvalidOperationException("Authenticated user is unavailable.");
 }
 
 public sealed record CreateStaffAssignmentRequest(Guid LocationId, Guid StaffUserId, DateOnly StartDate, DateOnly EndDate);
 public sealed record ChangeStaffAssignmentRequest(Guid StaffUserId, DateOnly EffectiveFrom,
+    [property: System.Text.Json.Serialization.JsonRequired] DateOnly EndDate,
     [Range(1, int.MaxValue)] int LocationVersion, [Required, StringLength(500)] string Reason);
 public sealed record RemoveStaffAssignmentRequest(DateOnly EffectiveFrom,
     [Range(1, int.MaxValue)] int LocationVersion, [Required, StringLength(500)] string Reason);

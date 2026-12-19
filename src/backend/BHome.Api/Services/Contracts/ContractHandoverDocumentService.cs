@@ -7,6 +7,40 @@ namespace BHome.Application.Contracts;
 
 public sealed partial class ContractService
 {
+    // Read the exact authorized source used by the existing download. Signed PDFs are never regenerated.
+    private async Task<byte[]> HandoverPreviewPdfAsync(Guid id, Guid? documentId, CancellationToken token)
+    {
+        if (documentId is null) return await HandoverDraftPdfAsync(id, token);
+        using var output = new MemoryStream();
+        try
+        {
+            await CopyHandoverDocumentAsync(id, documentId.Value, output, token);
+            return output.ToArray();
+        }
+        finally { CryptographicOperations.ZeroMemory(output.GetBuffer().AsSpan(0, checked((int)output.Length))); }
+    }
+
+    public async Task<DraftPreviewInfo> HandoverPreviewInfoAsync(Guid id, Guid? documentId, CancellationToken token)
+    {
+        var bytes = await HandoverPreviewPdfAsync(id, documentId, token);
+        try { return new(documentId ?? id, (handoverPreview ?? throw new ContractException(503, "draft_preview_render_failed")).Inspect(bytes)); }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+    }
+
+    public async Task<byte[]> HandoverPreviewPageAsync(Guid id, Guid? documentId, int page, CancellationToken token)
+    {
+        if (page < 1) throw ContractException.Invalid("draft_preview_page_invalid");
+        var bytes = await HandoverPreviewPdfAsync(id, documentId, token);
+        try
+        {
+            if (page > (handoverPreview ?? throw new ContractException(503, "draft_preview_render_failed")).Inspect(bytes).Count)
+                throw ContractException.Invalid("draft_preview_page_invalid");
+            token.ThrowIfCancellationRequested();
+            return (signingPages ?? throw new ContractException(503, "draft_preview_render_failed")).RenderPage(bytes, page, 1200);
+        }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+    }
+
     private static Guid HandoverKey(string value) => new(SHA256.HashData(Encoding.UTF8.GetBytes(value)).AsSpan(0, 16));
     private async Task PersistHandoverDocument(Contract c, ContractHandover h, CancellationToken t, string[]? decisions = null) =>
         await PersistReport(c, "MoveIn", h.Version, Snapshot(h), null, h.StaffConfirmedBy!.Value, h.TenantConfirmedAt,
@@ -73,7 +107,7 @@ public sealed partial class ContractService
             }
         }
         var report = new HandoverDocumentReport(documentId, c.Id, type, version, c.Room.Location.Name,
-            c.Room.Location.Address, c.OwnerSignerId, c.TenantUserId, staffId, tenantAt, confirmedAt, snapshot, baseline, references, decisions, photos.ToArray());
+            c.Room.Location.Address, c.OwnerSignerId, c.TenantUserId, staffId, tenantAt, confirmedAt, snapshot, baseline, references, decisions, photos.ToArray(), c.ContractCode);
         var bytesPdf = await (handoverDocuments ?? throw new ContractException(503, "handover_documents_unavailable")).RenderAsync(report, t);
         fileRecord.ContractId = c.Id; fileRecord.Kind = kind;
         fileRecord.TemplateId = templateId; fileRecord.TemplateVersion = version; fileRecord.SnapshotHash = Hash(new { snapshot, baseline, references, decisions });

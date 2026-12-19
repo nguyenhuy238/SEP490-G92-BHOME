@@ -82,12 +82,17 @@ public sealed class StaffOperationsUnitTests(PostgresContainerFixture postgres) 
     // ----- pre-condition builders -----
 
     private Task AddStaff1Async() => world.AddUserAsync(Staff1Id, "staff1@gmail.com", Roles.Staff, "Staff123456@");
-    private Task AddBinhLeAsync() => world.AddUserAsync(BinhLeId, "binhle@bhome.test", Roles.Staff, "Staff123456@");
+    private async Task AddBinhLeAsync()
+    {
+        await world.AddUserAsync(BinhLeId, "binhle@bhome.test", Roles.Staff, "Staff123456@");
+        await world.EnsureAssignmentEmploymentAsync(BinhLeId);
+    }
 
-    // "X is responsible for <Location>": assignment through the real Owner function, from 2026-11-01, no end date.
+    // "X is responsible for <Location>": assignment through the real Owner function.
     private async Task<Guid> AssignAsync(Guid locationId, Guid staffId)
     {
-        var result = await Assignments.CreateAssignmentAsync(OwnerId, locationId, staffId, AssignedFrom, DateOnly.MaxValue, default);
+        await world.EnsureAssignmentEmploymentAsync(staffId);
+        var result = await Assignments.CreateAssignmentAsync(OwnerId, locationId, staffId, AssignedFrom, Nov12.AddYears(1), default);
         Assert.Equal(CreateAssignmentStatus.Created, result.Status);
         return result.Assignment!.Id;
     }
@@ -200,7 +205,7 @@ public sealed class StaffOperationsUnitTests(PostgresContainerFixture postgres) 
         await AssignAsync(Sample1Id, StaffSampleId);
         world.SignInAsOwner();
 
-        var result = await Assignments.CreateAssignmentAsync(OwnerId, GoVapId, StaffSampleId, Nov12, DateOnly.MaxValue, default);
+        var result = await Assignments.CreateAssignmentAsync(OwnerId, GoVapId, StaffSampleId, Nov12, Nov12.AddYears(1), default);
 
         Assert.Equal(CreateAssignmentStatus.Created, result.Status);
         Assert.Equal(["BHOME Go Vap", "BHOME SAMPLE 1"], await AssignedLocationNamesAsync(StaffSampleId, Nov12));
@@ -217,7 +222,7 @@ public sealed class StaffOperationsUnitTests(PostgresContainerFixture postgres) 
         await AssignAsync(Sample1Id, StaffSampleId);
         world.SignInAsOwner();
 
-        var result = await Assignments.CreateAssignmentAsync(OwnerId, Sample1Id, BinhLeId, Nov12, DateOnly.MaxValue, default);
+        var result = await Assignments.CreateAssignmentAsync(OwnerId, Sample1Id, BinhLeId, Nov12, Nov12.AddYears(1), default);
 
         Assert.NotEqual(CreateAssignmentStatus.Created, result.Status);
         var assignments = await Assignments.ListAssignmentsAsync(Sample1Id, default);
@@ -233,7 +238,7 @@ public sealed class StaffOperationsUnitTests(PostgresContainerFixture postgres) 
         await AssignAsync(Sample1Id, StaffSampleId);
         SignInAsStaffSample();
 
-        await AssertForbidden(() => Assignments.CreateAssignmentAsync(StaffSampleId, GoVapId, StaffSampleId, Nov12, DateOnly.MaxValue, default));
+        await AssertForbidden(() => Assignments.CreateAssignmentAsync(StaffSampleId, GoVapId, StaffSampleId, Nov12, Nov12.AddYears(1), default));
 
         Assert.Empty((await Assignments.ListAssignmentsAsync(GoVapId, default))!);
     }
@@ -302,7 +307,7 @@ public sealed class StaffOperationsUnitTests(PostgresContainerFixture postgres) 
         await AddBinhLeAsync();
         world.SignInAsOwner();
 
-        var result = await Assignments.ReplaceAssignmentAsync(OwnerId, Sample2Id, BinhLeId, Nov12,
+        var result = await Assignments.ReplaceAssignmentAsync(OwnerId, Sample2Id, BinhLeId, Nov12, Nov12.AddYears(1),
             await LocationVersionAsync(Sample2Id), "Owner confirmed the replacement", default);
 
         Assert.Equal(ChangeAssignmentStatus.Changed, result.Status);
@@ -334,7 +339,7 @@ public sealed class StaffOperationsUnitTests(PostgresContainerFixture postgres) 
         world.SignInAsOwner();
         var version = await LocationVersionAsync(Sample2Id);
 
-        await AssertNotChanged(() => Assignments.ReplaceAssignmentAsync(OwnerId, Sample2Id, StaffApiTestId, Nov12, version,
+        await AssertNotChanged(() => Assignments.ReplaceAssignmentAsync(OwnerId, Sample2Id, StaffApiTestId, Nov12, Nov12.AddYears(1), version,
             "Owner confirmed the replacement", default));
 
         Assert.Equal(Staff1Id, await ResponsibleAsync(Sample2Id));
@@ -693,7 +698,7 @@ public sealed class StaffOperationsUnitTests(PostgresContainerFixture postgres) 
         world.CurrentUser.Set(Staff1Id, Roles.Staff);
         await Tasks.ActAsync(id, "progress", new TaskAction(await VersionAsync(id), "Cleaned half of the corridor"), Guid.NewGuid(), default);
         world.SignInAsOwner();
-        var replaced = await Assignments.ReplaceAssignmentAsync(OwnerId, Sample2Id, BinhLeId, Nov12, await LocationVersionAsync(Sample2Id),
+        var replaced = await Assignments.ReplaceAssignmentAsync(OwnerId, Sample2Id, BinhLeId, Nov12, Nov12.AddYears(1), await LocationVersionAsync(Sample2Id),
             "Owner confirmed the replacement", default);
         Assert.Equal(ChangeAssignmentStatus.Changed, replaced.Status);
 

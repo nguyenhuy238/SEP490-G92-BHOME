@@ -78,7 +78,8 @@ internal static class NativeIncidentWrites
                 break;
             case MaintenanceWorkOrder work:
                 var taskData = JsonSerializer.Serialize(new { schemaVersion = 1, recordType = "MaintenanceWorkOrder", state }, Json);
-                var approved = work.ApprovedAt is null ? null : work.EstimatedCost;
+                decimal? approved = work.CostAdjustments.Any(x => x.Status == "Approved" && x.ProposalVersion == work.ProposalVersion && x.AssignmentMode == work.AssignmentMode)
+                    ? work.EffectiveCostLimit : work.ApprovedAt is not null ? work.EstimatedCost : null;
                 affected = added
                     ? await db.Database.ExecuteSqlInterpolatedAsync($"""
                         INSERT INTO operational_tasks(id,task_type,incident_report_id,location_id,room_id,asset_id,assigned_user_id,

@@ -137,6 +137,12 @@ internal sealed class AccountProvisioningWorld : IAsyncDisposable
     public Task<long> UserCountAsync(string email) => ScalarAsync<long>(
         "select count(*) from users where normalized_email = upper(@e)", ("e", email));
 
+    public Task EnsureAssignmentEmploymentAsync(Guid staffId) => ExecAsync("""
+        INSERT INTO staff_employments(id,staff_user_id,start_date,status)
+        SELECT @id,@staff,@start,'Active'
+        WHERE NOT EXISTS(SELECT 1 FROM staff_employments WHERE staff_user_id=@staff)
+        """, ("id", Guid.NewGuid()), ("staff", staffId), ("start", new DateOnly(2020, 1, 1)));
+
     // Precondition helper: an account stored the way the system stores it (UserManager + role).
     public async Task<User> AddUserAsync(Guid id, string email, string role, string password,
         string? phone = null, bool active = true, bool emailConfirmed = true)

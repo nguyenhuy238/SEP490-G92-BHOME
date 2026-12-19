@@ -6,6 +6,26 @@ vi.mock('../../../src/mobile/src/components/ContextPortal', () => ({
   ContextPortal: ({ children }: { children: unknown }) => children,
 }));
 vi.mock('../../../src/mobile/src/components/ToastHost', () => ({ ToastHost: () => null }));
+vi.mock('../../../src/mobile/src/components/IdentityDateField', () => ({
+  IdentityDateField: ({
+    accessibilityLabel,
+    value,
+    onChange,
+    disabled,
+  }: {
+    accessibilityLabel: string;
+    value: string;
+    onChange: (value: string) => void;
+    disabled: boolean;
+  }) => (
+    <input
+      aria-label={accessibilityLabel}
+      value={value}
+      disabled={disabled}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  ),
+}));
 // @vitest-environment jsdom
 import React, { useEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -805,7 +825,7 @@ it('Tenant reads persisted invoice consumption and amount without a fake payment
   const view = render(<TenantInvoicesScreen />);
   // The dedicated invoice list displays historical invoices directly.
   fireEvent.click(
-    await screen.findByRole('button', { name: 'Xem hóa đơn phòng P101, kỳ 2026-10' }),
+    await screen.findByRole('button', { name: 'Xem hóa đơn phòng P101, Kỳ 10/2026' }),
   );
   expect(mocks.go).toHaveBeenCalledWith('invoice', { invoiceId: 'bill' });
   mocks.invoiceId = 'bill';
@@ -847,7 +867,7 @@ it('Tenant invoice detail failure removes prior data and offers reload', async (
   setApi(fetcher);
   const view = render(<TenantInvoicesScreen />);
   fireEvent.click(
-    await screen.findByRole('button', { name: 'Xem hóa đơn phòng P101, kỳ 2026-10' }),
+    await screen.findByRole('button', { name: 'Xem hóa đơn phòng P101, Kỳ 10/2026' }),
   );
   expect(mocks.go).toHaveBeenCalledWith('invoice', { invoiceId: 'bill' });
   mocks.invoiceId = 'bill';
@@ -2915,7 +2935,7 @@ it('keeps this month honest and routes older obligations to the dedicated invoic
   expect(screen.queryByText('Còn hóa đơn kỳ khác cần thanh toán')).toBeNull();
   expect(fetcher.mock.calls.some(([url]) => String(url).includes('/debts?'))).toBe(false);
   // The October debt must not masquerade as the current month's invoice or payment.
-  expect(screen.queryByText('Hóa đơn tháng 10/2026')).toBeNull();
+  expect(screen.queryByText('Hóa đơn · Kỳ 10/2026')).toBeNull();
   expect(screen.queryByText('Đã thanh toán một phần')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Lịch sử hóa đơn' }));
   expect(mocks.go).toHaveBeenLastCalledWith('invoice', { view: 'history' });
@@ -3002,12 +3022,12 @@ it('updates invoice selection when another authorized deep link is opened in the
   });
   setApi(fetcher);
   const view = render(<TenantInvoicesScreen />);
-  await screen.findByText('Hóa đơn tháng 11/2026');
+  await screen.findByText('Hóa đơn · Kỳ 11/2026');
   expect(screen.queryByText(/Phòng ROOM-A/)).toBeNull();
   mocks.invoiceId = fileId;
   view.rerender(<TenantInvoicesScreen />);
-  expect(screen.queryByText('Hóa đơn tháng 11/2026')).toBeNull();
-  await screen.findByText('Hóa đơn tháng 12/2026');
+  expect(screen.queryByText('Hóa đơn · Kỳ 11/2026')).toBeNull();
+  await screen.findByText('Hóa đơn · Kỳ 12/2026');
   expect(screen.queryByText(/Phòng ROOM-B/)).toBeNull();
 });
 

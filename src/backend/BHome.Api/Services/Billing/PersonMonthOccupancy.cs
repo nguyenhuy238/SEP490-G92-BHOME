@@ -19,18 +19,21 @@ public sealed record PersonMonthOccupancy(int ResidentCount, int PersonDays, boo
         ageDate.Year - birth.Year - (ageDate < birth.AddYears(ageDate.Year - birth.Year) ? 1 : 0) < minimumAge.Value;
 
     public static PersonMonthOccupancy ForPolicy(DateOnly period, IReadOnlyList<BillingOccupancy> occupancies, PolicyDto policy, PersonMonthOccupancy capacity)
+        => ForPolicy(period, period.AddMonths(1).AddDays(-1), occupancies, policy, capacity);
+
+    public static PersonMonthOccupancy ForPolicy(DateOnly period, DateOnly end, IReadOnlyList<BillingOccupancy> occupancies, PolicyDto policy, PersonMonthOccupancy capacity)
     {
         if (policy.UseActualResidents != true) return capacity;
         var byContract = occupancies.ToDictionary(o => o.Contract.Id);
         return ReadCore(period, occupancies.Select(o => o.Contract), (contract, member) =>
             !IsExempt(byContract[contract.Id].BirthDates?.GetValueOrDefault(member.ResidentId),
-                member.ResidenceFrom > contract.StartDate ? member.ResidenceFrom : contract.StartDate, policy.MinimumChargeAge));
+                member.ResidenceFrom > contract.StartDate ? member.ResidenceFrom : contract.StartDate, policy.MinimumChargeAge), end);
     }
 
-    private static PersonMonthOccupancy ReadCore(DateOnly period, IEnumerable<Contract> contracts, Func<Contract, ContractResident, bool> chargeable)
+    private static PersonMonthOccupancy ReadCore(DateOnly period, IEnumerable<Contract> contracts, Func<Contract, ContractResident, bool> chargeable, DateOnly? through = null)
     {
         var members = contracts.ToArray();
-        var end = period.AddMonths(1).AddDays(-1);
+        var end = through ?? period.AddMonths(1).AddDays(-1);
         var complete = members.Length > 0 && members.All(c =>
             c.Residents.Any(r => r.ResidentId == c.RepresentativeResidentId && r.ResidentId != Guid.Empty) &&
             c.Residents.All(r => r.ResidentId != Guid.Empty && r.ResidenceFrom != default &&
@@ -41,7 +44,7 @@ public sealed record PersonMonthOccupancy(int ResidentCount, int PersonDays, boo
         var actualResidents = new HashSet<Guid>();
         var personDays = 0;
         var actualPersonDays = 0;
-        for (var day = 0; day < DateTime.DaysInMonth(period.Year, period.Month); day++)
+        for (var day = 0; day <= end.DayNumber - period.DayNumber; day++)
         {
             var date = period.AddDays(day);
             var dailyMembers = members.Where(c => c.StartDate <= date && (c.ActualEndDate ?? c.EndDate) >= date)

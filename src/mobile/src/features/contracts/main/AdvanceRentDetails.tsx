@@ -81,10 +81,13 @@ export function AdvanceRentDetails({
                   }
                 />
               ))}
-              <ContractPaymentRow label="Số kỳ đăng ký" value={`${summary.requestedPeriods} kỳ`} />
               <ContractPaymentRow
-                label="Số kỳ đã thanh toán đủ"
-                value={`${summary.paidPeriods} kỳ`}
+                label="Số tháng đăng ký"
+                value={`${summary.requestedPeriods} tháng`}
+              />
+              <ContractPaymentRow
+                label="Số tháng đã thanh toán đủ"
+                value={`${summary.paidPeriods} tháng`}
               />
               <ContractPaymentRow
                 label="Khoản thanh toán bắt buộc"
@@ -99,30 +102,31 @@ export function AdvanceRentDetails({
           )}
         </View>
         <View style={{ borderTopWidth: 1, borderTopColor: '#E2E8F0' }}>
-          {disclosure('Chi tiết kỳ tiền thuê của hợp đồng', periodsOpen, () =>
+          {disclosure('Chi tiết tháng tiền thuê của hợp đồng', periodsOpen, () =>
             setPeriodsOpen(!periodsOpen),
           )}
-          <Text style={styles.note}>{summary.requestedPeriods} kỳ đăng ký</Text>
+          <Text style={styles.note}>{summary.requestedPeriods} tháng đăng ký</Text>
           {periodsOpen && (
             <RentPeriodList
               periods={summary.periods}
-              title="Các kỳ của hợp đồng hiện tại"
+              title="Các tháng của hợp đồng hiện tại"
               showRegistered
             />
           )}
         </View>
         <View style={{ borderTopWidth: 1, borderTopColor: '#E2E8F0' }}>
-          {disclosure('Các kỳ đã thanh toán chung của phòng', sharedOpen, () =>
+          {disclosure('Các tháng đã thanh toán chung của phòng', sharedOpen, () =>
             setSharedOpen(!sharedOpen),
           )}
           <Text style={styles.note}>
-            {shared.length} kỳ đã thanh toán chung{unused > 0 ? ` · ${unused} kỳ chưa sử dụng` : ''}
+            {shared.length} tháng đã thanh toán chung
+            {unused > 0 ? ` · ${unused} tháng chưa sử dụng` : ''}
           </Text>
           {sharedOpen &&
             (shared.length ? (
               <RentPeriodList periods={shared} title="Tiền thuê trả trước dùng chung" />
             ) : (
-              <Text style={styles.note}>Chưa có kỳ đã thanh toán chung.</Text>
+              <Text style={styles.note}>Chưa có tháng đã thanh toán chung.</Text>
             ))}
         </View>
       </View>
@@ -140,8 +144,11 @@ export function AdvanceRentDetails({
           value={label === 'Tổng tiền thuê toàn thời hạn' ? formatContractMoney(value) : value}
         />
       ))}
-      <ContractPaymentRow label="Số kỳ đăng ký" value={`${summary.requestedPeriods} kỳ`} />
-      <ContractPaymentRow label="Số kỳ đã thanh toán đủ" value={`${summary.paidPeriods} kỳ`} />
+      <ContractPaymentRow label="Số tháng đăng ký" value={`${summary.requestedPeriods} tháng`} />
+      <ContractPaymentRow
+        label="Số tháng đã thanh toán đủ"
+        value={`${summary.paidPeriods} tháng`}
+      />
       <ContractPaymentRow
         label="Khoản thanh toán bắt buộc"
         value={formatContractMoney(summary.mandatoryAmount)}
@@ -161,13 +168,13 @@ export function AdvanceRentDetails({
           <RentPeriodList
             title={
               summary.rentPeriodVersion === 2
-                ? 'Các kỳ theo chu kỳ phòng đã thanh toán chung'
-                : 'Các kỳ đã thanh toán chung của phòng'
+                ? 'Các tháng theo chu kỳ phòng đã thanh toán chung'
+                : 'Các tháng đã thanh toán chung của phòng'
             }
             periods={summary.roomPaidPeriods}
           />
           <Text style={styles.note}>
-            {summary.roomPaidPeriods.length} kỳ đã được thanh toán chung
+            {summary.roomPaidPeriods.length} tháng đã được thanh toán chung
           </Text>
         </View>
       )}

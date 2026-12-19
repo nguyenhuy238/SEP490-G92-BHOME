@@ -80,6 +80,11 @@ public sealed class LocationAssetInventoryAssignmentTests(Compact24Fixture fixtu
         db.Users.Add(user);
         db.Entry(user).Property("roles").CurrentValue = new[] { role };
         await db.SaveChangesAsync();
+        if (role == "Staff")
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO staff_employments(id,staff_user_id,start_date,status)
+                VALUES ({Guid.NewGuid()},{user.Id},{new DateOnly(2020, 1, 1)},'Active')
+                """);
         return user;
     }
 
@@ -976,7 +981,7 @@ public sealed class LocationAssetInventoryAssignmentTests(Compact24Fixture fixtu
             var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
             var versionBefore = await db.Locations.Where(x => x.Id == location).Select(x => x.Version).SingleAsync();
             var change = await scope.ServiceProvider.GetRequiredService<ILocationAssignments>()
-                .ReplaceAssignmentAsync(owner.Id, location, successor.Id, Today, versionBefore,
+                .ReplaceAssignmentAsync(owner.Id, location, successor.Id, Today, Today.AddDays(14), versionBefore,
                     "Synthetic handover transfer A to B", default);
             Assert.Equal(ChangeAssignmentStatus.Changed, change.Status);
             successorAssignment = change.Assignment!.Id;

@@ -11,6 +11,7 @@ internal sealed partial class BillingAutomationEngine
 {
     private async Task<int> FinalizeDraft(BillingAutomationPlan p, DateOnly period, Guid room, List<object> errors, CancellationToken t)
     {
+        if (BillingReferenceContract.SelectContractPeriod(await invoiceRepository.OccupanciesAsync(room, period, period.AddMonths(1).AddDays(-1), t), period) is null) return 0;
         db.ChangeTracker.Clear(); var invoice = await invoiceRepository.ForPeriodAsync(room, period, t);
         if (invoice is null) { errors.Add(new { roomId = room, code = "draft_invoice_required" }); return 0; }
         if (invoice.Status == InvoiceStatus.Final) return 1;
@@ -43,6 +44,7 @@ internal sealed partial class BillingAutomationEngine
     }
     private async Task<int> GenerateDraft(BillingAutomationPlan p, DateOnly period, Guid room, List<object> errors, CancellationToken t)
     {
+        if (BillingReferenceContract.SelectContractPeriod(await invoiceRepository.OccupanciesAsync(room, period, period.AddMonths(1).AddDays(-1), t), period) is null) return 0;
         db.ChangeTracker.Clear(); var existing = await invoiceRepository.ForPeriodAsync(room, period, t);
         try
         {

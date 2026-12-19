@@ -66,6 +66,9 @@ const activityLabels: Record<string, string> = {
   start: 'Đã bắt đầu sửa chữa',
   progress: 'Đã cập nhật tiến độ',
   blocker: 'Đã ghi nhận vướng mắc',
+  cost_adjustment_requested: 'Staff đề nghị bổ sung chi phí',
+  cost_adjustment_approved: 'Owner duyệt bổ sung chi phí',
+  cost_adjustment_rejected: 'Owner từ chối bổ sung chi phí',
   submit: 'Đã gửi yêu cầu nghiệm thu',
   verified: 'Đã xác minh hoàn tất',
   rework: 'Yêu cầu làm lại',
@@ -824,6 +827,75 @@ export function WorkOrderDetailWorkspace({
           )}
 
           {!embedded && tab === 'overview' && <WorkOrderProgress work={w} />}
+          {tab === 'costs' && !!w.costAdjustments?.length && (
+            <Section title="Phê duyệt bổ sung chi phí">
+              <Field label="Hạn mức đang được duyệt">
+                {formatIncidentMoney(w.effectiveCostLimit ?? w.directCostLimit ?? w.estimatedCost)}
+              </Field>
+              {w.costAdjustments.map((item) => (
+                <Paper key={item.id} variant="outlined" sx={{ p: 2, mt: 1 }}>
+                  <Stack spacing={1}>
+                    <Typography sx={{ fontWeight: 650 }}>
+                      {item.status === 'Pending'
+                        ? 'Chờ duyệt bổ sung chi phí'
+                        : item.status === 'Approved'
+                          ? 'Đã duyệt'
+                          : item.status === 'Rejected'
+                            ? 'Đã từ chối'
+                            : 'Đã hủy'}
+                    </Typography>
+                    <Field label="Mức đã duyệt trước đó">
+                      {formatIncidentMoney(item.previousCost)}
+                    </Field>
+                    <Field label="Tổng chi phí đề nghị mới">
+                      {formatIncidentMoney(item.requestedCost)}
+                    </Field>
+                    <Field label="Chi phí phát sinh">
+                      {formatIncidentMoney(item.requestedCost - item.previousCost)}
+                    </Field>
+                    <Field label="Lý do Staff đề nghị">{item.reason}</Field>
+                    <Field label="Gửi lúc">{formatInstant(item.requestedAt)}</Field>
+                    {item.decidedAt && (
+                      <Field label="Quyết định lúc">{formatInstant(item.decidedAt)}</Field>
+                    )}
+                    {item.decisionReason && (
+                      <Field label="Ý kiến Owner">{item.decisionReason}</Field>
+                    )}
+                    {canAct && w.status === 'InProgress' && item.status === 'Pending' && (
+                      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                        <Button
+                          variant="contained"
+                          onClick={() =>
+                            open(
+                              `cost-adjustments/${item.id}/decision`,
+                              'Duyệt bổ sung chi phí',
+                              [{ name: 'reason', label: 'Ý kiến Owner', optional: true }],
+                              { approve: true },
+                            )
+                          }
+                        >
+                          Duyệt bổ sung chi phí
+                        </Button>
+                        <Button
+                          variant="outlined"
+                          onClick={() =>
+                            open(
+                              `cost-adjustments/${item.id}/decision`,
+                              'Từ chối bổ sung chi phí',
+                              reason,
+                              { approve: false },
+                            )
+                          }
+                        >
+                          Từ chối bổ sung chi phí
+                        </Button>
+                      </Stack>
+                    )}
+                  </Stack>
+                </Paper>
+              ))}
+            </Section>
+          )}
           {showRepair && (
             <Paper
               variant="outlined"
@@ -1115,7 +1187,11 @@ export function WorkOrderDetailWorkspace({
                     {w.proposedSolution || 'Chưa có phương án'}
                   </Field>
                   <Field label="Thời lượng dự kiến">
-                    {w.estimatedMinutes == null ? 'Chưa có' : w.estimatedMinutes + ' phút'}
+                    {w.estimatedCompletionAt
+                      ? formatInstant(w.estimatedCompletionAt)
+                      : w.estimatedMinutes == null
+                        ? 'Chưa có'
+                        : w.estimatedMinutes + ' phút'}
                   </Field>
                   <Field label="Phê duyệt phương án">
                     {w.planApproved ? 'Đã duyệt' : 'Chưa duyệt'}
@@ -1197,6 +1273,11 @@ export function WorkOrderDetailWorkspace({
               <Section title="Chi phí thực hiện">
                 <Fields>
                   <Field label="Dự toán">{formatIncidentMoney(w.estimatedCost)}</Field>
+                  <Field label="Hạn mức đã duyệt hiện tại">
+                    {formatIncidentMoney(
+                      w.effectiveCostLimit ?? w.directCostLimit ?? w.estimatedCost,
+                    )}
+                  </Field>
                   <Field
                     label={
                       w.status === 'PendingVerification'

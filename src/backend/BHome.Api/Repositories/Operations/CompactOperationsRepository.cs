@@ -192,6 +192,7 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
         if (employmentId is null && input.Employment.Status != "Active")
             throw OperationsException.Invalid("new_employment_must_be_active");
         await EnsureEmploymentPeriodAvailable(userId, employmentId, input.Employment.StartDate, t);
+        await EnsureAssignmentsRemainCovered(userId, employmentId, input.Employment, now, t);
         await SaveEmployment(userId, employmentId, input.Employment, actorId, now, input.Reason, t);
         await Audit(actorId, "StaffUpdated", "User", userId, now, t); await tx.CommitAsync(t);
         return (await StaffAsync(userId, t))!;
@@ -230,6 +231,7 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
         if (!hasHistory && input.Employment.Status != "Active")
             throw OperationsException.Invalid("new_employment_must_be_active");
         await EnsureEmploymentPeriodAvailable(userId, null, input.Employment.StartDate, t);
+        await EnsureAssignmentsRemainCovered(userId, null, input.Employment, now, t);
         await SaveEmployment(userId, null, input.Employment, actorId, now, input.Reason, t);
         await using (var update = Command("UPDATE users SET concurrency_stamp=@version WHERE id=@id"))
         {
@@ -995,6 +997,55 @@ internal sealed partial class CompactOperationsRepository(Compact24DbContext db,
             e.StaffUserId == staffId && (employmentId == null || e.Id != employmentId) &&
             (e.EndDate == null || e.EndDate >= start), t))
             throw OperationsException.Conflict("employment_period_overlap");
+    }
+
+    private async Task EnsureAssignmentsRemainCovered(Guid staffId, Guid? employmentId,
+        EmploymentWrite input, DateTimeOffset now, CancellationToken t)
+    {
+        // The caller holds the Staff account row exclusively; assignment writers
+        // take a shared lock on the same row before validating and writing.
+        var periods = await db.Set<NativeStaffEmployment>().AsNoTracking()
+            .Where(e => e.StaffUserId == staffId).ToListAsync(t);
+        var previous = periods.SingleOrDefault(e => e.Id == employmentId);
+        if (periods.Count == 0)
+            return; // Allow legacy Staff to obtain their first employment before repairing old assignments.
+        if (previous is not null && previous.StartDate == input.StartDate &&
+            previous.EndDate == input.EndDate && previous.Status == input.Status)
+            return; // Metadata-only edits do not force repair of historical assignments.
+        var before = periods.ToArray();
+        if (previous is not null) periods.Remove(previous);
+        periods.Add(new NativeStaffEmployment
+        {
+            StartDate = input.StartDate,
+            EndDate = input.EndDate,
+            Status = input.Status
+        });
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(now, "Asia/Ho_Chi_Minh").DateTime);
+        await using var command = Command("""
+            SELECT (a->>'startDate')::date,(a->>'endDate')::date
+            FROM locations l CROSS JOIN LATERAL jsonb_array_elements(l.staff_assignments) a
+            WHERE
+            """ + " " + ResponsibilityAssignmentPredicate);
+        command.Parameters.AddWithValue("staff", staffId);
+        command.Parameters.AddWithValue("today", today);
+        await using var reader = await command.ExecuteReaderAsync(t);
+        while (await reader.ReadAsync(t))
+        {
+            var start = reader.GetFieldValue<DateOnly>(0);
+            var end = reader.GetFieldValue<DateOnly>(1);
+            if (Covers(before, start, end) && !Covers(periods, start, end))
+                throw OperationsException.Conflict("employment_assignment_conflict");
+        }
+
+        static bool Covers(IEnumerable<NativeStaffEmployment> candidates, DateOnly start, DateOnly end)
+        {
+            var overlapping = candidates.Where(e => e.StartDate <= end &&
+                (e.EndDate is null || e.EndDate >= start)).ToArray();
+            return end != DateOnly.MaxValue && overlapping.Length == 1 &&
+                overlapping[0].StartDate <= start &&
+                (overlapping[0].EndDate is null || overlapping[0].EndDate > end) &&
+                string.Equals(overlapping[0].Status.Trim(), "Active", StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     private async Task SaveEmployment(Guid staffId, Guid? employmentId, EmploymentWrite input, Guid actor,

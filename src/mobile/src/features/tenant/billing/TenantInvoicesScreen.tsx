@@ -7,6 +7,10 @@ import {
   formatContractMoney,
 } from '../../../../../../packages/client-core/src/contracts';
 import type { Invoice, Page } from '../../../../../../packages/client-core/src/invoices';
+import {
+  invoicePeriodLabel,
+  invoicePeriodRange,
+} from '../../../../../../packages/client-core/src/invoices';
 import { Box, Heading, Pill, ui } from '../../../components/WorkspaceKit';
 import { colors } from '../../../theme/theme';
 import { tenantPaymentLabel } from './paymentPresentation';
@@ -204,9 +208,7 @@ function TenantInvoiceList({ intent }: { intent?: 'adjustment' }) {
               <TenantPaymentPanel key={detail.data.id} invoiceId={detail.data.id} />
             ) : adjustmentView ? (
               <View style={invoiceUi.card}>
-                <Text style={invoiceUi.secondary}>
-                  Kỳ {detail.data.billingPeriod.slice(0, 7).split('-').reverse().join('/')}
-                </Text>
+                <Text style={invoiceUi.secondary}>{invoicePeriodLabel(detail.data)}</Text>
                 <TenantAdjustmentPanel
                   key={detail.data.id + ':' + detail.data.version}
                   invoice={detail.data}
@@ -346,14 +348,15 @@ function InvoiceSummaryCard({
     <TouchableRipple
       style={invoiceUi.listCard}
       accessibilityRole="button"
-      accessibilityLabel={`Xem hóa đơn phòng ${invoice.roomNumber}, kỳ ${invoice.billingPeriod.slice(0, 7)}`}
+      accessibilityLabel={`Xem hóa đơn phòng ${invoice.roomNumber}, ${invoicePeriodLabel(invoice)}`}
       onPress={open}
     >
       <View style={[invoiceUi.listContent, { flexDirection: 'row', alignItems: 'center', gap: 8 }]}>
         <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
-          <Text style={invoiceUi.cardTitle}>
-            Hóa đơn tháng {invoice.billingPeriod.slice(0, 7).split('-').reverse().join('/')}
-          </Text>
+          <Text style={invoiceUi.cardTitle}>Hóa đơn · {invoicePeriodLabel(invoice)}</Text>
+          {invoicePeriodRange(invoice) && (
+            <Text style={invoiceUi.secondary}>{invoicePeriodRange(invoice)}</Text>
+          )}
           <Pill
             tone={
               invoice.status === 'Final' && payment?.paymentStatus === 'Paid' ? 'green' : 'neutral'

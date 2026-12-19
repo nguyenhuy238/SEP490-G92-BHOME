@@ -5,8 +5,16 @@ import { Button, SegmentedButtons, Text } from 'react-native-paper';
 import { Field, Page, Select, styles } from '../components/Controls';
 import { useSession } from '../lib/SessionProvider';
 import { errorMessage, type Named } from '../lib/api';
-import { inputDate } from '../lib/identity';
-import { loadSetup, roomSetupInput, setupWritePath } from '../services/setup';
+import { displayDate, inputDate } from '../lib/identity';
+import {
+  loadSetup,
+  roomSetupInput,
+  setupWritePath,
+  setupAssignmentDefaults,
+  validSetupAssignment,
+  type SetupEmployment,
+  type SetupAssignment,
+} from '../services/setup';
 
 export default function Setup() {
   const { api, session } = useSession();
@@ -33,6 +41,14 @@ export default function Setup() {
   const [staffPassword, setStaffPassword] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [assignmentScope, setAssignmentScope] = useState<{
+    staffId: string;
+    location: string;
+    employments: SetupEmployment[];
+    assignments: SetupAssignment[];
+  } | null>(null);
+  const [assignmentError, setAssignmentError] = useState('');
+  const [assignmentRevision, setAssignmentRevision] = useState(0);
   const [code, setCode] = useState('');
   const [utility, setUtility] = useState('0');
   const [display, setDisplay] = useState('0');
@@ -81,6 +97,54 @@ export default function Setup() {
       current = false;
     };
   }, [api, isOwner, location, setError]);
+  useEffect(() => {
+    if (!api || !isOwner || !staffId || !location) return;
+    const controller = new AbortController();
+    void Promise.all([
+      api.request<SetupEmployment[]>(`/api/v1/staff/${staffId}/employments`, {
+        signal: controller.signal,
+      }),
+      api.request<SetupAssignment[]>(`/api/v1/staff-location-assignments?locationId=${location}`, {
+        signal: controller.signal,
+      }),
+    ])
+      .then(([employments, assignments]) => {
+        if (controller.signal.aborted) return;
+        if (!Array.isArray(employments) || !Array.isArray(assignments))
+          throw new Error('Không tải được thời hạn phân công.');
+        const defaults = setupAssignmentDefaults(employments, assignments);
+        setAssignmentScope({ staffId, location, employments, assignments });
+        setFrom(displayDate(defaults.start));
+        setTo(displayDate(defaults.end));
+        setAssignmentError(
+          defaults.start ? '' : 'Không có kỳ hợp đồng hoặc lịch phân công phù hợp.',
+        );
+      })
+      .catch((failure) => {
+        if (!controller.signal.aborted) {
+          setAssignmentScope(null);
+          setAssignmentError(errorMessage(failure));
+        }
+      });
+    return () => controller.abort();
+  }, [api, isOwner, staffId, location, assignmentRevision]);
+  const scope =
+    assignmentScope?.staffId === staffId && assignmentScope.location === location
+      ? assignmentScope
+      : null;
+  let validPeriod = false;
+  if (scope && from && to) {
+    try {
+      validPeriod = validSetupAssignment(
+        scope.employments,
+        scope.assignments,
+        inputDate(from) ?? '',
+        inputDate(to) ?? '',
+      );
+    } catch {
+      /* Date input is incomplete. */
+    }
+  }
   if (!api || !session) return <Redirect href="/" />;
   if (!session.roles.includes('Owner'))
     return (
@@ -150,6 +214,10 @@ export default function Setup() {
         items={locations}
         selected={location}
         onSelect={(id) => {
+          setAssignmentScope(null);
+          setAssignmentError('');
+          setFrom('');
+          setTo('');
           setLocation(id);
           setRoom('');
           setMeter('');
@@ -205,18 +273,43 @@ export default function Setup() {
       >
         Tạo tài khoản Staff thuộc Owner
       </Button>
-      <Select label="Staff thuộc Owner" items={staff} selected={staffId} onSelect={setStaffId} />
+      <Select
+        label="Staff thuộc Owner"
+        items={staff}
+        selected={staffId}
+        onSelect={(id) => {
+          setAssignmentScope(null);
+          setAssignmentError('');
+          setFrom('');
+          setTo('');
+          setStaffId(id);
+        }}
+      />
       <Field label="Phân công từ ngày (dd/MM/yyyy)" value={from} onChange={setFrom} />
-      <Field label="Đến ngày (để trống nếu không hạn)" value={to} onChange={setTo} />
+      <Field label="Đến ngày (dd/MM/yyyy, bắt buộc)" value={to} onChange={setTo} />
+      {!!assignmentError && <Text style={styles.error}>{assignmentError}</Text>}
+      {!!staffId && !!location && !scope && !assignmentError && (
+        <Text>Đang tải hợp đồng làm việc…</Text>
+      )}
+      {!!scope && !validPeriod && (
+        <Text>Chọn khoảng thời gian hữu hạn trong kỳ hợp đồng và không trùng lịch cơ sở.</Text>
+      )}
       <Button
-        disabled={busy || !location || !staffId || !from}
+        disabled={busy || !location || !staffId || !validPeriod}
         onPress={() =>
-          void create('assignments', () => ({
-            locationId: location,
-            staffUserId: staffId,
-            startDate: inputDate(from),
-            endDate: to ? inputDate(to) : '9999-12-31',
-          }))
+          void create(
+            'assignments',
+            () => ({
+              locationId: location,
+              staffUserId: staffId,
+              startDate: inputDate(from),
+              endDate: inputDate(to),
+            }),
+            () => {
+              setAssignmentScope(null);
+              setAssignmentRevision((revision) => revision + 1);
+            },
+          )
         }
       >
         Phân công Staff vào cơ sở

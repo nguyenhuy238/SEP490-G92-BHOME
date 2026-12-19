@@ -20,6 +20,17 @@ internal sealed partial class BillingAutomationEngine(BHomePersistenceContext db
     BHome.Application.PaymentsDebt.SePay.IPaymentCodeRegistry paymentCodes, BHome.Application.PaymentsDebt.SePay.SePayOptions sepay) : IBillingAutomationEngine
 {
     private DateOnly Today => clock.BusinessToday();
+    // JOB-09 uses current business occupancy, including when retrying an older period.
+    // Contracts ending this month are handled by the move-out reading workflow.
+    private IQueryable<Contract> MeterContracts(DateOnly today)
+    {
+        var nextMonth = new DateOnly(today.Year, today.Month, 1).AddMonths(1);
+        var contracts = db.Set<Contract>().Where(c => c.ActivatedAt != null && c.Status == ContractStatus.Active &&
+            c.StartDate <= today && (c.ActualEndDate ?? c.EndDate) >= nextMonth);
+        return db is Compact24DbContext
+            ? contracts.Where(c => c.ContractType == ContractKind.Main || c.ContractType == ContractKind.Renewal)
+            : contracts.Where(c => c.Kind == ContractKind.Main || c.Kind == ContractKind.Renewal);
+    }
     public Task<IReadOnlyList<BillingQueueView>> QueueAsync(Guid location, DateOnly period, CancellationToken t) => db is Compact24DbContext compact
         ? NativeBillingJobPersistence.QueueAsync(compact, location, period, t)
         : db.BillingQueueAsync(location, period, t);
@@ -73,18 +84,19 @@ internal sealed partial class BillingAutomationEngine(BHomePersistenceContext db
         var sequence = e.Attempts; var started = e.LastStartedAt; var errors = new List<object>(); var existing = 0;
         try
         {
+            var meterContracts = MeterContracts(Today);
             Guid? after = null; var from = phase == "Meter" ? InvoiceMath.CalendarDate(x.BillingPeriod, p.MeterDay, 0) : x.BillingPeriod; var end = phase == "Meter" ? from : x.BillingPeriod.AddMonths(1).AddDays(-1);
             while (true)
             {
                 var rooms = native is not null ? await native.Set<BHome.Domain.PropertyManagement.Room>().AsNoTracking().Where(r => r.LocationId == p.LocationId && (after == null || r.Id.CompareTo(after.Value) > 0) &&
-                    (phase == "Meter" || native.Set<BHome.Domain.Billing.Invoice>().Any(i => i.InvoiceType == "PERIODIC" && i.RoomId == r.Id && i.BillingPeriod == x.BillingPeriod) ||
+                    (phase == "Meter" ? meterContracts.Any(c => c.RoomId == r.Id) : native.Set<BHome.Domain.Billing.Invoice>().Any(i => i.InvoiceType == "PERIODIC" && i.RoomId == r.Id && i.BillingPeriod == x.BillingPeriod) ||
                         native.Set<BHome.Domain.TenantContracts.Contract>().Any(c => c.RoomId == r.Id && c.ActivatedAt != null &&
                         (c.ContractType == BHome.Domain.TenantContracts.ContractKind.Main || c.ContractType == BHome.Domain.TenantContracts.ContractKind.Renewal) &&
                         (c.Status == ContractStatus.Active || c.Status == ContractStatus.Superseded || c.Status == ContractStatus.Terminated || c.Status == ContractStatus.Expired) &&
                         c.StartDate <= end && (c.ActualEndDate ?? c.EndDate) > end)))
                     .OrderBy(r => r.Id).Select(r => r.Id).Take(100).ToArrayAsync(t)
                     : await db.Set<Room>().AsNoTracking().Where(r => r.LocationId == p.LocationId && (after == null || r.Id.CompareTo(after.Value) > 0) &&
-                    (phase == "Meter" || db.PeriodicInvoices().Any(i => i.RoomId == r.Id && i.BillingPeriod == x.BillingPeriod) || db.Set<Contract>().Any(c => c.RoomId == r.Id && c.ActivatedAt != null &&
+                    (phase == "Meter" ? meterContracts.Any(c => c.RoomId == r.Id) : db.PeriodicInvoices().Any(i => i.RoomId == r.Id && i.BillingPeriod == x.BillingPeriod) || db.Set<Contract>().Any(c => c.RoomId == r.Id && c.ActivatedAt != null &&
                         (c.Kind == ContractKind.Main || c.Kind == ContractKind.Renewal) &&
                         (c.Status == ContractStatus.Active || c.Status == ContractStatus.Superseded || c.Status == ContractStatus.Terminated || c.Status == ContractStatus.Expired) &&
                         c.StartDate <= end && (c.ActualEndDate ?? c.EndDate) > end)))
@@ -101,6 +113,7 @@ internal sealed partial class BillingAutomationEngine(BHomePersistenceContext db
                         : (await db.Locked<Room>(room).SingleAsync(t)).LocationId;
                     if (lockedLocation != p.LocationId) { await tx.CommitAsync(t); continue; }
                     if (!await Eligible(p, x.BillingPeriod, phase, t)) { errors.Add(new { roomId = room, code = "automation_authorization_changed" }); await tx.CommitAsync(t); break; }
+                    if (!await MeterContracts(Today).AnyAsync(c => c.RoomId == room, t)) { await tx.CommitAsync(t); continue; }
                     existing += await GenerateMeterTasks(p, x.BillingPeriod, room, errors, t);
                     if (native is null) await db.SaveChangesAsync(t);
                     await tx.CommitAsync(t);
@@ -137,6 +150,10 @@ internal sealed partial class BillingAutomationEngine(BHomePersistenceContext db
     }
     private async Task<int> GenerateMeterTasks(BillingAutomationPlan plan, DateOnly period, Guid room, List<object> errors, CancellationToken t)
     {
+        var occupants = await invoiceRepository.OccupanciesAsync(room, period.AddMonths(-1), period.AddMonths(1).AddDays(-1), t);
+        var reference = BillingReferenceContract.SelectContractPeriod(occupants, period);
+        if (reference is null) return 0;
+        var contractPeriod = BillingReferenceContract.ContractPeriod(reference.Contract, period)!;
         var readingDate = InvoiceMath.CalendarDate(period, plan.MeterDay, 0); var due = DueAt(InvoiceMath.CalendarDate(period, plan.MeterDueDay, plan.MeterDueMonthOffset)); var existing = 0;
         var native = db as Compact24DbContext;
         var assignments = await CurrentAssignmentsAsync(plan.LocationId, t);
@@ -193,7 +210,7 @@ internal sealed partial class BillingAutomationEngine(BHomePersistenceContext db
                 ReadingDate = readingDate,
                 DueAt = due,
                 TaskTitle = type == UtilityType.Electricity ? "Ghi chỉ số điện định kỳ" : "Ghi chỉ số nước định kỳ",
-                Requirements = "Đối chiếu ảnh và xác nhận chỉ số thực tế trước khi lưu.",
+                Requirements = $"Tháng hợp đồng {contractPeriod.Month}. Kỳ phí {contractPeriod.UsageStart:dd/MM/yyyy}–{contractPeriod.UsageEnd:dd/MM/yyyy}. Đối chiếu ảnh và xác nhận chỉ số thực tế theo lịch trước khi lưu.",
                 EvidenceRequired = true,
                 AssignedStaffUserId = assignment?.StaffUserId,
                 AssignmentId = assignment?.Id,

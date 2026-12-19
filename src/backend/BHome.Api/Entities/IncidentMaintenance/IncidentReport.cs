@@ -7,6 +7,7 @@ namespace BHome.Domain.IncidentMaintenance;
 
 public sealed class IncidentReport : AuditableEntity
 {
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped] public DateTimeOffset? IncidentOccurredAt { get; set; }
     public Guid LocationId { get; set; }
     public Guid? RoomId { get; set; }
     public string? CommonArea { get; set; }
