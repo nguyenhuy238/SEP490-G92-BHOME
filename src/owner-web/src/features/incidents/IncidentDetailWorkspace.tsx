@@ -53,8 +53,16 @@ const reasonFields: IncidentCommand['fields'] = [{ name: 'reason', label: 'Lý d
 const emergencyReworkReasonFields: IncidentCommand['fields'] = [
   { name: 'reason', label: 'Lý do yêu cầu ứng phó lại', maxLength: 2000 },
 ];
-const assetFields: IncidentCommand['fields'] = [
-  { name: 'assetStatus', label: 'Trạng thái tài sản sau xử lý', type: 'asset' },
+const directAssetFields: IncidentCommand['fields'] = [
+  {
+    name: 'assetStatus',
+    label: 'Quyết định đối với tài sản',
+    type: 'asset',
+    options: [
+      { id: '0', label: 'Sửa chữa (bao gồm thay thế)' },
+      { id: '3', label: 'Loại bỏ' },
+    ],
+  },
   { name: 'assetCondition', label: 'Tình trạng tài sản sau xử lý' },
 ];
 const tabs = [
@@ -405,6 +413,11 @@ function IncidentDetailBody({
     needStaff,
   );
   const action = useOwnerAction();
+  const resolvedAsset = useOwnerQuery<{ status: string | number }>(
+    ['incident-resolved-asset', incident?.assetId],
+    `/api/v1/assets/${incident?.assetId}`,
+    incident?.status === 'Resolved' && !!incident.assetId,
+  );
   const currentStaff = assignments.data?.staffId ?? undefined;
   const responsibleStaff = openWork?.assignedStaffId ?? currentStaff;
   const pendingEmergencyCost =
@@ -530,7 +543,7 @@ function IncidentDetailBody({
               open('direct-completion', 'Xác nhận Owner xử lý trực tiếp', [
                 { name: 'actualCost', label: 'Chi phí thực tế (VND)', type: 'money' },
                 { name: 'result', label: 'Kết quả xử lý' },
-                ...(incident.assetId ? assetFields : []),
+                ...(incident.assetId ? directAssetFields : []),
               ]),
             disabled:
               !canConfirmNoOpenWork || evidence.isFetching || !evidence.data || !!evidence.error,
@@ -881,6 +894,22 @@ function IncidentDetailBody({
       />
       {incident && (
         <>
+          {incident.status === 'Resolved' &&
+            ['Retired', '3'].includes(String(resolvedAsset.data?.status)) && (
+              <Alert severity="info">
+                Tài sản hiện đã loại bỏ. Staff không cần xác nhận lại quyết định loại bỏ. Biên bản đã ký không thay đổi.
+                <Button
+                  size="small"
+                  disabled={action.busy}
+                  onClick={() => void action.run(
+                    () => action.command(`${incidentRoot}/${incident.id}/reconcile-withdrawal`, 'POST', { version: incident.version }),
+                    'Đã đồng bộ quyết định loại bỏ vào danh mục bàn giao.',
+                  )}
+                >
+                  Đồng bộ lại nếu còn dữ liệu cũ
+                </Button>
+              </Alert>
+            )}
           {inDialog && !reportMode && (
             <Box
               sx={{
@@ -1742,6 +1771,7 @@ function IncidentReportSource({
               label={`ảnh báo cáo ${index + 1}`}
               filename={`su-co-report-${item.id}.${item.contentType === 'image/png' ? 'png' : 'jpg'}`}
               contentType={item.contentType}
+              cacheKey={path}
               inlineThumbnail
               inlineDownload
               fetchBlob={(signal) => action.request<Blob>(path, { signal }, 'blob')}

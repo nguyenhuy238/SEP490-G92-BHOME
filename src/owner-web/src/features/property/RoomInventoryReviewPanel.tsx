@@ -125,7 +125,7 @@ export function RoomInventoryReviewPanel({
   const cache = useQueryClient();
   const query = useQuery({
     queryKey,
-    queryFn: ({ signal }) => api.roomInventoryReview(locationId, signal),
+    queryFn: ({ signal }) => api.roomInventoryReviewWithRecovery(locationId, signal),
     enabled: owner,
   });
   const [search, setSearch] = useState('');

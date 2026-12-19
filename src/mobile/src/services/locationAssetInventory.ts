@@ -28,6 +28,13 @@ export interface LocationAssetInventoryItem {
   priorStaffUserId?: string | null;
 }
 
+export interface LocationAssetScopeRemoval {
+  previousItem: LocationAssetInventoryItem;
+  confirmedBy?: string | null;
+  confirmedAt?: string | null;
+  ownerApproved?: boolean;
+}
+
 export interface LocationAssetInventory {
   taskId: string;
   locationId: string;
@@ -41,6 +48,8 @@ export interface LocationAssetInventory {
   pendingOwnerRooms?: string[] | null;
   pendingOwnerCommonAssets?: boolean;
   canUpdateObservations?: boolean;
+  scopeRemovals?: LocationAssetScopeRemoval[] | null;
+  previousScopeQuantities?: LocationAssetInventoryItem[] | null;
 }
 
 export interface LocationAssetInventoryReconcilePreview {
@@ -70,6 +79,7 @@ export function inventoryReady(view: LocationAssetInventory | null): boolean {
     view.totalCount > 0 &&
     !view.pendingOwnerRooms?.length &&
     !view.pendingOwnerCommonAssets &&
+    !view.scopeRemovals?.some((entry) => !entry.ownerApproved && (!entry.confirmedBy || !entry.confirmedAt)) &&
     Array.isArray(view.items) &&
     view.items.length === view.totalCount &&
     view.checkedCount === view.totalCount &&
@@ -145,6 +155,7 @@ export function locationAssetInventoryClient(api: MobileApi) {
         incidentId: string | null;
         verifiedQuantity?: number | null;
         recheckEvidenceIds?: string[];
+        confirmRemoval?: boolean;
       },
       key: string,
     ) =>

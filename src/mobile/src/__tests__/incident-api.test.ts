@@ -129,7 +129,6 @@ it('gates work actions by assignee, role, approval and workflow state', () => {
   expect(workActions({ ...w, status: 'InProgress' }, 'Staff', key)).toEqual([
     'asset-proposal',
     'progress',
-    'blocker',
     'cost-adjustments',
     'submit',
   ]);
@@ -251,11 +250,11 @@ it('checks the canonical controller roots and command endpoints against the actu
     'plan-decision',
     'start',
     'progress',
-    'blocker',
     'submit',
     'verify',
     'rework',
     'cancel',
   ])
     expect(work).toContain(`{id:guid}/${action}`);
+  expect(work).not.toContain('{id:guid}/blocker');
 });

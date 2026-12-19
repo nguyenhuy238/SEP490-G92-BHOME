@@ -331,7 +331,6 @@ export interface WorkCommands {
   };
   start: WorkAction;
   progress: WorkAction;
-  blocker: WorkAction;
   'cost-adjustments': {
     version: number;
     requestedCost: number;
@@ -731,7 +730,7 @@ export function workActions(work: WorkOrder, role: string, actor: string): (keyo
       ? (['proposal'] as const)
       : []),
     ...(work.canStart ? (['start'] as const) : []),
-    ...(work.status === 'InProgress' ? (['progress', 'blocker'] as const) : []),
+    ...(work.status === 'InProgress' ? (['progress'] as const) : []),
     ...(work.status === 'InProgress' && !pendingCost && !work.fastRepairPolicyVersion
       ? (['cost-adjustments'] as const)
       : []),

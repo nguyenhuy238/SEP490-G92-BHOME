@@ -114,6 +114,9 @@ internal sealed class SetupWorkspaceStore(Compact24DbContext db, CompactNotifica
             await LocationAssetInventoryTaskFactory.RefreshOpenAsync(db, this, locationId, actor, sql.Now, t);
         return doc;
     }
+    public Task RefreshLocationInventoryAsync(Guid locationId, Guid actor, CancellationToken t) =>
+        LocationAssetInventoryTaskFactory.RefreshOpenAsync(db, this, locationId, actor, sql.Now, t);
+
     public async Task<IReadOnlyList<SetupDocument>> SaveBatchAsync(Guid locationId, IReadOnlyList<SetupDocumentWrite> documents, Guid actor, CancellationToken t)
     {
         if (documents.Count == 0) return [];
@@ -328,7 +331,14 @@ internal sealed class SetupWorkspaceStore(Compact24DbContext db, CompactNotifica
     public Task<bool> HasOpenAssetWorkAsync(Guid id, CancellationToken t) =>
         db.Set<BHome.Domain.Billing.OperationalTask>().AsNoTracking().AnyAsync(w => w.TaskType == "WORK_ORDER" && w.AssetId == id &&
             w.Status != "Verified" && w.Status != "Cancelled", t);
-    public async Task<IReadOnlySet<Guid>> AssetsWithOpenWorkflowsAsync(Guid locationId, Guid[] assetIds, CancellationToken t)
+    public Task<IReadOnlySet<Guid>> AssetsWithOpenWorkflowsAsync(Guid locationId, Guid[] assetIds, CancellationToken t) =>
+        AssetsWithOpenWorkflowsAsync(locationId, assetIds, false, t);
+
+    public Task<IReadOnlySet<Guid>> AssetsBlockingScopeWithdrawalAsync(Guid locationId, Guid[] assetIds, CancellationToken t) =>
+        AssetsWithOpenWorkflowsAsync(locationId, assetIds, true, t);
+
+    private async Task<IReadOnlySet<Guid>> AssetsWithOpenWorkflowsAsync(Guid locationId, Guid[] assetIds,
+        bool allowResolvedLocationWithdrawal, CancellationToken t)
     {
         var ids = assetIds.Where(id => id != Guid.Empty).ToHashSet();
         var blocked = new HashSet<Guid>();
@@ -364,6 +374,19 @@ internal sealed class SetupWorkspaceStore(Compact24DbContext db, CompactNotifica
             """).ToArrayAsync(t);
         blocked.UnionWith(inspections);
 
+        // Only an already retired asset with an exact resolved discrepancy may leave an open
+        // Location checklist scope. Do not relax any repair, inspection, move-in or contract lock.
+        var retired = allowResolvedLocationWithdrawal
+            ? (await db.Set<BHome.Domain.PropertyManagement.Asset>().AsNoTracking()
+                .Where(a => a.LocationId == locationId && ids.Contains(a.Id) && a.Status == AssetStatus.Retired)
+                .Select(a => a.Id).ToArrayAsync(t)).ToHashSet() : [];
+        var resolved = retired.Count > 0
+            ? await db.Set<BHome.Domain.IncidentMaintenance.IncidentReport>().AsNoTracking()
+                .Where(i => i.LocationId == locationId && i.AssetId.HasValue && retired.Contains(i.AssetId.Value) &&
+                    i.Status == BHome.Domain.IncidentMaintenance.IncidentStatus.Resolved)
+                .Select(i => new BHome.Application.StaffOperations.TaskIncidentTarget(i.Id, i.LocationId, i.RoomId, i.AssetId,
+                    i.ReporterUserId, true, true)).ToArrayAsync(t) : [];
+
         // GENERAL tasks persist their frozen inventory snapshots inside task_data.state.
         // An open location handover or move-in checklist owns the asset until it is completed;
         // completed move-in tasks still own assets with outstanding reinspection item IDs.
@@ -379,7 +402,27 @@ internal sealed class SetupWorkspaceStore(Compact24DbContext db, CompactNotifica
             var terminal = task.Status is "2" or "3";
             if (taskKind == (int)BHome.Domain.StaffOperations.OperationalTaskKind.LocationAssetHandover)
             {
-                if (!terminal) AddSnapshotAssets(state, "locationAssetInventoryJson", ids, blocked);
+                if (!terminal)
+                {
+                    var candidates = new HashSet<Guid>();
+                    AddSnapshotAssets(state, "locationAssetInventoryJson", ids, candidates);
+                    if (retired.Count > 0 && TryGetJsonProperty(state, "locationAssetInventoryJson", out var value))
+                    {
+                        BHome.Application.StaffOperations.LocationAssetInventorySnapshot? snapshot;
+                        try { snapshot = JsonSerializer.Deserialize<BHome.Application.StaffOperations.LocationAssetInventorySnapshot>(value.GetString()!, Json); }
+                        catch (JsonException) { throw new PropertyException(409, "asset_workflow_state_unavailable"); }
+                        if (snapshot?.Items is not null)
+                            foreach (var id in candidates.Where(retired.Contains).ToArray())
+                            {
+                                var rows = snapshot.Items.Where(i => i.AssetId == id).ToArray();
+                                if (rows.Length == 1 && rows[0] is { Checked: true, Inherited: false, SourceHandoverContractId: null,
+                                    RecheckOfHandoverContractId: null, Condition: "Missing" or "Damaged", IncidentId: { } incidentId } row &&
+                                    resolved.Any(i => i.Id == incidentId && i.RoomId == row.RoomId && i.AssetId == id))
+                                    candidates.Remove(id);
+                            }
+                    }
+                    blocked.UnionWith(candidates);
+                }
                 continue;
             }
 

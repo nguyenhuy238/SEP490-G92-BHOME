@@ -68,3 +68,13 @@ Các endpoint task detail/history/evidence cũng phải kiểm tra responsibilit
 - Integration PostgreSQL: `LocationAssetInventoryAssignmentTests.EffectiveAssignmentCreatesOneScopedTaskWithInheritedTenantHandoverAndStaffBlockers`.
 - Handover/signature: `LocationAssetHandoverSigningTests` covers owner/staff signature, rework, former Staff restrictions, successor transfer and archive list/detail/final-PDF access. CompactPostgres execution still requires `BHOME_COMPACT24_TEST_ADMIN`.
 - Mobile: `location-asset-inventory-ui.test.tsx`, `location-asset-handover.test.ts`, `staff-task-detail-screen.test.tsx`.
+
+
+### Xử lý chênh lệch tài sản: sửa chữa hoặc loại bỏ
+
+- Owner Web: sửa chữa (bao gồm thay thế) giữ luồng sự cố và Staff kiểm kê lại. Loại bỏ tự động chuyển tài sản sang Retired, rút khỏi cấu hình riêng của phòng/khu vực chung và đồng bộ checklist đang mở trong cùng giao dịch. Không sửa mẫu tài sản dùng chung.
+- Chỉ chuyển tiếp xác nhận Owner và kiểm kê Staff có căn cứ, đúng tài sản và số lượng không đổi; không yêu cầu xác nhận loại bỏ lần hai. Nếu giảm số lượng, dùng số đã kiểm đếm khi khớp số mới, nếu không khớp thì kiểm đếm phần còn lại. Tài sản mới vẫn cần kiểm kê.
+- Giữ khóa hợp đồng, biên bản Tenant và các công việc/sự cố liên quan khác. Lịch sử quyết định Owner và quan sát Staff cũ được bảo toàn; không xóa vật lý dữ liệu tài sản.
+- Biên bản mới chỉ chứa tài sản thuộc phạm vi hiện hành; mẫu PDF và biên bản đã ký giữ nguyên. Không tự ý điều chỉnh giá thuê hoặc hợp đồng.
+- Với sự cố cũ đã đóng, khi Owner mở danh mục kiểm kê phòng, GET chỉ phát hiện ứng viên có cấu hình hiện hành và lịch sử nghiệm thu đã xác minh Retired; Web tự gọi lệnh đồng bộ sự cố bằng quyền Owner rồi tải lại danh mục trước khi hiển thị. Vẫn giữ thao tác đồng bộ từ báo cáo để hỗ trợ khôi phục. API kiểm tra quyền, phiên bản, phạm vi và idempotency; không chỉnh biên bản đã ký.
+- Ảnh báo cáo ban đầu sử dụng cache key theo đường dẫn evidence và API thumbnail/preview có xác thực.

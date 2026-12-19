@@ -142,6 +142,7 @@ export interface RoomInventoryReviewRow {
 }
 export interface RoomInventoryReview {
   rooms: RoomInventoryReviewRow[];
+  pendingWithdrawals?: { incidentId: string; version: number }[];
 }
 export interface RoomInventoryConfirmation {
   requestId: string;
@@ -334,6 +335,19 @@ export function propertySetupClient(request: SetupRequest) {
         `/api/v1/locations/${encodeURIComponent(locationId)}/room-inventory-review`,
         { signal },
       ),
+    roomInventoryReviewWithRecovery: async (locationId: string, signal?: AbortSignal) => {
+      const path = `/api/v1/locations/${encodeURIComponent(locationId)}/room-inventory-review`;
+      const view = await request<RoomInventoryReview>(path, { signal });
+      if (!view.pendingWithdrawals?.length) return view;
+      // The server has verified the historical Owner decision. Recover before any
+      // editable checklist is displayed; no new physical attestation is made.
+      for (const withdrawal of view.pendingWithdrawals) {
+        if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+        await write(`/api/v1/incidents/${encodeURIComponent(withdrawal.incidentId)}/reconcile-withdrawal`,
+          { version: withdrawal.version }, 'POST', crypto.randomUUID());
+      }
+      return request<RoomInventoryReview>(path, { signal });
+    },
     handoverInventory: (locationId: string, roomId: string, signal?: AbortSignal) =>
       request<import('./contracts').HandoverInventory>(
         `/api/v1/locations/${locationId}/room-inventory-review/${roomId}/handover-preparation`,

@@ -53,12 +53,53 @@ public static class LocationAssetInventorySync
             current.Items.Select(i => i.Id).Distinct().Count() != current.Items.Length ||
             confirmed.Items.Select(i => i.Id).Distinct().Count() != confirmed.Items.Length) return false;
         var next = confirmed.Items.ToDictionary(i => i.Id);
-        if (current.Items.Any(i => HasStaffWork(i) &&
-            (!next.TryGetValue(i.Id, out var replacement) || !SameOwnerItem(i, replacement)))) return false;
+        var removals = (current.ScopeRemovals ?? []).ToList();
+        var quantities = (current.PreviousScopeQuantities ?? []).ToList();
+        bool ScopeConfirmed(LocationAssetInventoryItem item) => item.RoomId.HasValue
+            ? !(confirmed.PendingOwnerRooms ?? []).Contains(item.RoomNumber)
+            : !confirmed.PendingOwnerCommonAssets;
+        bool Resolved(LocationAssetInventoryItem item) => item.IncidentId is { } incidentId &&
+            confirmed.ResolvedScopeIncidents.Any(x => x.Id == incidentId && x.RoomId == item.RoomId &&
+                x.AssetId == item.AssetId && x.IsResolved);
+        bool Unencumbered(LocationAssetInventoryItem item) => !item.Inherited &&
+            item.SourceHandoverContractId is null && item.RecheckOfHandoverContractId is null;
+        bool CanReduce(LocationAssetInventoryItem item, LocationAssetInventoryItem replacement) =>
+            Unencumbered(item) && !replacement.Inherited && item.AssetId.HasValue &&
+            item.Condition is "Missing" or "Damaged" && Resolved(item) && ScopeConfirmed(item) &&
+            replacement.Quantity > 0 && replacement.Quantity < item.Quantity &&
+            SameOwnerItem(item with { Quantity = replacement.Quantity }, replacement);
+        // A retired physical Asset alone is not enough: the Owner must have
+        // confirmed the new room/common-area scope without the retired Asset.
+        bool CanRemove(LocationAssetInventoryItem item) =>
+            Unencumbered(item) && item.AssetId is { } assetId && confirmed.RetiredAssetIds.Contains(assetId) &&
+            !confirmed.Items.Any(x => x.AssetId == assetId) && ScopeConfirmed(item) &&
+            (!item.IncidentId.HasValue || Resolved(item));
+        // Do not carry a stale withdrawal into a scope where the Asset is active again.
+        if (removals.Any(r => !r.OwnerApproved && !CanRemove(r.PreviousItem))) return false;
+        // A previously pending withdrawal is now finalized by the verified Owner scope itself.
+        removals = removals.Select(r => CanRemove(r.PreviousItem) ? r with { OwnerApproved = true } : r).ToList();
+        foreach (var item in current.Items)
+        {
+            if (next.TryGetValue(item.Id, out var replacement) && SameOwnerItem(item, replacement)) continue;
+            if (replacement is not null && CanReduce(item, replacement))
+            {
+                quantities.Add(item);
+                continue;
+            }
+            if (CanRemove(item))
+            {
+                if (!removals.Any(r => r.PreviousItem.AssetId == item.AssetId))
+                    removals.Add(new(item, OwnerApproved: true));
+                continue;
+            }
+            if (HasStaffWork(item)) return false;
+        }
         var old = current.Items.ToDictionary(i => i.Id);
         merged = confirmed with
         {
             EffectiveFrom = current.EffectiveFrom,
+            ScopeRemovals = removals.Count == 0 ? null : removals.ToArray(),
+            PreviousScopeQuantities = quantities.Count == 0 ? null : quantities.ToArray(),
             Items = confirmed.Items.Select(i => old.TryGetValue(i.Id, out var previous) && SameOwnerItem(previous, i)
                 ? i with
                 {
@@ -79,7 +120,14 @@ public static class LocationAssetInventorySync
                     RecheckedIncidentId = previous.RecheckedIncidentId,
                     IncidentStatus = previous.IncidentStatus,
                     RecheckEvidenceIds = previous.RecheckEvidenceIds
-                } : i).ToArray()
+                } : previous is not null && CanReduce(previous, i)
+                    ? i with { Checked = previous.Checked && previous.VerifiedQuantity == i.Quantity,
+                        Condition = previous.Checked && previous.VerifiedQuantity == i.Quantity ? "Unassessed" : i.Condition,
+                        VerifiedQuantity = previous.VerifiedQuantity == i.Quantity ? i.Quantity : null,
+                        RequiresDirectRecheck = previous.VerifiedQuantity != i.Quantity }
+                    : i.AssetId is null && i.Quantity == 0 && removals.Any(r => r.OwnerApproved && r.PreviousItem.RoomId == i.RoomId)
+                        ? i with { Checked = true, VerifiedQuantity = 0 }
+                        : i).ToArray()
         };
         return true;
     }
@@ -87,10 +135,13 @@ public static class LocationAssetInventorySync
     public static bool Changed(LocationAssetInventorySnapshot current, LocationAssetInventorySnapshot merged) =>
         JsonSerializer.Serialize(current) != JsonSerializer.Serialize(merged);
 
+    public static bool HasPendingRemovals(LocationAssetInventorySnapshot snapshot) =>
+        (snapshot.ScopeRemovals ?? []).Any(r => !r.OwnerApproved && (r.ConfirmedBy is null || r.ConfirmedAt is null));
+
     public static bool Ready(OperationalTask task, LocationAssetInventorySnapshot snapshot) =>
         task.MeterStatus == MeterTaskStatus.InProgress && !task.EvidenceRequired &&
         snapshot.Items.Length > 0 && (snapshot.PendingOwnerRooms?.Length ?? 0) == 0 &&
-        !snapshot.PendingOwnerCommonAssets && snapshot.Items.All(item => item.Checked && !item.IncidentRecheckRequired &&
+        !snapshot.PendingOwnerCommonAssets && !HasPendingRemovals(snapshot) && snapshot.Items.All(item => item.Checked && !item.IncidentRecheckRequired &&
             (item.Condition is "Unassessed" or "Intact" or "Missing" or "Damaged" or "NotAccessible") &&
             (item.Condition is not ("Missing" or "Damaged") ||
                 (!string.IsNullOrWhiteSpace(item.Note) && item.IncidentId.HasValue)) &&

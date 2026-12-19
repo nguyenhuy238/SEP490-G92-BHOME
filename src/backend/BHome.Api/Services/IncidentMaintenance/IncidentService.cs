@@ -3,6 +3,7 @@ using BHome.Application.Common;
 using System.Text.Json;
 using BHome.Application.IdentityAccess;
 using BHome.Application.Jobs;
+using BHome.Application.PropertyManagement;
 using BHome.Domain.IdentityAccess;
 using BHome.Domain.IncidentMaintenance;
 using BHome.Domain.PropertyManagement;
@@ -10,7 +11,8 @@ using BHome.Domain.PropertyManagement;
 namespace BHome.Application.IncidentMaintenance;
 
 public sealed partial class IncidentService(IIncidentRepository repository, ICurrentUser user, PermissionAccess permissions,
-    IIncidentFiles files, IBackgroundJobQueue jobs, TimeProvider clock)
+    IIncidentFiles files, IBackgroundJobQueue jobs, TimeProvider clock,
+    RoomInventoryReviewService? inventoryReview = null, AssetInventoryService? assetInventory = null)
 {
     public const int MaximumImageBytes = 5_000_000;
     public const int MaximumImages = 5;
@@ -767,16 +769,15 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
                 }
             }
             else if (action == "rework") Transition(order.Rework);
-            else if (action is "progress" or "blocker")
+            else if (action == "progress")
             { if (order.Status != WorkOrderStatus.InProgress) throw IncidentException.Conflict("work_order_not_in_progress"); }
             else throw IncidentException.Invalid("unknown_work_order_action");
-            var evidence = action is "progress" or "blocker"
+            var evidence = action == "progress"
                 ? await SelectEvidenceAsync(report, order, IncidentEvidenceKind.Completion, input.EvidenceIds ?? [], t)
                 : Array.Empty<IncidentEvidence>();
             var activity = Activity(report, order, action, note, false, new { input.EvidenceIds, order.Status });
             Link(evidence, activity.Id);
-            var recipients = action == "blocker" ? await repository.RecipientsAsync(report.LocationId, Today, false, t) : [order.AssignedStaffId];
-            await NotifyAsync(report, activity, recipients, t); return new(report.IncidentId, id);
+            await NotifyAsync(report, activity, [order.AssignedStaffId], t); return new(report.IncidentId, id);
         }, t);
 
     public async Task<IReadOnlyList<WorkOrderCostAdjustment>> CostAdjustmentsAsync(Guid id, CancellationToken t) =>
@@ -827,8 +828,18 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
             var result = Text(input.Result);
             if (order.AssetProposalPending) throw IncidentException.Conflict("asset_proposal_pending");
             ValidateCompletionCost(order, input.ActualCost!.Value, input.CostVarianceReason);
-            var assetCondition = order.AssetId is null ? null : Text(input.AssetCondition, 1, 1000);
             AssetStatus? assetStatus = order.AssetId is null ? null : ValidateAssetOutcome(input.AssetStatus);
+            // Status is the required outcome. Preserve explicit descriptions from older clients,
+            // otherwise derive the persisted condition without requiring duplicate input.
+            var assetCondition = assetStatus is null ? null : string.IsNullOrWhiteSpace(input.AssetCondition)
+                ? assetStatus.Value switch
+                {
+                    AssetStatus.Active => "Hoạt động",
+                    AssetStatus.NeedsRepair => "Cần sửa",
+                    AssetStatus.Retired => "Ngừng sử dụng",
+                    _ => throw IncidentException.Invalid("invalid_asset_outcome")
+                }
+                : Text(input.AssetCondition, 1, 1000);
             var evidence = await SelectEvidenceAsync(report, order, IncidentEvidenceKind.Completion, input.EvidenceIds, t);
             if (evidence.Count == 0) throw IncidentException.Conflict("completion_evidence_required");
 
@@ -963,6 +974,8 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
             await CompleteAssetAsync(report, order, activity, order.AssetConditionAfter, order.AssetStatusAfter ?? AssetStatus.Active, actualCost, t);
             Expense(report, order, null, "WorkOrder", id, actualCost);
             await TryResolveAsync(report, activity, t);
+            if (order.AssetStatusAfter == AssetStatus.Retired && order.AssetId is { } retired && report.Report?.Status == IncidentStatus.Resolved)
+                await WithdrawResolvedAssetAsync(report, retired, t);
             await NotifyAsync(report, activity, [order.AssignedStaffId], t); return new(report.IncidentId, id);
         }, t);
 
@@ -1016,8 +1029,63 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
             await CompleteAssetAsync(report, null, activity, input.AssetCondition, input.AssetStatus, input.ActualCost!.Value, t);
             Expense(report, null, null, "Direct", activity.Id, input.ActualCost.Value);
             report.Status = IncidentStatus.Resolved; report.OwnerDecisionAt ??= Now; report.ResolvedAt = Now; report.ResolutionNote = result;
+            if (input.AssetStatus == AssetStatus.Retired && report.AssetId is { } retired)
+                await WithdrawResolvedAssetAsync(report, retired, t);
             await NotifyAsync(report, activity, [report.ReporterId], t); return new(id);
         }, t);
+
+    // Only advertise a recovery command for a verified retirement from the exact room and asset.
+    public async Task<RoomInventoryWithdrawal?> FindRoomWithdrawalAsync(Guid location, Guid room, Guid assetId, CancellationToken t)
+    {
+        await PermitAsync(Permissions.Incidents.Manage, t);
+        var scope = await ScopeAsync(t);
+        if (!scope.Owner) throw new IncidentException(403, "incident_permission_denied");
+        var history = await repository.MaintenanceAsync(scope, new IncidentQuery
+            { LocationId = location, RoomId = room, AssetId = assetId, PageSize = 1 }, t);
+        var retirement = history.Items.SingleOrDefault(h => h.StatusAfter == nameof(AssetStatus.Retired) &&
+            h.RoomId == room && h.AssetId == assetId && h.IncidentId.HasValue);
+        if (retirement?.IncidentId is not { } incidentId) return null;
+        var report = await repository.IncidentAsync(incidentId, t);
+        if (report is null || report.Status != IncidentStatus.Resolved || report.LocationId != location ||
+            report.RoomId != room || report.AssetId != assetId) return null;
+        return new(report.Id, report.Version);
+    }
+
+    // Recovery is explicit and restricted to a historical, verified Owner retirement.
+    public async Task<IncidentCommandResult> ReconcileWithdrawalAsync(Guid id, WorkOrderAction input, Guid key, CancellationToken t)
+    {
+        await PermitAsync(Permissions.Incidents.Manage, t);
+        var initial = await repository.IncidentAsync(id, t) ?? throw IncidentException.Missing();
+        if (!(await AccessAsync(initial, t)).Owner) throw new IncidentException(403, "incident_permission_denied");
+        return await CommandAsync(initial.LocationId, initial.RoomId, key, "reconcile-withdrawal:" + id, input, async () =>
+        {
+            await PermitAsync(Permissions.Incidents.Manage, t);
+            if (!(await AccessAsync(await repository.IncidentAsync(id, t) ?? throw IncidentException.Missing(), t)).Owner)
+                throw new IncidentException(403, "incident_permission_denied");
+        }, async () =>
+        {
+            var report = await repository.IncidentAsync(id, t) ?? throw IncidentException.Missing();
+            Version(input.Version, report.Version);
+            if (report.Status != IncidentStatus.Resolved || report.AssetId is not { } assetId)
+                throw IncidentException.Conflict("asset_withdrawal_not_verified");
+            var asset = await repository.AssetAsync(assetId, t) ?? throw IncidentException.Missing();
+            var history = await repository.MaintenanceAsync(await ScopeAsync(t), new IncidentQuery
+                { IncidentId = id, AssetId = assetId, LocationId = report.LocationId, PageSize = 1 }, t);
+            if (asset.Status != AssetStatus.Retired || asset.LocationId != report.LocationId || asset.RoomId != report.RoomId ||
+                !history.Items.Any(h => h.RoomId == report.RoomId && h.StatusAfter == nameof(AssetStatus.Retired)))
+                throw IncidentException.Conflict("asset_withdrawal_not_verified");
+            await WithdrawResolvedAssetAsync(report, assetId, t);
+            return new(id);
+        }, t);
+    }
+
+    private async Task WithdrawResolvedAssetAsync(MaintenanceContext report, Guid assetId, CancellationToken t)
+    {
+        if (inventoryReview is null || assetInventory is null) return;
+        // Native incident/asset writes must be visible to inventory queries, but remain inside the same transaction.
+        await repository.FlushAsync(t);
+        await inventoryReview.WithdrawRetiredAssetAsync(report.LocationId, report.RoomId, assetId, assetInventory, t);
+    }
 
     private async Task NoPendingCostsAsync(IncidentReport report, CancellationToken t)
     {

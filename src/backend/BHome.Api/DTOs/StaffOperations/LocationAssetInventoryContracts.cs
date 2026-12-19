@@ -39,6 +39,9 @@ public sealed record LocationAssetInventoryItem(Guid Id, Guid? RoomId, string? R
     public Guid[]? RecheckEvidenceIds { get; init; }
 }
 
+public sealed record LocationAssetScopeRemoval(LocationAssetInventoryItem PreviousItem,
+    Guid? ConfirmedBy = null, DateTimeOffset? ConfirmedAt = null, bool OwnerApproved = false);
+
 public sealed record LocationAssetInventorySnapshot(Guid AssignmentId, DateOnly EffectiveFrom,
     LocationAssetInventoryItem[] Items)
 {
@@ -46,6 +49,15 @@ public sealed record LocationAssetInventorySnapshot(Guid AssignmentId, DateOnly 
     // configuration. Never represent these as Staff-checked or empty rooms.
     public string[] PendingOwnerRooms { get; init; } = [];
     public bool PendingOwnerCommonAssets { get; init; }
+    // Server-only proof from the current physical ledger; never accepted from clients or persisted.
+    [JsonIgnore]
+    public Guid[] RetiredAssetIds { get; init; } = [];
+    [JsonIgnore]
+    public TaskIncidentTarget[] ResolvedScopeIncidents { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public LocationAssetInventoryItem[]? PreviousScopeQuantities { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public LocationAssetScopeRemoval[]? ScopeRemovals { get; init; }
 }
 
 public sealed record LocationAssetInventoryView(Guid TaskId, Guid LocationId, Guid AssignmentId,
@@ -55,6 +67,8 @@ public sealed record LocationAssetInventoryView(Guid TaskId, Guid LocationId, Gu
     // Ordinary Staff observations may change until the current revision is approved.
     // Explicit resolved-incident recheck remains a separate workflow.
     public bool CanUpdateObservations { get; init; }
+    public IReadOnlyList<LocationAssetScopeRemoval>? ScopeRemovals { get; init; }
+    public IReadOnlyList<LocationAssetInventoryItem>? PreviousScopeQuantities { get; init; }
 }
 
 public sealed record LocationAssetInventoryReconcilePreview(Guid TaskId, int Version,
@@ -73,6 +87,7 @@ public sealed record LocationAssetInventoryItemWrite(int Version, [property: Jso
     public string Condition { get; init; } = "Intact";
     public int? VerifiedQuantity { get; init; }
     public Guid[]? RecheckEvidenceIds { get; init; }
+    public bool ConfirmRemoval { get; init; }
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
