@@ -69,7 +69,6 @@ Các endpoint task detail/history/evidence cũng phải kiểm tra responsibilit
 - Handover/signature: `LocationAssetHandoverSigningTests` covers owner/staff signature, rework, former Staff restrictions, successor transfer and archive list/detail/final-PDF access. CompactPostgres execution still requires `BHOME_COMPACT24_TEST_ADMIN`.
 - Mobile: `location-asset-inventory-ui.test.tsx`, `location-asset-handover.test.ts`, `staff-task-detail-screen.test.tsx`.
 
-
 ### Xử lý chênh lệch tài sản: sửa chữa hoặc loại bỏ
 
 - Owner Web: sửa chữa (bao gồm thay thế) giữ luồng sự cố và Staff kiểm kê lại. Loại bỏ tự động chuyển tài sản sang Retired, rút khỏi cấu hình riêng của phòng/khu vực chung và đồng bộ checklist đang mở trong cùng giao dịch. Không sửa mẫu tài sản dùng chung.

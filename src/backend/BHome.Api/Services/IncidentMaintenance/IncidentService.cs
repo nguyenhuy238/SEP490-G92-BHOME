@@ -1041,7 +1041,7 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
         var scope = await ScopeAsync(t);
         if (!scope.Owner) throw new IncidentException(403, "incident_permission_denied");
         var history = await repository.MaintenanceAsync(scope, new IncidentQuery
-            { LocationId = location, RoomId = room, AssetId = assetId, PageSize = 1 }, t);
+        { LocationId = location, RoomId = room, AssetId = assetId, PageSize = 1 }, t);
         var retirement = history.Items.SingleOrDefault(h => h.StatusAfter == nameof(AssetStatus.Retired) &&
             h.RoomId == room && h.AssetId == assetId && h.IncidentId.HasValue);
         if (retirement?.IncidentId is not { } incidentId) return null;
@@ -1070,7 +1070,7 @@ public sealed partial class IncidentService(IIncidentRepository repository, ICur
                 throw IncidentException.Conflict("asset_withdrawal_not_verified");
             var asset = await repository.AssetAsync(assetId, t) ?? throw IncidentException.Missing();
             var history = await repository.MaintenanceAsync(await ScopeAsync(t), new IncidentQuery
-                { IncidentId = id, AssetId = assetId, LocationId = report.LocationId, PageSize = 1 }, t);
+            { IncidentId = id, AssetId = assetId, LocationId = report.LocationId, PageSize = 1 }, t);
             if (asset.Status != AssetStatus.Retired || asset.LocationId != report.LocationId || asset.RoomId != report.RoomId ||
                 !history.Items.Any(h => h.RoomId == report.RoomId && h.StatusAfter == nameof(AssetStatus.Retired)))
                 throw IncidentException.Conflict("asset_withdrawal_not_verified");

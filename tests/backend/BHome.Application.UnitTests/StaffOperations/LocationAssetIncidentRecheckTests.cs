@@ -56,12 +56,19 @@ public sealed class LocationAssetIncidentRecheckTests
         { Condition = "Missing", VerifiedQuantity = 0 };
         var remaining = item with
         {
-            Id = Guid.NewGuid(), AssetId = Guid.NewGuid(), IncidentId = null,
-            Condition = "Intact", VerifiedQuantity = 1
+            Id = Guid.NewGuid(),
+            AssetId = Guid.NewGuid(),
+            IncidentId = null,
+            Condition = "Intact",
+            VerifiedQuantity = 1
         };
         var current = new LocationAssetInventorySnapshot(Guid.NewGuid(), new DateOnly(2026, 11, 29), [item, remaining]);
-        var confirmed = current with { Items = [remaining], RetiredAssetIds = [asset],
-            ResolvedScopeIncidents = [new(item.IncidentId!.Value, Guid.NewGuid(), room, asset, Guid.NewGuid(), true, true)] };
+        var confirmed = current with
+        {
+            Items = [remaining],
+            RetiredAssetIds = [asset],
+            ResolvedScopeIncidents = [new(item.IncidentId!.Value, Guid.NewGuid(), room, asset, Guid.NewGuid(), true, true)]
+        };
         Assert.False(LocationAssetInventorySync.TryMerge(current, confirmed with { ResolvedScopeIncidents = [] }, out _));
         Assert.False(LocationAssetInventorySync.TryMerge(current, confirmed with { RetiredAssetIds = [] }, out _));
         Assert.False(LocationAssetInventorySync.TryMerge(current, confirmed with { PendingOwnerRooms = ["P.101"] }, out _));
@@ -88,9 +95,12 @@ public sealed class LocationAssetIncidentRecheckTests
             "Chair", 2, null, true, Note: "Missing", IncidentId: incident)
         { Condition = "Missing", VerifiedQuantity = 1 };
         var snapshot = new LocationAssetInventorySnapshot(Guid.NewGuid(), new DateOnly(2026, 11, 29), [item]);
-        var confirmed = snapshot with { Items = [item with { Quantity = 1, Checked = false, Note = null,
+        var confirmed = snapshot with
+        {
+            Items = [item with { Quantity = 1, Checked = false, Note = null,
             IncidentId = null, Condition = "Unassessed", VerifiedQuantity = null }],
-            ResolvedScopeIncidents = [new(incident, Guid.NewGuid(), room, asset, Guid.NewGuid(), true, true)] };
+            ResolvedScopeIncidents = [new(incident, Guid.NewGuid(), room, asset, Guid.NewGuid(), true, true)]
+        };
         Assert.True(LocationAssetInventorySync.TryMerge(snapshot, confirmed, out var merged));
         Assert.Equal(item, Assert.Single(merged.PreviousScopeQuantities!));
         Assert.Equal(1, merged.Items[0].Quantity);

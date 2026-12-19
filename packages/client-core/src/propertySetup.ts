@@ -343,8 +343,12 @@ export function propertySetupClient(request: SetupRequest) {
       // editable checklist is displayed; no new physical attestation is made.
       for (const withdrawal of view.pendingWithdrawals) {
         if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-        await write(`/api/v1/incidents/${encodeURIComponent(withdrawal.incidentId)}/reconcile-withdrawal`,
-          { version: withdrawal.version }, 'POST', crypto.randomUUID());
+        await write(
+          `/api/v1/incidents/${encodeURIComponent(withdrawal.incidentId)}/reconcile-withdrawal`,
+          { version: withdrawal.version },
+          'POST',
+          crypto.randomUUID(),
+        );
       }
       return request<RoomInventoryReview>(path, { signal });
     },

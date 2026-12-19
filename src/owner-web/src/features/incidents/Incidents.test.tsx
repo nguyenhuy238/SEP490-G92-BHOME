@@ -281,29 +281,41 @@ it('posts the reviewed incident version once and preserves fields and retry key 
   expect(screen.queryByRole('button', { name: 'Tiếp nhận khẩn cấp' })).toBeNull();
 });
 
-it.each([true, false])('requests the authenticated thumbnail for original report evidence (allowed=%s)', async (allowed) => {
-  vi.stubGlobal('URL', class extends URL {
-    static createObjectURL = vi.fn(() => 'blob:synthetic-report-evidence');
-    static revokeObjectURL = vi.fn();
-  });
-  const original = mocks.request.getMockImplementation()!;
-  mocks.request.mockImplementation(async (path: string, init?: RequestInit, type?: string) => {
-    if (path === '/api/v1/incidents/incident/evidence')
-      return [{ id: 'report-proof', kind: 'Report', contentType: 'image/jpeg', length: 200 }];
-    if (path === '/api/v1/incidents/incident/evidence/report-proof?variant=thumbnail' && type === 'blob') {
-      if (!allowed) throw { status: 403 };
-      return new Blob([new Uint8Array([255, 216, 255, 217])], { type: 'image/jpeg' });
-    }
-    return original(path, init);
-  });
-  mount(<IncidentDetail id="incident" mode="report" />);
-  await waitFor(() => expect(mocks.request).toHaveBeenCalledWith(
-    '/api/v1/incidents/incident/evidence/report-proof?variant=thumbnail',
-    expect.objectContaining({ signal: expect.any(AbortSignal) }), 'blob',
-  ));
-  if (allowed) expect(await screen.findByRole('img', { name: 'ảnh báo cáo 1' })).toBeVisible();
-  else expect(await screen.findByText('Không tải được ảnh')).toBeVisible();
-});
+it.each([true, false])(
+  'requests the authenticated thumbnail for original report evidence (allowed=%s)',
+  async (allowed) => {
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static createObjectURL = vi.fn(() => 'blob:synthetic-report-evidence');
+        static revokeObjectURL = vi.fn();
+      },
+    );
+    const original = mocks.request.getMockImplementation()!;
+    mocks.request.mockImplementation(async (path: string, init?: RequestInit, type?: string) => {
+      if (path === '/api/v1/incidents/incident/evidence')
+        return [{ id: 'report-proof', kind: 'Report', contentType: 'image/jpeg', length: 200 }];
+      if (
+        path === '/api/v1/incidents/incident/evidence/report-proof?variant=thumbnail' &&
+        type === 'blob'
+      ) {
+        if (!allowed) throw { status: 403 };
+        return new Blob([new Uint8Array([255, 216, 255, 217])], { type: 'image/jpeg' });
+      }
+      return original(path, init);
+    });
+    mount(<IncidentDetail id="incident" mode="report" />);
+    await waitFor(() =>
+      expect(mocks.request).toHaveBeenCalledWith(
+        '/api/v1/incidents/incident/evidence/report-proof?variant=thumbnail',
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+        'blob',
+      ),
+    );
+    if (allowed) expect(await screen.findByRole('img', { name: 'ảnh báo cáo 1' })).toBeVisible();
+    else expect(await screen.findByText('Không tải được ảnh')).toBeVisible();
+  },
+);
 
 it('offers an explicit legacy withdrawal reconciliation without reopening the report', async () => {
   const original = mocks.request.getMockImplementation()!;
@@ -317,10 +329,12 @@ it('offers an explicit legacy withdrawal reconciliation without reopening the re
   });
   mount(<IncidentDetail id="incident" mode="report" />);
   fireEvent.click(await screen.findByRole('button', { name: 'Đồng bộ lại nếu còn dữ liệu cũ' }));
-  await waitFor(() => expect(mocks.request).toHaveBeenCalledWith(
-    '/api/v1/incidents/incident/reconcile-withdrawal',
-    expect.objectContaining({ method: 'POST', body: JSON.stringify({ version: 7 }) }),
-  ));
+  await waitFor(() =>
+    expect(mocks.request).toHaveBeenCalledWith(
+      '/api/v1/incidents/incident/reconcile-withdrawal',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ version: 7 }) }),
+    ),
+  );
 });
 
 it('shows both private evidence actions and never bypasses the authorized incident request', async () => {

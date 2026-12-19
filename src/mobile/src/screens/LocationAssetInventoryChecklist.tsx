@@ -620,7 +620,10 @@ export function LocationAssetInventoryChecklist({
         <>
           {(data.scopeRemovals ?? []).map((entry) => (
             <View key={entry.previousItem.id} style={styles.progressNotice}>
-              <Text variant="labelLarge" style={styles.title}>{entry.previousItem.name} · {entry.previousItem.roomNumber || entry.previousItem.commonArea}</Text>
+              <Text variant="labelLarge" style={styles.title}>
+                {entry.previousItem.name} ·{' '}
+                {entry.previousItem.roomNumber || entry.previousItem.commonArea}
+              </Text>
               <Text variant="bodySmall" style={ui.muted}>
                 {entry.ownerApproved || (entry.confirmedBy && entry.confirmedAt)
                   ? 'Owner đã loại tài sản khỏi danh mục bàn giao. Tiếp tục kiểm kê các tài sản còn lại.'

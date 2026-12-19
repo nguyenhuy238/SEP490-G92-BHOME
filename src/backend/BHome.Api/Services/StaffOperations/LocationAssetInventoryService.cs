@@ -29,8 +29,11 @@ public sealed partial class OperationalTaskService
         new LocationAssetInventoryView(task.Id, task.RequiredLocationId, snapshot.AssignmentId, task.MeterStatus.ToString(), task.Version,
             snapshot.Items.Length, snapshot.Items.Count(item => item.Checked && !item.IncidentRecheckRequired), snapshot.Items,
             snapshot.PendingOwnerRooms, snapshot.PendingOwnerCommonAssets)
-        { CanUpdateObservations = task.MeterStatus is MeterTaskStatus.InProgress or MeterTaskStatus.PendingVerification,
-            ScopeRemovals = snapshot.ScopeRemovals, PreviousScopeQuantities = snapshot.PreviousScopeQuantities };
+        {
+            CanUpdateObservations = task.MeterStatus is MeterTaskStatus.InProgress or MeterTaskStatus.PendingVerification,
+            ScopeRemovals = snapshot.ScopeRemovals,
+            PreviousScopeQuantities = snapshot.PreviousScopeQuantities
+        };
 
     public async Task<LocationAssetInventoryView> LocationAssetInventoryAsync(Guid taskId, CancellationToken t)
     {
@@ -235,8 +238,14 @@ public sealed partial class OperationalTaskService
     private Task RecordLocationInventorySyncAsync(OperationalTask task, LocationAssetInventorySnapshot current,
         LocationAssetInventorySnapshot merged, CancellationToken t) =>
         RecordAsync(task, "location_asset_inventory_owner_reconciled", "Đồng bộ phạm vi Owner đã xác nhận",
-            new { previousCount = current.Items.Length, ownerConfirmedCount = merged.Items.Length, Automatic = true,
-                removals = merged.ScopeRemovals, previousQuantities = merged.PreviousScopeQuantities },
+            new
+            {
+                previousCount = current.Items.Length,
+                ownerConfirmedCount = merged.Items.Length,
+                Automatic = true,
+                removals = merged.ScopeRemovals,
+                previousQuantities = merged.PreviousScopeQuantities
+            },
             task.AssignedStaffUserId is { } staff ? [staff] : [], t);
 
     private async Task AutoSubmitLocationInventoryAsync(OperationalTask task, LocationAssetInventorySnapshot snapshot,

@@ -165,11 +165,15 @@ afterEach(() => {
 });
 
 it('recovers a verified legacy withdrawal automatically before displaying editable room inventory', async () => {
-  const client = propertySetupClient(<T,>(path: string, init?: RequestInit) => state.request(path, init) as Promise<T>);
+  const client = propertySetupClient(
+    <T,>(path: string, init?: RequestInit) => state.request(path, init) as Promise<T>,
+  );
   const original = state.request.getMockImplementation()!;
   let repaired = false;
-  const current = { rooms: [room('b', 'P.102', ['chair-b', 'retired'])],
-    pendingWithdrawals: [{ incidentId: 'incident-old', version: 4 }] };
+  const current = {
+    rooms: [room('b', 'P.102', ['chair-b', 'retired'])],
+    pendingWithdrawals: [{ incidentId: 'incident-old', version: 4 }],
+  };
   const after = { rooms: [room('b', 'P.102', ['chair-b'])], pendingWithdrawals: [] };
   state.request.mockImplementation(async (path: string, init?: RequestInit) => {
     if (path.endsWith('/reconcile-withdrawal')) {
@@ -183,8 +187,10 @@ it('recovers a verified legacy withdrawal automatically before displaying editab
     return original(path, init);
   });
   const view = await client.roomInventoryReviewWithRecovery('location');
-  expect(view.rooms[0]?.items.map(i => i.id)).toEqual(['chair-b']);
-  expect(state.request.mock.calls.filter(([path]) => path.endsWith('/reconcile-withdrawal'))).toHaveLength(1);
+  expect(view.rooms[0]?.items.map((i) => i.id)).toEqual(['chair-b']);
+  expect(
+    state.request.mock.calls.filter(([path]) => path.endsWith('/reconcile-withdrawal')),
+  ).toHaveLength(1);
 });
 
 function mount() {

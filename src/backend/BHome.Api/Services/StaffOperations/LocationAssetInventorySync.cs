@@ -121,10 +121,13 @@ public static class LocationAssetInventorySync
                     IncidentStatus = previous.IncidentStatus,
                     RecheckEvidenceIds = previous.RecheckEvidenceIds
                 } : previous is not null && CanReduce(previous, i)
-                    ? i with { Checked = previous.Checked && previous.VerifiedQuantity == i.Quantity,
+                    ? i with
+                    {
+                        Checked = previous.Checked && previous.VerifiedQuantity == i.Quantity,
                         Condition = previous.Checked && previous.VerifiedQuantity == i.Quantity ? "Unassessed" : i.Condition,
                         VerifiedQuantity = previous.VerifiedQuantity == i.Quantity ? i.Quantity : null,
-                        RequiresDirectRecheck = previous.VerifiedQuantity != i.Quantity }
+                        RequiresDirectRecheck = previous.VerifiedQuantity != i.Quantity
+                    }
                     : i.AssetId is null && i.Quantity == 0 && removals.Any(r => r.OwnerApproved && r.PreviousItem.RoomId == i.RoomId)
                         ? i with { Checked = true, VerifiedQuantity = 0 }
                         : i).ToArray()

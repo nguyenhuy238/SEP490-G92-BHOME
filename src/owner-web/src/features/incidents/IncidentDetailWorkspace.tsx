@@ -897,14 +897,22 @@ function IncidentDetailBody({
           {incident.status === 'Resolved' &&
             ['Retired', '3'].includes(String(resolvedAsset.data?.status)) && (
               <Alert severity="info">
-                Tài sản hiện đã loại bỏ. Staff không cần xác nhận lại quyết định loại bỏ. Biên bản đã ký không thay đổi.
+                Tài sản hiện đã loại bỏ. Staff không cần xác nhận lại quyết định loại bỏ. Biên bản
+                đã ký không thay đổi.
                 <Button
                   size="small"
                   disabled={action.busy}
-                  onClick={() => void action.run(
-                    () => action.command(`${incidentRoot}/${incident.id}/reconcile-withdrawal`, 'POST', { version: incident.version }),
-                    'Đã đồng bộ quyết định loại bỏ vào danh mục bàn giao.',
-                  )}
+                  onClick={() =>
+                    void action.run(
+                      () =>
+                        action.command(
+                          `${incidentRoot}/${incident.id}/reconcile-withdrawal`,
+                          'POST',
+                          { version: incident.version },
+                        ),
+                      'Đã đồng bộ quyết định loại bỏ vào danh mục bàn giao.',
+                    )
+                  }
                 >
                   Đồng bộ lại nếu còn dữ liệu cũ
                 </Button>

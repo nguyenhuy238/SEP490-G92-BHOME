@@ -952,18 +952,42 @@ it('saves NotAccessible as a blocker instead of creating an Incident', async () 
 
 it('shows an Owner-approved withdrawal without requiring a Staff mutation', async () => {
   const path = `/api/v1/operational-tasks/${taskId}/location-asset-inventory`;
-  const removed = { ...items[0]!, name: 'Tủ đã loại bỏ', checked: true, condition: 'Missing' as const, verifiedQuantity: 0 };
+  const removed = {
+    ...items[0]!,
+    name: 'Tủ đã loại bỏ',
+    checked: true,
+    condition: 'Missing' as const,
+    verifiedQuantity: 0,
+  };
   state.request.mockImplementation(async (url: string, options?: { method?: string }) => {
-    if (url === path && !options?.method) return {
-      ...completeResponse, items: items.slice(1), totalCount: items.length - 1,
-      scopeRemovals: [{ previousItem: removed, confirmedBy: null, confirmedAt: null, ownerApproved: true }],
-    };
+    if (url === path && !options?.method)
+      return {
+        ...completeResponse,
+        items: items.slice(1),
+        totalCount: items.length - 1,
+        scopeRemovals: [
+          { previousItem: removed, confirmedBy: null, confirmedAt: null, ownerApproved: true },
+        ],
+      };
     throw new Error('Unexpected API request: ' + url);
   });
-  render(<LocationAssetInventoryChecklist taskId={taskId} taskStatus="InProgress" editable={true} onTaskRefresh={onRefresh} />);
-  expect(await screen.findByText('Owner đã loại tài sản khỏi danh mục bàn giao. Tiếp tục kiểm kê các tài sản còn lại.')).toBeTruthy();
+  render(
+    <LocationAssetInventoryChecklist
+      taskId={taskId}
+      taskStatus="InProgress"
+      editable={true}
+      onTaskRefresh={onRefresh}
+    />,
+  );
+  expect(
+    await screen.findByText(
+      'Owner đã loại tài sản khỏi danh mục bàn giao. Tiếp tục kiểm kê các tài sản còn lại.',
+    ),
+  ).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Xác nhận tài sản không còn' })).toBeNull();
-  expect(state.request.mock.calls.filter(([, options]) => options?.method === 'PUT')).toHaveLength(0);
+  expect(state.request.mock.calls.filter(([, options]) => options?.method === 'PUT')).toHaveLength(
+    0,
+  );
 });
 
 it('hides all checklist mutations when the current Staff is read-only', async () => {

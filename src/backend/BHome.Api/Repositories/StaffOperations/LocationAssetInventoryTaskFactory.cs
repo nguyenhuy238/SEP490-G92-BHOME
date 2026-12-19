@@ -309,8 +309,14 @@ internal static class LocationAssetInventoryTaskFactory
                 OccurredAt = now,
                 TaskVersion = task.Version,
                 WasOverdue = task.IsOverdue(now),
-                ChangesJson = JsonSerializer.Serialize(new { previousCount = current.Items.Length, ownerConfirmedCount = merged.Items.Length,
-                    Automatic = true, removals = merged.ScopeRemovals, previousQuantities = merged.PreviousScopeQuantities })
+                ChangesJson = JsonSerializer.Serialize(new
+                {
+                    previousCount = current.Items.Length,
+                    ownerConfirmedCount = merged.Items.Length,
+                    Automatic = true,
+                    removals = merged.ScopeRemovals,
+                    previousQuantities = merged.PreviousScopeQuantities
+                })
             };
             events.Add(history);
             notices.Add(new OperationalTaskNotification
@@ -408,15 +414,15 @@ internal static class LocationAssetInventoryTaskFactory
             .Select(x => new TaskIncidentTarget(x.Id, x.LocationId, x.RoomId, x.AssetId, x.ReporterUserId, true, true))
             .ToArrayAsync(token);
         var assets = physicalAssets.Where(a => a.Status != AssetStatus.Retired).Select(a => new
-            {
-                a.Id,
-                a.RoomId,
-                a.CommonArea,
-                a.Name,
-                a.Category,
-                Status = (AssetStatus)a.Status,
-                PurchaseInfo = a.PurchaseInfo.GetRawText()
-            }).ToArray();
+        {
+            a.Id,
+            a.RoomId,
+            a.CommonArea,
+            a.Name,
+            a.Category,
+            Status = (AssetStatus)a.Status,
+            PurchaseInfo = a.PurchaseInfo.GetRawText()
+        }).ToArray();
         // Query Owner's durable inventory verification documents once per Location.
         var setup = await workspace.ReviewDocumentsAsync(locationId,
             assets.Select(asset => asset.Id).ToArray(), token);

@@ -79,7 +79,9 @@ export function inventoryReady(view: LocationAssetInventory | null): boolean {
     view.totalCount > 0 &&
     !view.pendingOwnerRooms?.length &&
     !view.pendingOwnerCommonAssets &&
-    !view.scopeRemovals?.some((entry) => !entry.ownerApproved && (!entry.confirmedBy || !entry.confirmedAt)) &&
+    !view.scopeRemovals?.some(
+      (entry) => !entry.ownerApproved && (!entry.confirmedBy || !entry.confirmedAt),
+    ) &&
     Array.isArray(view.items) &&
     view.items.length === view.totalCount &&
     view.checkedCount === view.totalCount &&

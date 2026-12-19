@@ -415,8 +415,11 @@ internal sealed class SetupWorkspaceStore(Compact24DbContext db, CompactNotifica
                             foreach (var id in candidates.Where(retired.Contains).ToArray())
                             {
                                 var rows = snapshot.Items.Where(i => i.AssetId == id).ToArray();
-                                if (rows.Length == 1 && rows[0] is { Checked: true, Inherited: false, SourceHandoverContractId: null,
-                                    RecheckOfHandoverContractId: null, Condition: "Missing" or "Damaged", IncidentId: { } incidentId } row &&
+                                if (rows.Length == 1 && rows[0] is
+                                    {
+                                        Checked: true, Inherited: false, SourceHandoverContractId: null,
+                                        RecheckOfHandoverContractId: null, Condition: "Missing" or "Damaged", IncidentId: { } incidentId
+                                    } row &&
                                     resolved.Any(i => i.Id == incidentId && i.RoomId == row.RoomId && i.AssetId == id))
                                     candidates.Remove(id);
                             }

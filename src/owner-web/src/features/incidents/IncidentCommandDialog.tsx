@@ -172,7 +172,8 @@ export function IncidentCommandDialog({
         {c.fields.some((field) => field.name === 'assetStatus' && field.options) &&
           values.assetStatus === '3' && (
             <Alert severity="warning">
-              Tài sản sẽ tự động được loại khỏi danh mục đang sử dụng và checklist bàn giao. Staff không cần xác nhận lại. Không thay đổi biên bản đã ký.
+              Tài sản sẽ tự động được loại khỏi danh mục đang sử dụng và checklist bàn giao. Staff
+              không cần xác nhận lại. Không thay đổi biên bản đã ký.
             </Alert>
           )}
         {visibleFields.map((f) =>

@@ -63,7 +63,12 @@ interface InventoryView {
   pendingOwnerCommonAssets?: boolean;
   previousScopeQuantities?: InventoryItem[] | null;
   scopeRemovals?:
-    | { previousItem: InventoryItem; confirmedBy?: string | null; confirmedAt?: string | null; ownerApproved?: boolean }[]
+    | {
+        previousItem: InventoryItem;
+        confirmedBy?: string | null;
+        confirmedAt?: string | null;
+        ownerApproved?: boolean;
+      }[]
     | null;
 }
 const conditionLabels: Record<string, string> = {
@@ -261,20 +266,24 @@ export function LocationAssetInventoryReport({
               sx={{ border: 1, borderColor: 'divider', p: 1.5, borderRadius: 1.5 }}
             >
               <Typography variant="subtitle2">Lịch sử quyết định loại bỏ</Typography>
-              {data.scopeRemovals.map(({ previousItem, confirmedAt, confirmedBy, ownerApproved }) => (
-                <Box key={previousItem.id}>
-                  <Typography variant="body2">
-                    {previousItem.name} · {previousItem.roomNumber || previousItem.commonArea} ·{' '}
-                    {previousItem.quantity} → 0
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {confirmedBy && confirmedAt
-                      ? `Staff đã xác nhận · ${new Date(confirmedAt).toLocaleString('vi-VN')}`
-                      : ownerApproved ? 'Owner đã loại bỏ' : 'Chờ đồng bộ quyết định Owner'}
-                    {previousItem.note ? ` · ${previousItem.note}` : ''}
-                  </Typography>
-                </Box>
-              ))}
+              {data.scopeRemovals.map(
+                ({ previousItem, confirmedAt, confirmedBy, ownerApproved }) => (
+                  <Box key={previousItem.id}>
+                    <Typography variant="body2">
+                      {previousItem.name} · {previousItem.roomNumber || previousItem.commonArea} ·{' '}
+                      {previousItem.quantity} → 0
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {confirmedBy && confirmedAt
+                        ? `Staff đã xác nhận · ${new Date(confirmedAt).toLocaleString('vi-VN')}`
+                        : ownerApproved
+                          ? 'Owner đã loại bỏ'
+                          : 'Chờ đồng bộ quyết định Owner'}
+                      {previousItem.note ? ` · ${previousItem.note}` : ''}
+                    </Typography>
+                  </Box>
+                ),
+              )}
             </Stack>
           )}
           {!!data.previousScopeQuantities?.length && (
