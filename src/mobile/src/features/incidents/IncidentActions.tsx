@@ -59,7 +59,6 @@ const names: Record<string, string> = {
   'plan-decision': 'Quyết định phương án',
   start: 'Bắt đầu sửa chữa',
   progress: 'Cập nhật tiến độ',
-  blocker: 'Báo vướng mắc',
   'cost-adjustments': 'Đề nghị bổ sung chi phí',
   'cost-adjustment-decision': 'Duyệt bổ sung chi phí',
   submit: 'Gửi kết quả nghiệm thu',
@@ -772,7 +771,6 @@ export function IncidentActionPanel({
     'proposal',
     'cost-adjustments',
     'progress',
-    'blocker',
     'submit',
     'direct-completion',
     'emergency-actions',
@@ -1049,7 +1047,6 @@ export function IncidentActionPanel({
           input = { version };
           break;
         case 'progress':
-        case 'blocker':
           input = { version, note: required('note', 'Nội dung cập nhật'), evidenceIds };
           break;
         case 'cost-adjustments': {
@@ -1104,9 +1101,7 @@ export function IncidentActionPanel({
             result: required('result', 'Kết quả sửa chữa', 4000),
             actualCost,
             costVarianceReason,
-            assetCondition: linkedAsset
-              ? required('assetCondition', 'Hiện trạng tài sản sau xử lý', 1000)
-              : null,
+            assetCondition: null,
             assetStatus,
             evidenceIds,
           };
@@ -1589,7 +1584,7 @@ export function IncidentActionPanel({
           onChange={(id) => set('entryId', id)}
         />
       )}
-      {['progress', 'blocker', 'emergency-actions'].includes(action) &&
+      {['progress', 'emergency-actions'].includes(action) &&
         field(
           'note',
           action === 'emergency-actions'
@@ -1631,11 +1626,6 @@ export function IncidentActionPanel({
         </>
       )}
       {action === 'rework' && field('reason', 'Lý do yêu cầu làm lại', false, true)}
-      {action === 'blocker' && actions.includes('cost-adjustments') && (
-        <Action secondary onPress={() => selectAction('cost-adjustments')}>
-          Phát sinh chi phí — đề nghị duyệt lại
-        </Action>
-      )}
       {action === 'cost-adjustments' && (
         <>
           <Text>
@@ -1707,7 +1697,8 @@ export function IncidentActionPanel({
       )}
       {assetOutcome && (
         <>
-          {field('assetCondition', 'Hiện trạng tài sản sau xử lý', false, true)}
+          {action !== 'submit' &&
+            field('assetCondition', 'Hiện trạng tài sản sau xử lý', false, true)}
           <ChoiceField
             label="Trạng thái tài sản sau xử lý"
             value={values.assetStatus ?? ''}

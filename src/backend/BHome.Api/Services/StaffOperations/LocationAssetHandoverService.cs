@@ -556,7 +556,7 @@ public sealed class LocationAssetHandoverService(
         }
         if (task.AssignmentId is null || persisted.AssignmentId != task.AssignmentId)
             throw OperationalTaskException.Conflict("location_inventory_snapshot_invalid");
-        if (persisted.PendingOwnerRooms.Length > 0 || persisted.PendingOwnerCommonAssets ||
+        if (LocationAssetInventorySync.HasPendingRemovals(persisted) || persisted.PendingOwnerRooms.Length > 0 || persisted.PendingOwnerCommonAssets ||
             persisted.Items.Length == 0)
             throw OperationalTaskException.Conflict("location_asset_inventory_pending_owner_confirmation");
 
@@ -570,7 +570,8 @@ public sealed class LocationAssetHandoverService(
         if (authoritative.PendingOwnerRooms.Length > 0 || authoritative.PendingOwnerCommonAssets)
             throw OperationalTaskException.Conflict("location_asset_inventory_pending_owner_confirmation");
 
-        if (persisted.Items.Length != authoritative.Items.Length ||
+        if (!LocationAssetInventorySync.TryMerge(persisted, authoritative, out var merged) ||
+            LocationAssetInventorySync.HasPendingRemovals(merged) || persisted.Items.Length != authoritative.Items.Length ||
             !persisted.Items.OrderBy(x => x.Id).Zip(authoritative.Items.OrderBy(x => x.Id))
                 .All(pair => LocationAssetInventorySync.SameOwnerItem(pair.First, pair.Second)))
             throw OperationalTaskException.Conflict("location_asset_inventory_owner_baseline_changed");

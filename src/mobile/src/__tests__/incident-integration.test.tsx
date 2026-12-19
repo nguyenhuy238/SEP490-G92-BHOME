@@ -647,7 +647,6 @@ const actionLabels: Record<string, string> = {
   proposal: 'Gửi phương án sửa chữa',
   submit: 'Gửi kết quả nghiệm thu',
   progress: 'Cập nhật tiến độ',
-  blocker: 'Báo vướng mắc',
   'plan-decision': 'Quyết định phương án',
   'emergency-actions': 'Ghi hành động khẩn cấp',
   'emergency-response/submit': 'Gửi kết quả ứng phó khẩn cấp',
@@ -1291,9 +1290,10 @@ it('keeps separate Staff action drafts and their photos when switching actions',
   choose('Nội dung cập nhật', 'Đã kiểm tra đường ống');
   await photo();
   fireEvent.click(screen.getByRole('button', { name: 'Quay lại chọn thao tác' }));
-  choose('Chọn thao tác', 'blocker');
-  expect((screen.getByLabelText('Nội dung cập nhật') as HTMLInputElement).value).toBe('');
-  choose('Nội dung cập nhật', 'Đang chờ vật tư');
+  expect(screen.queryByRole('button', { name: 'Báo vướng mắc' })).toBeNull();
+  choose('Chọn thao tác', 'submit');
+  expect((screen.getByLabelText('Kết quả sửa chữa') as HTMLInputElement).value).toBe('');
+  choose('Kết quả sửa chữa', 'Đã sửa đường ống');
   fireEvent.click(screen.getByRole('button', { name: 'Quay lại chọn thao tác' }));
   choose('Chọn thao tác', 'progress');
   expect((screen.getByLabelText('Nội dung cập nhật') as HTMLInputElement).value).toBe(
@@ -1309,7 +1309,7 @@ it('keeps separate Staff action drafts and their photos when switching actions',
     evidenceIds: [eid],
   });
 });
-it.each(['progress', 'blocker'])(
+it.each(['progress'])(
   'sends authorized Staff %s using real Completion evidence and version',
   async (action) => {
     work.status = 'InProgress';
@@ -1320,7 +1320,7 @@ it.each(['progress', 'blocker'])(
     confirm();
     fireEvent.click(
       screen.getByRole('button', {
-        name: action === 'progress' ? 'Cập nhật tiến độ' : 'Báo vướng mắc',
+        name: 'Cập nhật tiến độ',
       }),
     );
     await waitFor(() => expect(mutations()).toHaveLength(2));
@@ -1402,7 +1402,7 @@ it.each([
     });
   },
 );
-it('requires post-processing condition and one status choice only when the WorkOrder has a linked asset', async () => {
+it('requires only a status choice when the WorkOrder has a linked asset', async () => {
   work = {
     ...work,
     status: 'InProgress',
@@ -1414,9 +1414,8 @@ it('requires post-processing condition and one status choice only when the WorkO
   choose('Chọn thao tác', 'submit');
   choose('Kết quả sửa chữa', 'Đã thay bóng đèn');
   choose('Chi phí thực tế (VND)', '100000');
-  expect(screen.getByLabelText('Hiện trạng tài sản sau xử lý')).toBeTruthy();
+  expect(screen.queryByLabelText('Hiện trạng tài sản sau xử lý')).toBeNull();
   expect(screen.getByLabelText('Trạng thái tài sản sau xử lý')).toBeTruthy();
-  choose('Hiện trạng tài sản sau xử lý', 'Đã thay bóng mới, hoạt động bình thường');
   choose('Trạng thái tài sản sau xử lý', '1');
   await photo();
   confirm();
@@ -1427,7 +1426,7 @@ it('requires post-processing condition and one status choice only when the WorkO
     result: 'Đã thay bóng đèn',
     actualCost: 100000,
     costVarianceReason: null,
-    assetCondition: 'Đã thay bóng mới, hoạt động bình thường',
+    assetCondition: null,
     assetStatus: 1,
     evidenceIds: [eid],
   });

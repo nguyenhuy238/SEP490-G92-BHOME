@@ -26,12 +26,16 @@ public interface ISetupWorkspaceStore
     Task<IReadOnlyList<SetupDocument>> ReviewDocumentsAsync(Guid locationId, Guid[] activeAssetIds, CancellationToken t);
     Task<IReadOnlyList<SetupDocument>> EvidenceDocumentsAsync(Guid locationId, Guid[] evidenceIds, CancellationToken t);
     Task<IReadOnlyList<SetupDocument>> SaveBatchAsync(Guid locationId, IReadOnlyList<SetupDocumentWrite> documents, Guid actor, CancellationToken t);
+    Task RefreshLocationInventoryAsync(Guid locationId, Guid actor, CancellationToken t) => Task.CompletedTask;
     Task SaveInventoryAssetsAsync(Guid locationId, IReadOnlyList<AssetInventoryCreation> assets, Guid actor, CancellationToken t);
     Task<bool> EligibleRoomAsync(Guid roomId, CancellationToken t);
     Task<string?> RoomConfigurationLockReasonAsync(Guid roomId, CancellationToken t);
     Task<Asset?> AssetAsync(Guid id, CancellationToken t);
     Task<bool> HasOpenAssetWorkAsync(Guid id, CancellationToken t);
     Task<IReadOnlySet<Guid>> AssetsWithOpenWorkflowsAsync(Guid locationId, Guid[] assetIds, CancellationToken t);
+    // Only the room configuration withdrawal command may ignore a matching resolved location checklist.
+    Task<IReadOnlySet<Guid>> AssetsBlockingScopeWithdrawalAsync(Guid locationId, Guid[] assetIds, CancellationToken t) =>
+        AssetsWithOpenWorkflowsAsync(locationId, assetIds, t);
     Task SaveAssetAsync(Asset asset, Guid actor, string reason, CancellationToken t);
     Task<IReadOnlyList<Asset>> AssetsAsync(Guid roomId, CancellationToken t);
     Task SaveAssetMetadataAsync(Guid assetId, AssetMetadata metadata, CancellationToken t);

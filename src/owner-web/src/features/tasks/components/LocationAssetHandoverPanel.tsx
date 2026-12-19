@@ -112,6 +112,9 @@ export function LocationAssetHandoverPanel({
         checkedCount: number;
         pendingOwnerRooms?: string[];
         pendingOwnerCommonAssets?: boolean;
+        scopeRemovals?:
+          | { confirmedBy?: string | null; confirmedAt?: string | null; ownerApproved?: boolean }[]
+          | null;
         items: InventoryObservation[];
       }>(`${taskRoot}/${task.id}/location-asset-inventory`, { signal }),
   });
@@ -126,7 +129,10 @@ export function LocationAssetHandoverPanel({
     draft.data.items.every((item) => item.checked) &&
     draft.data.checkedCount === draft.data.items.filter(isInventoryChecked).length &&
     !draft.data.pendingOwnerRooms?.length &&
-    !draft.data.pendingOwnerCommonAssets;
+    !draft.data.pendingOwnerCommonAssets &&
+    !draft.data.scopeRemovals?.some(
+      (entry) => !entry.ownerApproved && (!entry.confirmedBy || !entry.confirmedAt),
+    );
   const draftQuantityFacts = inventoryQuantityFacts(draft.data?.items ?? []);
   const pendingRecheck = draft.data?.items.filter(needsIncidentRecheck).length ?? 0;
   const exceptionRequired = !!draft.data?.items.some(requiresHandoverException);
