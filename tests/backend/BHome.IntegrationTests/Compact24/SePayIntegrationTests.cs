@@ -1024,24 +1024,48 @@ public sealed partial class SePayIntegrationTests(Compact24Fixture fixture) : IC
             Assert.Equal(HttpStatusCode.Conflict, (await client.GetAsync(qrPath)).StatusCode);
             Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsync(activate, null)).StatusCode);
         }
-        var code = await scope.ServiceProvider.GetRequiredService<IPaymentCodeRegistry>().IssueAsync("Deposit", c.Id, scenario.Location, default);
-        Assert.NotNull(code);
-        (await scenario.Send(c.RequiredDeposit, code: code, occurredAt: now)).EnsureSuccessStatusCode();
-        Assert.Empty(await db.Set<PaymentAllocation>().Where(a => a.TargetDepositContractId == c.Id).ToArrayAsync());
+        string? preSigningCode = null;
+        if (latePayment)
+        {
+            preSigningCode = await scope.ServiceProvider.GetRequiredService<IPaymentCodeRegistry>().IssueAsync("Deposit", c.Id, scenario.Location, default);
+            Assert.NotNull(preSigningCode);
+            (await scenario.Send(c.RequiredDeposit, code: preSigningCode, occurredAt: now)).EnsureSuccessStatusCode();
+            Assert.Empty(await db.Set<PaymentAllocation>().Where(a => a.TargetDepositContractId == c.Id).ToArrayAsync());
+        }
         var confirmation = $"/api/v1/contracts/{c.Id}/internal-signing/owner-confirmation";
         var consent = new { documentHash = c.SnapshotHashOrEmpty, consent = true, consentVersion = ContractSigningModes.InternalConsent };
         Assert.Equal(HttpStatusCode.Forbidden, (await staff.PostAsJsonAsync(confirmation, consent)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await staff.PostAsJsonAsync(root + "/simulation/signatures", new { participant = "Owner", simulationOnly = true })).StatusCode);
         (await owner.PostAsJsonAsync(confirmation, consent)).EnsureSuccessStatusCode();
         Assert.False((await staff.GetFromJsonAsync<BHome.Api.Controllers.PaymentsDebt.HoldingSandboxState>(simulation))!.CanShowQr);
-        (await staff.PostAsJsonAsync(root + "/simulation/signatures", new { participant = "Tenant", simulationOnly = true })).EnsureSuccessStatusCode();
-        Assert.True((await staff.GetFromJsonAsync<BHome.Api.Controllers.PaymentsDebt.HoldingSandboxState>(simulation))!.CanShowQr);
-        var qr = (await staff.GetFromJsonAsync<BHome.Api.Controllers.PaymentsDebt.HoldingTestTransferInstructions>(qrPath))!;
-        Assert.Equal("750000", qr.OutstandingAmount); Assert.Equal(code, qr.TransferReference);
-        Assert.Equal(HttpStatusCode.Conflict, (await staff.PostAsync(activate, null)).StatusCode);
+        var minute = DateTimeOffset.FromUnixTimeSeconds((DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 60 + 1) * 60);
+        var signingClock = new SandboxDeadlineClock(minute.AddSeconds(3));
+        using var signingHost = scenario.Host.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton<TimeProvider>(signingClock)));
+        using var signingStaff = signingHost.CreateClient(); signingStaff.DefaultRequestHeaders.Authorization = staff.DefaultRequestHeaders.Authorization;
+        (await signingStaff.PostAsJsonAsync(root + "/simulation/signatures", new { participant = "Tenant", simulationOnly = true })).EnsureSuccessStatusCode();
+        signingClock.Now = minute.AddSeconds(6);
+        Assert.True((await signingStaff.GetFromJsonAsync<BHome.Api.Controllers.PaymentsDebt.HoldingSandboxState>(simulation))!.CanShowQr);
+        var qr = (await signingStaff.GetFromJsonAsync<BHome.Api.Controllers.PaymentsDebt.HoldingTestTransferInstructions>(qrPath))!;
+        var code = qr.TransferReference;
+        Assert.Equal("750000", qr.OutstandingAmount);
+        if (preSigningCode is not null) Assert.Equal(preSigningCode, code);
+        Assert.Equal(HttpStatusCode.Conflict, (await signingStaff.PostAsync(activate, null)).StatusCode);
         db.ChangeTracker.Clear();
-        var signed = await db.Set<Contract>().Include(x => x.Signatures).SingleAsync(x => x.Id == c.Id);
+        await using var verificationScope = signingHost.Services.CreateAsyncScope();
+        var native = verificationScope.ServiceProvider.GetRequiredService<Compact24DbContext>();
+        var signed = (await BHome.Infrastructure.Modules.PropertyManagement.Persistence.NativeContractSnapshot.LoadAsync(native, c.Id, default))!;
         var deadline = HoldingPaymentDeadline.DueAt(signed)!.Value;
+        var issued = minute.AddSeconds(6);
+        var verified = minute.AddSeconds(17);
+        if (!latePayment)
+            Assert.Equal(issued, (await verificationScope.ServiceProvider.GetRequiredService<IPaymentCodeRegistry>()
+                .ContextAsync("Deposit", c.Id, default))!.IssuedAt);
+        Assert.False(HoldingPaymentDeadline.ReceiptWithinWindow(signed, minute, verified));
+        Assert.True(HoldingPaymentDeadline.SePayReceiptWithinWindow(signed, minute, verified, issued));
+        Assert.False(HoldingPaymentDeadline.SePayReceiptWithinWindow(signed, minute, verified, null));
+        Assert.False(HoldingPaymentDeadline.SePayReceiptWithinWindow(signed, minute, verified, minute.AddSeconds(2)));
+        Assert.False(HoldingPaymentDeadline.SePayReceiptWithinWindow(signed, minute, verified, minute.AddSeconds(18)));
+        Assert.False(HoldingPaymentDeadline.SePayReceiptWithinWindow(signed, minute, deadline, issued));
         using var futureHost = scenario.Host.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton<TimeProvider>(new SandboxDeadlineClock(deadline.AddSeconds(1)))));
         using var futureStaff = futureHost.CreateClient(); futureStaff.DefaultRequestHeaders.Authorization = staff.DefaultRequestHeaders.Authorization;
         Assert.False((await futureStaff.GetFromJsonAsync<BHome.Api.Controllers.PaymentsDebt.HoldingSandboxState>(simulation))!.CanShowQr);
@@ -1056,11 +1080,19 @@ public sealed partial class SePayIntegrationTests(Compact24Fixture fixture) : IC
             Assert.Equal(RoomStatus.Available, (await db.Set<Room>().AsNoTracking().SingleAsync(x => x.Id == room.Id)).Status);
             return;
         }
-        var receiptAt = DateTimeOffset.UtcNow;
+        signingClock.Now = minute.AddSeconds(17);
+        foreach (var tooEarly in new[] { minute.AddMinutes(-1), minute.AddSeconds(1) })
+        {
+            (await scenario.Send(c.RequiredDeposit, code: code, occurredAt: tooEarly, targetHost: signingHost)).EnsureSuccessStatusCode();
+            Assert.Empty(await db.Set<PaymentAllocation>().Where(a => a.TargetDepositContractId == c.Id).ToArrayAsync());
+        }
         var reference = "CONFIGURED-SANDBOX-" + Guid.NewGuid().ToString("N"); var eventId = Guid.NewGuid().ToString();
-        (await scenario.Send(c.RequiredDeposit, reference, code, eventId: eventId, occurredAt: receiptAt)).EnsureSuccessStatusCode();
-        (await scenario.Send(c.RequiredDeposit, reference, code, eventId: eventId, occurredAt: receiptAt)).EnsureSuccessStatusCode();
-        Assert.Equal(c.RequiredDeposit, (await db.Set<PaymentAllocation>().SingleAsync(a => a.TargetDepositContractId == c.Id)).Amount);
+        (await scenario.Send(c.RequiredDeposit, reference, code, eventId: eventId, occurredAt: minute, targetHost: signingHost)).EnsureSuccessStatusCode();
+        Assert.True((await signingStaff.GetFromJsonAsync<BHome.Api.Controllers.PaymentsDebt.HoldingSandboxState>(simulation))!.DepositVerified);
+        (await scenario.Send(c.RequiredDeposit, reference, code, eventId: eventId, occurredAt: minute, targetHost: signingHost)).EnsureSuccessStatusCode();
+        var allocation = await db.Set<PaymentAllocation>().SingleAsync(a => a.TargetDepositContractId == c.Id);
+        Assert.Equal(c.RequiredDeposit, allocation.Amount);
+        Assert.Equal(minute, (await db.Set<Payment>().SingleAsync(p => p.Id == allocation.TransferId)).OccurredAt);
         var late = (await futureStaff.GetFromJsonAsync<BHome.Api.Controllers.PaymentsDebt.HoldingSandboxState>(simulation))!;
         Assert.False(late.CanShowQr); Assert.True(late.DepositVerified); Assert.False(late.OnHold);
         Assert.Equal(HttpStatusCode.Conflict, (await futureStaff.GetAsync(qrPath)).StatusCode);
@@ -1074,7 +1106,11 @@ public sealed partial class SePayIntegrationTests(Compact24Fixture fixture) : IC
         Assert.Equal(RoomStatus.OnHold, (await db.Set<Room>().SingleAsync(x => x.Id == room.Id)).Status);
     }
 
-    private sealed class SandboxDeadlineClock(DateTimeOffset instant) : TimeProvider { public override DateTimeOffset GetUtcNow() => instant; }
+    private sealed class SandboxDeadlineClock(DateTimeOffset instant) : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = instant;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
 
     [CompactPostgresFact]
     public async Task HoldingDepositAcceptsOwnerSigningWithoutLegacyApprovalAndPreservesIdempotency()

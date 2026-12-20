@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using BHome.Application.PaymentsDebt;
 using BHome.Application.PaymentsDebt.SePay;
 using BHome.Domain.Billing;
+using BHome.Domain.PaymentsDebt;
 using BHome.Infrastructure.Persistence;
 using BHome.Infrastructure.Persistence.Compact24;
 using Microsoft.EntityFrameworkCore;
@@ -11,7 +12,8 @@ using Native = BHome.Domain.Entities;
 
 namespace BHome.Infrastructure.PaymentsDebt;
 
-internal sealed class PaymentCodeRegistry(BHomePersistenceContext db, IPaymentRepository payments, SePayOptions options, ISePayOwnerConnections connections) : IPaymentCodeRegistry
+internal sealed class PaymentCodeRegistry(BHomePersistenceContext db, IPaymentRepository payments, SePayOptions options,
+    ISePayOwnerConnections connections, TimeProvider clock) : IPaymentCodeRegistry
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     public async Task FreezeAsync(Guid invoiceId, Guid locationId, CancellationToken token)
@@ -140,7 +142,9 @@ internal sealed class PaymentCodeRegistry(BHomePersistenceContext db, IPaymentRe
                 var code = options.DualMode
                     ? "BH" + options.InstanceCode + (mode == "Test" ? "T" : "L") + Convert.ToHexString(RandomNumberGenerator.GetBytes(8))
                     : options.PaymentCodePrefix + RandomNumberGenerator.GetInt32(100_000_000).ToString("D8", System.Globalization.CultureInfo.InvariantCulture);
-                var data = JsonSerializer.Serialize(new PaymentCode(code, mode, kind, id, locationId, account, options.DualMode ? options.InstanceCode : null), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                var issuedAt = kind == "Deposit" ? PaymentRules.Timestamp(clock.GetUtcNow()) : (DateTimeOffset?)null;
+                var data = JsonSerializer.Serialize(new PaymentCode(code, mode, kind, id, locationId, account,
+                    options.DualMode ? options.InstanceCode : null, IssuedAt: issuedAt), Json);
                 var inserted = await db.Database.ExecuteSqlInterpolatedAsync($"""
                     INSERT INTO operational_tasks(id,task_type,location_id,source_key,status,task_data)
                     VALUES({Guid.NewGuid()},'COMMAND',{locationId},{"payment-code:" + code},'Issued',jsonb_build_object('recordType','PaymentCodeV1','state',CAST({data} AS jsonb)))
