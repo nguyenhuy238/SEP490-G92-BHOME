@@ -1204,9 +1204,9 @@ public sealed partial class ContractServiceTests
     {
         var r = new Rig(); var c = await r.Ready(); c.Status = ContractStatus.Active; r.User.Role = Roles.Tenant; r.User.UserId = c.TenantUserId;
         c.EndDate = Today.AddDays(60);
-        await Assert.ThrowsAsync<ContractException>(() => r.Service.RequestTerminationAsync(c.Id, new(Today.AddDays(29), "Synthetic move out"), Guid.NewGuid(), false, default));
-        await r.Service.RequestTerminationAsync(c.Id, new(Today.AddDays(30), "Synthetic move out"), Guid.NewGuid(), false, default);
-        Assert.Equal(ContractStatus.Active, c.Status); Assert.Equal(MoveOutStatus.Requested, r.Moves.Single().Status);
+        await Assert.ThrowsAsync<ContractException>(() => r.Service.RequestTerminationAsync(c.Id, new(Today.AddDays(-1), "Synthetic move out"), Guid.NewGuid(), false, default));
+        await r.Service.RequestTerminationAsync(c.Id, new(Today, "Synthetic move out"), Guid.NewGuid(), false, default);
+        Assert.Equal(Today, r.Moves.Single().ProposedDate); Assert.Equal(ContractStatus.Active, c.Status); Assert.Equal(MoveOutStatus.Requested, r.Moves.Single().Status);
         r.User.Role = Roles.Staff; await Assert.ThrowsAsync<ContractException>(() => r.Service.ApproveTerminationAsync(c.Id, Guid.NewGuid(), default));
         r.User.Role = Roles.Owner; r.User.UserId = c.OwnerSignerId;
         await r.Service.ApproveTerminationAsync(c.Id, Guid.NewGuid(), default); Assert.Equal(MoveOutStatus.Approved, r.Moves.Single().Status);
