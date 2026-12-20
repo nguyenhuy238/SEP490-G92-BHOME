@@ -45,6 +45,9 @@ export const reportUi = StyleSheet.create({
   optionBody: { padding: 12, minHeight: 48, gap: 6 },
   selected: { borderColor: reportColors.blue, backgroundColor: reportColors.blueSoft },
   urgent: { borderColor: reportColors.red, backgroundColor: reportColors.redSoft },
+  // Mức độ: Thông thường = xanh lá, Khẩn cấp = đỏ; hai thẻ luôn cao bằng nhau.
+  normal: { borderColor: reportColors.green, backgroundColor: reportColors.greenSoft },
+  severityRow: { flexDirection: 'row', alignItems: 'stretch', gap: 8 },
   input: { backgroundColor: colors.white, ...typography.body },
   dialog: { borderRadius: 16, maxHeight: '85%', backgroundColor: colors.white },
   lookupBody: { paddingHorizontal: 24, flexShrink: 1 },

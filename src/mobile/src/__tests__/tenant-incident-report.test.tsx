@@ -1,3 +1,6 @@
+vi.mock('../features/incidents/IncidentDateTimePicker', () => ({
+  IncidentDateTimePicker: () => null,
+}));
 // @vitest-environment jsdom
 import React, { useEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -363,7 +366,7 @@ it('clears incompatible room assets on common-area switch and preserves descript
   fireEvent.click(screen.getByText('Thư viện'));
   await screen.findByAltText('Ảnh hiện trường 1');
   fireEvent.click(screen.getByText('Tài sản liên quan (tùy chọn)'));
-  fireEvent.click(await screen.findByRole('button', { name: 'Vòi nước · Water · Hoạt động' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Vòi nước · Water' }));
   fireEvent.click(screen.getByRole('radio', { name: 'Khu vực chung' }));
   fireEvent.change(screen.getByLabelText('Tên khu vực chung'), {
     target: { value: 'Hành lang tầng 2' },

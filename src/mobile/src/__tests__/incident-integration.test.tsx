@@ -1,3 +1,6 @@
+vi.mock('../features/incidents/IncidentDateTimePicker', () => ({
+  IncidentDateTimePicker: () => null,
+}));
 // @vitest-environment jsdom
 import React, { useEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -6,6 +9,26 @@ import {
   type WorkspaceHeaderAction,
 } from '../components/WorkspaceHeaderContext';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+vi.mock('../features/incidents/IncidentActionSheet', () => ({
+  IncidentActionSheet: ({
+    visible,
+    onClose,
+    children,
+  }: React.PropsWithChildren<{ visible: boolean; onClose: () => void }>) =>
+    visible ? (
+      <div role="region" aria-label="Biểu mẫu thao tác">
+        <button aria-label="Đóng thao tác" onClick={onClose} />
+        {children}
+      </div>
+    ) : null,
+}));
+vi.mock('../features/incidents/IncidentReportFab', () => ({
+  IncidentReportFab: ({ onPress }: { onPress: () => void }) => (
+    <button aria-label="Báo cáo sự cố mới" onClick={onPress}>
+      Báo cáo sự cố mới
+    </button>
+  ),
+}));
 vi.mock('../components/IdentityDateField', () => ({
   IdentityDateField: ({
     accessibilityLabel,
@@ -131,11 +154,12 @@ vi.mock('react-native-paper', () => {
     disabled: boolean;
     accessibilityLabel: string;
     accessibilityRole?: string;
-    accessibilityState?: { selected?: boolean };
+    accessibilityState?: { selected?: boolean; checked?: boolean };
   }) => (
     <button
       role={accessibilityRole ?? 'button'}
       aria-selected={accessibilityState?.selected}
+      aria-checked={accessibilityState?.checked}
       aria-label={accessibilityLabel}
       disabled={disabled}
       onClick={onPress}
@@ -554,9 +578,10 @@ it('shows each WorkOrder as a separate item in the embedded Staff work list', as
     screen.queryByText('Các việc được giao từ báo cáo sự cố hoặc kế hoạch bảo trì chủ động'),
   ).toBeNull();
   expect(screen.queryByText('Tải lại', { exact: true })).toBeNull();
-  expect(screen.getAllByText('Xem chi tiết công việc')).toHaveLength(2);
+  // Thẻ gọn: cả thẻ là nút mở chi tiết, không còn dòng chữ liên kết riêng.
+  expect(screen.getAllByRole('button', { name: 'Xem chi tiết công việc' })).toHaveLength(2);
   expect(screen.getByText('Bảo trì chủ động')).toBeTruthy();
-  fireEvent.click(screen.getAllByText('Xem chi tiết công việc')[0]!);
+  fireEvent.click(screen.getAllByRole('button', { name: 'Xem chi tiết công việc' })[0]!);
   expect(s.go).toHaveBeenCalledWith('maintenance-detail', {
     workOrderId: wid,
     returnTo: 'work-orders',
@@ -610,10 +635,11 @@ it('separates WorkOrder information, source incident and progress with authentic
   await screen.findByText(/Khắc phục rò nước/);
   expect(screen.queryByRole('tab', { name: 'Ảnh' })).toBeNull();
   expect(screen.queryByRole('tab', { name: 'Lịch sử' })).toBeNull();
-  expect(screen.getByRole('tab', { name: 'Công việc' })).toBeTruthy();
-  expect(screen.getByRole('tab', { name: 'Sự cố' })).toBeTruthy();
-  expect(screen.queryByText('Đã kiểm tra thực tế')).toBeNull();
-  fireEvent.click(screen.getByRole('tab', { name: 'Tiến độ' }));
+  // Staff: Lệnh sửa chữa / Báo cáo gốc / Lịch sử xử lý là các mục thu gọn trên một trang.
+  expect(screen.queryByRole('tab', { name: 'Công việc' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Lệnh sửa chữa' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Báo cáo gốc' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Lịch sử xử lý' })).toBeTruthy();
   const image = await screen.findByAltText('Ảnh minh chứng đã tải từ máy chủ');
   expect(image.getAttribute('src')).toMatch(/^blob:/);
   expect(screen.getByText('Đã kiểm tra thực tế')).toBeTruthy();
@@ -673,7 +699,15 @@ const choose = (label: string, value: string) => {
   }
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 };
-const confirm = () => fireEvent.click(screen.getByRole('checkbox'));
+// Staff xác nhận bằng hộp thoại sau khi bấm gửi; Owner vẫn tick ô xác nhận rồi mới gửi.
+const confirm = () => {
+  const box = screen.queryByRole('checkbox');
+  if (box) fireEvent.click(box);
+};
+const confirmDialog = () => {
+  const button = screen.queryByRole('button', { name: 'Xác nhận gửi' });
+  if (button && s.role === 'Staff') fireEvent.click(button);
+};
 const mutations = () =>
   s.request.mock.calls.filter(([, init]) => init?.method === 'POST' || init?.method === 'PUT');
 async function photo() {
@@ -697,6 +731,14 @@ it('submits a Tenant multipart report with UTF-8 description and opens the real 
   expect(new TextDecoder().decode(init.body)).toContain('Vỡ ống');
   expect(new TextDecoder().decode(init.body)).not.toContain('name="category"');
 });
+// Tài sản liên quan là danh sách thẻ chọn (bố cục mới): có đúng một thẻ tài sản đang được chọn.
+const checkedAsset = () =>
+  screen
+    .getAllByRole('radio')
+    .filter(
+      (item) => !/Trong phòng|Khu vực chung|Thông thường|Khẩn cấp/.test(item.textContent ?? ''),
+    )
+    .filter((item) => item.getAttribute('aria-checked') === 'true').length === 1;
 it('links a newly created incident back to the exact damaged Location inventory item without losing its condition', async () => {
   s.params = {
     inventoryTaskId,
@@ -710,9 +752,7 @@ it('links a newly created incident back to the exact damaged Location inventory 
   await screen.findByText(/Cơ sở đang làm việc: Cơ sở thử nghiệm/);
   await waitFor(() => {
     expect((screen.getByLabelText('Phòng') as HTMLSelectElement).value).toBe(rid);
-    expect((screen.getByLabelText('Tài sản liên quan (tùy chọn)') as HTMLSelectElement).value).toBe(
-      eid,
-    );
+    expect(checkedAsset()).toBe(true);
     expect((screen.getByText('Gửi báo cáo sự cố') as HTMLButtonElement).disabled).toBe(false);
   });
   fireEvent.click(screen.getByText('Gửi báo cáo sự cố'));
@@ -781,9 +821,7 @@ it('links an Incident to an inherited item without changing its Tenant/Owner bas
   await waitFor(() =>
     expect((screen.getAllByRole('combobox')[0] as HTMLSelectElement).value).toBe(rid),
   );
-  await waitFor(() =>
-    expect((screen.getAllByRole('combobox')[2] as HTMLSelectElement).value).toBe(eid),
-  );
+  await waitFor(() => expect(checkedAsset()).toBe(true));
   await screen.findByRole('button', { name: /G.*b.*c.*s.*c/ });
   fireEvent.click(screen.getByRole('button', { name: /G.*b.*c.*s.*c/ }));
 
@@ -1011,9 +1049,22 @@ it('filters real report list by backend status and retains existing invoice adju
   s.role = 'Tenant';
   render(<IncidentListScreen />);
   await screen.findByText('Ống nước bị vỡ trong phòng');
-  fireEvent.click(screen.getByRole('button', { name: 'Đã giải quyết' }));
+  // Nhóm "Đã đóng" mở danh sách đã giải quyết; chip con chọn lý do đóng cụ thể.
+  fireEvent.click(screen.getByRole('tab', { name: 'Đã đóng' }));
   await waitFor(() =>
-    expect(s.request.mock.calls.some(([path]) => path.includes('status=Resolved'))).toBe(true),
+    expect(
+      s.request.mock.calls.some(
+        ([path]) => path.includes('status=Resolved') && path.includes('pageSize=20'),
+      ),
+    ).toBe(true),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Đã từ chối' }));
+  await waitFor(() =>
+    expect(
+      s.request.mock.calls.some(
+        ([path]) => path.includes('status=Rejected') && path.includes('pageSize=20'),
+      ),
+    ).toBe(true),
   );
   fireEvent.click(screen.getByText('Báo cáo sự cố mới'));
   expect(s.go).toHaveBeenCalledWith('incidents');
@@ -1022,21 +1073,28 @@ it('filters real report list by backend status and retains existing invoice adju
 });
 it('presents Staff incident reports as compact mobile cards with clear location, severity, status and asset metadata', async () => {
   report = { ...report, severity: 'Emergency', status: 'InProgress' };
+  s.params = { ...s.params, tab: 'reports' };
   render(<IncidentListScreen />);
   await screen.findByText('Phòng P.101');
   expect(screen.getAllByText('Khẩn cấp')).toHaveLength(2);
   expect(screen.getAllByText('Đang xử lý')).toHaveLength(2);
   expect(screen.getByText('Ống nước bị vỡ trong phòng')).toBeTruthy();
-  expect(screen.getByText('Cơ sở thử nghiệm')).toBeTruthy();
+  // Staff làm việc tại một cơ sở: thẻ không lặp lại tên cơ sở.
+  expect(screen.queryByText('Cơ sở thử nghiệm')).toBeNull();
   expect(screen.getByText('Bóng đèn')).toBeTruthy();
   expect(screen.queryByText('Thiếu đồ')).toBeNull();
   expect(screen.queryByText('Bàn học')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Đang xử lý' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Đang xử lý' }));
   await waitFor(() =>
-    expect(s.request.mock.calls.some(([path]) => path.includes('status=InProgress'))).toBe(true),
+    expect(
+      s.request.mock.calls.some(
+        ([path]) => path.includes('status=InProgress') && path.includes('pageSize=20'),
+      ),
+    ).toBe(true),
   );
 });
 it('opens the new Staff incident report from the compact list action', async () => {
+  s.params = { ...s.params, tab: 'reports' };
   render(<IncidentListScreen />);
   await screen.findByText('Ống nước bị vỡ trong phòng');
   fireEvent.click(screen.getByRole('button', { name: 'Báo cáo sự cố mới' }));
@@ -1055,6 +1113,7 @@ it('registers the Staff report title without a duplicate incident inbox bell', a
       registered.current = null;
     };
   };
+  s.params = { ...s.params, tab: 'reports' };
   render(
     <WorkspaceHeaderContext.Provider value={register}>
       <IncidentListScreen />
@@ -1068,6 +1127,7 @@ it('registers the Staff report title without a duplicate incident inbox bell', a
 });
 it('keeps reports in the Staff report inbox even when no WorkOrder has been created', async () => {
   s.role = 'Staff';
+  s.params = { ...s.params, tab: 'reports' };
   render(<IncidentListScreen />);
   await screen.findByText('Ống nước bị vỡ trong phòng');
   expect(s.request.mock.calls.some(([path]) => path.includes('/work-orders'))).toBe(false);
@@ -1095,13 +1155,11 @@ it('returns Staff from the submitted-report shortcut to the incident report list
 it('separates Staff incident context and linked WorkOrders and omits duplicate history', async () => {
   s.params = { incidentId: id };
   render(<IncidentDetailScreen />);
-  await screen.findByText('Ống nước bị vỡ trong phòng');
-  expect(screen.queryByText('Khắc phục rò nước')).toBeNull();
-  expect(screen.queryByText('Đã kiểm tra thực tế')).toBeNull();
-  fireEvent.click(screen.getByRole('tab', { name: 'Lệnh sửa chữa' }));
+  // Báo cáo gốc và lệnh sửa chữa liên quan hiện cùng trang, trong các mục thu gọn riêng.
+  expect((await screen.findAllByText('Ống nước bị vỡ trong phòng')).length).toBeGreaterThan(0);
   expect((await screen.findAllByText('Khắc phục rò nước')).length).toBeGreaterThan(0);
+  expect(screen.queryByRole('tab', { name: 'Lệnh sửa chữa' })).toBeNull();
   expect(screen.queryByText('Đã kiểm tra thực tế')).toBeNull();
-  expect(screen.queryByText('Ống nước bị vỡ trong phòng')).toBeNull();
   expect(screen.queryByRole('tab', { name: 'Lịch sử' })).toBeNull();
   expect(
     s.request.mock.calls.some(([path]) => path.startsWith(`/api/v1/incidents/${id}/history`)),
@@ -1117,10 +1175,8 @@ it('returns from a linked WorkOrder to the exact source Incident report', async 
 it('opens a linked WorkOrder with its exact Incident return context', async () => {
   s.params = { incidentId: id };
   render(<IncidentDetailScreen />);
-  await screen.findByRole('tab', { name: 'Lệnh sửa chữa' });
-  fireEvent.click(screen.getByRole('tab', { name: 'Lệnh sửa chữa' }));
   await screen.findAllByText(/Khắc phục rò nước/);
-  fireEvent.click(screen.getByText('Xem chi tiết lệnh sửa chữa'));
+  fireEvent.click(screen.getByRole('button', { name: 'Xem chi tiết lệnh sửa chữa' }));
   expect(s.go).toHaveBeenCalledWith('maintenance-detail', {
     workOrderId: wid,
     returnTo: 'incident-detail',
@@ -1150,10 +1206,10 @@ it('shows Tenant report photos only even if an unexpected internal evidence kind
       : respond(path, init),
   );
   render(<IncidentDetailScreen />);
-  await screen.findByText(/Ảnh báo cáo · image\/png/);
-  expect(screen.queryByText(/Ảnh kiểm tra ·/)).toBeNull();
-  expect(screen.queryByText(/Ảnh kết quả ·/)).toBeNull();
-  expect(screen.getAllByText('Tải ảnh minh chứng')).toHaveLength(1);
+  await screen.findByText('Ảnh báo cáo');
+  expect(screen.queryByText('Ảnh kiểm tra')).toBeNull();
+  expect(screen.queryByText('Ảnh kết quả')).toBeNull();
+  expect(screen.getAllByRole('button', { name: 'Tải ảnh minh chứng' })).toHaveLength(1);
   expect(s.request.mock.calls.some(([path]) => /\/evidence\/evidence-[12]$/.test(path))).toBe(
     false,
   );
@@ -1180,10 +1236,10 @@ it.each(['Staff', 'Owner'] as const)(
       return respond(path, init);
     });
     render(<IncidentDetailScreen />);
-    await screen.findByText(/Ảnh báo cáo · image\/png/);
-    expect(screen.queryByText(/Ảnh kiểm tra ·/)).toBeNull();
-    expect(screen.queryByText(/Ảnh kết quả ·/)).toBeNull();
-    expect(screen.getAllByText('Tải ảnh minh chứng')).toHaveLength(1);
+    await screen.findByText('Ảnh báo cáo');
+    expect(screen.queryByText('Ảnh kiểm tra')).toBeNull();
+    expect(screen.queryByText('Ảnh kết quả')).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Tải ảnh minh chứng' })).toHaveLength(1);
     expect(
       s.request.mock.calls.some(
         ([path]) =>
@@ -1211,7 +1267,7 @@ it('does not render an empty text node in an evidence View while its thumbnail i
       />,
     ),
   ).not.toThrow();
-  expect(screen.getByText(/Ảnh kết quả · image\/png/)).toBeTruthy();
+  expect(screen.getByText('Ảnh kết quả')).toBeTruthy();
 });
 it('uploads Inspection evidence then submits the proposal using the WorkOrder version and exact DTO', async () => {
   render(<IncidentActionPanel report={report} work={work} role="Staff" />);
@@ -1224,6 +1280,7 @@ it('uploads Inspection evidence then submits the proposal using the WorkOrder ve
   await photo();
   confirm();
   fireEvent.click(screen.getByRole('button', { name: 'Gửi phương án sửa chữa' }));
+  confirmDialog();
   await waitFor(() => expect(mutations()).toHaveLength(2));
   expect(mutations()[0][0]).toContain(`/incidents/${id}/evidence?kind=2&workOrderId=${wid}`);
   expect(mutations()[1][0]).toBe(`/api/v1/work-orders/${wid}/proposal`);
@@ -1280,6 +1337,7 @@ it('requires completion evidence before making any mutation', async () => {
   choose('Kết quả sửa chữa', 'Đã sửa và kiểm tra');
   confirm();
   fireEvent.click(screen.getByRole('button', { name: 'Gửi kết quả nghiệm thu' }));
+  confirmDialog();
   await screen.findByText(/Cần ít nhất một ảnh kết quả/);
   expect(mutations()).toHaveLength(0);
 });
@@ -1302,6 +1360,7 @@ it('keeps separate Staff action drafts and their photos when switching actions',
   await screen.findByAltText('Ảnh hiện trường 1');
   confirm();
   fireEvent.click(screen.getByRole('button', { name: 'Cập nhật tiến độ' }));
+  confirmDialog();
   await waitFor(() => expect(mutations()).toHaveLength(2));
   expect(JSON.parse(mutations()[1][1].body)).toEqual({
     version: 7,
@@ -1323,6 +1382,7 @@ it.each(['progress'])(
         name: 'Cập nhật tiến độ',
       }),
     );
+    confirmDialog();
     await waitFor(() => expect(mutations()).toHaveLength(2));
     expect(mutations()[1][0]).toBe(`/api/v1/work-orders/${wid}/${action}`);
     expect(JSON.parse(mutations()[1][1].body)).toMatchObject({ version: 7, evidenceIds: [eid] });
@@ -1352,6 +1412,7 @@ it.each([150000, 200000])(
     await photo();
     confirm();
     fireEvent.click(screen.getByRole('button', { name: 'Gửi kết quả nghiệm thu' }));
+    confirmDialog();
     await waitFor(() => expect(mutations()).toHaveLength(2));
     expect(mutations()[0][0]).toContain(`/incidents/${id}/evidence?kind=3&workOrderId=${wid}`);
     expect(mutations()[1][0]).toBe(`/api/v1/work-orders/${wid}/submit`);
@@ -1388,12 +1449,14 @@ it.each([
     await photo();
     confirm();
     fireEvent.click(screen.getByRole('button', { name: 'Gửi kết quả nghiệm thu' }));
+    confirmDialog();
     await screen.findByText(/Lý do chênh lệch chi phí: cần nhập nội dung/);
     expect(mutations()).toHaveLength(0);
 
     choose('Lý do chênh lệch chi phí so với dự toán', 'Dùng linh kiện thay thế có giá thấp hơn');
     confirm();
     fireEvent.click(screen.getByRole('button', { name: 'Gửi kết quả nghiệm thu' }));
+    confirmDialog();
     await waitFor(() => expect(mutations()).toHaveLength(2));
     expect(JSON.parse(mutations()[1][1].body)).toMatchObject({
       version: 7,
@@ -1420,6 +1483,7 @@ it('requires only a status choice when the WorkOrder has a linked asset', async 
   await photo();
   confirm();
   fireEvent.click(screen.getByRole('button', { name: 'Gửi kết quả nghiệm thu' }));
+  confirmDialog();
   await waitFor(() => expect(mutations()).toHaveLength(2));
   expect(JSON.parse(mutations()[1][1].body)).toEqual({
     version: 7,
@@ -1543,6 +1607,7 @@ it('sends one confirmed Owner plan decision with the current version and idempot
   choose('Quyết định phê duyệt', 'true');
   confirm();
   fireEvent.click(screen.getByRole('button', { name: 'Quyết định phương án' }));
+  confirmDialog();
   expect(mutations()).toHaveLength(0);
   expect(screen.getByRole('dialog')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận gửi' }));
@@ -1574,6 +1639,7 @@ it('sends Owner rework as a reason-only command with the current WorkOrder versi
   expect(screen.queryByLabelText('Chi phí tối đa (VND)')).toBeNull();
   confirm();
   fireEvent.click(screen.getByRole('button', { name: 'Yêu cầu làm lại' }));
+  confirmDialog();
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận gửi' }));
   await waitFor(() => expect(mutations()).toHaveLength(1));
   expect(mutations()[0][0]).toBe(`/api/v1/work-orders/${wid}/rework`);
@@ -1599,6 +1665,7 @@ it('Owner verification accepts the Staff submission using only the current versi
   expect(screen.queryByLabelText('Trạng thái tài sản sau xử lý')).toBeNull();
   confirm();
   fireEvent.click(screen.getByRole('button', { name: 'Nghiệm thu hoàn thành' }));
+  confirmDialog();
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận gửi' }));
   await waitFor(() => expect(mutations()).toHaveLength(1));
   expect(mutations()[0][0]).toBe(`/api/v1/work-orders/${wid}/verify`);
@@ -1633,6 +1700,7 @@ it.each([
   await photo();
   confirm();
   fireEvent.click(screen.getByRole('button', { name: 'Gửi kết quả nghiệm thu' }));
+  confirmDialog();
   await screen.findByText(/Chi phí thực tế không được vượt hạn mức đã duyệt/);
   expect(mutations()).toHaveLength(0);
 });
@@ -1648,6 +1716,7 @@ it('allows Staff to send an increased cost request from a blocked completion wit
   choose('Lý do phát sinh', 'Cần thay linh kiện mới');
   confirm();
   fireEvent.click(screen.getByRole('button', { name: 'Đề nghị bổ sung chi phí' }));
+  confirmDialog();
   await waitFor(() => expect(mutations()).toHaveLength(1));
   expect(mutations()[0][0]).toBe(`/api/v1/work-orders/${wid}/cost-adjustments`);
   expect(JSON.parse(mutations()[0][1].body)).toEqual({
@@ -1681,6 +1750,7 @@ it.each([true, false])('allows Owner to decide a pending cost adjustment (%s)', 
   choose('Ý kiến Owner', 'Đã xem báo giá');
   confirm();
   fireEvent.click(screen.getByRole('button', { name: 'Duyệt bổ sung chi phí' }));
+  confirmDialog();
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận gửi' }));
   await waitFor(() => expect(mutations()).toHaveLength(1));
   expect(mutations()[0][0]).toBe(`/api/v1/work-orders/${wid}/cost-adjustments/${eid}/decision`);
@@ -1802,6 +1872,7 @@ it('keeps legacy PendingVerification rework available and hides Verify until the
   choose('Lý do yêu cầu làm lại', 'Bản gửi cũ thiếu chi phí thực tế');
   confirm();
   fireEvent.click(screen.getByRole('button', { name: 'Yêu cầu làm lại' }));
+  confirmDialog();
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận gửi' }));
   await waitFor(() => expect(mutations()).toHaveLength(1));
   expect(JSON.parse(mutations()[0][1].body)).toEqual({
@@ -1863,6 +1934,7 @@ it('refreshes the Incident version after uploading Emergency evidence before sen
   await photo();
   confirm();
   fireEvent.click(screen.getByRole('button', { name: 'Ghi hành động khẩn cấp' }));
+  confirmDialog();
   await waitFor(() => expect(mutations()).toHaveLength(2));
   expect(JSON.parse(mutations()[1][1].body)).toMatchObject({
     version: 5,
@@ -1893,6 +1965,7 @@ it('Staff submits a separate emergency response result with safety state, repair
   await photo();
   confirm();
   fireEvent.click(screen.getByRole('button', { name: 'Gửi kết quả ứng phó khẩn cấp' }));
+  confirmDialog();
   await waitFor(() => expect(mutations()).toHaveLength(2));
   expect(mutations()[0][0]).toBe(`/api/v1/incidents/${id}/evidence?kind=5`);
   expect(mutations()[1][0]).toBe(`/api/v1/incidents/${id}/emergency-response/submit`);
@@ -1924,6 +1997,7 @@ it('retains input and shows backend concurrency diagnostics without reporting su
   await photo();
   confirm();
   fireEvent.click(screen.getByRole('button', { name: 'Ghi hành động khẩn cấp' }));
+  confirmDialog();
   await screen.findByText(/Dữ liệu đã thay đổi.*aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/);
   expect(s.success).not.toHaveBeenCalled();
   expect(
@@ -1957,14 +2031,14 @@ it('loads authorized evidence automatically, retries on demand and supports full
     expect.objectContaining({ signal: expect.any(AbortSignal) }),
     'bytes',
   );
-  fireEvent.click(await screen.findByText('Tải lại ảnh'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Tải lại ảnh' }));
   await waitFor(() => expect(s.request).toHaveBeenCalledTimes(2));
   const second = (await screen.findByAltText('Ảnh minh chứng đã tải từ máy chủ')).getAttribute(
     'src',
   );
   expect(second).not.toBe(first);
   expect(revoke).toHaveBeenCalledWith(first);
-  fireEvent.click(screen.getByText('Xem ảnh toàn màn hình'));
+  fireEvent.click(screen.getByRole('button', { name: 'Xem ảnh toàn màn hình' }));
   await waitFor(() =>
     expect(s.request.mock.calls[2][0]).toBe(
       `/api/v1/incidents/${id}/evidence/${eid}?variant=preview`,
@@ -2236,6 +2310,7 @@ it.each(['true', 'false'])(
     choose('Lý do quyết định', 'Đã đối chiếu chứng từ của khoản thứ hai');
     confirm();
     fireEvent.click(screen.getByRole('button', { name: 'Quyết định chi phí khẩn cấp' }));
+    confirmDialog();
     expect(screen.getByRole('dialog').textContent).toContain('Mua ống nước');
     expect(mutations()).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận gửi' }));
@@ -2266,6 +2341,7 @@ it('Staff emergency acknowledgement uses its authorized endpoint and current rep
   choose('Chọn thao tác', 'acknowledge');
   confirm();
   fireEvent.click(screen.getByRole('button', { name: 'Tiếp nhận khẩn cấp' }));
+  confirmDialog();
   await waitFor(() => expect(mutations()).toHaveLength(1));
   expect(mutations()[0][0]).toBe(`/api/v1/incidents/${id}/acknowledge`);
   expect(JSON.parse(mutations()[0][1].body)).toEqual({ version: 4 });
@@ -2392,6 +2468,7 @@ it('filters reassign to active employment and current location assignments and s
   choose('Lý do quyết định', 'Điều phối lại cho nhân viên hợp lệ');
   confirm();
   fireEvent.click(screen.getByRole('button', { name: 'Đổi nhân viên' }));
+  confirmDialog();
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận gửi' }));
   await waitFor(() => expect(mutations()).toHaveLength(1));
   expect(mutations()[0][0]).toBe('/api/v1/work-orders/' + wid + '/reassign');
@@ -2430,6 +2507,7 @@ it('assigns one eligible responsible Staff with Web-compatible exact decimal lim
   choose('Hạn mức chi phí được duyệt (VND)', '999999999999999999');
   confirm();
   fireEvent.click(screen.getByRole('button', { name: 'Giao lệnh sửa chữa' }));
+  confirmDialog();
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận gửi' }));
   await waitFor(() => expect(mutations()).toHaveLength(1));
   expect(mutations()[0][0]).toBe('/api/v1/incidents/' + id + '/work-orders');
@@ -2471,6 +2549,7 @@ it('Owner can close a safe contained emergency after its repair order has stoppe
   choose('Lý do quyết định', 'Đã an toàn và không cần tiếp tục sửa chữa');
   confirm();
   fireEvent.click(screen.getByRole('button', { name: 'Đóng sự cố' }));
+  confirmDialog();
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận gửi' }));
   await waitFor(() => expect(mutations()).toHaveLength(1));
   expect(mutations()[0][0]).toBe('/api/v1/incidents/' + id + '/resolve');

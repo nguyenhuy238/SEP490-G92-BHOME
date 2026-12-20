@@ -8,7 +8,6 @@ import { useWorkspaceQuery } from '../workspace/useWorkspaceQuery';
 import { queryPolicies } from '../../lib/queryPolicies';
 import {
   incidentRoot,
-  incidentText,
   type IncidentPage,
   type IncidentSubmit,
   type ReportingRoom,
@@ -27,6 +26,7 @@ import {
 } from '../../components/TenantIncidentPhotos';
 import { IncidentLookupDialog } from './IncidentLookupDialog';
 import { IncidentDateTimeField, incidentLocalTime } from './IncidentDateTimeField';
+import { assetCategoryText } from './assetCategory';
 import { useIncidentMutation } from './useIncidentData';
 import { useIncidentDraftGuard } from './useIncidentDraftGuard';
 import { reportColors as c, reportUi as s } from './TenantIncidentStyle';
@@ -263,14 +263,14 @@ export function TenantIncidentReportForm() {
         <Text accessibilityRole="header" style={s.heading}>
           2. Mức độ sự cố
         </Text>
-        <View style={s.row}>
+        <View style={s.severityRow}>
           {(['Normal', 'Emergency'] as const).map((value) => (
             <TouchableRipple
               key={value}
               disabled={busy || !enabled}
               style={[
                 s.option,
-                severity === value && (value === 'Emergency' ? s.urgent : s.selected),
+                severity === value && (value === 'Emergency' ? s.urgent : s.normal),
               ]}
               accessibilityRole="radio"
               accessibilityState={{ checked: severity === value }}
@@ -284,7 +284,7 @@ export function TenantIncidentReportForm() {
                   <Icon
                     source={value === 'Normal' ? 'information-outline' : 'alert-outline'}
                     size={22}
-                    color={value === 'Normal' ? c.blue : c.red}
+                    color={value === 'Normal' ? c.green : c.red}
                   />
                   <Text style={[s.label, s.grow]}>
                     {value === 'Normal' ? 'Thông thường' : 'Khẩn cấp'}
@@ -405,7 +405,7 @@ export function TenantIncidentReportForm() {
           prefix={assetPrefix}
           load={loadReportingAssets}
           identity={(row) => row.assetId}
-          label={(row) => `${row.name} · ${row.category} · ${incidentText(row.status)}`}
+          label={(row) => `${row.name} · ${assetCategoryText(row.category)}`}
           matches={(row) =>
             common
               ? row.roomId === null && row.commonArea === commonName
