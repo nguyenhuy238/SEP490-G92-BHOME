@@ -1,5 +1,11 @@
 # Hoàn tiền thủ công — receipt thừa và cọc không khấu trừ
 
+### Duyệt yêu cầu hoàn cọc khi trả phòng
+
+Khi Owner duyệt đơn gắn với đề xuất trả phòng mà Tenant đã chấp thuận, hệ thống đối chiếu người thuê, hợp đồng, số tiền, công nợ và biên bản kiểm tra. Nếu hợp lệ, quyết định duyệt, trạng thái hợp đồng `Terminated` và biên bản `Completed` được ghi trong cùng giao dịch. Ngày kết thúc thực tế là ngày kiểm tra trả phòng. Phòng đang cho thuê chuyển sang `Available` khi không còn hợp đồng khác đang sử dụng phòng. Phòng tạm ngừng khai thác giữ nguyên trạng thái.
+
+Đơn giữ trạng thái `APPROVED`. Tiền cọc và tiền thuê trả trước chưa dùng vẫn được theo dõi đến khi ghi nhận chứng từ thực chi tương ứng. Từ chối đơn hoặc duyệt đơn không gắn với đề xuất trả phòng không làm thay đổi hợp đồng.
+
 ## 11/11/2026 — Payer bên ngoài không có Resident
 
 Đã bổ sung [xác minh payer ngoài và hoàn tiền receipt](EXTERNAL_PAYMENT_PAYERS.md). Beneficiary phân biệt RESIDENT/EXTERNAL; external dùng attestation đúng receipt với beneficiaryResidentId null, không tạo hồ sơ giả. Request/approve/execution/private proof, source budget và Owner-only giữ nguyên; old Resident request fingerprint tương thích. Các giới hạn lịch sử bên dưới về thiếu external-payer refund đã được thay thế cho nguồn receipt; principal deposit và adjustment-generated excess vẫn cần xử lý riêng.

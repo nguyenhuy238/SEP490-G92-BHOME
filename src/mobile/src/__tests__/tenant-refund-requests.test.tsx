@@ -346,11 +346,11 @@ it('shows only history including rejection reason on the sent route', () => {
   expect(state.requests).not.toHaveBeenCalledWith('/api/v1/tenant/refund-requests/sources');
 });
 
-it('displays payment and contract associations together when both exist', () => {
+it('keeps the payment badge and omits the contract badge', () => {
   state.linked = true;
   render(<TenantRefundHistoryScreen />);
   expect(screen.getByText('Có liên kết giao dịch')).toBeTruthy();
-  expect(screen.getByText('Có liên kết hợp đồng')).toBeTruthy();
+  expect(screen.queryByText('Có liên kết hợp đồng')).toBeNull();
   expect(screen.queryByText('Yêu cầu độc lập')).toBeNull();
 });
 
@@ -359,7 +359,7 @@ it('identifies an Owner-reviewed move-out refund request separately from verifie
   state.moveOutLinked = true;
   render(<TenantRefundHistoryScreen />);
   expect(screen.getByText('Liên kết đề xuất trả phòng')).toBeTruthy();
-  expect(screen.getByText(/Tiền hoàn thực tế sẽ được đối chiếu qua quyết toán cọc/)).toBeTruthy();
+  expect(screen.queryByText(/Trạng thái yêu cầu phản ánh/)).toBeNull();
 });
 
 it('shows the server-linked classified completion without claiming the contextual petition itself was executed', () => {
@@ -371,8 +371,7 @@ it('shows the server-linked classified completion without claiming the contextua
   expect(screen.getByText('Đơn đã được duyệt')).toBeTruthy();
   expect(screen.getByText('Sổ hoàn cọc: Đã ghi nhận hoàn thực tế')).toBeTruthy();
   expect(screen.queryByText('Đã hoàn tiền')).toBeNull();
-  fireEvent.click(screen.getByText('Xem lịch sử thực chi hoàn tiền'));
-  expect(state.go).toHaveBeenCalledWith('billing-history', { historyTab: 'refunds' });
+  expect(screen.queryByText('Xem lịch sử thực chi hoàn tiền')).toBeNull();
 });
 
 it('shows an independent request label when neither source exists', () => {

@@ -85,7 +85,8 @@ public interface ITenantRefundPetitionRepository
 
 public sealed class TenantRefundPetitionService(
     ITenantRefundPetitionRepository repository, IObjectStorage storage, IContractImageValidator images,
-    ICurrentUser user, TimeProvider clock, SettlementReceivablesService? settlements = null)
+    ICurrentUser user, TimeProvider clock, SettlementReceivablesService? settlements = null,
+    ContractService? contracts = null)
 {
     private Guid Actor(string role)
     {
@@ -269,6 +270,13 @@ public sealed class TenantRefundPetitionService(
             row.Version++; row.DecidedBy = actor; row.DecidedAt = Now; row.DecisionReason = x.Reason;
             row.State.Events.Add(new(row.Status, actor, row.DecidedAt.Value, x.Reason, row.Version, key, fingerprint));
             await repository.SaveAsync(row, false, actor, "TenantRefundPetition" + row.Status, Now, token);
+            if (x.Approve && row.State.MoveOutProposalId is { } approvedProposal)
+            {
+                if (contracts is null) throw new FinanceException(503, "move_out_refund_validation_unavailable");
+                if (!await contracts.TryCompleteOnRefundApprovalAsync(row.State.SourceContractId!.Value,
+                    approvedProposal, actor, row.TenantUserId, row.Amount, token))
+                    throw new FinanceException(409, "move_out_refund_proposal_changed");
+            }
             return View(row, true);
         }, token);
     }

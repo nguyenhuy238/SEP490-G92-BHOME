@@ -706,13 +706,26 @@ public sealed partial class ContractLifecycleApiTests
                 request, Guid.NewGuid())).StatusCode);
             Assert.Equal(HttpStatusCode.Conflict, (await Post(w.Tenant, petitionPath,
                 request with { Amount = expectedAmount + 1000 }, Guid.NewGuid())).StatusCode);
-            var decision = await Success<TenantRefundPetitionView>(await Post(w.Owner,
-                $"/api/v1/owner/tenant-refund-requests/{petition.Id}/decision",
-                new TenantRefundPetitionDecision(petition.Version, true,
-                    "Synthetic Owner approved verified deposit refund", true)));
+            var decisionPath = $"/api/v1/owner/tenant-refund-requests/{petition.Id}/decision";
+            var decisionKey = Guid.NewGuid();
+            var approval = new TenantRefundPetitionDecision(petition.Version, true,
+                "Synthetic Owner approved verified deposit refund", true);
+            Assert.Equal("Active", (await Success<ContractView>(await tenant.GetAsync(Path(contractId)))).Status);
+            var response = await Post(w.Owner, decisionPath, approval, decisionKey);
+            if (!verifiedInitialRent && fixture.RealSettlement)
+            {
+                Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+                Assert.Equal("Active", (await Success<ContractView>(await tenant.GetAsync(Path(contractId)))).Status);
+                return;
+            }
+            var decision = await Success<TenantRefundPetitionView>(response);
             Assert.Equal("APPROVED", decision.Status);
             if (verifiedInitialRent)
             {
+                await AssertCompletedMoveOut();
+                Assert.Null(decision.ExecutedAt);
+                Assert.Equal(decision.Version, (await Success<TenantRefundPetitionView>(
+                    await Post(w.Owner, decisionPath, approval, decisionKey))).Version);
                 var source = await Success<RefundSource>(await w.Owner.Client.GetAsync(refundPath));
                 Assert.Empty(source.Blockers!);
                 Assert.Equal(expectedAmount, source.AvailableAmount);
@@ -763,9 +776,7 @@ public sealed partial class ContractLifecycleApiTests
                 var reference = "SYN-REFUND-" + Guid.NewGuid();
                 Assert.Equal(HttpStatusCode.Forbidden, (await ExecuteRefund(w.Tenant, approved.Version, bytes, executionKey)).StatusCode);
                 Assert.Equal(HttpStatusCode.Conflict, (await ExecuteRefund(w.Owner, refund.Version, bytes, executionKey)).StatusCode);
-                // A real MinIO object is deliberately corrupted at the second
-                // proof read: the refund has committed, but auto-closure must
-                // independently verify the object before releasing occupancy.
+                // Corrupt payout proof must block financial resolution without reopening occupancy.
                 await using (var evidenceScope = fixture.Factory.Services.CreateAsyncScope())
                 {
                     var storage = evidenceScope.ServiceProvider.GetRequiredService<IObjectStorage>();
@@ -779,9 +790,9 @@ public sealed partial class ContractLifecycleApiTests
                     faultClient.DefaultRequestHeaders.Authorization = w.Owner.Client.DefaultRequestHeaders.Authorization;
                     var committed = await Success<RefundView>(await ExecuteRefund(new Actor(faultClient, w.Owner.Id), approved.Version, bytes, executionKey));
                     Assert.Equal("COMPLETED", committed.Status);
+                    Assert.Equal("Terminated", (await Success<ContractView>(await tenant.GetAsync(Path(contractId)))).Status);
+                    var blockedClosure = await Success<ContractSettlementSummary>(await faultClient.GetAsync(Path(contractId, "move-out/settlement-summary")));
                     Assert.True(fault.Injected);
-                    Assert.Equal("Active", (await Success<ContractView>(await tenant.GetAsync(Path(contractId)))).Status);
-                    var blockedClosure = await Success<ContractSettlementSummary>(await w.Owner.Client.GetAsync(Path(contractId, "move-out/settlement-summary")));
                     Assert.False(blockedClosure.Resolved);
                     Assert.Contains("refund_evidence_integrity_failed", blockedClosure.UnresolvedItems);
                     Assert.Equal(expectedAmount, blockedClosure.Calculation!.DepositRefunded);
@@ -793,7 +804,7 @@ public sealed partial class ContractLifecycleApiTests
                     var missingClosure = await Success<ContractSettlementSummary>(await w.Owner.Client.GetAsync(Path(contractId, "move-out/settlement-summary")));
                     Assert.False(missingClosure.Resolved);
                     Assert.Contains("refund_evidence_integrity_failed", missingClosure.UnresolvedItems);
-                    Assert.Equal("Active", (await Success<ContractView>(await tenant.GetAsync(Path(contractId)))).Status);
+                    Assert.Equal("Terminated", (await Success<ContractView>(await tenant.GetAsync(Path(contractId)))).Status);
                     using var restored = new MemoryStream(bytes);
                     await storage.PutAsync(objectKey, restored, bytes.Length, "image/png", default);
                 }
