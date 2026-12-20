@@ -226,6 +226,8 @@ jobs:
         run: python3 scripts/Run-BackendCiTests.py integration "$RUNNER_TEMP/backend-integration/discovery/discovery.json" "$RUNNER_TEMP/backend-integration/trx" --shard ${{ matrix.shard }}
         env:
           BHOME_COMPACT24_TEST_ADMIN: Host=127.0.0.1;Port=${{ job.services.compact_postgres.ports['5432'] }};Database=postgres;Username=bhome_ci;Password=synthetic-ci-only
+          # Retain runtime browser diagnostics alongside TRX on every shard.
+          BHOME_FINANCIAL_ACCEPTANCE_OUTPUT: ${{ runner.temp }}/backend-integration/browser
       - name: Upload shard evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v6
