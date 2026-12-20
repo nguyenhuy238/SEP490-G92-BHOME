@@ -127,9 +127,16 @@ public sealed class PropertyContractDockerTests(PropertyContractDockerFixture fi
     [InlineData(3500000, "Payable", 500000)]
     [InlineData(2800000, "RefundEligible", 200000)]
     [InlineData(3000000, "Settled", 0)]
-    public Task MoveOutProposalNetDepositSePay(int proposedFee, string expectedStatus, int expectedAmount) =>
-        new ContractLifecycleApiTests(fixture.Contracts).ExerciseVerifiedMoveOutQuoteAsync(
-            proposedFee, expectedStatus, expectedAmount);
+    public async Task MoveOutProposalNetDepositSePay(int proposedFee, string expectedStatus, int expectedAmount)
+    {
+        // Refund approval closes the contract and requires a verified initial payment on the real ledger.
+        await using var refundFixture = expectedStatus == "RefundEligible"
+            ? new ContractFixture(fixture.Capture, realSettlement: true)
+            : null;
+        if (refundFixture is not null) await refundFixture.InitializeAsync();
+        await new ContractLifecycleApiTests(refundFixture ?? fixture.Contracts).ExerciseVerifiedMoveOutQuoteAsync(
+            proposedFee, expectedStatus, expectedAmount, verifiedInitialRent: refundFixture is not null);
+    }
     [Fact]
     public Task MoveOutAlreadyAcceptedReconcilesWithoutSecondConsent() =>
         new ContractLifecycleApiTests(fixture.Contracts).ExerciseVerifiedMoveOutQuoteAsync(

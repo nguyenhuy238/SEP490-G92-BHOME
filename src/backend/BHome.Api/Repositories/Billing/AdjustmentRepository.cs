@@ -106,13 +106,11 @@ internal sealed class AdjustmentRepository(BHomePersistenceContext db) : IAdjust
         if (db is Compact24DbContext compact)
         {
             var invoices = compact.Set<BHome.Domain.Billing.Invoice>().AsNoTracking();
-            var rows = NativeAdjustmentPersistence.Visible(compact, scope)
+            var rows = NativeAdjustmentPersistence.Visible(compact, scope, q.Status is "Approved" or "Rejected" ? q.Status : null)
                 .Where(r => q.InvoiceId == null || r.InvoiceId == q.InvoiceId)
                 .Where(r => invoices.Any(i => i.Id == r.InvoiceId &&
                     (q.LocationId == null || i.LocationId == q.LocationId) && (q.RoomId == null || i.RoomId == q.RoomId)));
             if (q.Status == "Pending") rows = rows.Where(r => r.DecisionSnapshot == null);
-            else if (q.Status is { } outcome)
-                rows = rows.Where(r => r.DecisionSnapshot != null && r.DecisionSnapshot.Value.GetProperty("outcome").GetString() == outcome);
             var total = await rows.CountAsync(t);
             var items = await NativeAdjustmentPersistence.ReadAsync(compact, rows.OrderByDescending(r => r.RequestedAt)
                 .ThenBy(r => r.Id).Skip((q.Page - 1) * q.PageSize).Take(q.PageSize), t);
@@ -134,7 +132,21 @@ internal sealed class AdjustmentRepository(BHomePersistenceContext db) : IAdjust
                 .Select(NativeAdjustmentPersistence.ReadEvidence).ToArray();
         return await db.Set<InvoiceAdjustmentEvidence>().Where(e => ids.Contains(e.Id)).ToArrayAsync(t);
     }
-    public Task<InvoiceFinancialView> FinancialsAsync(Guid invoiceId, CancellationToken t) => db.FinancialsAsync(invoiceId, t);
+    public async Task<InvoiceFinancialView> FinancialsAsync(Guid invoiceId, CancellationToken t)
+    {
+        var financial = await db.FinancialsAsync(invoiceId, t);
+        if (db is not Compact24DbContext compact) return financial;
+        var invoice = (await NativeInvoicePersistence.ReadAsync(compact,
+            compact.Set<Invoice>().AsNoTracking().Where(i => i.Id == invoiceId), t)).Single();
+        if (invoice.Status != InvoiceStatus.Draft) return financial;
+        // Preview funded rent without creating usage or treating the draft as paid.
+        var prepaid = await BHome.Infrastructure.PaymentsDebt.AdvanceRentUsage.ReadInvoiceAmountAsync(db, invoice, t);
+        return financial with
+        {
+            PrepaidRentApplied = prepaid,
+            OutstandingAmount = Math.Max(0, financial.EffectivePayableAmount - financial.AllocatedPayments - prepaid)
+        };
+    }
     public async Task<decimal> ChargeAdjustmentsAsync(Guid invoiceId, string chargeCode, CancellationToken t) =>
         (db is Compact24DbContext
             ? await db.FinalApprovedDecisions().Where(d => d.InvoiceId == invoiceId && d.ChargeCode == chargeCode).SumAsync(d => (decimal?)d.Delta, t)
@@ -143,11 +155,17 @@ internal sealed class AdjustmentRepository(BHomePersistenceContext db) : IAdjust
     {
         if (db is Compact24DbContext compact)
         {
-            var rows = compact.Set<InvoiceAdjustment>().AsNoTracking().Where(r => r.InvoiceId == invoiceId &&
-                r.DecisionSnapshot != null && r.DecisionSnapshot.Value.GetProperty("outcome").GetString() == "Approved");
+            var rows = compact.Set<InvoiceAdjustment>().FromSqlInterpolated($"""
+                SELECT * FROM invoice_adjustments
+                WHERE invoice_id={invoiceId} AND decision_snapshot->>'outcome'='Approved'
+                """).AsNoTracking();
             var total = await rows.CountAsync(t);
-            var selected = await rows.OrderByDescending(r => r.DecisionSnapshot!.Value.GetProperty("sequence").GetInt64())
-                .Skip((page - 1) * pageSize).Take(pageSize).ToArrayAsync(t);
+            var selected = await compact.Set<InvoiceAdjustment>().FromSqlInterpolated($"""
+                SELECT * FROM invoice_adjustments
+                WHERE invoice_id={invoiceId} AND decision_snapshot->>'outcome'='Approved'
+                ORDER BY (decision_snapshot->>'sequence')::bigint DESC, id
+                OFFSET {(page - 1) * pageSize} LIMIT {pageSize}
+                """).AsNoTracking().ToArrayAsync(t);
             return new(selected.Select(r => NativeAdjustmentPersistence.ReadDecision(r)!)
                 .Select(d => new AdjustmentEffectView(d.Id, d.InvoiceStatus.ToString(), d.ChargeCode, d.Delta,
                     d.BeforeAmount, d.CorrectedAmount, d.DecidedAt)).ToArray(), page, pageSize, total);

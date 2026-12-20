@@ -15,6 +15,62 @@ namespace BHome.IntegrationTests.PaymentsDebt;
 
 public sealed partial class PaymentLedgerTests
 {
+    internal async Task ApprovedAdjustmentEffectsArePaginatedSharedAndScoped()
+    {
+        var w = await Setup();
+        using var owner = await Client(w.Owner);
+        using var tenant = await Client(w.Tenants[0]);
+        using var coTenant = await Client(w.Tenants[1]);
+        var route = $"/api/v1/invoices/{w.Invoice}/adjustments";
+        async Task<PagedResult<AdjustmentEffectView>> Effects(string query)
+        {
+            var response = await coTenant.GetAsync(route + query);
+            Assert.True(response.IsSuccessStatusCode, string.Join(Environment.NewLine,
+                BHome.IntegrationTests.Compact24.Compact24WorkflowFixture.Diagnostics));
+            return (await response.Content.ReadFromJsonAsync<PagedResult<AdjustmentEffectView>>())!;
+        }
+        Assert.Empty((await Effects("")).Items);
+        var pending = await AdjustRequest(tenant, w.Invoice, 1, 95000);
+        var rejected = await AdjustRequest(tenant, w.Invoice, 1, 95000);
+        (await Post(owner, $"/api/v1/invoice-adjustments/{rejected.Id}/reject",
+            new AdjustmentDecisionInput(1, 1, 0, null, null, "Synthetic rejection", true))).EnsureSuccessStatusCode();
+        Assert.Empty((await Effects("")).Items);
+        foreach (var (version, target) in new[] { (0, 90000m), (1, 80000m) })
+        {
+            var request = await AdjustRequest(tenant, w.Invoice, 1, target);
+            (await Post(owner, $"/api/v1/invoice-adjustments/{request.Id}/approve",
+                new AdjustmentDecisionInput(1, 1, version, target, null, "Synthetic approval", true))).EnsureSuccessStatusCode();
+        }
+        var first = await Effects("?page=1&pageSize=1");
+        var second = await Effects("?page=2&pageSize=1");
+        Assert.Equal(2, first.TotalCount);
+        Assert.Equal(2, second.TotalCount);
+        Assert.Equal(80000m, Assert.Single(first.Items).CorrectedAmount);
+        Assert.Equal(90000m, Assert.Single(second.Items).CorrectedAmount);
+        Assert.NotEqual(first.Items.Single().Id, second.Items.Single().Id);
+        Assert.Empty((await Effects("?page=3&pageSize=1")).Items);
+        foreach (var (status, count) in new[] { ("Approved", 2), ("Rejected", 1), ("Pending", 1) })
+        {
+            var list = (await tenant.GetFromJsonAsync<PagedResult<AdjustmentView>>(
+                $"/api/v1/invoice-adjustments?invoiceId={w.Invoice}&status={status}"))!;
+            Assert.Equal(count, list.TotalCount);
+            Assert.All(list.Items, item => Assert.Equal(status, item.Status));
+            var privateList = (await coTenant.GetFromJsonAsync<PagedResult<AdjustmentView>>(
+                $"/api/v1/invoice-adjustments?invoiceId={w.Invoice}&status={status}"))!;
+            Assert.Empty(privateList.Items);
+        }
+        var json = await coTenant.GetStringAsync(route);
+        Assert.DoesNotContain("Synthetic approval", json);
+        Assert.DoesNotContain(w.Tenants[0].ToString(), json);
+        Assert.Equal(HttpStatusCode.NotFound, (await coTenant.GetAsync($"/api/v1/invoice-adjustments/{pending.Id}")).StatusCode);
+        using var staff = await Client(w.Staff);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync(route)).StatusCode);
+        var other = await Setup();
+        using var outsider = await Client(other.Tenants[0]);
+        Assert.Equal(HttpStatusCode.NotFound, (await outsider.GetAsync(route)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await tenant.GetAsync(route + "?page=0")).StatusCode);
+    }
+
     private static async Task<AdjustmentView> AdjustRequest(HttpClient tenant, Guid invoice, int version, decimal target)
     {
         var response = await Post(tenant, $"/api/v1/invoices/{invoice}/adjustment-requests", new AdjustmentSubmit(null, target, "Synthetic correction only", [], version));

@@ -125,14 +125,42 @@ it('shows the distinct overdue-room count on the meter workspace tile and opens 
   fireEvent.click(tile);
   expect(state.go).toHaveBeenCalledWith('meter-reading');
 });
-it('leaves location switching to the shared header instead of duplicating the Home control', () => {
+it('opens the authorized location picker directly from the Home location name', () => {
   state.locations = [
     { id: 'loc', label: 'Cơ sở kiểm thử' },
     { id: 'loc-2', label: 'Cơ sở thứ hai' },
   ];
   render(<StaffDashboard />);
-  expect(screen.queryByRole('button', { name: 'Chuyển cơ sở' })).toBeNull();
-  expect(screen.getByText('Cơ sở kiểm thử')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Đổi cơ sở, Cơ sở kiểm thử' }));
+  const picker = screen.getByRole('dialog');
+  expect(within(picker).getByText('Đổi cơ sở')).toBeTruthy();
+  fireEvent.click(within(picker).getByRole('button', { name: 'Cơ sở thứ hai' }));
+  expect(state.selectLocation).toHaveBeenCalledExactlyOnceWith('loc-2');
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+it('opens the picker from the current location even when Staff has only one assignment', () => {
+  render(<StaffDashboard />);
+  fireEvent.click(screen.getByText('Cơ sở kiểm thử'));
+  const picker = screen.getByRole('dialog');
+  expect(within(picker).getByText('Đổi cơ sở')).toBeTruthy();
+  fireEvent.click(within(picker).getByRole('button', { name: 'Cơ sở kiểm thử' }));
+  expect(state.selectLocation).not.toHaveBeenCalled();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+it('opens the empty picker without inventing locations when Staff has no assignment', () => {
+  state.locations = [];
+  state.selectedId = '';
+  render(<StaffDashboard />);
+  fireEvent.click(screen.getByRole('button', { name: 'Đổi cơ sở, Chưa có cơ sở được phân công' }));
+  expect(
+    within(screen.getByRole('dialog')).getByText('Chưa có cơ sở được phân công.'),
+  ).toBeTruthy();
+  expect(state.selectLocation).not.toHaveBeenCalled();
+});
+it('does not expose a live location picker in preview mode', () => {
+  state.preview = true;
+  render(<StaffDashboard />);
+  expect(screen.queryByRole('button', { name: /^Đổi cơ sở/ })).toBeNull();
 });
 it('does not show a sample name, shift status or manufactured counts in authenticated mode', () => {
   render(<StaffDashboard />);

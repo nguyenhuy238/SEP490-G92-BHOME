@@ -281,6 +281,62 @@ it('posts the reviewed incident version once and preserves fields and retry key 
   expect(screen.queryByRole('button', { name: 'Tiếp nhận khẩn cấp' })).toBeNull();
 });
 
+it.each([true, false])(
+  'requests the authenticated thumbnail for original report evidence (allowed=%s)',
+  async (allowed) => {
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static createObjectURL = vi.fn(() => 'blob:synthetic-report-evidence');
+        static revokeObjectURL = vi.fn();
+      },
+    );
+    const original = mocks.request.getMockImplementation()!;
+    mocks.request.mockImplementation(async (path: string, init?: RequestInit, type?: string) => {
+      if (path === '/api/v1/incidents/incident/evidence')
+        return [{ id: 'report-proof', kind: 'Report', contentType: 'image/jpeg', length: 200 }];
+      if (
+        path === '/api/v1/incidents/incident/evidence/report-proof?variant=thumbnail' &&
+        type === 'blob'
+      ) {
+        if (!allowed) throw { status: 403 };
+        return new Blob([new Uint8Array([255, 216, 255, 217])], { type: 'image/jpeg' });
+      }
+      return original(path, init);
+    });
+    mount(<IncidentDetail id="incident" mode="report" />);
+    await waitFor(() =>
+      expect(mocks.request).toHaveBeenCalledWith(
+        '/api/v1/incidents/incident/evidence/report-proof?variant=thumbnail',
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+        'blob',
+      ),
+    );
+    if (allowed) expect(await screen.findByRole('img', { name: 'ảnh báo cáo 1' })).toBeVisible();
+    else expect(await screen.findByText('Không tải được ảnh')).toBeVisible();
+  },
+);
+
+it('offers an explicit legacy withdrawal reconciliation without reopening the report', async () => {
+  const original = mocks.request.getMockImplementation()!;
+  mocks.request.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path === '/api/v1/incidents/incident')
+      return { ...incident, status: 'Resolved', severity: 'Normal', assetId: 'asset' };
+    if (path === '/api/v1/assets/asset') return { id: 'asset', status: 'Retired' };
+    if (path === '/api/v1/incidents/incident/reconcile-withdrawal' && init?.method === 'POST')
+      return { incidentId: 'incident' };
+    return original(path, init);
+  });
+  mount(<IncidentDetail id="incident" mode="report" />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Đồng bộ lại nếu còn dữ liệu cũ' }));
+  await waitFor(() =>
+    expect(mocks.request).toHaveBeenCalledWith(
+      '/api/v1/incidents/incident/reconcile-withdrawal',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ version: 7 }) }),
+    ),
+  );
+});
+
 it('shows both private evidence actions and never bypasses the authorized incident request', async () => {
   const original = mocks.request.getMockImplementation()!;
   mocks.request.mockImplementation(async (path: string, init?: RequestInit, type?: string) => {
@@ -650,6 +706,85 @@ it('shows Staff-submitted completion details and Owner confirms with version onl
   )!;
   expect(JSON.parse(call[1].body)).toEqual({ version: 9 });
 });
+it.each([true, false, null])(
+  'shows cost adjustments only in the costs tab and allows pending decisions (%s)',
+  async (approve) => {
+    const original = mocks.request.getMockImplementation()!;
+    mocks.request.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === '/api/v1/work-orders/work')
+        return {
+          id: 'work',
+          incidentId: 'incident',
+          locationId: 'location',
+          roomId: 'room',
+          assignedStaffId: 'staff-1',
+          status: approve === null ? 'Verified' : 'InProgress',
+          assignmentMode: 'ProposalRequired',
+          description: 'Sửa ống nước',
+          estimatedCost: 100000,
+          effectiveCostLimit: approve === null ? 150000 : 100000,
+          expectedOutcome: 'Ống không rò',
+          version: 9,
+          targetCompletionAt: '2027-01-01T03:00:00Z',
+          costAdjustments: [
+            {
+              id: 'adjustment-1',
+              previousCost: 100000,
+              requestedCost: 150000,
+              reason: 'Thay linh kiện',
+              status: approve === null ? 'Approved' : 'Pending',
+              requestedAt: '2026-11-10T04:00:00Z',
+            },
+          ],
+        };
+      if (path.endsWith('/cost-adjustments/adjustment-1/decision') && init?.method === 'POST')
+        return { workOrderId: 'work' };
+      return original(path, init);
+    });
+    mount(<WorkOrderDetail id="work" />);
+    await screen.findByRole('tab', { name: 'Tổng quan' });
+    expect(screen.queryByText('Phê duyệt bổ sung chi phí')).not.toBeInTheDocument();
+    expect(screen.queryByText('Thay linh kiện')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Phương án & sửa chữa' }));
+    expect(screen.queryByText('Phê duyệt bổ sung chi phí')).not.toBeInTheDocument();
+    expect(screen.queryByText('Thay linh kiện')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Tiến độ' }));
+    expect(screen.queryByText('Phê duyệt bổ sung chi phí')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Chi phí' }));
+    expect(screen.getByText('Phê duyệt bổ sung chi phí')).toBeVisible();
+    expect(screen.getByText('Thay linh kiện')).toBeVisible();
+    if (approve === null) {
+      expect(screen.getByText('Đã duyệt')).toBeVisible();
+      expect(
+        screen.queryByRole('button', { name: 'Duyệt bổ sung chi phí' }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Từ chối bổ sung chi phí' }),
+      ).not.toBeInTheDocument();
+      return;
+    }
+    const title = approve ? 'Duyệt bổ sung chi phí' : 'Từ chối bổ sung chi phí';
+    const decision = await screen.findByRole('button', { name: title });
+    await vi.waitFor(() => expect(decision).toBeEnabled());
+    fireEvent.click(decision);
+    const dialog = await screen.findByRole('dialog', { name: title });
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'Đã xem báo giá' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận' }));
+    await vi.waitFor(() =>
+      expect(
+        mocks.request.mock.calls.some(
+          ([path, init]) =>
+            path.endsWith('/cost-adjustments/adjustment-1/decision') && init?.method === 'POST',
+        ),
+      ).toBe(true),
+    );
+    const call = mocks.request.mock.calls.find(
+      ([path, init]) =>
+        path.endsWith('/cost-adjustments/adjustment-1/decision') && init?.method === 'POST',
+    )!;
+    expect(JSON.parse(call[1].body)).toEqual({ version: 9, approve, reason: 'Đã xem báo giá' });
+  },
+);
 it('lets Owner request rework for a legacy pending submission but blocks verification without new fields', async () => {
   const original = mocks.request.getMockImplementation()!;
   mocks.request.mockImplementation(async (path: string, init?: RequestInit) => {

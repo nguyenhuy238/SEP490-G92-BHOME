@@ -97,7 +97,7 @@ namespace BHome.IntegrationTests.Compact24
         }
 
         [CompactPostgresFact]
-        public async Task VerifiedMoveOutRecoversAfterBusinessClockResetWithoutAnotherPayment()
+        public async Task VerifiedMoveOutClosesDespiteBusinessClockResetWithoutAnotherPayment()
         {
             var runtime = new PublicPhotoMinioFixture();
             try
@@ -494,8 +494,8 @@ namespace BHome.IntegrationTests.Contracts
                 Assert.False(pending.Resolved);
                 Assert.Equal(0m, pending.Calculation!.DepositRefunded);
                 Assert.Equal(0m, pending.Calculation.DepositReserved);
-                Assert.Equal("Active", (await Success<ContractView>(await last.Tenant.Client.GetAsync(Path(lastId)))).Status);
-                Assert.Equal(RoomStatus.Occupied, (await Success<RoomDto>(await w.Owner.Client.GetAsync($"/api/v1/rooms/{w.Room}"))).Status);
+                Assert.Equal("Terminated", (await Success<ContractView>(await last.Tenant.Client.GetAsync(Path(lastId)))).Status);
+                Assert.Equal(RoomStatus.Available, (await Success<RoomDto>(await w.Owner.Client.GetAsync($"/api/v1/rooms/{w.Room}"))).Status);
                 return;
             }
             Assert.Equal("Payable", accepted.Settlement!.Status);

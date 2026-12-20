@@ -514,6 +514,28 @@ export function TenantMoveOutProposalPanel({
       let failed = false;
       void api
         .moveOutProposal(contractId, controller.signal)
+        .then(async (view) => {
+          const accepted = view.latestProposal?.tenantFeedback;
+          if (
+            !controller.signal.aborted &&
+            requestGeneration === generation &&
+            view.status === 'Accepted' &&
+            accepted?.confirmed &&
+            accepted.settlement?.status === 'PendingOwnerReview' &&
+            accepted.settlement.reason === 'verified_item_evidence_required'
+          ) {
+            // Recover an already-consented quote blocked by the retired item-photo gate.
+            // The existing POST revalidates consent/source and creates the ledger once.
+            const feedback = await api.reconcileMoveOutProposal(contractId, {
+              proposalId: accepted.proposalId,
+            });
+            return {
+              ...view,
+              latestProposal: { ...view.latestProposal!, tenantFeedback: feedback },
+            };
+          }
+          return view;
+        })
         .then(
           (view) => {
             if (requestGeneration !== generation) return;
@@ -715,7 +737,7 @@ export function TenantMoveOutProposalPanel({
                         /^\d+(?:\.0+)?$/.test(charge.prepaidRentApplied) &&
                         BigInt(charge.prepaidRentApplied.split('.')[0]!) > 0n && (
                           <Text style={styles.itemReason}>
-                            Ti?n thu? ?? tr? tr??c: ?
+                            Tiền thuê đã trả trước: −
                             {formatContractMoney(charge.prepaidRentApplied)}
                           </Text>
                         )}
@@ -932,6 +954,7 @@ export function TenantMoveOutProposalPanel({
             (settlement.payableReceivables?.[0]?.id || settlement.payableReceivableId) &&
             /^[1-9]\d*(?:\.0+)?$/.test(settlement.payableAmount) && (
               <TenantMoveOutExcessPayment
+                autoOpen
                 contractId={contractId}
                 chargeId={
                   (settlement.payableReceivables?.[0]?.id ?? settlement.payableReceivableId)!

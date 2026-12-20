@@ -47,6 +47,7 @@ export interface Incident {
   emergencyResponseDecisionNote?: string | null;
   version: number;
   createdAt: string;
+  incidentOccurredAt?: string | null;
   staffAvailable: boolean | null;
   openWorkOrderStatus?: string | null;
   escalationEnabled: boolean;
@@ -86,6 +87,9 @@ export interface WorkOrder {
   inspectionResult: string | null;
   proposedSolution: string | null;
   estimatedMinutes: number | null;
+  estimatedCompletionAt?: string | null;
+  effectiveCostLimit?: number | null;
+  costAdjustments?: CostAdjustment[] | null;
   estimatedCost: number | null;
   vendor: string | null;
   proposalVersion: number;
@@ -103,6 +107,16 @@ export interface WorkOrder {
   verifiedById: string | null;
   verifiedAt: string | null;
   version: number;
+}
+export interface CostAdjustment {
+  id: string;
+  previousCost: number;
+  requestedCost: number;
+  reason: string;
+  requestedAt: string;
+  status: 'Pending' | 'Approved' | 'Rejected' | 'Cancelled';
+  decidedAt?: string | null;
+  decisionReason?: string | null;
 }
 export interface IncidentActivity {
   id: string;
@@ -225,6 +239,7 @@ export interface IncidentSubmit {
   assetId: string | null;
   severity: 'Normal' | 'Emergency';
   description: string;
+  incidentOccurredAt?: string;
 }
 export interface IncidentCommands {
   review: { version: number; type: string; category: string };
@@ -302,7 +317,8 @@ export interface WorkCommands {
     version: number;
     inspectionResult: string;
     solution: string;
-    estimatedMinutes: number;
+    estimatedMinutes?: number;
+    estimatedCompletionAt?: string;
     estimatedCost: number | null;
     evidenceIds: string[];
     usesMaterials?: boolean;
@@ -315,7 +331,13 @@ export interface WorkCommands {
   };
   start: WorkAction;
   progress: WorkAction;
-  blocker: WorkAction;
+  'cost-adjustments': {
+    version: number;
+    requestedCost: number;
+    reason: string;
+    evidenceIds: string[];
+  };
+  'cost-adjustment-decision': { version: number; approve: boolean; reason: string | null };
   submit: {
     version: number;
     result: string;
@@ -389,6 +411,7 @@ export function incidentMultipart(input: IncidentSubmit, photos: IncidentPhoto[]
     assetId: input.assetId,
     severity: input.severity === 'Emergency' ? 1 : 0,
     description: input.description,
+    incidentOccurredAt: input.incidentOccurredAt ?? null,
   };
   for (const [name, value] of Object.entries(fields)) {
     if (value !== null)
@@ -485,6 +508,13 @@ export function incidentClient(api: Pick<MobileApi, 'request'>) {
       signal?: AbortSignal,
     ) =>
       post(`${incidentRoot}/${id}/emergency-actions/${entryId}/cost-decision`, input, key, signal),
+    costAdjustmentDecision: (
+      id: string,
+      entryId: string,
+      input: WorkCommands['cost-adjustment-decision'],
+      key: string,
+      signal?: AbortSignal,
+    ) => post(`${workOrderRoot}/${id}/cost-adjustments/${entryId}/decision`, input, key, signal),
     upload: (
       id: string | null,
       workOrderId: string | null,
@@ -558,6 +588,9 @@ export const incidentLabels: Record<string, string> = {
   start: 'Bắt đầu sửa chữa',
   progress: 'Cập nhật tiến độ',
   blocker: 'Báo vướng mắc',
+  cost_adjustment_requested: 'Đề nghị bổ sung chi phí',
+  cost_adjustment_approved: 'Owner duyệt bổ sung chi phí',
+  cost_adjustment_rejected: 'Owner từ chối bổ sung chi phí',
   submit: 'Gửi kết quả nghiệm thu',
   verified: 'Owner nghiệm thu',
   rework: 'Yêu cầu làm lại',
@@ -598,7 +631,11 @@ export function incidentError(error: unknown) {
       'Đã đạt giới hạn ảnh cho loại bằng chứng này. Không tự tải lại bằng mã thao tác mới.',
     invalid_vnd_amount: 'Số tiền phải là số nguyên VND không âm và trong giới hạn cho phép.',
     invalid_target_completion: 'Hạn hoàn thành phải có múi giờ và nằm trong tương lai.',
-    invalid_estimated_time: 'Nhập thời gian sửa chữa dự kiến từ 1 phút.',
+    invalid_estimated_time: 'Chọn mốc dự kiến hoàn thành sau thời điểm hiện tại.',
+    invalid_incident_time: 'Thời điểm xảy ra sự cố không được nằm trong tương lai.',
+    invalid_cost_adjustment: 'Tổng chi phí đề nghị phải cao hơn mức được duyệt hiện tại.',
+    cost_adjustment_pending: 'Đang chờ Owner duyệt bổ sung chi phí. Chưa thể gửi nghiệm thu.',
+    cost_adjustment_not_pending: 'Yêu cầu bổ sung chi phí đã được xử lý. Hãy tải lại công việc.',
     invalid_duplicate_reference:
       'Báo cáo gốc phải cùng cơ sở, phòng/khu vực và tài sản, ở trạng thái hợp lệ.',
     incident_resource_not_found: 'Hồ sơ không khả dụng hoặc ngoài phạm vi được phép truy cập.',
@@ -655,8 +692,12 @@ export function incidentError(error: unknown) {
   return errorMessage(error);
 }
 export function workActions(work: WorkOrder, role: string, actor: string): (keyof WorkCommands)[] {
+  const pendingCost = work.costAdjustments?.some((item) => item.status === 'Pending');
   if (role === 'Owner')
     return [
+      ...(work.status === 'InProgress' && pendingCost
+        ? (['cost-adjustment-decision'] as const)
+        : []),
       ...(!['Verified', 'Cancelled'].includes(work.status)
         ? (['reassign', work.incidentId ? 'revoke' : 'cancel'] as const)
         : []),
@@ -689,6 +730,10 @@ export function workActions(work: WorkOrder, role: string, actor: string): (keyo
       ? (['proposal'] as const)
       : []),
     ...(work.canStart ? (['start'] as const) : []),
-    ...(work.status === 'InProgress' ? (['progress', 'blocker', 'submit'] as const) : []),
+    ...(work.status === 'InProgress' ? (['progress'] as const) : []),
+    ...(work.status === 'InProgress' && !pendingCost && !work.fastRepairPolicyVersion
+      ? (['cost-adjustments'] as const)
+      : []),
+    ...(work.status === 'InProgress' && !pendingCost ? (['submit'] as const) : []),
   ];
 }

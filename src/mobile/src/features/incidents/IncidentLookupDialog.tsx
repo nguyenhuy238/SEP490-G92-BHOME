@@ -19,6 +19,7 @@ export function IncidentLookupDialog<T>({
   selected,
   choose,
   close,
+  icon,
 }: {
   title: string;
   prefix: string;
@@ -29,6 +30,7 @@ export function IncidentLookupDialog<T>({
   selected: (row: T) => boolean;
   choose: (row: T) => void;
   close: () => void;
+  icon?: (row: T) => string;
 }) {
   const [pages, setPages] = useState(1);
   return (
@@ -53,6 +55,7 @@ export function IncidentLookupDialog<T>({
                 matches={matches}
                 selected={selected}
                 choose={choose}
+                icon={icon}
                 next={() => setPages((value) => value + 1)}
               />
             ))}
@@ -76,6 +79,7 @@ function LookupPage<T>({
   selected,
   choose,
   next,
+  icon,
 }: {
   page: number;
   last: boolean;
@@ -87,6 +91,7 @@ function LookupPage<T>({
   selected: (row: T) => boolean;
   choose: (row: T) => void;
   next: () => void;
+  icon?: (row: T) => string;
 }) {
   const query = useWorkspaceQuery<IncidentPage<T>>(`${prefix}page=${page}&pageSize=20`, {
     load,
@@ -95,24 +100,41 @@ function LookupPage<T>({
   const rows = query.data?.items.filter((row) => !matches || matches(row)) ?? [];
   const more = !!query.data && page * 20 < query.data.totalCount;
   return (
-    <View>
+    <View style={{ gap: 8, paddingVertical: 4 }}>
       <InvoiceFeedback {...query} />
-      {rows.map((row) => (
-        <TouchableRipple
-          key={identity(row)}
-          accessibilityRole="button"
-          accessibilityLabel={label(row)}
-          accessibilityState={{ selected: selected(row) }}
-          onPress={() => choose(row)}
-        >
-          <View style={s.modalRow}>
-            <View style={s.row}>
-              <Text style={[s.body, s.grow]}>{label(row)}</Text>
-              {selected(row) && <Icon source="check-circle" size={20} color={c.blue} />}
+      {rows.map((row) => {
+        // Thẻ chọn: biểu tượng + tên đậm + mô tả nhỏ ("Tên · Nhóm"), mục đang chọn tô nền.
+        const [name, ...rest] = label(row).split(' · ');
+        const on = selected(row);
+        return (
+          <TouchableRipple
+            key={identity(row)}
+            accessibilityRole="button"
+            accessibilityLabel={label(row)}
+            accessibilityState={{ selected: on }}
+            onPress={() => choose(row)}
+            borderless
+            style={[s.lookupCard, on && s.lookupCardOn]}
+          >
+            <View style={s.lookupCardBody}>
+              {!!icon && (
+                <View style={[s.lookupIcon, on && { backgroundColor: '#ffffff' }]}>
+                  <Icon source={icon(row)} size={20} color={c.blue} />
+                </View>
+              )}
+              <View style={s.grow}>
+                <Text style={s.lookupName}>{name}</Text>
+                {rest.length > 0 && <Text style={s.helper}>{rest.join(' · ')}</Text>}
+              </View>
+              <Icon
+                source={on ? 'check-circle' : 'circle-outline'}
+                size={22}
+                color={on ? c.blue : c.border}
+              />
             </View>
-          </View>
-        </TouchableRipple>
-      ))}
+          </TouchableRipple>
+        );
+      })}
       {query.data && !rows.length && (
         <Text style={s.helper}>
           {more

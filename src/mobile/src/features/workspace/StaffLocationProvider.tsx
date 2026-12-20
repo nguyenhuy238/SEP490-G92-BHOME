@@ -22,6 +22,7 @@ export function StaffLocationProvider({ children }: { children: React.ReactNode 
     !!api && !!session && session.roles.includes('Staff') && !session.roles.includes('Owner');
   const [requestedLocationId, setRequestedLocationId] = useState('');
   const [revision, setRevision] = useState(0);
+  const [backgroundRevision, setBackgroundRevision] = useState(0);
   const [result, setResult] = useState<{
     api: typeof api;
     revision: number;
@@ -29,6 +30,15 @@ export function StaffLocationProvider({ children }: { children: React.ReactNode 
     error: string;
   } | null>(null);
   const reload = useCallback(() => setRevision((value) => value + 1), []);
+
+  // Revalidate permissions while the session is open, including at a business-day
+  // boundary. Keep a valid selection stable during a background request; a failed
+  // or revoked result still replaces it and removes unauthorized scope.
+  useEffect(() => {
+    if (!enabled || !api) return;
+    const timer = setInterval(() => setBackgroundRevision((value) => value + 1), 60_000);
+    return () => clearInterval(timer);
+  }, [enabled, api]);
 
   // This provider wraps the root navigator; use an AbortController instead of
   // navigation-aware hooks that require a mounted screen's navigation object.
@@ -61,7 +71,7 @@ export function StaffLocationProvider({ children }: { children: React.ReactNode 
       },
     );
     return () => controller.abort();
-  }, [api, enabled, revision]);
+  }, [api, enabled, revision, backgroundRevision]);
 
   const assigned = enabled && result?.api === api && result.revision === revision ? result : null;
   const locations = assigned?.locations ?? [];

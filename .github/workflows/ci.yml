@@ -362,12 +362,27 @@ jobs:
           python3 scripts/Verify-FrontendEvidence.py "${reports[@]}"
       - name: Upload frontend test evidence
         if: ${{ !cancelled() }}
+        id: upload_frontend
+        continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
           name: frontend-${{ matrix.workspace }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/*-tests.xml
           if-no-files-found: error
           retention-days: 7
+      # Retry a transient artifact service disconnect once. A second failure must fail the job.
+      - name: Wait before retrying frontend upload
+        if: ${{ !cancelled() && steps.upload_frontend.outcome == 'failure' }}
+        run: sleep 10
+      - name: Retry frontend test evidence upload
+        if: ${{ !cancelled() && steps.upload_frontend.outcome == 'failure' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: frontend-${{ matrix.workspace }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/*-tests.xml
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
   # Preserve the existing required status check; matrix jobs may not be skipped.
   frontend:
     if: ${{ always() }}

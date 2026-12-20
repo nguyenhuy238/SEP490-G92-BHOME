@@ -26,7 +26,7 @@ internal sealed class SePayAutomationWorker(IServiceScopeFactory scopes, IOption
                     // A valid payment may have been allocated before this
                     // process version learned to close an accepted move-out.
                     // Inspect the already-verified local ledger at startup and
-                    // periodically: closure may have been deferred by the business date.
+                    // periodically: older versions may have deferred closure by date.
                     // never poll SePay or manufacture a webhook signature.
                     nextVerifiedMoveOutRecovery = DateTimeOffset.UtcNow.AddSeconds(30);
                     var recovered = 0;

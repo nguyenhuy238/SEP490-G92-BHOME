@@ -8,7 +8,6 @@ import { useWorkspaceQuery } from '../workspace/useWorkspaceQuery';
 import { queryPolicies } from '../../lib/queryPolicies';
 import {
   incidentRoot,
-  incidentText,
   type IncidentPage,
   type IncidentSubmit,
   type ReportingRoom,
@@ -26,12 +25,16 @@ import {
   type TenantIncidentPhoto,
 } from '../../components/TenantIncidentPhotos';
 import { IncidentLookupDialog } from './IncidentLookupDialog';
+import { IncidentDateTimeField, incidentLocalTime } from './IncidentDateTimeField';
+import { assetCategoryIcon, assetCategoryText } from './assetCategory';
 import { useIncidentMutation } from './useIncidentData';
 import { useIncidentDraftGuard } from './useIncidentDraftGuard';
 import { reportColors as c, reportUi as s } from './TenantIncidentStyle';
 
 const roomPrefix = `${incidentRoot}/reporting-rooms?`;
 export function TenantIncidentReportForm() {
+  const [incidentOccurredAt, setIncidentOccurredAt] = useState(() => incidentLocalTime());
+  const [occurrenceCheckedAt, setOccurrenceCheckedAt] = useState(() => Date.now());
   const { api, session } = useSession();
   const { role, preview, go, requestNavigation } = useWorkspace();
   const enabled = !preview && role === 'Tenant' && !!session?.roles.includes('Tenant');
@@ -90,11 +93,14 @@ export function TenantIncidentReportForm() {
     assetId: chosenAsset?.assetId ?? null,
     severity,
     description: description.trim(),
+    incidentOccurredAt,
   };
   const error =
-    description.length > 8000
-      ? 'Mô tả không được vượt quá 8.000 ký tự.'
-      : incidentFormError(input, photos);
+    !incidentOccurredAt || Date.parse(incidentOccurredAt) > occurrenceCheckedAt
+      ? 'Chọn thời điểm sự cố không nằm trong tương lai.'
+      : description.length > 8000
+        ? 'Mô tả không được vượt quá 8.000 ký tự.'
+        : incidentFormError(input, photos);
   const busy = mutation.busy || picking;
   const assetPrefix = `${incidentRoot}/reporting-assets?locationId=${encodeURIComponent(input.locationId)}${input.roomId ? '&roomId=' + encodeURIComponent(input.roomId) : ''}&`;
   // Once drafting starts, a background lookup must not silently move the report to another room.
@@ -257,14 +263,14 @@ export function TenantIncidentReportForm() {
         <Text accessibilityRole="header" style={s.heading}>
           2. Mức độ sự cố
         </Text>
-        <View style={s.row}>
+        <View style={s.severityRow}>
           {(['Normal', 'Emergency'] as const).map((value) => (
             <TouchableRipple
               key={value}
               disabled={busy || !enabled}
               style={[
                 s.option,
-                severity === value && (value === 'Emergency' ? s.urgent : s.selected),
+                severity === value && (value === 'Emergency' ? s.urgent : s.normal),
               ]}
               accessibilityRole="radio"
               accessibilityState={{ checked: severity === value }}
@@ -278,16 +284,24 @@ export function TenantIncidentReportForm() {
                   <Icon
                     source={value === 'Normal' ? 'information-outline' : 'alert-outline'}
                     size={22}
-                    color={value === 'Normal' ? c.blue : c.red}
+                    color={value === 'Normal' ? c.green : c.red}
                   />
-                  <Text style={[s.label, s.grow]}>
+                  <Text
+                    style={[
+                      s.label,
+                      s.grow,
+                      {
+                        fontSize: 15,
+                        fontWeight: '700',
+                        color: value === 'Normal' ? c.green : c.red,
+                      },
+                    ]}
+                  >
                     {value === 'Normal' ? 'Thông thường' : 'Khẩn cấp'}
                   </Text>
                 </View>
                 <Text style={s.helper}>
-                  {value === 'Normal'
-                    ? 'Vấn đề không gây nguy hiểm tức thời'
-                    : 'Nguy hiểm hoặc cần hỗ trợ ngay'}
+                  {value === 'Normal' ? 'Không nguy hiểm' : 'Cần hỗ trợ ngay'}
                 </Text>
               </View>
             </TouchableRipple>
@@ -304,6 +318,15 @@ export function TenantIncidentReportForm() {
         <Text accessibilityRole="header" style={s.heading}>
           3. Mô tả sự cố
         </Text>
+        <IncidentDateTimeField
+          label="Thời điểm xảy ra sự cố"
+          value={incidentOccurredAt}
+          onChange={(value) => {
+            setIncidentOccurredAt(value);
+            setOccurrenceCheckedAt(Date.now());
+          }}
+          disabled={busy}
+        />
         <TextInput
           mode="outlined"
           label="Mô tả sự cố"
@@ -390,7 +413,8 @@ export function TenantIncidentReportForm() {
           prefix={assetPrefix}
           load={loadReportingAssets}
           identity={(row) => row.assetId}
-          label={(row) => `${row.name} · ${row.category} · ${incidentText(row.status)}`}
+          label={(row) => `${row.name} · ${assetCategoryText(row.category)}`}
+          icon={(row) => assetCategoryIcon(row.category)}
           matches={(row) =>
             common
               ? row.roomId === null && row.commonArea === commonName

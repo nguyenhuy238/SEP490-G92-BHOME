@@ -1,7 +1,78 @@
+vi.mock('../features/incidents/IncidentDateTimeField', () => ({
+  incidentLocalTime: () => '2026-12-20T07:00:00+07:00',
+  IncidentDateTimeField: ({
+    label,
+    value,
+    onChange,
+  }: {
+    label: string;
+    value: string;
+    onChange: (v: string) => void;
+  }) => (
+    <input aria-label={label} value={value} onChange={(event) => onChange(event.target.value)} />
+  ),
+}));
 // @vitest-environment jsdom
 import React, { useEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+vi.mock('../features/incidents/IncidentActionLayout', () => ({
+  CostInfo: ({ label, value }: { label: string; value: string }) => (
+    <p>
+      {label}: {value}
+    </p>
+  ),
+  staffPanelBox: {},
+  staffPanelKicker: {},
+  StaffActionGrid: ({
+    items,
+    onSelect,
+  }: {
+    items: { id: string; label: string }[];
+    onSelect: (id: string) => void;
+  }) => (
+    <>
+      {items.map((item) => (
+        <button key={item.id} onClick={() => onSelect(item.id)}>
+          {item.label}
+        </button>
+      ))}
+    </>
+  ),
+}));
+vi.mock('../features/incidents/IncidentActionSheet', () => ({
+  IncidentActionSheet: ({
+    visible,
+    onClose,
+    children,
+  }: React.PropsWithChildren<{ visible: boolean; onClose: () => void }>) =>
+    visible ? (
+      <div role="region" aria-label="Biểu mẫu thao tác">
+        <button aria-label="Đóng thao tác" onClick={onClose} />
+        {children}
+      </div>
+    ) : null,
+}));
+vi.mock('../components/IdentityDateField', () => ({
+  IdentityDateField: ({
+    accessibilityLabel,
+    value,
+    onChange,
+    disabled,
+  }: {
+    accessibilityLabel: string;
+    value: string;
+    onChange: (value: string) => void;
+    disabled: boolean;
+  }) => (
+    <input
+      aria-label={accessibilityLabel}
+      value={value}
+      disabled={disabled}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  ),
+}));
 import { QueryCache } from '../lib/queryCache';
 import { MobileApiError } from '../lib/api';
 import type { OperationalTask } from '../services/operationalTasks';

@@ -1,3 +1,6 @@
+vi.mock('../../../src/mobile/src/features/incidents/IncidentDateTimePicker', () => ({
+  IncidentDateTimePicker: () => null,
+}));
 vi.mock('../../../src/mobile/src/components/IncidentEvidencePicker', () => ({
   IncidentEvidencePicker: () => null,
   incidentPhotoUri: () => '',
@@ -6,6 +9,26 @@ vi.mock('../../../src/mobile/src/components/ContextPortal', () => ({
   ContextPortal: ({ children }: { children: unknown }) => children,
 }));
 vi.mock('../../../src/mobile/src/components/ToastHost', () => ({ ToastHost: () => null }));
+vi.mock('../../../src/mobile/src/components/IdentityDateField', () => ({
+  IdentityDateField: ({
+    accessibilityLabel,
+    value,
+    onChange,
+    disabled,
+  }: {
+    accessibilityLabel: string;
+    value: string;
+    onChange: (value: string) => void;
+    disabled: boolean;
+  }) => (
+    <input
+      aria-label={accessibilityLabel}
+      value={value}
+      disabled={disabled}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  ),
+}));
 // @vitest-environment jsdom
 import React, { useEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -933,16 +956,15 @@ it.each([false, true])(
     fireEvent.click(screen.getByText('Gửi yêu cầu cho Owner'));
     await screen.findByText('Chưa xác nhận thành công. Hãy tải lại và thử lại.');
     expect(attempts).toBe(1);
-    expect(screen.queryByText('Kết quả yêu cầu')).toBeNull();
+    expect(screen.queryByText('Lý do: Sai khoản thuê')).toBeNull();
     fireEvent.click(screen.getByText('Gửi yêu cầu cho Owner'));
     if (compact) {
       await screen.findByText('1 yêu cầu');
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(mocks.go).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole('button', { name: 'Xem yêu cầu' }));
-      fireEvent.click(await screen.findByText('Xem yêu cầu của tôi'));
+      fireEvent.click(await screen.findByRole('button', { name: /Xem yêu cầu ngày/ }));
     }
-    await screen.findByText('Kết quả yêu cầu');
     await screen.findByText('Lý do: Sai khoản thuê');
     expect(screen.getAllByText('Chờ Owner xem xét').length).toBeGreaterThanOrEqual(2);
     const posts = fetcher.mock.calls.filter(([, init]) => init?.method === 'POST');
@@ -1060,7 +1082,7 @@ it('Tenant sees the Owner rejection and no approval control', async () => {
     );
   setApi(fetcher);
   render(<TenantAdjustmentPanel invoice={adjustmentInvoice} />);
-  fireEvent.click(await screen.findByText('Xem yêu cầu của tôi'));
+  fireEvent.click(await screen.findByRole('button', { name: /Xem yêu cầu ngày/ }));
   await screen.findByText('Quyết định Owner: Không có sai lệch sau kiểm tra');
   expect(screen.queryByText('Phê duyệt điều chỉnh')).toBeNull();
 });
@@ -3087,7 +3109,7 @@ it('keeps Draft charges exact, distinguishes utility fields and flags a contradi
   expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/payment'))).toBe(false);
 });
 
-it('separates Final issuance from payment obligations, lazily loads QR and approved adjustments', async () => {
+it('separates Final issuance from payment obligations, shows approved totals without loading QR or a separate effects list', async () => {
   mocks.role = 'Tenant';
   mocks.invoiceId = id;
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async (url) => {
@@ -3107,17 +3129,6 @@ it('separates Final issuance from payment obligations, lazily loads QR and appro
         pendingReview: false,
         history: [],
       });
-    if (path.includes(`/invoices/${id}/adjustments?`))
-      return json(
-        page([
-          {
-            id: 'effect',
-            invoiceStatus: 'Final',
-            delta: '-10000',
-            decidedAt: '2026-11-01T00:00:00Z',
-          },
-        ]),
-      );
     return json(page([]));
   });
   setApi(fetcher);
@@ -3139,8 +3150,10 @@ it('separates Final issuance from payment obligations, lazily loads QR and appro
   fireEvent.click(screen.getByRole('button', { name: 'Xem yêu cầu' }));
   expect(mocks.go).not.toHaveBeenCalled();
   expect(screen.getByRole('dialog')).toBeTruthy();
-  fireEvent.click(screen.getByRole('tab', { name: 'Đã duyệt' }));
-  await screen.findByText('Điều chỉnh sau phát hành');
+  await screen.findByText('Chưa có yêu cầu điều chỉnh.');
+  expect(screen.getByText('−10.000 ₫')).toBeTruthy();
+  expect(screen.queryByRole('tab')).toBeNull();
+  expect(fetcher.mock.calls.some(([url]) => String(url).includes('/adjustments?'))).toBe(false);
   expect(screen.queryByRole('button', { name: 'Trang sau' })).toBeNull();
   expect(screen.queryByText('Tải lại dữ liệu')).toBeNull();
 });
@@ -3256,10 +3269,21 @@ it('discloses each charge independently and uses authoritative usage even withou
   expect(fetcher.mock.calls).toHaveLength(before);
 });
 
-it('uses actual adjustment counts and pagination without refetching on inline tab changes', async () => {
+it('paginates adjustment requests and loads details only when expanded', async () => {
   mocks.role = 'Tenant';
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async (url) => {
     const path = String(url);
+    if (path.endsWith('/invoice-adjustments/first'))
+      return json({
+        id: 'first',
+        status: 'Pending',
+        reason: 'Kiểm tra khoản thuê',
+        currentAmount: '100000',
+        proposedAmount: null,
+        decision: null,
+        financials: null,
+        evidence: [],
+      });
     return json(
       path.includes('invoice-adjustments?')
         ? {
@@ -3280,17 +3304,18 @@ it('uses actual adjustment counts and pagination without refetching on inline ta
   });
   setApi(fetcher);
   render(<TenantAdjustmentPanel invoice={adjustmentInvoice} />);
-  await screen.findByText('Yêu cầu của tôi (21)');
-  await screen.findByText('Đã duyệt (0)');
-  expect(screen.getByRole('tab', { name: 'Yêu cầu của tôi' }).getAttribute('aria-selected')).toBe(
-    'true',
-  );
+  await screen.findByText('Trang 1 / 2');
+  expect(screen.queryByRole('tab')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Tải lại điều chỉnh' })).toBeNull();
+  expect(
+    fetcher.mock.calls.some(([url]) => String(url).endsWith('/invoice-adjustments/first')),
+  ).toBe(false);
+  const first = screen.getByRole('button', { name: /Xem yêu cầu ngày/ });
+  fireEvent.click(first);
+  await screen.findByText('Lý do: Kiểm tra khoản thuê');
   const before = fetcher.mock.calls.length;
-  fireEvent.click(screen.getByRole('tab', { name: 'Đã duyệt' }));
-  expect(screen.getByText('Chưa có điều chỉnh được duyệt.')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Trang sau' })).toBeNull();
-  fireEvent.click(screen.getByRole('tab', { name: 'Yêu cầu của tôi' }));
+  fireEvent.click(first);
+  expect(screen.queryByText('Lý do: Kiểm tra khoản thuê')).toBeNull();
   expect(fetcher.mock.calls).toHaveLength(before);
   fireEvent.click(screen.getByRole('button', { name: 'Trang sau' }));
   await screen.findByText('Trang 2 / 2');

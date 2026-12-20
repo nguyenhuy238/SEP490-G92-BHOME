@@ -6,6 +6,10 @@ import { ChoiceField, Input } from '../../components/WorkflowControls';
 import { QueryState, Pagination } from '../../components/WorkspaceQueryState';
 import { IncidentEvidencePicker } from '../../components/IncidentEvidencePicker';
 import { IncidentLookupDialog } from './IncidentLookupDialog';
+import { assetCategoryIcon, assetCategoryText } from './assetCategory';
+import { IncidentActionSheet } from './IncidentActionSheet';
+import { CostInfo, StaffActionGrid, staffPanelBox, staffPanelKicker } from './IncidentActionLayout';
+import { IncidentDateTimeField, incidentLocalTime } from './IncidentDateTimeField';
 import { useSession } from '../../lib/SessionProvider';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
 import { useWorkspaceQuery } from '../workspace/useWorkspaceQuery';
@@ -58,7 +62,8 @@ const names: Record<string, string> = {
   'plan-decision': 'Quyết định phương án',
   start: 'Bắt đầu sửa chữa',
   progress: 'Cập nhật tiến độ',
-  blocker: 'Báo vướng mắc',
+  'cost-adjustments': 'Đề nghị bổ sung chi phí',
+  'cost-adjustment-decision': 'Duyệt bổ sung chi phí',
   submit: 'Gửi kết quả nghiệm thu',
   verify: 'Nghiệm thu hoàn thành',
   rework: 'Yêu cầu làm lại',
@@ -158,6 +163,22 @@ function integer(value: string, label: string, required = true): number | null {
   if (!/^\d+$/.test(value.trim()) || !Number.isSafeInteger(Number(value)))
     throw new UserFeedbackError(`${label} phải là số nguyên không âm trong giới hạn nhập liệu.`);
   return Number(value);
+}
+function completionCostLimit(work: WorkOrder): number {
+  return (
+    work.effectiveCostLimit ??
+    (work.assignmentMode === 'DirectExecution'
+      ? (work.directCostLimit ?? 0)
+      : (work.estimatedCost ?? 0))
+  );
+}
+function requiresCompletionVariance(work: WorkOrder, actualCost: number): boolean {
+  return (
+    work.assignmentMode !== 'DirectExecution' &&
+    !work.fastRepairPolicyVersion &&
+    work.planApproved &&
+    actualCost !== completionCostLimit(work)
+  );
 }
 export function targetDate(value: string) {
   const match = /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2})$/.exec(value.trim());
@@ -680,6 +701,8 @@ export function IncidentActionPanel({
   const [photos, setPhotos] = useState<IncidentPhoto[]>([]),
     [confirmed, setConfirmed] = useState(false);
   const [confirmDecision, setConfirmDecision] = useState(false);
+  // Staff xác nhận bằng hộp thoại (bố cục mới) thay cho ô tick; vẫn bắt buộc một bước xác nhận.
+  const dialogConfirmed = useRef(false);
   const [assetPicker, setAssetPicker] = useState(false);
   const [assetLabel, setAssetLabel] = useState('');
   const [drafts, setDrafts] = useState(
@@ -751,8 +774,8 @@ export function IncidentActionPanel({
   );
   const needsPhotos = [
     'proposal',
+    'cost-adjustments',
     'progress',
-    'blocker',
     'submit',
     'direct-completion',
     'emergency-actions',
@@ -765,10 +788,11 @@ export function IncidentActionPanel({
     ['submit', 'direct-completion', ...(work ? ['cancel'] : [])].includes(action);
   const showSubmitVarianceReason =
     action === 'submit' &&
-    work?.assignmentMode !== 'DirectExecution' &&
-    work?.estimatedCost != null &&
-    !!values.cost?.trim() &&
-    Number(values.cost) !== work.estimatedCost;
+    !!work &&
+    /^\d+$/.test(values.cost?.trim() ?? '') &&
+    Number.isSafeInteger(Number(values.cost)) &&
+    Number(values.cost) <= completionCostLimit(work) &&
+    requiresCompletionVariance(work, Number(values.cost));
   const singleTapStart = (id: string) => role === 'Staff' && id === 'start';
   const draftKey = (id: string) => JSON.stringify([report.id, work?.id, id]);
   const activeAction = action;
@@ -780,9 +804,10 @@ export function IncidentActionPanel({
       !session?.roles.some((value) => value === role) ||
       !action ||
       !actions.includes(action) ||
-      (!singleTapStart(action) && !confirmed)
+      (!singleTapStart(action) && !confirmed && !dialogConfirmed.current)
     )
       return;
+    dialogConfirmed.current = false;
     const signature = JSON.stringify([
       report.id,
       work?.id,
@@ -830,23 +855,27 @@ export function IncidentActionPanel({
             : 0,
       };
       switch (action) {
-        case 'fast-repair-start':
+        case 'fast-repair-start': {
           if (
             policy.fetching ||
             policy.error ||
             !policy.data?.activeCategories.includes(values.fastCategory)
           )
             throw new UserFeedbackError('Chọn nhóm sửa nhanh đang được kích hoạt.');
+          const estimatedCompletionAt = required('completionAt', 'Dự kiến hoàn thành');
+          if (!(Date.parse(estimatedCompletionAt) > Date.now()))
+            throw new UserFeedbackError('Mốc hoàn thành phải sau thời điểm hiện tại.');
           input = {
             version,
             category: required('fastCategory', 'Nhóm sửa nhanh'),
             inspectionResult: required('inspection', 'Kết quả kiểm tra'),
             solution: required('solution', 'Cách xử lý'),
-            estimatedMinutes: integer(required('minutes', 'Thời gian dự kiến'), 'Thời gian')!,
+            estimatedCompletionAt,
             estimatedCost: 0,
             usesMaterials: false,
           };
           break;
+        }
         case 'fast-repair-fallback':
           input = { version, note: required('note', 'Lý do cần phương án thông thường') };
           break;
@@ -917,19 +946,16 @@ export function IncidentActionPanel({
           input = { version, reason: required('reason', 'Lý do', 2000) };
           break;
         case 'proposal': {
-          const minutes = integer(required('minutes', 'Thời gian dự kiến'), 'Thời gian dự kiến')!;
-          if (minutes < 1 || minutes > 2147483647)
-            throw new UserFeedbackError(
-              'Thời gian dự kiến phải từ 1 phút và trong giới hạn số nguyên.',
-            );
+          const estimatedCompletionAt = required('completionAt', 'Dự kiến hoàn thành');
+          if (!(Date.parse(estimatedCompletionAt) > Date.now()))
+            throw new UserFeedbackError('Mốc hoàn thành phải sau thời điểm hiện tại.');
           input = {
             version,
             inspectionResult: required('inspection', 'Kết quả kiểm tra'),
             solution: required('solution', 'Phương án'),
-            estimatedMinutes: minutes,
+            estimatedCompletionAt,
             estimatedCost: integer(values.cost ?? '', 'Chi phí dự kiến', false),
             evidenceIds,
-            ...(values.materials === 'true' ? { usesMaterials: true } : {}),
           };
           break;
         }
@@ -966,7 +992,8 @@ export function IncidentActionPanel({
             version,
             note: required('note', 'Hành động đã thực hiện'),
             evidenceIds,
-            requestedCost: cost,
+            // 0 đ nghĩa là không phát sinh chi phí: không tạo khoản chờ Owner quyết định.
+            requestedCost: cost ? cost : null,
           };
           break;
         }
@@ -1027,28 +1054,49 @@ export function IncidentActionPanel({
           input = { version };
           break;
         case 'progress':
-        case 'blocker':
           input = { version, note: required('note', 'Nội dung cập nhật'), evidenceIds };
+          break;
+        case 'cost-adjustments': {
+          const requestedCost = integer(required('cost', 'Tổng chi phí đề xuất mới'), 'Chi phí')!;
+          if (
+            !work ||
+            requestedCost <=
+              (work.effectiveCostLimit ?? work.directCostLimit ?? work.estimatedCost ?? 0)
+          )
+            throw new UserFeedbackError('Mức đề xuất mới phải cao hơn chi phí đã duyệt.');
+          input = {
+            version,
+            requestedCost,
+            reason: required('reason', 'Lý do phát sinh', 2000),
+            evidenceIds,
+          };
+          break;
+        }
+        case 'cost-adjustment-decision':
+          if (!['true', 'false'].includes(values.approve))
+            throw new UserFeedbackError('Chọn quyết định.');
+          input = {
+            version,
+            approve: values.approve === 'true',
+            reason:
+              values.approve === 'false'
+                ? required('reason', 'Lý do', 2000)
+                : values.reason?.trim() || null,
+          };
           break;
         case 'submit': {
           if (!work) throw new UserFeedbackError('Không tìm thấy lệnh sửa chữa cần gửi kết quả.');
           if (!photos.length)
             throw new UserFeedbackError('Cần ít nhất một ảnh kết quả cho lần gửi nghiệm thu này.');
           const actualCost = integer(required('cost', 'Chi phí thực tế'), 'Chi phí thực tế')!;
-          const limit =
-            work.assignmentMode === 'DirectExecution'
-              ? (work.directCostLimit ?? 0)
-              : (work.estimatedCost ?? 0);
+          const limit = completionCostLimit(work);
           if (actualCost > limit)
             throw new UserFeedbackError(
-              'Chi phí thực tế không được vượt hạn mức đã duyệt. Hãy liên hệ Owner nếu cần điều chỉnh.',
+              'Chi phí thực tế không được vượt hạn mức đã duyệt. Hãy gửi đề nghị bổ sung chi phí.',
             );
-          const costVarianceReason =
-            work.assignmentMode !== 'DirectExecution' &&
-            work.estimatedCost != null &&
-            work.estimatedCost !== actualCost
-              ? required('variance', 'Lý do chênh lệch chi phí', 2000)
-              : null;
+          const costVarianceReason = requiresCompletionVariance(work, actualCost)
+            ? required('variance', 'Lý do chênh lệch chi phí', 2000)
+            : null;
           const linkedAsset = !!linkedAssetId;
           const assetStatus = linkedAsset
             ? Number(required('assetStatus', 'Chọn trạng thái tài sản'))
@@ -1060,9 +1108,7 @@ export function IncidentActionPanel({
             result: required('result', 'Kết quả sửa chữa', 4000),
             actualCost,
             costVarianceReason,
-            assetCondition: linkedAsset
-              ? required('assetCondition', 'Hiện trạng tài sản sau xử lý', 1000)
-              : null,
+            assetCondition: null,
             assetStatus,
             evidenceIds,
           };
@@ -1117,6 +1163,17 @@ export function IncidentActionPanel({
           key('command'),
           signal,
         );
+      if (action === 'cost-adjustment-decision' && work) {
+        const pending = work.costAdjustments?.find((item) => item.status === 'Pending');
+        if (!pending) throw new UserFeedbackError('Yêu cầu không còn chờ duyệt.');
+        return client.costAdjustmentDecision(
+          work.id,
+          pending.id,
+          input as WorkCommands['cost-adjustment-decision'],
+          key('command'),
+          signal,
+        );
+      }
       if (work)
         return client.workCommand(
           work.id,
@@ -1156,17 +1213,19 @@ export function IncidentActionPanel({
   if (!actions.length) return null;
   const primaryAction =
     role === 'Owner'
-      ? actions.includes('cost-decision')
-        ? 'cost-decision'
-        : actions.includes('asset-decision')
-          ? 'asset-decision'
-          : actions.includes('plan-decision')
-            ? 'plan-decision'
-            : actions.includes('verify')
-              ? 'verify'
-              : actions.includes('reassign')
-                ? 'reassign'
-                : actions[0]
+      ? actions.includes('cost-adjustment-decision')
+        ? 'cost-adjustment-decision'
+        : actions.includes('cost-decision')
+          ? 'cost-decision'
+          : actions.includes('asset-decision')
+            ? 'asset-decision'
+            : actions.includes('plan-decision')
+              ? 'plan-decision'
+              : actions.includes('verify')
+                ? 'verify'
+                : actions.includes('reassign')
+                  ? 'reassign'
+                  : actions[0]
       : work
         ? actions.includes('start')
           ? 'start'
@@ -1207,7 +1266,11 @@ export function IncidentActionPanel({
             }
           : id === 'cost-decision' && pendingCostOptions.length === 1
             ? { entryId: pendingCostOptions[0].id }
-            : {}),
+            : id === 'proposal' || id === 'fast-repair-start'
+              ? { completionAt: incidentLocalTime(undefined, 60) }
+              : id === 'cost-adjustments' && action === 'submit'
+                ? { cost: values.cost ?? '' }
+                : {}),
     );
     setPhotos(draft?.photos ?? []);
     setConfirmed(false);
@@ -1216,8 +1279,12 @@ export function IncidentActionPanel({
     setAssetLabel(draft?.assetLabel ?? '');
   };
   return (
-    <Box>
-      <Heading title={role === 'Owner' ? 'Xem xét kết quả' : 'Cập nhật xử lý'} />
+    <Box style={role === 'Staff' ? staffPanelBox : undefined}>
+      {role === 'Owner' ? (
+        <Heading title="Xem xét kết quả" />
+      ) : (
+        <Text style={staffPanelKicker}>THAO TÁC CỦA BẠN</Text>
+      )}
       {allowed.includes('fast-repair-start') && policy.loading && (
         <Text>Đang kiểm tra nhóm sửa chữa nhanh được Owner kích hoạt…</Text>
       )}
@@ -1226,7 +1293,25 @@ export function IncidentActionPanel({
           Không tải được chính sách sửa nhanh. Bạn vẫn có thể gửi phương án sửa chữa thông thường.
         </Text>
       )}
-      {!action ? (
+      {!action && role === 'Staff' ? (
+        <>
+          <Action
+            minHeight={52}
+            disabled={mutation.busy}
+            loading={singleTapStart(primaryAction) && mutation.busy}
+            onPress={() => selectAction(primaryAction)}
+          >
+            {names[primaryAction]}
+          </Action>
+          <StaffActionGrid
+            disabled={mutation.busy}
+            onSelect={selectAction}
+            items={actions
+              .filter((id) => id !== primaryAction)
+              .map((id) => ({ id, label: names[id] }))}
+          />
+        </>
+      ) : !action ? (
         <>
           <Action
             disabled={mutation.busy}
@@ -1278,375 +1363,444 @@ export function IncidentActionPanel({
           </Button>
         </>
       )}
-      {assignment && (
-        <>
-          {(assignments.loading || staff.loading) && (
-            <Text>Đang tải nhân viên được phân công…</Text>
-          )}
-          {(assignments.error || staff.error) && (
-            <>
-              <Text style={ui.red}>{assignments.error || staff.error}</Text>
-              <Action
-                secondary
+      <IncidentActionSheet
+        visible={!!action}
+        title={names[action] || 'Thao tác'}
+        closeDisabled={mutation.busy}
+        onClose={() => selectAction('')}
+      >
+        {assignment && (
+          <>
+            {(assignments.loading || staff.loading) && (
+              <Text>Đang tải nhân viên được phân công…</Text>
+            )}
+            {(assignments.error || staff.error) && (
+              <>
+                <Text style={ui.red}>{assignments.error || staff.error}</Text>
+                <Action
+                  secondary
+                  onPress={() => {
+                    assignments.reload();
+                    staff.reload();
+                  }}
+                >
+                  Tải lại nhân viên
+                </Action>
+              </>
+            )}
+            <ChoiceField
+              label="Nhân viên tại cơ sở"
+              value={values.staffId ?? ''}
+              disabled={mutation.busy}
+              options={staffChoices.map((s) => ({ id: s.id, label: s.label }))}
+              onChange={(id) => set('staffId', id)}
+            />
+            {!assignments.fetching &&
+              !staff.fetching &&
+              !assignments.error &&
+              !staff.error &&
+              !staffChoices.length && (
+                <Text>
+                  Không có nhân viên đang làm việc và được phân công hợp lệ trên trang này.
+                </Text>
+              )}
+            {staff.data && (
+              <Pagination
+                page={staffPage}
+                total={staff.data.totalCount}
+                pageSize={100}
+                loading={staff.fetching || mutation.busy}
+                onChange={(page) => {
+                  setStaffPage(page);
+                  set('staffId', '');
+                }}
+              />
+            )}
+          </>
+        )}
+        {action === 'work-orders' && (
+          <>
+            <Text>Tự động giao cho nhân viên đang phụ trách cơ sở.</Text>
+            {field('description', 'Nội dung công việc', false, true)}
+            {field('expectedOutcome', 'Kết quả yêu cầu', false, true)}
+            {field('target', 'Hạn hoàn thành (dd/MM/yyyy HH:mm)')}
+            <ChoiceField
+              label="Cách giao việc"
+              value={values.assignmentMode ?? ''}
+              onChange={(value) => set('assignmentMode', value)}
+              options={[
+                { id: 'ProposalRequired', label: 'Khảo sát và đề xuất phương án' },
+                { id: 'DirectExecution', label: 'Thực hiện trực tiếp' },
+              ]}
+              disabled={mutation.busy}
+            />
+            {values.assignmentMode === 'DirectExecution' &&
+              field('cost', 'Hạn mức chi phí được duyệt (VND)', true)}
+          </>
+        )}
+        {[
+          'reject',
+          'duplicate',
+          'cancel',
+          'revoke',
+          'resolve',
+          'reassign',
+          'plan-decision',
+          'cost-decision',
+          'emergency-response/decision',
+        ].includes(action) && field('reason', 'Lý do quyết định', false, true)}
+        {action === 'emergency-response/decision' && (
+          <ChoiceField
+            label="Kết quả ứng phó"
+            value={values.decision ?? ''}
+            onChange={(value) => set('decision', value)}
+            options={emergencyDecisions}
+            disabled={mutation.busy}
+          />
+        )}
+        {action === 'duplicate' && (
+          <>
+            <Text style={ui.red}>{originals.error}</Text>
+            <ChoiceField
+              label="Báo cáo gốc cùng vị trí/tài sản"
+              value={values.duplicateOfId ?? ''}
+              disabled={mutation.busy}
+              options={(originals.data?.items ?? [])
+                .filter(
+                  (i) =>
+                    i.id !== report.id &&
+                    i.roomId === report.roomId &&
+                    i.assetId === report.assetId &&
+                    i.commonArea === report.commonArea &&
+                    !['Duplicate', 'Rejected', 'Cancelled'].includes(i.status),
+                )
+                .map((i) => ({ id: i.id, label: i.code }))}
+              onChange={(id) => set('duplicateOfId', id)}
+            />
+            <QueryState {...originals} />
+            {originals.data && (
+              <Pagination
+                page={originalPage}
+                total={originals.data.totalCount}
+                loading={originals.loading || mutation.busy}
+                onChange={(page) => {
+                  setOriginalPage(page);
+                  set('duplicateOfId', '');
+                }}
+              />
+            )}
+          </>
+        )}
+        {action === 'proposal' && (
+          <>
+            {field('inspection', 'Kết quả kiểm tra', false, true)}
+            {field('solution', 'Phương án sửa chữa', false, true)}
+            <IncidentDateTimeField
+              label="Dự kiến hoàn thành"
+              value={values.completionAt ?? ''}
+              onChange={(value) => set('completionAt', value)}
+              disabled={mutation.busy}
+            />
+            {!!work &&
+              Date.parse(values.completionAt ?? '') > Date.parse(work.targetCompletionAt) && (
+                <Text style={ui.red}>Dự kiến vượt hạn hoàn thành Owner giao.</Text>
+              )}
+            {field('cost', 'Chi phí dự kiến (VND, tùy chọn)', true)}
+          </>
+        )}
+        {action === 'fast-repair-start' && (
+          <>
+            <Text>Chi phí 0 VND, không sử dụng vật tư. Owner sẽ nghiệm thu kết quả.</Text>
+            <QueryState {...policy} />
+            <ChoiceField
+              label="Nhóm sửa nhanh đã kích hoạt"
+              value={values.fastCategory ?? ''}
+              onChange={(value) => set('fastCategory', value)}
+              options={(policy.data?.activeCategories ?? []).map((id) => ({ id, label: id }))}
+            />
+            {policy.data?.activeCategories.length === 0 && (
+              <Text>
+                Owner chưa kích hoạt nhóm sửa nhanh. Gửi phương án sửa chữa để được duyệt.
+              </Text>
+            )}
+            {field('inspection', 'Kết quả kiểm tra', false, true)}
+            {field('solution', 'Cách xử lý không dùng vật tư', false, true)}
+            <IncidentDateTimeField
+              label="Dự kiến hoàn thành"
+              value={values.completionAt ?? ''}
+              onChange={(value) => set('completionAt', value)}
+              disabled={mutation.busy}
+            />
+          </>
+        )}
+        {action === 'fast-repair-fallback' &&
+          field('note', 'Lý do cần chi phí hoặc vật tư', false, true)}
+        {action === 'asset-proposal' && (
+          <>
+            <Text>{assetLabel || 'Đề xuất tạo tài sản mới hoặc chọn tài sản đã quản lý.'}</Text>
+            <Button disabled={mutation.busy} onPress={() => setAssetPicker(true)}>
+              Chọn tài sản đã quản lý
+            </Button>
+            {!!values.assetId && (
+              <Button
+                disabled={mutation.busy}
                 onPress={() => {
-                  assignments.reload();
-                  staff.reload();
+                  set('assetId', '');
+                  setAssetLabel('');
                 }}
               >
-                Tải lại nhân viên
-              </Action>
-            </>
-          )}
-          <ChoiceField
-            label="Nhân viên tại cơ sở"
-            value={values.staffId ?? ''}
-            disabled={mutation.busy}
-            options={staffChoices.map((s) => ({ id: s.id, label: s.label }))}
-            onChange={(id) => set('staffId', id)}
-          />
-          {!assignments.fetching &&
-            !staff.fetching &&
-            !assignments.error &&
-            !staff.error &&
-            !staffChoices.length && (
-              <Text>Không có nhân viên đang làm việc và được phân công hợp lệ trên trang này.</Text>
+                Đề xuất tài sản mới
+              </Button>
             )}
-          {staff.data && (
-            <Pagination
-              page={staffPage}
-              total={staff.data.totalCount}
-              pageSize={100}
-              loading={staff.fetching || mutation.busy}
-              onChange={(page) => {
-                setStaffPage(page);
-                set('staffId', '');
-              }}
+            {assetPicker && (
+              <IncidentLookupDialog<ReportingAsset>
+                title="Chọn tài sản đúng phòng hoặc khu vực"
+                prefix={`/api/v1/incidents/reporting-assets?locationId=${report.locationId}${report.roomId ? '&roomId=' + report.roomId : ''}&`}
+                load={(client, path, signal) => client.request(path, { signal })}
+                identity={(asset) => asset.assetId}
+                label={(asset) => `${asset.name} · ${assetCategoryText(asset.category)}`}
+                icon={(asset) => assetCategoryIcon(asset.category)}
+                matches={(asset) =>
+                  asset.roomId === report.roomId &&
+                  (report.roomId !== null || asset.commonArea === report.commonArea) &&
+                  asset.status !== 'Retired'
+                }
+                selected={(asset) => asset.assetId === values.assetId}
+                choose={(asset) => {
+                  set('assetId', asset.assetId);
+                  setAssetLabel(asset.name);
+                  setAssetPicker(false);
+                }}
+                close={() => setAssetPicker(false)}
+              />
+            )}
+            {!values.assetId?.trim() && (
+              <>
+                {field('assetName', 'Tên tài sản mới')}
+                {field('assetCategory', 'Loại tài sản')}
+                {field('assetCondition', 'Hiện trạng tài sản', false, true)}
+              </>
+            )}
+            {field('reason', 'Lý do đề xuất', false, true)}
+          </>
+        )}
+        {action === 'asset-decision' && (
+          <>
+            <Text>
+              {work?.proposedAssetName || 'Tài sản mới được đề xuất'} ·{' '}
+              {work?.proposedAssetCategory} · {work?.proposedAssetCondition}
+            </Text>
+            <ChoiceField
+              label="Quyết định tài sản"
+              value={values.approve ?? ''}
+              onChange={(value) => set('approve', value)}
+              options={[
+                { id: 'true', label: 'Xác nhận' },
+                { id: 'false', label: 'Từ chối' },
+              ]}
             />
-          )}
-        </>
-      )}
-      {action === 'work-orders' && (
-        <>
-          <Text>Tự động giao cho nhân viên đang phụ trách cơ sở.</Text>
-          {field('description', 'Nội dung công việc', false, true)}
-          {field('expectedOutcome', 'Kết quả yêu cầu', false, true)}
-          {field('target', 'Hạn hoàn thành (dd/MM/yyyy HH:mm)')}
+            {field('reason', 'Lý do quyết định', false, true)}
+          </>
+        )}
+        {['plan-decision', 'cost-decision'].includes(action) && (
           <ChoiceField
-            label="Cách giao việc"
-            value={values.assignmentMode ?? ''}
-            onChange={(value) => set('assignmentMode', value)}
-            options={[
-              { id: 'ProposalRequired', label: 'Khảo sát và đề xuất phương án' },
-              { id: 'DirectExecution', label: 'Thực hiện trực tiếp' },
-            ]}
-            disabled={mutation.busy}
-          />
-          {values.assignmentMode === 'DirectExecution' &&
-            field('cost', 'Hạn mức chi phí được duyệt (VND)', true)}
-        </>
-      )}
-      {[
-        'reject',
-        'duplicate',
-        'cancel',
-        'revoke',
-        'resolve',
-        'reassign',
-        'plan-decision',
-        'cost-decision',
-        'emergency-response/decision',
-      ].includes(action) && field('reason', 'Lý do quyết định', false, true)}
-      {action === 'emergency-response/decision' && (
-        <ChoiceField
-          label="Kết quả ứng phó"
-          value={values.decision ?? ''}
-          onChange={(value) => set('decision', value)}
-          options={emergencyDecisions}
-          disabled={mutation.busy}
-        />
-      )}
-      {action === 'duplicate' && (
-        <>
-          <Text style={ui.red}>{originals.error}</Text>
-          <ChoiceField
-            label="Báo cáo gốc cùng vị trí/tài sản"
-            value={values.duplicateOfId ?? ''}
-            disabled={mutation.busy}
-            options={(originals.data?.items ?? [])
-              .filter(
-                (i) =>
-                  i.id !== report.id &&
-                  i.roomId === report.roomId &&
-                  i.assetId === report.assetId &&
-                  i.commonArea === report.commonArea &&
-                  !['Duplicate', 'Rejected', 'Cancelled'].includes(i.status),
-              )
-              .map((i) => ({ id: i.id, label: i.code }))}
-            onChange={(id) => set('duplicateOfId', id)}
-          />
-          <QueryState {...originals} />
-          {originals.data && (
-            <Pagination
-              page={originalPage}
-              total={originals.data.totalCount}
-              loading={originals.loading || mutation.busy}
-              onChange={(page) => {
-                setOriginalPage(page);
-                set('duplicateOfId', '');
-              }}
-            />
-          )}
-        </>
-      )}
-      {action === 'proposal' && (
-        <>
-          {field('inspection', 'Kết quả kiểm tra', false, true)}
-          {field('solution', 'Phương án sửa chữa', false, true)}
-          {field('minutes', 'Thời gian dự kiến (phút)', true)}
-          {field('cost', 'Chi phí dự kiến (VND, tùy chọn)', true)}
-          <ChoiceField
-            label="Sử dụng vật tư"
-            value={values.materials ?? 'false'}
-            onChange={(value) => set('materials', value)}
-            options={[
-              { id: 'false', label: 'Không' },
-              { id: 'true', label: 'Có, kể cả vật tư tồn kho' },
-            ]}
-          />
-        </>
-      )}
-      {action === 'fast-repair-start' && (
-        <>
-          <Text>Chi phí 0 VND, không sử dụng vật tư. Owner sẽ nghiệm thu kết quả.</Text>
-          <QueryState {...policy} />
-          <ChoiceField
-            label="Nhóm sửa nhanh đã kích hoạt"
-            value={values.fastCategory ?? ''}
-            onChange={(value) => set('fastCategory', value)}
-            options={(policy.data?.activeCategories ?? []).map((id) => ({ id, label: id }))}
-          />
-          {policy.data?.activeCategories.length === 0 && (
-            <Text>Owner chưa kích hoạt nhóm sửa nhanh. Gửi phương án sửa chữa để được duyệt.</Text>
-          )}
-          {field('inspection', 'Kết quả kiểm tra', false, true)}
-          {field('solution', 'Cách xử lý không dùng vật tư', false, true)}
-          {field('minutes', 'Thời gian dự kiến (phút)', true)}
-        </>
-      )}
-      {action === 'fast-repair-fallback' &&
-        field('note', 'Lý do cần chi phí hoặc vật tư', false, true)}
-      {action === 'asset-proposal' && (
-        <>
-          <Text>{assetLabel || 'Đề xuất tạo tài sản mới hoặc chọn tài sản đã quản lý.'}</Text>
-          <Button disabled={mutation.busy} onPress={() => setAssetPicker(true)}>
-            Chọn tài sản đã quản lý
-          </Button>
-          {!!values.assetId && (
-            <Button
-              disabled={mutation.busy}
-              onPress={() => {
-                set('assetId', '');
-                setAssetLabel('');
-              }}
-            >
-              Đề xuất tài sản mới
-            </Button>
-          )}
-          {assetPicker && (
-            <IncidentLookupDialog<ReportingAsset>
-              title="Chọn tài sản đúng phòng hoặc khu vực"
-              prefix={`/api/v1/incidents/reporting-assets?locationId=${report.locationId}${report.roomId ? '&roomId=' + report.roomId : ''}`}
-              load={(client, path, signal) => client.request(path, { signal })}
-              identity={(asset) => asset.assetId}
-              label={(asset) => asset.name}
-              matches={(asset) =>
-                asset.roomId === report.roomId &&
-                (report.roomId !== null || asset.commonArea === report.commonArea) &&
-                asset.status !== 'Retired'
-              }
-              selected={(asset) => asset.assetId === values.assetId}
-              choose={(asset) => {
-                set('assetId', asset.assetId);
-                setAssetLabel(asset.name);
-                setAssetPicker(false);
-              }}
-              close={() => setAssetPicker(false)}
-            />
-          )}
-          {!values.assetId?.trim() && (
-            <>
-              {field('assetName', 'Tên tài sản mới')}
-              {field('assetCategory', 'Loại tài sản')}
-              {field('assetCondition', 'Hiện trạng tài sản', false, true)}
-            </>
-          )}
-          {field('reason', 'Lý do đề xuất', false, true)}
-        </>
-      )}
-      {action === 'asset-decision' && (
-        <>
-          <Text>
-            {work?.proposedAssetName || 'Tài sản mới được đề xuất'} · {work?.proposedAssetCategory}{' '}
-            · {work?.proposedAssetCondition}
-          </Text>
-          <ChoiceField
-            label="Quyết định tài sản"
+            label="Quyết định phê duyệt"
             value={values.approve ?? ''}
-            onChange={(value) => set('approve', value)}
+            disabled={mutation.busy}
             options={[
-              { id: 'true', label: 'Xác nhận' },
+              { id: 'true', label: 'Phê duyệt' },
               { id: 'false', label: 'Từ chối' },
             ]}
+            onChange={(value) => set('approve', value)}
           />
-          {field('reason', 'Lý do quyết định', false, true)}
-        </>
-      )}
-      {['plan-decision', 'cost-decision'].includes(action) && (
-        <ChoiceField
-          label="Quyết định phê duyệt"
-          value={values.approve ?? ''}
-          disabled={mutation.busy}
-          options={[
-            { id: 'true', label: 'Phê duyệt' },
-            { id: 'false', label: 'Từ chối' },
-          ]}
-          onChange={(value) => set('approve', value)}
-        />
-      )}
-      {action === 'plan-decision' && field('vendor', 'Đơn vị sửa chữa (tùy chọn)')}
-      {action === 'cost-decision' && (
-        <ChoiceField
-          label="Khoản chi phí chờ duyệt"
-          value={values.entryId ?? ''}
-          disabled={mutation.busy}
-          options={pendingCostOptions}
-          onChange={(id) => set('entryId', id)}
-        />
-      )}
-      {['progress', 'blocker', 'emergency-actions'].includes(action) &&
-        field(
-          'note',
-          action === 'emergency-actions'
-            ? 'Biện pháp an toàn đã thực hiện và khó khăn còn gặp phải'
-            : 'Nội dung cập nhật',
-          false,
-          true,
         )}
-      {action === 'emergency-response/submit' && (
-        <>
-          {field('result', 'Kết quả ứng phó đã thực hiện', false, true)}
+        {action === 'plan-decision' && field('vendor', 'Đơn vị sửa chữa (tùy chọn)')}
+        {action === 'cost-decision' && (
           <ChoiceField
-            label="Tình trạng an toàn hiện tại"
-            value={values.safetyStatus ?? ''}
+            label="Khoản chi phí chờ duyệt"
+            value={values.entryId ?? ''}
             disabled={mutation.busy}
-            options={[
-              { id: 'Safe', label: 'Đã an toàn, không còn nguy cơ' },
-              { id: 'TemporarilyContained', label: 'Đã cô lập tạm thời, còn việc cần khắc phục' },
-              { id: 'Uncontrolled', label: 'Chưa kiểm soát được nguy cơ' },
-            ]}
-            onChange={(value) => set('safetyStatus', value)}
+            options={pendingCostOptions}
+            onChange={(id) => set('entryId', id)}
           />
-          {!!values.safetyStatus &&
-            values.safetyStatus !== 'Safe' &&
-            field('remainingRisk', 'Nguy cơ còn tồn tại và biện pháp kiểm soát', false, true)}
-          <ChoiceField
-            label="Có cần sửa chữa sau ứng phó không?"
-            value={values.repairRequired ?? ''}
-            disabled={mutation.busy}
-            options={[
-              { id: 'false', label: 'Không cần sửa chữa' },
-              { id: 'true', label: 'Cần tạo lệnh sửa chữa' },
-            ]}
-            onChange={(value) => set('repairRequired', value)}
-          />
-          <Text style={ui.muted}>
-            Gửi kết quả sẽ chuyển hồ sơ sang Owner xác nhận. Bạn không thể tự đóng sự cố.
-          </Text>
-        </>
-      )}
-      {action === 'rework' && field('reason', 'Lý do yêu cầu làm lại', false, true)}
-      {['direct-completion', 'emergency-actions'].includes(action) && (
-        <>
-          {field(
-            'cost',
+        )}
+        {['progress', 'emergency-actions'].includes(action) &&
+          field(
+            'note',
             action === 'emergency-actions'
-              ? 'Chi phí đề nghị (VND, tùy chọn)'
-              : 'Chi phí thực tế (VND, nhập 0 nếu không có)',
+              ? 'Biện pháp an toàn đã thực hiện và khó khăn còn gặp phải'
+              : 'Nội dung cập nhật',
+            false,
             true,
           )}
-          {action !== 'emergency-actions' && field('result', 'Kết quả xác nhận', false, true)}
-        </>
-      )}
-      {action === 'submit' && (
-        <>
-          <Text style={ui.muted}>
-            {work?.assignmentMode === 'DirectExecution'
-              ? 'Hạn mức chi phí được duyệt: '
-              : 'Chi phí dự kiến đã duyệt: '}
-            {incidentMoney(
-              work?.assignmentMode === 'DirectExecution'
-                ? (work.directCostLimit ?? 0)
-                : (work?.estimatedCost ?? null),
+        {action === 'emergency-response/submit' && (
+          <>
+            {field('result', 'Kết quả ứng phó đã thực hiện', false, true)}
+            <ChoiceField
+              label="Tình trạng an toàn hiện tại"
+              value={values.safetyStatus ?? ''}
+              disabled={mutation.busy}
+              options={[
+                { id: 'Safe', label: 'Đã an toàn, không còn nguy cơ' },
+                { id: 'TemporarilyContained', label: 'Đã cô lập tạm thời, còn việc cần khắc phục' },
+                { id: 'Uncontrolled', label: 'Chưa kiểm soát được nguy cơ' },
+              ]}
+              onChange={(value) => set('safetyStatus', value)}
+            />
+            {!!values.safetyStatus &&
+              values.safetyStatus !== 'Safe' &&
+              field('remainingRisk', 'Nguy cơ còn tồn tại và biện pháp kiểm soát', false, true)}
+            <ChoiceField
+              label="Có cần sửa chữa sau ứng phó không?"
+              value={values.repairRequired ?? ''}
+              disabled={mutation.busy}
+              options={[
+                { id: 'false', label: 'Không cần sửa chữa' },
+                { id: 'true', label: 'Cần tạo lệnh sửa chữa' },
+              ]}
+              onChange={(value) => set('repairRequired', value)}
+            />
+            <Text style={ui.muted}>
+              Gửi kết quả sẽ chuyển hồ sơ sang Owner xác nhận. Bạn không thể tự đóng sự cố.
+            </Text>
+          </>
+        )}
+        {action === 'rework' && field('reason', 'Lý do yêu cầu làm lại', false, true)}
+        {action === 'cost-adjustments' && (
+          <>
+            <CostInfo
+              label="Chi phí được duyệt"
+              value={incidentMoney(
+                work?.effectiveCostLimit ?? work?.directCostLimit ?? work?.estimatedCost ?? 0,
+              )}
+            />
+            {field('cost', 'Tổng chi phí đề xuất mới (VND)', true)}
+            {field('reason', 'Lý do phát sinh', false, true)}
+          </>
+        )}
+        {action === 'cost-adjustment-decision' && (
+          <>
+            {work?.costAdjustments
+              ?.filter((item) => item.status === 'Pending')
+              .map((item) => (
+                <Box key={item.id}>
+                  <Text>Đã duyệt: {incidentMoney(item.previousCost)}</Text>
+                  <Text>Đề xuất mới: {incidentMoney(item.requestedCost)}</Text>
+                  <Text>{item.reason}</Text>
+                </Box>
+              ))}
+            <ChoiceField
+              label="Quyết định bổ sung chi phí"
+              value={values.approve ?? ''}
+              onChange={(value) => set('approve', value)}
+              options={[
+                { id: 'true', label: 'Phê duyệt' },
+                { id: 'false', label: 'Từ chối' },
+              ]}
+              disabled={mutation.busy}
+            />
+            {field('reason', 'Ý kiến Owner', false, true)}
+          </>
+        )}
+        {['direct-completion', 'emergency-actions'].includes(action) && (
+          <>
+            {field(
+              'cost',
+              action === 'emergency-actions'
+                ? 'Chi phí đề nghị (VND, tùy chọn)'
+                : 'Chi phí thực tế (VND, nhập 0 nếu không có)',
+              true,
             )}
+            {action !== 'emergency-actions' && field('result', 'Kết quả xác nhận', false, true)}
+          </>
+        )}
+        {action === 'submit' && (
+          <>
+            <CostInfo
+              label={
+                work?.assignmentMode === 'DirectExecution'
+                  ? 'Hạn mức chi phí được duyệt'
+                  : 'Chi phí dự kiến đã duyệt'
+              }
+              value={incidentMoney(work ? completionCostLimit(work) : null)}
+            />
+            {field('result', 'Kết quả sửa chữa', false, true)}
+            {field('cost', 'Chi phí thực tế (VND)', true)}
+            {actions.includes('cost-adjustments') &&
+              !!work &&
+              Number(values.cost) > completionCostLimit(work) && (
+                <Action secondary onPress={() => selectAction('cost-adjustments')}>
+                  Chi phí vượt hạn mức — đề nghị bổ sung
+                </Action>
+              )}
+            {showSubmitVarianceReason &&
+              field('variance', 'Lý do chênh lệch chi phí so với dự toán', false, true)}
+          </>
+        )}
+        {assetOutcome && (
+          <>
+            {action !== 'submit' &&
+              field('assetCondition', 'Hiện trạng tài sản sau xử lý', false, true)}
+            <ChoiceField
+              label="Trạng thái tài sản sau xử lý"
+              value={values.assetStatus ?? ''}
+              disabled={mutation.busy}
+              options={[
+                { id: '0', label: 'Hoạt động' },
+                { id: '1', label: 'Cần sửa' },
+                { id: '3', label: 'Ngừng sử dụng' },
+              ]}
+              onChange={(v) => set('assetStatus', v)}
+            />
+          </>
+        )}
+        {needsPhotos && (
+          <IncidentEvidencePicker
+            required={[
+              'submit',
+              'report-photo',
+              'direct-completion',
+              'emergency-actions',
+              'emergency-response/submit',
+            ].includes(action)}
+            value={photos}
+            onChange={(next) => {
+              setPhotos(next);
+              setConfirmed(false);
+            }}
+            disabled={mutation.busy}
+          />
+        )}
+        {!!action && (
+          <>
+            {role !== 'Staff' && (
+              <Checkbox.Item
+                mode="android"
+                label="Tôi đã kiểm tra thông tin và xác nhận gửi thao tác này"
+                status={confirmed ? 'checked' : 'unchecked'}
+                disabled={mutation.busy}
+                onPress={() => setConfirmed(!confirmed)}
+              />
+            )}
+            <Action
+              minHeight={role === 'Owner' ? 48 : 52}
+              loading={mutation.busy}
+              disabled={(role !== 'Staff' && !confirmed) || mutation.busy}
+              onPress={() =>
+                role === 'Owner' || role === 'Staff' ? setConfirmDecision(true) : void execute()
+              }
+            >
+              {mutation.busy ? 'Đang gửi cập nhật…' : names[action]}
+            </Action>
+          </>
+        )}
+        {!!mutation.progress && <Text accessibilityRole="status">{mutation.progress}</Text>}
+        {!!mutation.error && (
+          <Text accessibilityRole="alert" style={ui.red}>
+            {mutation.error}
           </Text>
-          {field('result', 'Kết quả sửa chữa', false, true)}
-          {field('cost', 'Chi phí thực tế (VND)', true)}
-          {showSubmitVarianceReason &&
-            field('variance', 'Lý do chênh lệch chi phí so với dự toán', false, true)}
-        </>
-      )}
-      {assetOutcome && (
-        <>
-          {field('assetCondition', 'Hiện trạng tài sản sau xử lý', false, true)}
-          <ChoiceField
-            label="Trạng thái tài sản sau xử lý"
-            value={values.assetStatus ?? ''}
-            disabled={mutation.busy}
-            options={[
-              { id: '0', label: 'Hoạt động' },
-              { id: '1', label: 'Cần sửa' },
-              { id: '3', label: 'Ngừng sử dụng' },
-            ]}
-            onChange={(v) => set('assetStatus', v)}
-          />
-        </>
-      )}
-      {needsPhotos && (
-        <IncidentEvidencePicker
-          required={[
-            'submit',
-            'report-photo',
-            'direct-completion',
-            'emergency-actions',
-            'emergency-response/submit',
-          ].includes(action)}
-          value={photos}
-          onChange={(next) => {
-            setPhotos(next);
-            setConfirmed(false);
-          }}
-          disabled={mutation.busy}
-        />
-      )}
-      {!!action && (
-        <>
-          <Checkbox.Item
-            mode="android"
-            label="Tôi đã kiểm tra thông tin và xác nhận gửi thao tác này"
-            status={confirmed ? 'checked' : 'unchecked'}
-            disabled={mutation.busy}
-            onPress={() => setConfirmed(!confirmed)}
-          />
-          <Action
-            minHeight={role === 'Owner' ? 48 : 44}
-            loading={mutation.busy}
-            disabled={!confirmed || mutation.busy}
-            onPress={() => (role === 'Owner' ? setConfirmDecision(true) : void execute())}
-          >
-            {mutation.busy ? 'Đang gửi cập nhật…' : names[action]}
-          </Action>
-        </>
-      )}
+        )}
+      </IncidentActionSheet>
       <Portal>
         <Dialog
           visible={confirmDecision}
@@ -1667,11 +1821,13 @@ export function IncidentActionPanel({
               </Text>
             )}
             <Text>
-              {action === 'verify'
-                ? 'Xác nhận nghiệm thu kết quả và thông tin Staff đã gửi?'
-                : action === 'rework'
-                  ? 'Gửi yêu cầu Staff thực hiện lại theo lý do đã nhập?'
-                  : 'Gửi quyết định sau khi đã kiểm tra phương án, kết quả và ảnh minh chứng?'}
+              {role === 'Staff'
+                ? 'Gửi thao tác này? Hãy kiểm tra lại nội dung và ảnh minh chứng trước khi gửi.'
+                : action === 'verify'
+                  ? 'Xác nhận nghiệm thu kết quả và thông tin Staff đã gửi?'
+                  : action === 'rework'
+                    ? 'Gửi yêu cầu Staff thực hiện lại theo lý do đã nhập?'
+                    : 'Gửi quyết định sau khi đã kiểm tra phương án, kết quả và ảnh minh chứng?'}
             </Text>
           </Dialog.Content>
           <Dialog.Actions>
@@ -1688,6 +1844,7 @@ export function IncidentActionPanel({
               loading={mutation.busy}
               onPress={() => {
                 setConfirmDecision(false);
+                if (role === 'Staff') dialogConfirmed.current = true;
                 void execute();
               }}
             >
@@ -1696,8 +1853,10 @@ export function IncidentActionPanel({
           </Dialog.Actions>
         </Dialog>
       </Portal>
-      {!!mutation.progress && <Text accessibilityRole="status">{mutation.progress}</Text>}
-      {!!mutation.error && (
+      {!action && !!mutation.progress && (
+        <Text accessibilityRole="status">{mutation.progress}</Text>
+      )}
+      {!action && !!mutation.error && (
         <Text accessibilityRole="alert" style={ui.red}>
           {mutation.error}
         </Text>

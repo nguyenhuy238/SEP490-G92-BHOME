@@ -52,11 +52,11 @@ public sealed class ResourceAccessUnitTests(PostgresContainerFixture postgres) :
     private IStaffLocationAccess StaffLocations => world.Get<IStaffLocationAccess>();
     private ILocationAssignments Assignments => world.Get<ILocationAssignments>();
 
-    // Assignment created through the real Owner function. The system always stores an end date,
-    // so "no end date" is written as 9999-12-31.
+    // Assignment created through the real Owner function with a finite end.
     private async Task AssignStaffAsync(Guid locationId, DateOnly start, DateOnly? end = null)
     {
-        var result = await Assignments.CreateAssignmentAsync(OwnerId, locationId, StaffSampleId, start, end ?? DateOnly.MaxValue, default);
+        await world.EnsureAssignmentEmploymentAsync(StaffSampleId);
+        var result = await Assignments.CreateAssignmentAsync(OwnerId, locationId, StaffSampleId, start, end ?? start.AddYears(1), default);
         Assert.Equal(CreateAssignmentStatus.Created, result.Status);
     }
 

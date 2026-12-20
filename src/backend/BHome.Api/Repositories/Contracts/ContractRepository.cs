@@ -585,7 +585,10 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
         pendingAudit.Clear();
         pendingDeposits.Clear();
         var started = Stopwatch.GetTimestamp();
-        await using var transaction = await db.Database.BeginTransactionAsync(t);
+        // Refund petition approval already owns the ledger transaction. Commit only
+        // transactions started here so the room change and decision stay atomic.
+        await using var transaction = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(t) : null;
         double? lockMs = null;
         try
         {
@@ -619,7 +622,8 @@ internal sealed class ContractRepository(BHomePersistenceContext db, ILogger<Con
             }
             var value = await work();
             await FlushAsync(t);
-            await transaction.CommitAsync(t); return value;
+            if (transaction is not null) await transaction.CommitAsync(t);
+            return value;
         }
         catch (DbUpdateConcurrencyException e)
         {

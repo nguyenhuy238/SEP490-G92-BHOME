@@ -53,8 +53,16 @@ const reasonFields: IncidentCommand['fields'] = [{ name: 'reason', label: 'Lý d
 const emergencyReworkReasonFields: IncidentCommand['fields'] = [
   { name: 'reason', label: 'Lý do yêu cầu ứng phó lại', maxLength: 2000 },
 ];
-const assetFields: IncidentCommand['fields'] = [
-  { name: 'assetStatus', label: 'Trạng thái tài sản sau xử lý', type: 'asset' },
+const directAssetFields: IncidentCommand['fields'] = [
+  {
+    name: 'assetStatus',
+    label: 'Quyết định đối với tài sản',
+    type: 'asset',
+    options: [
+      { id: '0', label: 'Sửa chữa (bao gồm thay thế)' },
+      { id: '3', label: 'Loại bỏ' },
+    ],
+  },
   { name: 'assetCondition', label: 'Tình trạng tài sản sau xử lý' },
 ];
 const tabs = [
@@ -324,6 +332,7 @@ function IncidentDetailBody({
   const [workChoice, setSelectedWork] = useState<string | undefined>(initialWorkOrderId);
   const [command, setCommand] = useState<IncidentCommand | null>(null);
   const [showCosts, setShowCosts] = useState(false);
+  // Nút "Quyết định chi phí ứng phó" mở phần chi phí ở cuối trang: cuộn tới đó để Owner thấy ngay.
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const cache = useQueryClient();
 
@@ -405,6 +414,11 @@ function IncidentDetailBody({
     needStaff,
   );
   const action = useOwnerAction();
+  const resolvedAsset = useOwnerQuery<{ status: string | number }>(
+    ['incident-resolved-asset', incident?.assetId],
+    `/api/v1/assets/${incident?.assetId}`,
+    incident?.status === 'Resolved' && !!incident.assetId,
+  );
   const currentStaff = assignments.data?.staffId ?? undefined;
   const responsibleStaff = openWork?.assignedStaffId ?? currentStaff;
   const pendingEmergencyCost =
@@ -530,7 +544,7 @@ function IncidentDetailBody({
               open('direct-completion', 'Xác nhận Owner xử lý trực tiếp', [
                 { name: 'actualCost', label: 'Chi phí thực tế (VND)', type: 'money' },
                 { name: 'result', label: 'Kết quả xử lý' },
-                ...(incident.assetId ? assetFields : []),
+                ...(incident.assetId ? directAssetFields : []),
               ]),
             disabled:
               !canConfirmNoOpenWork || evidence.isFetching || !evidence.data || !!evidence.error,
@@ -692,6 +706,13 @@ function IncidentDetailBody({
             setTab('overview');
             setShowCosts(true);
           } else setTab('cost');
+          window.setTimeout(
+            () =>
+              document
+                .getElementById('incident-cost-section')
+                ?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }),
+            80,
+          );
         },
       };
     } else if (emergencyResponsePending) {
@@ -881,6 +902,30 @@ function IncidentDetailBody({
       />
       {incident && (
         <>
+          {incident.status === 'Resolved' &&
+            ['Retired', '3'].includes(String(resolvedAsset.data?.status)) && (
+              <Alert severity="info">
+                Tài sản hiện đã loại bỏ. Staff không cần xác nhận lại quyết định loại bỏ. Biên bản
+                đã ký không thay đổi.
+                <Button
+                  size="small"
+                  disabled={action.busy}
+                  onClick={() =>
+                    void action.run(
+                      () =>
+                        action.command(
+                          `${incidentRoot}/${incident.id}/reconcile-withdrawal`,
+                          'POST',
+                          { version: incident.version },
+                        ),
+                      'Đã đồng bộ quyết định loại bỏ vào danh mục bàn giao.',
+                    )
+                  }
+                >
+                  Đồng bộ lại nếu còn dữ liệu cũ
+                </Button>
+              </Alert>
+            )}
           {inDialog && !reportMode && (
             <Box
               sx={{
@@ -920,6 +965,15 @@ function IncidentDetailBody({
                   value: incident.createdAt ? formatInstant(incident.createdAt) : 'Chưa có',
                   icon: CalendarDays,
                 },
+                ...(incident.incidentOccurredAt
+                  ? [
+                      {
+                        label: 'Thời điểm xảy ra',
+                        value: formatInstant(incident.incidentOccurredAt),
+                        icon: CalendarDays,
+                      },
+                    ]
+                  : []),
               ].map(({ label, value, icon: Icon }) => (
                 <Stack key={label} direction="row" spacing={1} sx={{ minWidth: 0 }}>
                   <Box sx={{ color: 'text.secondary', flexShrink: 0, pt: 0.25 }}>
@@ -1456,7 +1510,7 @@ function IncidentDetailBody({
                 </Button>
               )}
               {activeCosts && (
-                <Stack spacing={2}>
+                <Stack spacing={2} id="incident-cost-section">
                   {incident.severity === 'Emergency' && (
                     <>
                       <SectionHeading
@@ -1733,6 +1787,7 @@ function IncidentReportSource({
               label={`ảnh báo cáo ${index + 1}`}
               filename={`su-co-report-${item.id}.${item.contentType === 'image/png' ? 'png' : 'jpg'}`}
               contentType={item.contentType}
+              cacheKey={path}
               inlineThumbnail
               inlineDownload
               fetchBlob={(signal) => action.request<Blob>(path, { signal }, 'blob')}

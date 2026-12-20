@@ -1,6 +1,6 @@
 # Contract UI — bổ sung API D011/D012
 
-**Quyết định 29/11/2026:** luồng chấm dứt áp dụng [báo trước 30 ngày, từng hợp đồng cá nhân và người cuối bàn giao](../development/PERSONAL_TERMINATION_DECISION_2026-11-29.md). Các đoạn lịch sử bên dưới nhắc đồng thuận chung cả phòng hoặc yêu cầu chấm dứt trong ngày được thay thế bởi quyết định này.
+**Cập nhật 20/12/2026:** theo yêu cầu người dùng, bỏ báo trước 30 ngày; Tenant có thể đề nghị chấm dứt từ ngày nghiệp vụ hiện tại, trong thời hạn hợp đồng và trước ngày hết hạn. Luồng từng hợp đồng cá nhân, Owner duyệt và người cuối bàn giao vẫn theo [quyết định chấm dứt cá nhân](../development/PERSONAL_TERMINATION_DECISION_2026-11-29.md).
 
 Cập nhật **06/11/2026**, runtime Compact24. [Trạng thái và giới hạn](API_IMPLEMENTATION_STATUS.md),
 [route/input/policy đầy đủ](API_RUNTIME_ROUTES.md). Main/Renewal có workflow; Holding ledger vẫn
@@ -185,7 +185,7 @@ Mutation JSON cần Idempotency-Key GUID. Auth ở service, object scope lấy t
 - POST `{id}/termination-requests`: Tenant đề nghị trả phòng sớm, tạo `Requested`.
   Chỉ sau POST `{id}/move-out/approve` bởi Owner, hồ sơ mới chuyển `Approved`.
   Tenant dùng điều kiện Main/Renewal Active, đã bắt đầu thuê, không có gia hạn đang xử lý,
-  có lý do, ngày đề nghị ít nhất 30 ngày kể từ hôm nay và trước ngày hết hạn. Nếu còn người
+  có lý do, ngày đề nghị từ hôm nay và trước ngày hết hạn. Nếu còn người
   tiếp tục ở thì lên lịch kết thúc cá nhân; chỉ người cuối mới kiểm tra phòng vật lý.
 - POST `{id}/owner-move-out` (Owner) và `{id}/forced-move-out` (Staff): trả phòng bắt buộc
   khi người thuê đã rời phòng. Ngày đề nghị là ngày nghiệp vụ hiện tại, có lý do, ghi đúng

@@ -351,11 +351,12 @@ public sealed class IncidentTests(PlanSessions sessions)
         states.Add((await _flow.WorkOrderAsync(wo)).Str("status"));
         // 3. Owner approves the plan.
         await _flow.CommandOkAsync($"api/v1/work-orders/{wo}/plan-decision", new { version = await _flow.WorkOrderVersionAsync(wo), approve = true }, "owner", "plan decision");
-        // 4. Staff starts the work, records the progress and a blocker, and submits the completion.
+        // 4. Staff starts the work, records progress and submits the completion.
         await _flow.CommandOkAsync($"api/v1/work-orders/{wo}/start", new { version = await _flow.WorkOrderVersionAsync(wo) }, "staff", "start");
         states.Add((await _flow.WorkOrderAsync(wo)).Str("status"));
         await _flow.CommandOkAsync($"api/v1/work-orders/{wo}/progress", new { version = await _flow.WorkOrderVersionAsync(wo), note = "Đã tháo vòi cũ" }, "staff", "progress");
-        await _flow.CommandOkAsync($"api/v1/work-orders/{wo}/blocker", new { version = await _flow.WorkOrderVersionAsync(wo), note = "Chờ vật tư gioăng" }, "staff", "blocker");
+        var removedBlocker = await _flow.CommandAsync($"api/v1/work-orders/{wo}/blocker", new { version = await _flow.WorkOrderVersionAsync(wo), note = "Chờ vật tư gioăng" }, "staff");
+        Assert.Equal(HttpStatusCode.NotFound, removedBlocker.StatusCode);
         await _flow.SubmitCompletionAsync(incidentId, wo);
         states.Add((await _flow.WorkOrderAsync(wo)).Str("status"));
 
@@ -364,9 +365,9 @@ public sealed class IncidentTests(PlanSessions sessions)
         Assert.True(
             expected.Zip(states).All(p => IncidentFlow.SameState(p.Second, p.First)),
             $"Expected {string.Join(" -> ", expected)} but the API answered {string.Join(" -> ", states)}.");
-        // The history keeps every step (proposal, plan decision, start, progress, blocker, submit) and the Owner is notified.
+        // The history keeps every step (proposal, plan decision, start, progress, submit) and the Owner is notified.
         var steps = (await _flow.HistoryAsync(incidentId)).Where(OfOrder).ToList();
-        Assert.True(steps.Count >= stepsBefore + 6, $"Expected at least {stepsBefore + 6} history steps for the Work Order but found {steps.Count}.");
+        Assert.True(steps.Count >= stepsBefore + 5, $"Expected at least {stepsBefore + 5} history steps for the Work Order but found {steps.Count}.");
         Assert.True(await _flow.NotificationCountAsync("owner", incidentId) > ownerNotesBefore, "The Owner got no notification during the execution.");
     }
 
@@ -386,7 +387,7 @@ public sealed class IncidentTests(PlanSessions sessions)
         await IncidentFlow.OkJsonAsync(
             await _api.PutAsync(
                 $"api/v1/staff-location-assignments/{site.LocationId}",
-                new { staffUserId = newStaffId, locationVersion = IncidentFlow.Version(location), effectiveFrom = IncidentFlow.Today, reason = "Thay Staff phụ trách - kiểm thử BF07-012" },
+                new { staffUserId = newStaffId, locationVersion = IncidentFlow.Version(location), effectiveFrom = IncidentFlow.Today, endDate = PlanData.Iso(PlanData.TodayVietnam.AddDays(30)), reason = "Thay Staff phụ trách - kiểm thử BF07-012" },
                 owner),
             "Owner replaces the Staff of the Location");
 

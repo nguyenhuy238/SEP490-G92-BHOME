@@ -157,16 +157,18 @@ it('refreshes stale assignments when a notification points to a newly assigned l
   await waitFor(() =>
     expect(screen.getByTestId('notification-location').textContent).toBe(first.id),
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Mở thông báo cơ sở khác' }));
-  await waitFor(() => expect(state.request).toHaveBeenCalledTimes(2));
-  expect(opened).not.toHaveBeenCalled();
-  await act(async () => finish([first, second]));
-  // Reloading assignments and committing the selected Location happen in
-  // separate renders. Wait for navigation after both commits, as the UI does.
-  await waitFor(() => {
-    expect(screen.getByTestId('notification-location').textContent).toBe(second.id);
-    expect(opened).toHaveBeenCalledExactlyOnceWith(second.id);
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Mở thông báo cơ sở khác' }));
   });
+  expect(state.request).toHaveBeenCalledTimes(2);
+  expect(opened).not.toHaveBeenCalled();
+  // Flush the resolved catalogue, selection update and navigation effects in
+  // one awaited React act instead of racing waitFor's polling deadline.
+  await act(async () => {
+    finish([first, second]);
+  });
+  expect(screen.getByTestId('notification-location').textContent).toBe(second.id);
+  expect(opened).toHaveBeenCalledExactlyOnceWith(second.id);
 });
 
 it('does not navigate when the refreshed assignments do not contain the notification location', async () => {
@@ -206,6 +208,30 @@ it('loads all current Staff assignments and shares only a validated selected loc
   expect(screen.getByTestId('selected-name').textContent).toBe(second.label);
   fireEvent.click(screen.getByRole('button', { name: 'Cơ sở không được giao' }));
   expect(screen.getByTestId('selected-location').textContent).toBe(second.id);
+});
+
+it('revalidates the active scope periodically without keeping a revoked location', async () => {
+  vi.useFakeTimers();
+  try {
+    state.request.mockResolvedValueOnce([first, second]).mockResolvedValueOnce([first]);
+    render(
+      <StaffLocationProvider>
+        <SelectionProbe />
+      </StaffLocationProvider>,
+    );
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Cơ sở B' }));
+    expect(screen.getByTestId('selected-location').textContent).toBe(second.id);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(state.request).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('selected-location').textContent).toBe(first.id);
+    expect(screen.queryByRole('button', { name: 'Cơ sở B' })).toBeNull();
+  } finally {
+    cleanup();
+    vi.useRealTimers();
+  }
 });
 
 it('removes revoked selection immediately during reload and falls back only to newly assigned locations', async () => {

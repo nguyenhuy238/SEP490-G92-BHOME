@@ -247,9 +247,11 @@ export async function loadTenantAdjustment(
       (!obj(v.financials) ||
         ![
           v.financials.effectivePayableAmount,
+          v.financials.allocatedPayments,
           v.financials.outstandingAmount,
           v.financials.potentialExcessAmount,
-        ].every(money))) ||
+        ].every(money) ||
+        (v.financials.prepaidRentApplied != null && !money(v.financials.prepaidRentApplied)))) ||
     !Array.isArray(v.evidence) ||
     !v.evidence.every((e) => obj(e) && fields(e, ['id', 'contentType']))
   )

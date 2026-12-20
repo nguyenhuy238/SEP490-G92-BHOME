@@ -158,7 +158,8 @@ public sealed record ContractView(Guid Id, Guid RoomId, string Kind, string Stat
     string SigningMode = "", string SnapshotHash = "", IReadOnlyList<HoldingPriceCharge>? AgreedCharges = null, bool InitialPaymentRequired = false,
     bool OwnerOnlySandboxConfirmed = false, bool SandboxTenantSimulated = false, string? PaymentMode = null, HoldingCustomerView? HoldingCustomer = null,
     IReadOnlyList<RoomOccupantView>? RoomOccupants = null, int? HoldingDays = null,
-    HoldingExpiryDisposition? HoldingExpiry = null, string? CancellationReason = null, string? ContractCode = null, MainFinancialSummary? InitialFinancialSummary = null);
+    HoldingExpiryDisposition? HoldingExpiry = null, string? CancellationReason = null, string? ContractCode = null, MainFinancialSummary? InitialFinancialSummary = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] BHome.Application.PaymentsDebt.AdvanceRentSummary? AdvanceRent = null);
 public sealed record ActivationReadiness(bool Ready, [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal VerifiedDeposit, [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal RemainingDeposit,
     IReadOnlyList<string> Blockers);
 public interface IAdministrativeContractReadiness

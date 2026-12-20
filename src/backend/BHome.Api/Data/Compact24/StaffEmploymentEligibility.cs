@@ -30,4 +30,17 @@ internal static class StaffEmploymentEligibility
 
     internal static Task<bool> IsEligibleAsync(Compact24DbContext db, Guid staffId, DateOnly date,
         CancellationToken token) => EligibleIds(db, date).AnyAsync(id => id == staffId, token);
+
+    // New and amended assignments require one unambiguous active employment
+    // covering the entire finite period. Legacy effective-date reads stay compatible.
+    internal static Task<bool> CoversAssignmentAsync(Compact24DbContext db, Guid staffId,
+        DateOnly start, DateOnly end, CancellationToken token) =>
+        db.Database.SqlQuery<bool>($"""
+            SELECT EXISTS(SELECT 1 FROM users u WHERE u.id={staffId} AND u.is_active AND 'Staff'=ANY(u.roles)
+              AND (SELECT count(*) FROM staff_employments e WHERE e.staff_user_id=u.id
+                    AND e.start_date<={end} AND (e.end_date IS NULL OR e.end_date>={start}))=1
+              AND EXISTS(SELECT 1 FROM staff_employments e WHERE e.staff_user_id=u.id
+                    AND e.start_date<={start} AND (e.end_date IS NULL OR e.end_date>{end})
+                    AND lower(btrim(e.status))='active')) AS "Value"
+            """).SingleAsync(token);
 }

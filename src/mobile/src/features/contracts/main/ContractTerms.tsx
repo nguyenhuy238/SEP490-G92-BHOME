@@ -9,10 +9,20 @@ import {
   contractPaymentStyles as styles,
 } from './ContractPaymentRows';
 
-export function ContractTerms({ terms }: { terms: string }) {
+export function ContractTerms({
+  terms,
+  scheduleOnly = false,
+}: {
+  terms: string;
+  scheduleOnly?: boolean;
+}) {
+  const blocks = splitAdvanceRentTerms(terms).filter(
+    (block) => !scheduleOnly || block.kind === 'schedule',
+  );
+  if (!blocks.length) return null;
   return (
     <View style={styles.content}>
-      {splitAdvanceRentTerms(terms).map((block, index) =>
+      {blocks.map((block, index) =>
         block.kind === 'text' ? (
           <Text selectable key={index} style={styles.terms}>
             {block.text}

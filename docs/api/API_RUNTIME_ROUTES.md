@@ -682,7 +682,6 @@ The client column links the configuration UI reviewed in this task. It is not an
 | -------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------- | -------------------------------------------- |
 | `GET /api/v1/work-orders`                          | List: query: IncidentQuery (Query)                             | work-orders.view                            | Not assessed in this configuration inventory |
 | `GET /api/v1/work-orders/{id:guid}`                | Get: id: Guid (Path)                                           | work-orders.view                            | Not assessed in this configuration inventory |
-| `POST /api/v1/work-orders/{id:guid}/blocker`       | Blocker: id: Guid (Path); input: WorkOrderAction (Body)        | work-orders.view + work-orders.execute      | Not assessed in this configuration inventory |
 | `POST /api/v1/work-orders/{id:guid}/cancel`        | Cancel: id: Guid (Path); input: IncidentDecision (Body)        | work-orders.view + incidents.manage         | Not assessed in this configuration inventory |
 | `POST /api/v1/work-orders/{id:guid}/plan-decision` | Plan: id: Guid (Path); input: PlanDecision (Body)              | work-orders.view + work-orders.approve-plan | Not assessed in this configuration inventory |
 | `POST /api/v1/work-orders/{id:guid}/progress`      | Progress: id: Guid (Path); input: WorkOrderAction (Body)       | work-orders.view + work-orders.execute      | Not assessed in this configuration inventory |
