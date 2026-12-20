@@ -48,6 +48,22 @@ it('shows the default PDF without a selected custom version', async () => {
   expect(within(dialog).getByRole('button', { name: 'Tải PDF' })).toBeTruthy();
 });
 
+it('downloads the original Main Word layout from the default template card', async () => {
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:main-docx');
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  render(
+    <MemoryRouter>
+      <ContractTemplatesPage />
+    </MemoryRouter>,
+  );
+  await screen.findByText('Chưa có mẫu riêng. Tải file Word của bạn để bắt đầu.');
+  fireEvent.click(screen.getByRole('button', { name: 'Tải Word' }));
+  await waitFor(() => expect(mocks.file).toHaveBeenCalledWith('/defaults/Main/file?original=true'));
+  await waitFor(() => expect(click).toHaveBeenCalledOnce());
+  expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe('01_truyen_thong.docx');
+});
+
 function renderHolding() {
   render(
     <MemoryRouter initialEntries={['/configuration/contract-templates?type=Holding']}>

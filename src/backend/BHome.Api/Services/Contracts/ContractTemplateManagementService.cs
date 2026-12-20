@@ -227,10 +227,12 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
                 ConfiguredContractTerms.Supports(x.Key, kind))).ToArray());
     }
 
-    public async Task<TemplateFileDownload> DefaultAsync(string type, CancellationToken token)
+    public async Task<TemplateFileDownload> DefaultAsync(string type, CancellationToken token, bool original = false)
     {
-        _ = Actor; var bytes = await ReadDefaultAsync(type, token);
-        return new(bytes, SystemContractTemplates.FileName(type), DocxType);
+        _ = Actor;
+        var originalMain = original && type == "Main";
+        var bytes = await ReadDefaultAsync(type, token, originalMain);
+        return new(bytes, originalMain ? "01_truyen_thong.docx" : SystemContractTemplates.FileName(type), DocxType);
     }
 
     public async Task<ContractTemplateDefaultView> DefaultInfoAsync(string type, CancellationToken token)
@@ -490,10 +492,11 @@ public sealed class ContractTemplateManagementService(Compact24DbContext db, IOb
 
     public Task<TemplateResolveView> ResolveAsync(Guid locationId, string type, CancellationToken token) => resolver.ResolveAsync(locationId, type, token);
 
-    private async Task<byte[]> ReadDefaultAsync(string type, CancellationToken token)
+    private async Task<byte[]> ReadDefaultAsync(string type, CancellationToken token, bool originalMain = false)
     {
         _ = Kind(type);
-        await using var stream = typeof(DocxTemplateValidator).Assembly.GetManifestResourceStream(DefaultResource(type))
+        var resource = originalMain ? "BHome.Contracts.main-traditional-source.docx" : DefaultResource(type);
+        await using var stream = typeof(DocxTemplateValidator).Assembly.GetManifestResourceStream(resource)
             ?? throw new ContractException(503, "contract_template_default_unavailable");
         using var output = new MemoryStream(); await stream.CopyToAsync(output, token); return output.ToArray();
     }

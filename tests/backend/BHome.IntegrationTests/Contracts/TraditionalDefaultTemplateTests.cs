@@ -1,10 +1,16 @@
 using System.IO.Compression;
+using System.Security.Claims;
 using System.Xml.Linq;
+using BHome.Api.Controllers;
+using BHome.Api.IdentityAccess;
+using BHome.Domain.IdentityAccess;
 using BHome.Domain.TenantContracts;
 using BHome.Infrastructure.Contracts.TemplateEngine;
 using BHome.Infrastructure.Contracts;
 using BHome.Application.Contracts;
 using System.Security.Cryptography;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
 
 namespace BHome.IntegrationTests.Contracts;
@@ -81,15 +87,28 @@ public sealed class TraditionalDefaultTemplateTests
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root is not null && !File.Exists(Path.Combine(root.FullName, "AGENTS.md"))) root = root.Parent;
         var source = await File.ReadAllBytesAsync(Path.Combine(root!.FullName, "docs/contract-templates/main-traditional-source.docx"));
+        var context = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity(
+                [new Claim("sub", Guid.NewGuid().ToString()), new Claim(ClaimTypes.Role, Roles.Owner)], "test"))
+        };
+        var user = new HttpCurrentUser(new HttpContextAccessor { HttpContext = context });
+        var service = new ContractTemplateManagementService(null!, null!, user, null!, null!, TimeProvider.System, null!, null!);
+        var controller = new ContractTemplatesController(service, null!);
+        var original = Assert.IsType<FileContentResult>(await controller.DefaultFile("Main", default, original: true));
+        Assert.Equal("01_truyen_thong.docx", original.FileDownloadName);
+        Assert.Equal(source, original.FileContents);
+        var runtime = Assert.IsType<FileContentResult>(await controller.DefaultFile("Main", default));
+        Assert.Equal(await SystemContractTemplates.ReadAsync("Main", default), runtime.FileContents);
         var result = new DocxTemplateRecognitionEngine().Analyze(source, ContractKind.Main);
         Assert.True(result.IsValid, string.Join("; ", result.Validation.Errors.Select(e => e.Code + ": " + e.Message)) +
             string.Join("; ", result.RecognitionIssues.Where(e => e.Blocking).Select(e => e.Code + ": " + e.Message)));
         var candidate = AddExistingBhomeFields(result.NormalizedDocx);
         Assert.True(new DocxTemplateValidator().Validate(candidate, ContractKind.Main).IsValid);
-        using var original = new ZipArchive(new MemoryStream(source));
+        using var originalPackage = new ZipArchive(new MemoryStream(source));
         using var normalized = new ZipArchive(new MemoryStream(candidate));
         XNamespace w = DocxTemplateValidator.W;
-        var originalXml = DocxTemplateValidator.Read(original.GetEntry("word/document.xml")!);
+        var originalXml = DocxTemplateValidator.Read(originalPackage.GetEntry("word/document.xml")!);
         var xml = DocxTemplateValidator.Read(normalized.GetEntry("word/document.xml")!);
         var text = DocxTemplateValidator.Text(xml.Root!);
         foreach (var p in originalXml.Descendants(w + "p"))

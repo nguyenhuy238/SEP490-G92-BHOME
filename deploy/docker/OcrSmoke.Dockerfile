@@ -5,6 +5,7 @@ COPY src/backend/ src/backend/
 COPY packages/client-core/src/errorMessages.json packages/client-core/src/errorMessages.json
 COPY docs/database/ docs/database/
 COPY docs/mau-hop-dong-thue-nha-tro-ngan-gon.docx docs/
+COPY docs/contract-templates/main-traditional-source.docx docs/contract-templates/
 COPY src/digital-signing/Directory.Build.props src/digital-signing/
 COPY src/digital-signing/BHome.DigitalSigning.Domain/ src/digital-signing/BHome.DigitalSigning.Domain/
 COPY src/digital-signing/BHome.DigitalSigning.Application/ src/digital-signing/BHome.DigitalSigning.Application/
