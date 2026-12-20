@@ -6,6 +6,7 @@ COPY packages/client-core/src/errorMessages.json packages/client-core/src/errorM
 COPY src/digital-signing/ src/digital-signing/
 COPY docs/database/ docs/database/
 COPY docs/mau-hop-dong-thue-nha-tro-ngan-gon.docx docs/
+COPY docs/contract-templates/main-traditional-source.docx docs/contract-templates/
 RUN dotnet restore src/backend/BHome.Api/BHome.Api.csproj
 RUN dotnet publish src/backend/BHome.Api/BHome.Api.csproj -c Release --no-restore -o /app
 

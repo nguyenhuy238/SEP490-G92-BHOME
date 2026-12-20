@@ -63,9 +63,9 @@ public sealed class ContractTemplatesController(ContractTemplateManagementServic
     public Task<TemplateChecklist> Checklist(Guid versionId, CancellationToken token) => service.ChecklistAsync(versionId, token);
 
     [HttpGet("defaults/{type}/file")]
-    public async Task<IActionResult> DefaultFile(string type, CancellationToken token)
+    public async Task<IActionResult> DefaultFile(string type, CancellationToken token, [FromQuery] bool original = false)
     {
-        var file = await service.DefaultAsync(type, token);
+        var file = await service.DefaultAsync(type, token, original);
         return File(file.Content, file.ContentType, file.FileName);
     }
 
