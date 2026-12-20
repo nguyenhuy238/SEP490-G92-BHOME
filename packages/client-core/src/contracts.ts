@@ -123,6 +123,7 @@ export interface ContractView {
   isDevelopmentDemo?: boolean;
   initialPaymentRequired?: boolean;
   initialFinancialSummary?: import('./mainDrafts').MainFinancialSummary | null;
+  advanceRent?: import('./advanceRent').AdvanceRentSummary | null;
   paymentMode?: 'Test' | 'Live' | null;
   ownerOnlySandboxConfirmed?: boolean;
   sandboxTenantSimulated?: boolean;
@@ -1556,7 +1557,7 @@ export const labels: Record<string, string> = {
     'Không tìm thấy đầy đủ thành viên đang cư trú theo ngày nghiệp vụ. Hãy kiểm tra ngày và hồ sơ cư trú.',
   move_out_already_requested: 'Hợp đồng đã có yêu cầu chấm dứt đang xử lý.',
   invalid_move_out_date:
-    'Ngày chấm dứt phải nằm trong thời hạn hợp đồng và đáp ứng thời gian báo trước.',
+    'Ngày chấm dứt phải từ hôm nay, không trước ngày bắt đầu và trước ngày hết hạn hợp đồng.',
   invalid_early_termination_deposit_return:
     'Số tiền cọc trả lại không hợp lệ hoặc điều kiện trả cọc đã thay đổi. Hãy tải lại yêu cầu và kiểm tra cọc khả dụng.',
   deposit_position_unavailable: 'Chưa xác minh được cọc khả dụng. Vui lòng thử lại.',
@@ -2023,7 +2024,7 @@ export function contractActions(
         'termination-requests',
         'Yêu cầu chấm dứt trước hạn',
         proposedFields,
-        'Gửi yêu cầu cho chủ trọ trước ít nhất 30 ngày. Yêu cầu chỉ áp dụng cho hợp đồng của bạn.',
+        'Có thể đề nghị chấm dứt từ hôm nay. Yêu cầu chỉ áp dụng cho hợp đồng của bạn và cần chủ trọ phê duyệt.',
       ),
     );
   if (active && (!m || m.status === 'Rejected') && staff && c.kind !== 'Holding')
@@ -2115,12 +2116,8 @@ export function earlyTerminationDate(
   contract: Pick<ContractView, 'startDate' | 'endDate'>,
 ): string {
   const date = dateOnly(/^\d{2}-\d{2}-\d{4}$/.test(value) ? value.replaceAll('-', '/') : value);
-  const minimum = new Date(businessToday() + 'T00:00:00Z');
-  minimum.setUTCDate(minimum.getUTCDate() + 30);
-  if (date < minimum.toISOString().slice(0, 10))
-    throw new UserFeedbackError(
-      'Ngày chấm dứt hợp đồng phải cách ngày gửi yêu cầu ít nhất 30 ngày.',
-    );
+  if (date < businessToday())
+    throw new UserFeedbackError('Ngày chấm dứt hợp đồng không được trước ngày hiện tại.');
   if (date < contract.startDate)
     throw new UserFeedbackError('Ngày trả phòng phải từ ngày bắt đầu hợp đồng.');
   if (date >= contract.endDate)

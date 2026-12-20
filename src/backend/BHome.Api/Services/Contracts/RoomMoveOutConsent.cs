@@ -43,7 +43,7 @@ public sealed partial class ContractService
     internal const string PersonalTerminationScheduled = "personal_termination_scheduled";
     internal const string PersonalTerminationCompleted = "personal_termination_completed";
 
-    // Only the voluntary Tenant request uses the 30-day notice window.
+    // Voluntary requests may use today's business date; past dates remain invalid.
     private async Task ValidateEarlyMoveOutAsync(Contract contract, TerminationInput input, CancellationToken t)
     {
         if (contract.Status != ContractStatus.Active || contract.Kind is not (ContractKind.Main or ContractKind.Renewal) ||
@@ -51,7 +51,7 @@ public sealed partial class ContractService
             throw ContractException.Conflict("contract_not_terminable");
         if (Today < contract.StartDate) throw ContractException.Conflict("move_out_residence_not_started");
         if (string.IsNullOrWhiteSpace(input.Reason)) throw ContractException.Invalid("invalid_contract_input");
-        if (input.ProposedDate < Today.AddDays(30) || input.ProposedDate < contract.StartDate || input.ProposedDate >= contract.EndDate)
+        if (input.ProposedDate < Today || input.ProposedDate < contract.StartDate || input.ProposedDate >= contract.EndDate)
             throw ContractException.Invalid("invalid_move_out_date");
     }
 

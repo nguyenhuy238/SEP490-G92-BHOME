@@ -2,9 +2,11 @@
 
 Nguồn phê duyệt: người dùng xác nhận **“giữ luồng mới”** trong phiên sửa CI và chuẩn bị PR vào `develop`, sau khi được trình bày rõ khác biệt với test/tài liệu cũ. Quyết định này áp dụng cho BF-04 / UC-19, JOB-02 và các kiểm tra phân quyền, cô lập dữ liệu, tính lặp an toàn GBR-01/02/18.
 
+**Thay đổi được người dùng yêu cầu ngày 20/12/2026:** “Bỏ ràng buộc chấm dứt phòng phải cách 30 ngày so với ngày hiện tại đi”. Điều kiện báo trước trong quyết định cũ được thay thế: cho phép đề nghị từ ngày nghiệp vụ hiện tại (Asia/Ho_Chi_Minh), vẫn không trước ngày bắt đầu và phải trước ngày hết hạn. Áp dụng tại `ValidateEarlyMoveOutAsync` và `earlyTerminationDate`; giữ Owner phê duyệt, phạm vi từng hợp đồng, bàn giao và quyết toán. Các trường hợp hồi quy được cập nhật cho hôm nay, dưới 30 ngày, ngày quá khứ và ngoài thời hạn; không chạy test theo yêu cầu người dùng trong phiên này.
+
 ## Luồng được giữ
 
-- Tenant gửi yêu cầu chấm dứt cho chính hợp đồng Main/Renewal đang hiệu lực, báo trước ít nhất 30 ngày; ngày đề nghị phải trước ngày hết hạn.
+- Tenant gửi yêu cầu chấm dứt cho chính hợp đồng Main/Renewal đang hiệu lực, ngày đề nghị từ hôm nay và phải trước ngày hết hạn (cập nhật 20/12/2026).
 - Owner duyệt hoặc từ chối từng yêu cầu Tenant. Nhánh hết hạn/không gia hạn vẫn có kiểm tra riêng.
 - Không lấy đồng thuận của cả phòng. Route đồng thuận cũ trả `410 move_out_consent_retired`, không thay đổi hợp đồng người khác.
 - Nếu còn hợp đồng tiếp tục ở cùng phòng vào ngày rời đi, yêu cầu được lên lịch kết thúc cá nhân. JOB-02 kết thúc đúng hợp đồng/người ở khi tới ngày; phòng và tài sản chung giữ nguyên, không tạo kiểm tra trả phòng vật lý cho người rời trước.
@@ -15,11 +17,11 @@ Nguồn phê duyệt: người dùng xác nhận **“giữ luồng mới”** t
 
 `POST /contracts/{id}/termination-requests` → `ContractService.RequestRoomTerminationAsync` trong `RoomMoveOutConsent.cs`; duyệt → `SchedulePersonalTerminationAsync`; đến hạn → `ContractExpiryProcessor`. Dữ liệu tiếp tục dùng Contract/ContractMoveOut, history và operational tasks hiện có; không đổi schema cho cập nhật forced.
 
-Test dùng `DemoBusinessClock` riêng trong fixture để gửi yêu cầu, kiểm tra thời gian báo trước và tiến đến ngày rời đi; `GetUtcNow` vẫn là thời gian thật cho bảo mật. Không sửa ngày trên hợp đồng đã ký hoặc tắt guard để dựng tiền điều kiện.
+Test dùng `DemoBusinessClock` riêng trong fixture để gửi yêu cầu, kiểm tra ngày hợp lệ và tiến đến ngày rời đi; `GetUtcNow` vẫn là thời gian thật cho bảo mật. Không sửa ngày trên hợp đồng đã ký hoặc tắt guard để dựng tiền điều kiện.
 
 Các tên test CI lịch sử có nhắc Owner mở trả phòng hoặc đồng thuận nhóm được giữ làm định danh bằng chứng; nội dung được cập nhật để kiểm tra Owner duyệt yêu cầu cá nhân, route đồng thuận bị từ chối, người cùng phòng không bị tác động và chỉ người cuối bàn giao. Test vẫn kiểm tra phân quyền, replay, race, lịch sử và bảo toàn trạng thái phòng/tài sản.
 
-Tài liệu/test cũ mô tả yêu cầu trong ngày hoặc đồng thuận toàn phòng không còn là mô tả áp dụng cho luồng này. Không dùng quyết định này để bổ sung công thức khấu trừ, lịch hoàn tiền hoặc quyền mới ngoài phạm vi đã xác nhận.
+Tài liệu/test cũ mô tả đồng thuận toàn phòng không còn là mô tả áp dụng cho luồng này. Ngày đề nghị theo cập nhật 20/12/2026 ở trên. Không dùng quyết định này để bổ sung công thức khấu trừ, lịch hoàn tiền hoặc quyền mới ngoài phạm vi đã xác nhận.
 
 ## Cập nhật 03/12/2026 — trả phòng bắt buộc
 

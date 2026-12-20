@@ -106,8 +106,8 @@ it('lists tenant petitions without requiring payment or contract and opens relat
   expect(screen.getByText('Test Bank')).toBeVisible();
   expect(screen.getByText('000123456')).toBeVisible();
   expect(screen.getByText('Test Recipient')).toBeVisible();
-  expect(screen.getByText('Không liên kết giao dịch thanh toán.')).toBeVisible();
-  expect(screen.getByText('Không liên kết hợp đồng.')).toBeVisible();
+  expect(screen.queryByText('Không liên kết giao dịch thanh toán.')).toBeNull();
+  expect(screen.queryByText('Không liên kết hợp đồng.')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Đóng chi tiết' }));
   await vi.waitFor(() =>
     expect(within(table).getAllByRole('button', { name: 'Xem và xử lý' })).toHaveLength(2),
@@ -163,6 +163,36 @@ it('requires an explicit review and reason, then approves with the server versio
   expect(
     screen.getByRole('button', { name: 'Xác nhận đã chuyển khoản và lưu chứng từ' }),
   ).toBeDisabled();
+});
+
+it('explains move-out closure and keeps payout pending after approval', async () => {
+  let current: TestRow = {
+    ...baseRow,
+    sourceContractId: 'contract-moveout',
+    moveOutProposalId: 'proposal-moveout',
+  };
+  mocks.ownerList.mockImplementation(async () => page([current]));
+  mocks.decide.mockImplementation(async () => {
+    current = { ...current, status: 'APPROVED', version: 2 };
+    return current;
+  });
+  mount();
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Xem và xử lý' }))[0]!);
+  expect(screen.getByText(/Duyệt đơn sẽ chấm dứt hợp đồng/)).toBeVisible();
+  expect(screen.queryByText('Mở sổ hoàn cọc trả phòng')).toBeNull();
+  expect(screen.queryByText('Không liên kết giao dịch thanh toán.')).toBeNull();
+  fireEvent.change(screen.getByLabelText(/Lý do quyết định/), {
+    target: { value: 'Đã kiểm tra quyết toán' },
+  });
+  fireEvent.click(
+    screen.getByLabelText('Tôi đã xem yêu cầu và xác minh thông tin trước khi quyết định'),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Duyệt yêu cầu' }));
+  expect(
+    await screen.findByText(/Đã duyệt đơn và chấm dứt hợp đồng.*chờ chuyển tiền/),
+  ).toBeVisible();
+  expect(mocks.decide).toHaveBeenCalledTimes(1);
+  expect(mocks.execute).not.toHaveBeenCalled();
 });
 
 it('blocks approval of an old move-out petition without recipient details but permits rejection', async () => {
@@ -255,19 +285,10 @@ it('allows approving a move-out refund petition but prevents double payout outsi
   mocks.ownerList.mockResolvedValue(page([row]));
   mount();
   fireEvent.click((await screen.findAllByRole('button', { name: 'Xem và xử lý' }))[0]!);
-  expect(
-    screen.getByText(
-      /việc chuyển khoản hoàn cọc và lưu chứng từ phải được xử lý trong luồng hoàn cọc của hợp đồng/,
-    ),
-  ).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Xem hợp đồng liên quan' })).toHaveAttribute(
-    'href',
-    '/contracts?contractId=contract-moveout',
-  );
-  expect(screen.getByRole('link', { name: 'Mở sổ hoàn cọc trả phòng' })).toHaveAttribute(
-    'href',
-    '/handovers?tab=move-out&contractId=contract-moveout',
-  );
+  expect(screen.getByText(/Owner cần chuyển khoản và lưu chứng từ/)).toBeVisible();
+  expect(screen.queryByText('Giao dịch và hợp đồng liên quan')).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Xem hợp đồng liên quan' })).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Mở sổ hoàn cọc trả phòng' })).toBeNull();
   expect(
     screen.queryByRole('button', { name: 'Xác nhận đã chuyển khoản và lưu chứng từ' }),
   ).not.toBeInTheDocument();

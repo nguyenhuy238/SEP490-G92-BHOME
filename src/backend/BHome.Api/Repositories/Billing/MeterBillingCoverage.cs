@@ -36,7 +36,8 @@ internal static class MeterBillingCoverage
         public string Schedule { get; init; } = "";
     }
     public static async Task<MeterCoveragePosition> ReadAsync(BHomePersistenceContext db, Guid roomId, Guid meterId,
-        DateOnly period, BillableMeterPoint target, DateTimeOffset confirmedAt, CancellationToken token)
+        DateOnly period, BillableMeterPoint target, DateTimeOffset confirmedAt, CancellationToken token,
+        bool allowPriorPeriodGap = false)
     {
         var compact = db as Compact24DbContext;
         var utilityType = compact is not null
@@ -215,7 +216,10 @@ internal static class MeterBillingCoverage
         }
         var prior = ranges.Where(r => r.Period < period && r.End.Date <= target.Date).OrderByDescending(r => r.End.Date).ThenByDescending(r => r.End.Value).FirstOrDefault();
         var current = ranges.Where(r => r.Period == period).OrderBy(r => r.From).ThenBy(r => r.End.Value).ToArray();
-        if (prior is not null && prior.Period < period.AddMonths(-1)) missing.Add("utility_prior_period_billing_required");
+        // Move-out settlement can charge the measured remainder since the last
+        // billed point even when an intermediate monthly invoice was not issued.
+        if (!allowPriorPeriodGap && prior is not null && prior.Period < period.AddMonths(-1))
+            missing.Add("utility_prior_period_billing_required");
         var baseline = prior?.End;
         if (initialPoint is not null && (baseline is null || initialPoint.Date > baseline.Date || initialPoint.Value > baseline.Value))
         {

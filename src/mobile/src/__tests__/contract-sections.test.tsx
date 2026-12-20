@@ -549,6 +549,46 @@ it('ignores an invalid initial contract section', async () => {
   expect(screen.queryByText('Handover panel')).toBeNull();
 });
 
+it('shows confirmed prepaid rental dates without calling the checkout signing gate', async () => {
+  state.role = 'Tenant';
+  state.contract = {
+    ...state.contract,
+    advanceRent: {
+      periods: [
+        {
+          startDate: '2026-12-17',
+          endDate: '2027-01-16',
+          amount: '3000000',
+          status: 'INITIAL',
+        },
+        {
+          startDate: '2027-01-17',
+          endDate: '2027-02-16',
+          amount: '3000000',
+          status: 'AVAILABLE',
+        },
+        { startDate: '2027-02-17', endDate: '2027-03-16', amount: '3000000', status: 'USED' },
+        {
+          startDate: '2027-03-17',
+          endDate: '2027-04-16',
+          amount: '3000000',
+          status: 'REGISTERED',
+        },
+      ],
+    },
+  };
+  state.request.mockResolvedValue({ status: 'Confirmed' });
+  render(<ContractScreen />);
+  expect(await screen.findByText('17/12/2026 – 16/01/2027')).toBeTruthy();
+  expect(screen.getByText('17/01/2027 – 16/02/2027')).toBeTruthy();
+  expect(screen.getByText('17/02/2027 – 16/03/2027')).toBeTruthy();
+  expect(screen.queryByText('17/03/2027 – 16/04/2027')).toBeNull();
+  expect(screen.getByText('Tiền thuê đã trả trước')).toBeTruthy();
+  expect(
+    state.request.mock.calls.some(([path]) => path === `/api/v1/contracts/${id}/initial-payment`),
+  ).toBe(false);
+});
+
 it.each(['Main', 'Renewal'])(
   'shows the active Tenant %s agreement with only agreed rates, signed PDF and actual handover completion',
   async (kind) => {
@@ -761,17 +801,20 @@ it('validates the typed early termination date before it can be sent', () => {
   const contract = { startDate: '2099-01-01', endDate: '2099-12-31' };
   expect(() => earlyTerminationDate('05-11-', contract)).toThrow(/dd\/MM\/yyyy/);
   expect(() => earlyTerminationDate('31-02-2099', contract)).toThrow(/dd\/MM\/yyyy/);
-  expect(() => earlyTerminationDate('09-10-2024', contract)).toThrow(/30 ngày/);
+  expect(() => earlyTerminationDate('09-10-2024', contract)).toThrow(/hiện tại/);
   expect(() => earlyTerminationDate('31-12-2098', contract)).toThrow(/bắt đầu/);
   expect(() => earlyTerminationDate('31-12-2099', contract)).toThrow(/hết hạn/);
   expect(earlyTerminationDate('05-11-2099', contract)).toBe('2099-11-05');
 });
 
-it('requires 30 calendar days of notice using the business date', () => {
+it('allows termination today and within 30 days while rejecting past business dates', () => {
   setDemoBusinessDate({ enabled: true, simulated: true, businessDate: '2027-02-01', version: 1 });
   try {
     const contract = { startDate: '2027-01-01', endDate: '2027-12-31' };
-    expect(() => earlyTerminationDate('02-03-2027', contract)).toThrow(/30 ngày/);
+    expect(() => earlyTerminationDate('31-01-2027', contract)).toThrow(/hiện tại/);
+    expect(earlyTerminationDate('01-02-2027', contract)).toBe('2027-02-01');
+    expect(earlyTerminationDate('02-02-2027', contract)).toBe('2027-02-02');
+    expect(earlyTerminationDate('02-03-2027', contract)).toBe('2027-03-02');
     expect(earlyTerminationDate('03-03-2027', contract)).toBe('2027-03-03');
   } finally {
     setDemoBusinessDate(null);
