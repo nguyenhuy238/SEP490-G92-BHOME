@@ -61,6 +61,15 @@ interface InventoryView {
   items: InventoryItem[];
   pendingOwnerRooms?: string[];
   pendingOwnerCommonAssets?: boolean;
+  previousScopeQuantities?: InventoryItem[] | null;
+  scopeRemovals?:
+    | {
+        previousItem: InventoryItem;
+        confirmedBy?: string | null;
+        confirmedAt?: string | null;
+        ownerApproved?: boolean;
+      }[]
+    | null;
 }
 const conditionLabels: Record<string, string> = {
   Unassessed: 'Chưa ghi nhận hiện trạng',
@@ -108,6 +117,9 @@ export function LocationAssetInventoryReport({
   const preview = reconcile.data;
   const items = data?.items ?? [];
   const recheckCount = items.filter(needsIncidentRecheck).length;
+  const pendingRemovals = (data?.scopeRemovals ?? []).filter(
+    (entry) => !entry.ownerApproved && (!entry.confirmedBy || !entry.confirmedAt),
+  );
   const checkedCount = data?.checkedCount ?? 0;
   const uncheckedCount = items.filter((item) => !isInventoryChecked(item)).length;
   const notedCount = items.filter((item) => !!item.note?.trim()).length;
@@ -227,7 +239,8 @@ export function LocationAssetInventoryReport({
             {staffConflict && (
               <Alert severity="warning" variant="outlined" sx={{ mt: 1 }}>
                 Phạm vi Owner đang xung đột với tài sản Staff đã xác nhận hoặc ghi chú. Kết quả
-                Staff được giữ nguyên; cần kiểm tra sai lệch trước khi bàn giao.
+                Staff được giữ nguyên; nếu đã ngừng sử dụng tài sản, hãy điều chỉnh danh mục riêng
+                của phòng hoặc khu vực chung và xác nhận lại tồn kho trước khi bàn giao.
               </Alert>
             )}
             {scopeMismatch && !staffConflict && !requiresOwnerConfirmation && (
@@ -240,6 +253,53 @@ export function LocationAssetInventoryReport({
         )}
       {data && (
         <>
+          {!historicalComplete && pendingRemovals.length > 0 && (
+            <Alert severity="warning" variant="outlined">
+              Chờ đồng bộ quyết định loại bỏ:{' '}
+              {pendingRemovals.map((entry) => entry.previousItem.name).join(', ')}. Các tài sản này
+              không được đưa vào biên bản mới.
+            </Alert>
+          )}
+          {!!data.scopeRemovals?.length && (
+            <Stack
+              spacing={0.75}
+              sx={{ border: 1, borderColor: 'divider', p: 1.5, borderRadius: 1.5 }}
+            >
+              <Typography variant="subtitle2">Lịch sử quyết định loại bỏ</Typography>
+              {data.scopeRemovals.map(
+                ({ previousItem, confirmedAt, confirmedBy, ownerApproved }) => (
+                  <Box key={previousItem.id}>
+                    <Typography variant="body2">
+                      {previousItem.name} · {previousItem.roomNumber || previousItem.commonArea} ·{' '}
+                      {previousItem.quantity} → 0
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {confirmedBy && confirmedAt
+                        ? `Staff đã xác nhận · ${new Date(confirmedAt).toLocaleString('vi-VN')}`
+                        : ownerApproved
+                          ? 'Owner đã loại bỏ'
+                          : 'Chờ đồng bộ quyết định Owner'}
+                      {previousItem.note ? ` · ${previousItem.note}` : ''}
+                    </Typography>
+                  </Box>
+                ),
+              )}
+            </Stack>
+          )}
+          {!!data.previousScopeQuantities?.length && (
+            <Stack
+              spacing={0.75}
+              sx={{ border: 1, borderColor: 'divider', p: 1.5, borderRadius: 1.5 }}
+            >
+              <Typography variant="subtitle2">Lịch sử điều chỉnh số lượng</Typography>
+              {data.previousScopeQuantities.map((previous, index) => (
+                <Typography key={`${previous.id}-${index}`} variant="body2">
+                  {previous.name} · {previous.roomNumber || previous.commonArea} · Số lượng trước:{' '}
+                  {previous.quantity}, thực tế đã ghi nhận: {previous.verifiedQuantity ?? '—'}
+                </Typography>
+              ))}
+            </Stack>
+          )}
           {!historicalComplete && recheckCount > 0 && (
             <Alert severity="warning" variant="outlined">
               Có {recheckCount} mục đã giải quyết sự cố nhưng đang chờ Staff kiểm kê lại. Số lượng

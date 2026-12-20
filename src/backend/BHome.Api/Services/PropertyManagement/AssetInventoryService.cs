@@ -259,7 +259,7 @@ public sealed class AssetInventoryService(ISetupWorkspaceStore store, ICurrentUs
         var verifications = await Store.ListAsync(location, "AssetVerification", t);
         var candidates = AssetInventoryRules.AssetsRemovedFromConfiguration(room, previous, nextItems, verifications);
         if (candidates.Length == 0) return;
-        if ((await Store.AssetsWithOpenWorkflowsAsync(location, candidates, t)).Count > 0)
+        if ((await Store.AssetsBlockingScopeWithdrawalAsync(location, candidates, t)).Count > 0)
             throw new PropertyException(409, "asset_workflow_controlled");
 
         var physical = (await Store.AssetsAsync(room, t)).ToDictionary(asset => asset.Id);

@@ -618,6 +618,35 @@ export function LocationAssetInventoryChecklist({
       )}
       {data && (
         <>
+          {(data.scopeRemovals ?? []).map((entry) => (
+            <View key={entry.previousItem.id} style={styles.progressNotice}>
+              <Text variant="labelLarge" style={styles.title}>
+                {entry.previousItem.name} ·{' '}
+                {entry.previousItem.roomNumber || entry.previousItem.commonArea}
+              </Text>
+              <Text variant="bodySmall" style={ui.muted}>
+                {entry.ownerApproved || (entry.confirmedBy && entry.confirmedAt)
+                  ? 'Owner đã loại tài sản khỏi danh mục bàn giao. Tiếp tục kiểm kê các tài sản còn lại.'
+                  : 'Chờ Owner đồng bộ quyết định loại bỏ. Không kiểm kê lại tài sản này.'}
+              </Text>
+            </View>
+          ))}
+          {(data.previousScopeQuantities ?? [])
+            .filter((previous) =>
+              data.items.some((item) => item.id === previous.id && !item.checked),
+            )
+            .map((previous, index) => (
+              <View key={`${previous.id}-${index}`} style={styles.progressNotice}>
+                <Text variant="labelLarge" style={styles.title}>
+                  {previous.name} · {previous.roomNumber || previous.commonArea}
+                </Text>
+                <Text variant="bodySmall" style={ui.muted}>
+                  Owner đã điều chỉnh số lượng: {previous.quantity} →{' '}
+                  {data.items.find((item) => item.id === previous.id)?.quantity}. Kiểm tra lại theo
+                  số lượng mới.
+                </Text>
+              </View>
+            ))}
           {pendingRecheckCount > 0 && (
             <View style={styles.progressNotice}>
               <Text variant="labelLarge" style={styles.title}>

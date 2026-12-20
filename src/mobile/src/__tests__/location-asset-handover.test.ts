@@ -63,6 +63,14 @@ it('only enables Staff submission for a wholly checked inventory while task is i
     items: view.items.map((entry) => ({ ...entry, checked: true })),
   };
   expect(inventoryReady(finished)).toBe(true);
+  const removal = { previousItem: item, confirmedBy: null, confirmedAt: null };
+  expect(inventoryReady({ ...finished, scopeRemovals: [removal] })).toBe(false);
+  expect(
+    inventoryReady({
+      ...finished,
+      scopeRemovals: [{ ...removal, confirmedBy: staff, confirmedAt: '2026-12-19T00:00:00Z' }],
+    }),
+  ).toBe(true);
   expect(inventoryReady({ ...finished, status: 'PendingVerification' })).toBe(false);
   expect(inventoryReady({ ...finished, checkedCount: 1 })).toBe(false);
   expect(inventoryReady({ ...finished, items: [item, view.items[1]] })).toBe(false);
