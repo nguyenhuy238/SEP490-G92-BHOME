@@ -126,3 +126,7 @@ Test; tài khoản phải đang bật và khớp binding SePay để cấp QR/m�
 không ghi nhận thanh toán, thay đổi số tiền hoặc bỏ qua đối soát.
 
 POST contracts/{id}/deposit-verifications giữ DTO/key cũ. Main tính remaining = RequiredDeposit - AppliedHoldingDeposit - tổng receipt cọc đã xác minh; số tiền vượt remaining trả 409 main_deposit_excess_requires_manual_review. Holding giữ lỗi holding_deposit_excess_requires_manual_review. Không nhận mới trên hợp đồng đóng hoặc phiên bản renewal/addendum (deposit_not_payable); exact-key replay vẫn hợp lệ. Không sửa số tiền sao kê để làm vừa remaining. Receipt vượt cọc cần nguồn receipt đầy đủ, phân bổ cọc và hoàn phần dư riêng; đường xác minh trực tiếp không thực hiện thay luồng này. Lịch sử đã có không bị viết lại.
+
+### Đối soát QR tiền giữ chỗ qua SePay
+
+BF-03 / UC-14 và BF-06 / UC-22, GBR-10/18, JOB-03. Nếu SePay báo giao dịch ở giây `00` và thời điểm này rơi trước lúc hoàn tất ký trong cùng phút, hệ thống đối chiếu với thời điểm phát hành mã chuyển khoản đã lưu. Chỉ đối soát tự động khi mã khớp đúng hợp đồng, được phát hành sau khi hai bên ký và trước lúc xác minh, trong hạn thanh toán. Giờ giao dịch gốc vẫn được ghi vào sổ thanh toán. Mã cũ chưa lưu thời điểm phát hành tiếp tục dùng quy tắc đối soát theo giờ giao dịch gốc.
