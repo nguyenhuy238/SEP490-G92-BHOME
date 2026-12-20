@@ -126,11 +126,12 @@ internal static class PaymentLedgerWrites
         _ = (await db.Database.SqlQuery<Guid>($"SELECT id AS \"Value\" FROM rooms WHERE id={id} FOR UPDATE").ToArrayAsync(token)).Single();
     }
 
-    internal static async Task AddAllocationAsync(BHomePersistenceContext db, PaymentAllocation value, CancellationToken token)
+    internal static async Task AddAllocationAsync(BHomePersistenceContext db, PaymentAllocation value, CancellationToken token,
+        DateTimeOffset? sePayCodeIssuedAt = null)
     {
         RequireTransaction(db);
         await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(hashtextextended('bhome-payment-ledger-v1',0))", token);
-        await ValidateAllocationAsync(db, value, token);
+        await ValidateAllocationAsync(db, value, token, sePayCodeIssuedAt);
         value.Stamp(DateTimeOffset.UtcNow, true);
         var reason = value.DepositOffsetApprovalId is not null ? "Owner approved source-specific deposit offset" :
             value.SourceDepositContractId is not null ? "Applied verified Holding Deposit to Main Contract" : "Verified bank receipt";
@@ -162,7 +163,8 @@ internal static class PaymentLedgerWrites
 
     private static PostgresException Conflict() => new("Compact24 financial invariant violated.", "ERROR", "ERROR", "23514");
 
-    private static async Task ValidateAllocationAsync(BHomePersistenceContext db, PaymentAllocation a, CancellationToken token)
+    private static async Task ValidateAllocationAsync(BHomePersistenceContext db, PaymentAllocation a, CancellationToken token,
+        DateTimeOffset? sePayCodeIssuedAt)
     {
         // Keep the application guards in addition to the physical SQL triggers.
         // Combined initial checkout and approved offsets have specialized DB guards.
@@ -195,7 +197,7 @@ internal static class PaymentLedgerWrites
             (a.TargetDepositContractId is null ? 0 : 1) + (a.InvoiceId is null ? 0 : 1) + (a.TargetSettlementContractId is null ? 0 : 1) != 1 ||
             await allocations.AnyAsync(x => x.SourcePaymentId == receipt, token)) throw Conflict();
         var transfer = await PaymentLedgerQueries.ReceiptEntities(db).Where(p => p.Id == receipt)
-            .Select(p => new { p.Amount, p.ReceivedAt, p.VerifiedAt, Reference = p.VerificationData.GetProperty("compactState").GetProperty("normalizedReference").GetString() ?? "" })
+            .Select(p => new { p.Amount, p.ReceivedAt, p.VerifiedAt, p.ProviderCode, Reference = p.VerificationData.GetProperty("compactState").GetProperty("normalizedReference").GetString() ?? "" })
             .SingleAsync(token);
         var claimed = ClaimedReferences(db);
         if (a.TargetSettlementContractId is { } settlementContract)
@@ -225,7 +227,8 @@ internal static class PaymentLedgerWrites
                 ((contract.ApprovedAt is null && !BHome.Application.Contracts.AnonymousContractSigningService.HoldingOwnerHasSigned(contract)) ||
                 !BHome.Application.Contracts.HoldingPaymentDeadline.CanPay(contract, a.AllocatedAt) ||
                 transfer.VerifiedAt is not { } verifiedAt ||
-                !BHome.Application.Contracts.HoldingPaymentDeadline.ReceiptWithinWindow(contract, transfer.ReceivedAt, verifiedAt)) || a.Amount <= 0 ||
+                !BHome.Application.Contracts.HoldingPaymentDeadline.SePayReceiptWithinWindow(contract, transfer.ReceivedAt, verifiedAt,
+                    transfer.ProviderCode is "SEPAY:LIVE" or "SEPAY:TEST" ? sePayCodeIssuedAt : null)) || a.Amount <= 0 ||
                 a.Amount != Math.Min(transfer.Amount, contract.RequiredDeposit - paid) ||
                 await claimed.AnyAsync(c => c == transfer.Reference, token)) throw Conflict();
             return;

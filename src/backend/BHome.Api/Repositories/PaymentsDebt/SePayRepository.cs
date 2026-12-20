@@ -60,6 +60,13 @@ internal sealed class SePayRepository(BHomePersistenceContext db, IPaymentReposi
             """).SingleOrDefaultAsync(token);
         return data is null ? null : JsonSerializer.Deserialize<PaymentCode>(data, Json);
     }
+
+    public Task AddHoldingAllocationAsync(PaymentAllocation allocation, PaymentCode code, CancellationToken token)
+    {
+        if (code.Kind != "Deposit" || code.ObligationId != allocation.TargetDepositContractId)
+            throw new InvalidOperationException("SePay code does not match the Holding allocation.");
+        return PaymentLedgerWrites.AddAllocationAsync(db, allocation, token, code.IssuedAt);
+    }
     public async Task LockTargetAsync(PaymentCode code, CancellationToken token)
     {
         var contractId = code.Kind == "Settlement" ?
