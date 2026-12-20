@@ -35,7 +35,8 @@ public sealed partial class ContractService(IContractRepository repository, ICur
     BHome.Application.PaymentsDebt.IPaymentRepository? paymentAccounts = null,
     BHome.Application.PaymentsDebt.SePay.ISePayOwnerConnections? paymentConnections = null,
     BHome.Application.PaymentsDebt.IAdvanceRentPayments? advanceRent = null,
-    IDynamicContractTemplateBinding? dynamicTemplates = null, IMainContractFinancialClauses? financialClauses = null) : IAdministrativeContractReadiness
+    IDynamicContractTemplateBinding? dynamicTemplates = null, IMainContractFinancialClauses? financialClauses = null,
+    IMainDraftPreviewRenderer? handoverPreview = null) : IAdministrativeContractReadiness
 {
     private Guid Actor => user.UserId is { } id && id != Guid.Empty ? id : throw new ContractException(401, "authentication_required");
     private DateOnly Today => clock.BusinessToday();
@@ -208,7 +209,11 @@ public sealed partial class ContractService(IContractRepository repository, ICur
             HoldingCustomer = customer,
             RoomOccupants = roomOccupants,
             HoldingExpiry = user.IsInRole(Roles.Staff) ? null : historicalExpiry,
-            CancellationReason = c.LifecycleReason
+            CancellationReason = c.LifecycleReason,
+            // Read funded history without invoking checkout or its signing gate.
+            AdvanceRent = advanceRent is not null && !user.IsInRole(Roles.Staff) &&
+                c.Status == ContractStatus.Active && c.Kind is ContractKind.Main or ContractKind.Renewal
+                ? await advanceRent.ReadAsync(c.Id, user.IsInRole(Roles.Owner), t) : null
         };
     }
 

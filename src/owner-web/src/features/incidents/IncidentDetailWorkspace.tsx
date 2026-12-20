@@ -51,10 +51,18 @@ const incidentRoot = '/api/v1/incidents';
 const workRoot = '/api/v1/work-orders';
 const reasonFields: IncidentCommand['fields'] = [{ name: 'reason', label: 'Lý do quyết định' }];
 const emergencyReworkReasonFields: IncidentCommand['fields'] = [
-  { name: 'reason', label: 'Lý do yêu cầu ứng phó lại', minLength: 10, maxLength: 2000 },
+  { name: 'reason', label: 'Lý do yêu cầu ứng phó lại', maxLength: 2000 },
 ];
-const assetFields: IncidentCommand['fields'] = [
-  { name: 'assetStatus', label: 'Trạng thái tài sản sau xử lý', type: 'asset' },
+const directAssetFields: IncidentCommand['fields'] = [
+  {
+    name: 'assetStatus',
+    label: 'Quyết định đối với tài sản',
+    type: 'asset',
+    options: [
+      { id: '0', label: 'Sửa chữa (bao gồm thay thế)' },
+      { id: '3', label: 'Loại bỏ' },
+    ],
+  },
   { name: 'assetCondition', label: 'Tình trạng tài sản sau xử lý' },
 ];
 const tabs = [
@@ -324,6 +332,7 @@ function IncidentDetailBody({
   const [workChoice, setSelectedWork] = useState<string | undefined>(initialWorkOrderId);
   const [command, setCommand] = useState<IncidentCommand | null>(null);
   const [showCosts, setShowCosts] = useState(false);
+  // Nút "Quyết định chi phí ứng phó" mở phần chi phí ở cuối trang: cuộn tới đó để Owner thấy ngay.
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const cache = useQueryClient();
 
@@ -381,7 +390,11 @@ function IncidentDetailBody({
     `${incidentRoot}/${id}/evidence`,
     evidenceEnabled,
   );
-  const reportEvidence = evidence.data?.filter((item) => !item.workOrderId);
+  // The incident detail owns only report-level evidence. Completion/progress photos
+  // stay on their Work Order, while the original Report photos are shown in overview.
+  const reportEvidence = evidence.data?.filter(
+    (item) => !item.workOrderId && item.kind !== 'Report',
+  );
   const emergencyResponseEvidence = evidence.data?.filter(
     (item) => item.kind === 'EmergencyResponse' && !item.workOrderId,
   );
@@ -401,6 +414,11 @@ function IncidentDetailBody({
     needStaff,
   );
   const action = useOwnerAction();
+  const resolvedAsset = useOwnerQuery<{ status: string | number }>(
+    ['incident-resolved-asset', incident?.assetId],
+    `/api/v1/assets/${incident?.assetId}`,
+    incident?.status === 'Resolved' && !!incident.assetId,
+  );
   const currentStaff = assignments.data?.staffId ?? undefined;
   const responsibleStaff = openWork?.assignedStaffId ?? currentStaff;
   const pendingEmergencyCost =
@@ -526,7 +544,7 @@ function IncidentDetailBody({
               open('direct-completion', 'Xác nhận Owner xử lý trực tiếp', [
                 { name: 'actualCost', label: 'Chi phí thực tế (VND)', type: 'money' },
                 { name: 'result', label: 'Kết quả xử lý' },
-                ...(incident.assetId ? assetFields : []),
+                ...(incident.assetId ? directAssetFields : []),
               ]),
             disabled:
               !canConfirmNoOpenWork || evidence.isFetching || !evidence.data || !!evidence.error,
@@ -688,6 +706,13 @@ function IncidentDetailBody({
             setTab('overview');
             setShowCosts(true);
           } else setTab('cost');
+          window.setTimeout(
+            () =>
+              document
+                .getElementById('incident-cost-section')
+                ?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }),
+            80,
+          );
         },
       };
     } else if (emergencyResponsePending) {
@@ -877,6 +902,30 @@ function IncidentDetailBody({
       />
       {incident && (
         <>
+          {incident.status === 'Resolved' &&
+            ['Retired', '3'].includes(String(resolvedAsset.data?.status)) && (
+              <Alert severity="info">
+                Tài sản hiện đã loại bỏ. Staff không cần xác nhận lại quyết định loại bỏ. Biên bản
+                đã ký không thay đổi.
+                <Button
+                  size="small"
+                  disabled={action.busy}
+                  onClick={() =>
+                    void action.run(
+                      () =>
+                        action.command(
+                          `${incidentRoot}/${incident.id}/reconcile-withdrawal`,
+                          'POST',
+                          { version: incident.version },
+                        ),
+                      'Đã đồng bộ quyết định loại bỏ vào danh mục bàn giao.',
+                    )
+                  }
+                >
+                  Đồng bộ lại nếu còn dữ liệu cũ
+                </Button>
+              </Alert>
+            )}
           {inDialog && !reportMode && (
             <Box
               sx={{
@@ -916,6 +965,15 @@ function IncidentDetailBody({
                   value: incident.createdAt ? formatInstant(incident.createdAt) : 'Chưa có',
                   icon: CalendarDays,
                 },
+                ...(incident.incidentOccurredAt
+                  ? [
+                      {
+                        label: 'Thời điểm xảy ra',
+                        value: formatInstant(incident.incidentOccurredAt),
+                        icon: CalendarDays,
+                      },
+                    ]
+                  : []),
               ].map(({ label, value, icon: Icon }) => (
                 <Stack key={label} direction="row" spacing={1} sx={{ minWidth: 0 }}>
                   <Box sx={{ color: 'text.secondary', flexShrink: 0, pt: 0.25 }}>
@@ -1328,6 +1386,7 @@ function IncidentDetailBody({
                     compact={reportMode}
                     staffId={responsibleStaff}
                   />
+                  <IncidentReportSource incident={incident} evidenceOnly />
                 </Stack>
               )}
               {tab === 'repair' && (!selectedWork || !embeddedWork) && (
@@ -1451,7 +1510,7 @@ function IncidentDetailBody({
                 </Button>
               )}
               {activeCosts && (
-                <Stack spacing={2}>
+                <Stack spacing={2} id="incident-cost-section">
                   {incident.severity === 'Emergency' && (
                     <>
                       <SectionHeading
@@ -1642,57 +1701,75 @@ function IncidentDetailBody({
   );
 }
 
-function IncidentReportSource({ incident }: { incident: Incident }) {
+function IncidentReportSource({
+  incident,
+  evidenceOnly = false,
+}: {
+  incident: Incident;
+  evidenceOnly?: boolean;
+}) {
   const location = useOwnerQuery<{ name: string }>(
     ['incident-location-name', incident.locationId],
     `/api/v1/locations/${incident.locationId}`,
-    !incident.locationName,
+    !evidenceOnly && !incident.locationName,
   );
   const room = useOwnerQuery<{ roomNumber: string }>(
     ['incident-room-name', incident.roomId],
     `/api/v1/rooms/${incident.roomId}`,
-    !!incident.roomId && !incident.roomNumber,
+    !evidenceOnly && !!incident.roomId && !incident.roomNumber,
   );
   const asset = useOwnerQuery<{ name: string }>(
     ['incident-asset-name', incident.assetId],
     `/api/v1/assets/${incident.assetId}`,
-    !!incident.assetId && !incident.assetName,
+    !evidenceOnly && !!incident.assetId && !incident.assetName,
   );
   const evidence = useOwnerQuery<IncidentEvidence[]>(
     ['incident-evidence', incident.id],
     `${incidentRoot}/${incident.id}/evidence`,
   );
   const action = useOwnerAction();
-  const originalEvidence = evidence.data?.filter((item) => item.kind === 'Report');
+  const originalEvidence = evidence.data?.filter(
+    (item) => item.kind === 'Report' && !item.workOrderId,
+  );
   return (
     <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 1.5 }}>
       <Stack spacing={1.25}>
-        <SectionHeading
-          title="Thông tin tự điền từ báo cáo"
-          detail="Nguồn dữ liệu chỉ đọc, được giữ nguyên khi tạo công việc."
-        />
-        <ReadValue label="Mã báo cáo">{incident.code}</ReadValue>
-        <ReadValue label="Cơ sở">
-          {incident.locationName || location.data?.name || 'Cơ sở liên quan'}
-        </ReadValue>
-        <ReadValue label="Phòng / khu vực">
-          {incident.roomId
-            ? `Phòng ${incident.roomNumber || room.data?.roomNumber || 'liên quan'}`
-            : incident.commonArea || 'Khu vực chung'}
-        </ReadValue>
-        <ReadValue label="Tài sản">
-          {incident.assetId
-            ? incident.assetName || asset.data?.name || 'Tài sản liên quan'
-            : 'Chưa gắn tài sản'}
-        </ReadValue>
-        <ReadValue label="Mô tả báo cáo">{incident.description}</ReadValue>
-        <ReadValue label="Mức độ">
-          {incident.severity === 'Emergency' ? 'Khẩn cấp' : 'Thông thường'}
-        </ReadValue>
-        <ReadValue label="Thời gian báo cáo">{formatInstant(incident.createdAt)}</ReadValue>
+        {!evidenceOnly && (
+          <>
+            <SectionHeading
+              title="Thông tin tự điền từ báo cáo"
+              detail="Nguồn dữ liệu chỉ đọc, được giữ nguyên khi tạo công việc."
+            />
+            <ReadValue label="Mã báo cáo">{incident.code}</ReadValue>
+            <ReadValue label="Cơ sở">
+              {incident.locationName || location.data?.name || 'Cơ sở liên quan'}
+            </ReadValue>
+            <ReadValue label="Phòng / khu vực">
+              {incident.roomId
+                ? `Phòng ${incident.roomNumber || room.data?.roomNumber || 'liên quan'}`
+                : incident.commonArea || 'Khu vực chung'}
+            </ReadValue>
+            <ReadValue label="Tài sản">
+              {incident.assetId
+                ? incident.assetName || asset.data?.name || 'Tài sản liên quan'
+                : 'Chưa gắn tài sản'}
+            </ReadValue>
+            <ReadValue label="Mô tả báo cáo">{incident.description}</ReadValue>
+            <ReadValue label="Mức độ">
+              {incident.severity === 'Emergency' ? 'Khẩn cấp' : 'Thông thường'}
+            </ReadValue>
+            <ReadValue label="Thời gian báo cáo">{formatInstant(incident.createdAt)}</ReadValue>
+          </>
+        )}
         <OwnerFeedback
-          busy={evidence.isFetching || location.isFetching || room.isFetching || asset.isFetching}
-          error={evidence.error || location.error || room.error || asset.error}
+          busy={
+            evidence.isFetching ||
+            (!evidenceOnly && (location.isFetching || room.isFetching || asset.isFetching))
+          }
+          error={
+            evidence.error ||
+            (!evidenceOnly ? location.error || room.error || asset.error : undefined)
+          }
         />
         <Typography variant="body2" sx={{ fontWeight: 650 }}>
           Ảnh báo cáo ban đầu{originalEvidence ? ` (${originalEvidence.length})` : ''}
@@ -1708,8 +1785,11 @@ function IncidentReportSource({ incident }: { incident: Incident }) {
             <PrivateEvidenceViewer
               key={item.id}
               label={`ảnh báo cáo ${index + 1}`}
-              filename={`su-co-report-${item.id}.jpg`}
+              filename={`su-co-report-${item.id}.${item.contentType === 'image/png' ? 'png' : 'jpg'}`}
               contentType={item.contentType}
+              cacheKey={path}
+              inlineThumbnail
+              inlineDownload
               fetchBlob={(signal) => action.request<Blob>(path, { signal }, 'blob')}
               fetchImageVariant={(signal, variant) =>
                 action.request<Blob>(path + '?variant=' + variant, { signal }, 'blob')

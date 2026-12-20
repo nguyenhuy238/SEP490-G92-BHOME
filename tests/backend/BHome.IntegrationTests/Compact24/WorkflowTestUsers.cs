@@ -15,6 +15,17 @@ internal static class WorkflowTestUsers
     // Compact24 has one Owner. Cross-module fixtures must authenticate that same synthetic
     // account with one password instead of depending on whichever test created it first.
     internal const string Password = "Synthetic-Workflow!2026";
+
+    // Assignment scenarios need a real Active employment covering the entire period.
+    // Opt in explicitly so tests for unassigned or ineligible Staff keep their meaning.
+    internal static async Task AddAssignmentEmploymentAsync(IServiceProvider services, Guid staffId, DateOnly start)
+    {
+        if (services.GetRequiredService<BHomePersistenceContext>() is Compact24DbContext compact)
+            await compact.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO staff_employments(id,staff_user_id,start_date,status)
+                VALUES ({Guid.NewGuid()},{staffId},{start},'Active')
+                """);
+    }
     internal static async Task<User> CreateAsync(IServiceProvider services, User user, string role, string password, bool reuseOwner = false)
     {
         var db = services.GetRequiredService<BHomePersistenceContext>();

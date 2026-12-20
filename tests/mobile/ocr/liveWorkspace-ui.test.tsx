@@ -1,3 +1,6 @@
+vi.mock('../../../src/mobile/src/features/incidents/IncidentDateTimePicker', () => ({
+  IncidentDateTimePicker: () => null,
+}));
 vi.mock('../../../src/mobile/src/components/IncidentEvidencePicker', () => ({
   IncidentEvidencePicker: () => null,
   incidentPhotoUri: () => '',
@@ -6,6 +9,26 @@ vi.mock('../../../src/mobile/src/components/ContextPortal', () => ({
   ContextPortal: ({ children }: { children: unknown }) => children,
 }));
 vi.mock('../../../src/mobile/src/components/ToastHost', () => ({ ToastHost: () => null }));
+vi.mock('../../../src/mobile/src/components/IdentityDateField', () => ({
+  IdentityDateField: ({
+    accessibilityLabel,
+    value,
+    onChange,
+    disabled,
+  }: {
+    accessibilityLabel: string;
+    value: string;
+    onChange: (value: string) => void;
+    disabled: boolean;
+  }) => (
+    <input
+      aria-label={accessibilityLabel}
+      value={value}
+      disabled={disabled}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  ),
+}));
 // @vitest-environment jsdom
 import React, { useEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -52,6 +75,7 @@ vi.mock('expo-router', () => ({
     back: mocks.back,
   },
   useFocusEffect: (callback: () => void) => useEffect(callback, [callback]),
+  usePreventRemove: () => () => {},
   useLocalSearchParams: () => ({
     taskId: mocks.taskId,
     invoiceId: mocks.invoiceId,
@@ -399,6 +423,7 @@ vi.mock('../../../src/mobile/src/features/workspace/WorkspaceProvider', () => ({
   useWorkspace: () => ({
     role: mocks.role,
     go: mocks.go,
+    resetScroll: vi.fn(),
     staffLocationId: id,
     staffLocations: [{ id, label: 'Cơ sở tổng hợp' }],
     staffLocationsLoading: false,
@@ -449,9 +474,9 @@ import { businessToday } from '../../../packages/client-core/src/contracts';
 
 const id = '00000000-0000-0000-0000-000000000001';
 const fileId = '00000000-0000-0000-0000-000000000002';
-const page = <T,>(items: T[], totalCount = items.length) => ({
+const page = <T,>(items: T[], totalCount = items.length, pageNumber = 1) => ({
   items,
-  page: 1,
+  page: pageNumber,
   pageSize: 20,
   totalCount,
 });
@@ -803,7 +828,7 @@ it('Tenant reads persisted invoice consumption and amount without a fake payment
   const view = render(<TenantInvoicesScreen />);
   // The dedicated invoice list displays historical invoices directly.
   fireEvent.click(
-    await screen.findByRole('button', { name: 'Xem hóa đơn phòng P101, kỳ 2026-10' }),
+    await screen.findByRole('button', { name: 'Xem hóa đơn phòng P101, Kỳ 10/2026' }),
   );
   expect(mocks.go).toHaveBeenCalledWith('invoice', { invoiceId: 'bill' });
   mocks.invoiceId = 'bill';
@@ -845,7 +870,7 @@ it('Tenant invoice detail failure removes prior data and offers reload', async (
   setApi(fetcher);
   const view = render(<TenantInvoicesScreen />);
   fireEvent.click(
-    await screen.findByRole('button', { name: 'Xem hóa đơn phòng P101, kỳ 2026-10' }),
+    await screen.findByRole('button', { name: 'Xem hóa đơn phòng P101, Kỳ 10/2026' }),
   );
   expect(mocks.go).toHaveBeenCalledWith('invoice', { invoiceId: 'bill' });
   mocks.invoiceId = 'bill';
@@ -931,16 +956,15 @@ it.each([false, true])(
     fireEvent.click(screen.getByText('Gửi yêu cầu cho Owner'));
     await screen.findByText('Chưa xác nhận thành công. Hãy tải lại và thử lại.');
     expect(attempts).toBe(1);
-    expect(screen.queryByText('Kết quả yêu cầu')).toBeNull();
+    expect(screen.queryByText('Lý do: Sai khoản thuê')).toBeNull();
     fireEvent.click(screen.getByText('Gửi yêu cầu cho Owner'));
     if (compact) {
       await screen.findByText('1 yêu cầu');
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(mocks.go).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole('button', { name: 'Xem yêu cầu' }));
-      fireEvent.click(await screen.findByText('Xem yêu cầu của tôi'));
+      fireEvent.click(await screen.findByRole('button', { name: /Xem yêu cầu ngày/ }));
     }
-    await screen.findByText('Kết quả yêu cầu');
     await screen.findByText('Lý do: Sai khoản thuê');
     expect(screen.getAllByText('Chờ Owner xem xét').length).toBeGreaterThanOrEqual(2);
     const posts = fetcher.mock.calls.filter(([, init]) => init?.method === 'POST');
@@ -1018,7 +1042,7 @@ it('previews floating DEV samples and excludes deleted photos from the submitted
     const post = fetcher.mock.calls.find(([, init]) => init?.method === 'POST');
     expect(JSON.parse(post![1]!.body as string).evidenceIds).toEqual([remainingId]);
     expect(screen.queryByRole('group', { name: 'Công cụ ảnh mẫu DEV' })).toBeNull();
-    expect(revoke).toHaveBeenCalledWith(remainingUri);
+    await waitFor(() => expect(revoke).toHaveBeenCalledWith(remainingUri));
     revoke.mockRestore();
   } finally {
     allowDemo.mockRestore();
@@ -1058,7 +1082,7 @@ it('Tenant sees the Owner rejection and no approval control', async () => {
     );
   setApi(fetcher);
   render(<TenantAdjustmentPanel invoice={adjustmentInvoice} />);
-  fireEvent.click(await screen.findByText('Xem yêu cầu của tôi'));
+  fireEvent.click(await screen.findByRole('button', { name: /Xem yêu cầu ngày/ }));
   await screen.findByText('Quyết định Owner: Không có sai lệch sau kiểm tra');
   expect(screen.queryByText('Phê duyệt điều chỉnh')).toBeNull();
 });
@@ -1102,14 +1126,26 @@ it('uses server list, pagination and role navigation instead of preview work ord
     if (String(url).endsWith('/locations/assigned-to-me'))
       return json([{ id, name: 'Cơ sở kiểm thử' }]);
     if (String(url).includes('/work-orders?')) return json(page([]));
+    if (String(url).includes('page=2'))
+      return json(page([{ ...task, id: 'page-two', title: 'Trang hai', dueAt: null }], 21, 2));
     return json(
-      page([{ ...task, title: String(url).includes('page=2') ? 'Trang hai' : task.title }], 21),
+      page(
+        [
+          task,
+          ...Array.from({ length: 19 }, (_, i) => ({
+            ...task,
+            id: 'task-' + i,
+            title: 'Công việc ' + i,
+          })),
+        ],
+        21,
+      ),
     );
   });
   setApi(fetcher);
   render(<OperationalTasksScreen />);
   await screen.findByText(task.title);
-  await screen.findByText('Cơ sở: Cơ sở kiểm thử');
+  expect(await screen.findAllByText('Cơ sở: Cơ sở kiểm thử')).toHaveLength(20);
   expect(screen.queryByText(/CV-1042/)).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: `Xem chi tiết: ${task.title}` }));
   expect(mocks.go).toHaveBeenCalledWith('task-detail', { taskId: id });
@@ -1202,7 +1238,22 @@ it('filters on the server, resets pagination and clears the filter from an empty
     if (String(url).endsWith('/locations/assigned-to-me'))
       return json([{ id, name: 'Cơ sở kiểm thử' }]);
     if (String(url).includes('/work-orders?')) return json(page([]));
-    return json(String(url).includes('status=Assigned') ? page([]) : page([task], 21));
+    if (String(url).includes('status=Assigned')) return json(page([]));
+    if (String(url).includes('page=2'))
+      return json(page([{ ...task, id: 'page-two', title: 'Trang hai', dueAt: null }], 21, 2));
+    return json(
+      page(
+        [
+          task,
+          ...Array.from({ length: 19 }, (_, i) => ({
+            ...task,
+            id: 'task-' + i,
+            title: 'Công việc ' + i,
+          })),
+        ],
+        21,
+      ),
+    );
   });
   const listCalls = () =>
     fetcher.mock.calls.filter(([url]) => String(url).includes('/operational-tasks?'));
@@ -1215,7 +1266,7 @@ it('filters on the server, resets pagination and clears the filter from an empty
   await screen.findByText('Không có công việc phù hợp');
   expect(listCalls()).toHaveLength(3);
   expect(String(listCalls()[2]![0])).toContain(
-    `page=1&pageSize=20&locationId=${id}&category=Operational&status=Assigned`,
+    `page=1&pageSize=100&locationId=${id}&category=Operational&status=Assigned`,
   );
   expect(screen.queryByText(task.title)).toBeNull();
   expect(screen.getByRole('tab', { name: 'Cần làm' }).getAttribute('aria-selected')).toBe('true');
@@ -1246,15 +1297,15 @@ it('keeps loaded tasks during refresh, reports a transient failure and permits r
   expect(screen.getByText(task.title)).toBeTruthy();
   const refresh = screen.getByRole('button', { name: 'Tải lại công việc' });
   expect(refresh).toHaveProperty('disabled', true);
-  expect(within(refresh).getByText('Đang tải dữ liệu')).toBeTruthy();
+  expect(screen.getByText('Đang tải công việc…')).toBeTruthy();
   await waitFor(() => expect(finish).toBeTypeOf('function'));
   finish(json({}, 503));
-  await screen.findByText('Chưa cập nhật được danh sách');
+  await screen.findByText(/Không tải được công việc vận hành/);
   expect(screen.getByText(task.title)).toBeTruthy();
-  fireEvent.click(screen.getByText('Thử lại'));
+  fireEvent.click(screen.getByText('Thử lại vận hành'));
   await screen.findByText('Danh sách đã cập nhật');
   expect(listRequests).toBe(3);
-  expect(screen.queryByText('Chưa cập nhật được danh sách')).toBeNull();
+  expect(screen.queryByText(/Không tải được công việc vận hành/)).toBeNull();
 });
 it('requires result and evidence before Staff submits, blocks duplicates, and uses the current version', async () => {
   let resolveMutation!: (response: Response) => void;
@@ -2886,7 +2937,7 @@ it('keeps this month honest and routes older obligations to the dedicated invoic
   expect(screen.queryByText('Còn hóa đơn kỳ khác cần thanh toán')).toBeNull();
   expect(fetcher.mock.calls.some(([url]) => String(url).includes('/debts?'))).toBe(false);
   // The October debt must not masquerade as the current month's invoice or payment.
-  expect(screen.queryByText('Hóa đơn tháng 10/2026')).toBeNull();
+  expect(screen.queryByText('Hóa đơn · Kỳ 10/2026')).toBeNull();
   expect(screen.queryByText('Đã thanh toán một phần')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Lịch sử hóa đơn' }));
   expect(mocks.go).toHaveBeenLastCalledWith('invoice', { view: 'history' });
@@ -2973,12 +3024,12 @@ it('updates invoice selection when another authorized deep link is opened in the
   });
   setApi(fetcher);
   const view = render(<TenantInvoicesScreen />);
-  await screen.findByText('Hóa đơn tháng 11/2026');
+  await screen.findByText('Hóa đơn · Kỳ 11/2026');
   expect(screen.queryByText(/Phòng ROOM-A/)).toBeNull();
   mocks.invoiceId = fileId;
   view.rerender(<TenantInvoicesScreen />);
-  expect(screen.queryByText('Hóa đơn tháng 11/2026')).toBeNull();
-  await screen.findByText('Hóa đơn tháng 12/2026');
+  expect(screen.queryByText('Hóa đơn · Kỳ 11/2026')).toBeNull();
+  await screen.findByText('Hóa đơn · Kỳ 12/2026');
   expect(screen.queryByText(/Phòng ROOM-B/)).toBeNull();
 });
 
@@ -3058,7 +3109,7 @@ it('keeps Draft charges exact, distinguishes utility fields and flags a contradi
   expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/payment'))).toBe(false);
 });
 
-it('separates Final issuance from payment obligations, lazily loads QR and approved adjustments', async () => {
+it('separates Final issuance from payment obligations, shows approved totals without loading QR or a separate effects list', async () => {
   mocks.role = 'Tenant';
   mocks.invoiceId = id;
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async (url) => {
@@ -3078,17 +3129,6 @@ it('separates Final issuance from payment obligations, lazily loads QR and appro
         pendingReview: false,
         history: [],
       });
-    if (path.includes(`/invoices/${id}/adjustments?`))
-      return json(
-        page([
-          {
-            id: 'effect',
-            invoiceStatus: 'Final',
-            delta: '-10000',
-            decidedAt: '2026-11-01T00:00:00Z',
-          },
-        ]),
-      );
     return json(page([]));
   });
   setApi(fetcher);
@@ -3110,8 +3150,10 @@ it('separates Final issuance from payment obligations, lazily loads QR and appro
   fireEvent.click(screen.getByRole('button', { name: 'Xem yêu cầu' }));
   expect(mocks.go).not.toHaveBeenCalled();
   expect(screen.getByRole('dialog')).toBeTruthy();
-  fireEvent.click(screen.getByRole('tab', { name: 'Đã duyệt' }));
-  await screen.findByText('Điều chỉnh sau phát hành');
+  await screen.findByText('Chưa có yêu cầu điều chỉnh.');
+  expect(screen.getByText('−10.000 ₫')).toBeTruthy();
+  expect(screen.queryByRole('tab')).toBeNull();
+  expect(fetcher.mock.calls.some(([url]) => String(url).includes('/adjustments?'))).toBe(false);
   expect(screen.queryByRole('button', { name: 'Trang sau' })).toBeNull();
   expect(screen.queryByText('Tải lại dữ liệu')).toBeNull();
 });
@@ -3227,10 +3269,21 @@ it('discloses each charge independently and uses authoritative usage even withou
   expect(fetcher.mock.calls).toHaveLength(before);
 });
 
-it('uses actual adjustment counts and pagination without refetching on inline tab changes', async () => {
+it('paginates adjustment requests and loads details only when expanded', async () => {
   mocks.role = 'Tenant';
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async (url) => {
     const path = String(url);
+    if (path.endsWith('/invoice-adjustments/first'))
+      return json({
+        id: 'first',
+        status: 'Pending',
+        reason: 'Kiểm tra khoản thuê',
+        currentAmount: '100000',
+        proposedAmount: null,
+        decision: null,
+        financials: null,
+        evidence: [],
+      });
     return json(
       path.includes('invoice-adjustments?')
         ? {
@@ -3251,17 +3304,18 @@ it('uses actual adjustment counts and pagination without refetching on inline ta
   });
   setApi(fetcher);
   render(<TenantAdjustmentPanel invoice={adjustmentInvoice} />);
-  await screen.findByText('Yêu cầu của tôi (21)');
-  await screen.findByText('Đã duyệt (0)');
-  expect(screen.getByRole('tab', { name: 'Yêu cầu của tôi' }).getAttribute('aria-selected')).toBe(
-    'true',
-  );
+  await screen.findByText('Trang 1 / 2');
+  expect(screen.queryByRole('tab')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Tải lại điều chỉnh' })).toBeNull();
+  expect(
+    fetcher.mock.calls.some(([url]) => String(url).endsWith('/invoice-adjustments/first')),
+  ).toBe(false);
+  const first = screen.getByRole('button', { name: /Xem yêu cầu ngày/ });
+  fireEvent.click(first);
+  await screen.findByText('Lý do: Kiểm tra khoản thuê');
   const before = fetcher.mock.calls.length;
-  fireEvent.click(screen.getByRole('tab', { name: 'Đã duyệt' }));
-  expect(screen.getByText('Chưa có điều chỉnh được duyệt.')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Trang sau' })).toBeNull();
-  fireEvent.click(screen.getByRole('tab', { name: 'Yêu cầu của tôi' }));
+  fireEvent.click(first);
+  expect(screen.queryByText('Lý do: Kiểm tra khoản thuê')).toBeNull();
   expect(fetcher.mock.calls).toHaveLength(before);
   fireEvent.click(screen.getByRole('button', { name: 'Trang sau' }));
   await screen.findByText('Trang 2 / 2');

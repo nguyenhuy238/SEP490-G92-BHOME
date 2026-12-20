@@ -101,7 +101,7 @@ public sealed class LocationConfigurationCopyService(ISharedConfigurationStore s
                 created.Add((await assets.SaveTemplateAsync(null, new(input.TargetLocationId, data.Name, data.Items.Select(i => i with { Id = Guid.NewGuid() }).ToArray(), Scoped: data.Scoped), t)).Id);
             }
             foreach (var fee in EffectiveFees(source, input))
-                created.Add((await properties.CreatePolicyAsync(new(input.TargetLocationId, null, fee.Category, fee.ChargeCode, fee.Name, fee.Method, fee.Rate, input.EffectiveFrom!.Value, fee.EffectiveTo, $"Copied from Location {input.SourceLocationId}, policy {fee.Id}, version {fee.Version}"), t)).Id);
+                created.Add((await properties.CreatePolicyAsync(new(input.TargetLocationId, null, fee.Category, fee.ChargeCode, fee.Name, fee.Method, fee.Rate, input.EffectiveFrom!.Value, fee.EffectiveTo, $"Copied from Location {input.SourceLocationId}, policy {fee.Id}, version {fee.Version}", MinimumChargeAge: fee.MinimumChargeAge), t)).Id);
             foreach (var policy in source.Policies)
             {
                 var data = policy.Data.Deserialize<OperatingPolicyWrite>(SharedDataValidator.Json) ?? throw new PropertyException(409, "invalid_source_configuration");

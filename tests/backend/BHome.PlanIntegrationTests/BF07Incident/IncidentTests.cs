@@ -351,11 +351,12 @@ public sealed class IncidentTests(PlanSessions sessions)
         states.Add((await _flow.WorkOrderAsync(wo)).Str("status"));
         // 3. Owner approves the plan.
         await _flow.CommandOkAsync($"api/v1/work-orders/{wo}/plan-decision", new { version = await _flow.WorkOrderVersionAsync(wo), approve = true }, "owner", "plan decision");
-        // 4. Staff starts the work, records the progress and a blocker, and submits the completion.
+        // 4. Staff starts the work, records progress and submits the completion.
         await _flow.CommandOkAsync($"api/v1/work-orders/{wo}/start", new { version = await _flow.WorkOrderVersionAsync(wo) }, "staff", "start");
         states.Add((await _flow.WorkOrderAsync(wo)).Str("status"));
         await _flow.CommandOkAsync($"api/v1/work-orders/{wo}/progress", new { version = await _flow.WorkOrderVersionAsync(wo), note = "Đã tháo vòi cũ" }, "staff", "progress");
-        await _flow.CommandOkAsync($"api/v1/work-orders/{wo}/blocker", new { version = await _flow.WorkOrderVersionAsync(wo), note = "Chờ vật tư gioăng" }, "staff", "blocker");
+        var removedBlocker = await _flow.CommandAsync($"api/v1/work-orders/{wo}/blocker", new { version = await _flow.WorkOrderVersionAsync(wo), note = "Chờ vật tư gioăng" }, "staff");
+        Assert.Equal(HttpStatusCode.NotFound, removedBlocker.StatusCode);
         await _flow.SubmitCompletionAsync(incidentId, wo);
         states.Add((await _flow.WorkOrderAsync(wo)).Str("status"));
 
@@ -364,9 +365,9 @@ public sealed class IncidentTests(PlanSessions sessions)
         Assert.True(
             expected.Zip(states).All(p => IncidentFlow.SameState(p.Second, p.First)),
             $"Expected {string.Join(" -> ", expected)} but the API answered {string.Join(" -> ", states)}.");
-        // The history keeps every step (proposal, plan decision, start, progress, blocker, submit) and the Owner is notified.
+        // The history keeps every step (proposal, plan decision, start, progress, submit) and the Owner is notified.
         var steps = (await _flow.HistoryAsync(incidentId)).Where(OfOrder).ToList();
-        Assert.True(steps.Count >= stepsBefore + 6, $"Expected at least {stepsBefore + 6} history steps for the Work Order but found {steps.Count}.");
+        Assert.True(steps.Count >= stepsBefore + 5, $"Expected at least {stepsBefore + 5} history steps for the Work Order but found {steps.Count}.");
         Assert.True(await _flow.NotificationCountAsync("owner", incidentId) > ownerNotesBefore, "The Owner got no notification during the execution.");
     }
 
@@ -386,7 +387,7 @@ public sealed class IncidentTests(PlanSessions sessions)
         await IncidentFlow.OkJsonAsync(
             await _api.PutAsync(
                 $"api/v1/staff-location-assignments/{site.LocationId}",
-                new { staffUserId = newStaffId, locationVersion = IncidentFlow.Version(location), effectiveFrom = IncidentFlow.Today, reason = "Thay Staff phụ trách - kiểm thử BF07-012" },
+                new { staffUserId = newStaffId, locationVersion = IncidentFlow.Version(location), effectiveFrom = IncidentFlow.Today, endDate = PlanData.Iso(PlanData.TodayVietnam.AddDays(30)), reason = "Thay Staff phụ trách - kiểm thử BF07-012" },
                 owner),
             "Owner replaces the Staff of the Location");
 
@@ -417,18 +418,18 @@ public sealed class IncidentTests(PlanSessions sessions)
     public async Task ITC_BF07_013()
     {
         // Precondition: Work Order Pending Verification. A second required Work Order of the same report checks "only after all".
-        var (site, incidentId, wo) = await _flow.PendingVerificationAsync();
+        var (site, incidentId, wo) = await _flow.PendingVerificationAsync(actualCost: 180000, costVarianceReason: "Chi phí thực tế khác dự toán");
         var wo2 = await _flow.ToInProgressAsync(incidentId, site.StaffId!);
-        await _flow.SubmitCompletionAsync(incidentId, wo2);
+        await _flow.SubmitCompletionAsync(incidentId, wo2, actualCost: 120000, costVarianceReason: "Chi phí thực tế khác dự toán");
         var owner = await _flow.TokenAsync("owner");
 
-        // 1. Owner opens the Work Order, checks the evidence and verifies it with the actual cost.
+        // 1. Owner opens the Work Order, checks the evidence and accepts the Staff-submitted result.
         await _flow.WorkOrderAsync(wo);
         var evidence = await IncidentFlow.OkJsonAsync(await _api.GetAsync($"api/v1/incidents/{incidentId}/evidence", owner), "Owner checks the evidence");
         Assert.Contains(evidence.Items(), e => string.Equals(e.Str("workOrderId"), wo, StringComparison.OrdinalIgnoreCase));
-        await Verify(wo, 180000);
+        await Verify(wo);
         var afterFirst = await _flow.IncidentAsync(incidentId);
-        await Verify(wo2, 120000);
+        await Verify(wo2);
 
         // 2. Check the report, the asset and the expense.
         // The Work Order is Verified.
@@ -444,12 +445,12 @@ public sealed class IncidentTests(PlanSessions sessions)
         Assert.False(IncidentFlow.SameState(afterFirst.Str("status"), "Resolved"), "The report was Resolved while a second Work Order was still waiting for verification.");
         IncidentFlow.AssertState(await _flow.IncidentAsync(incidentId), "Resolved", "report after all Work Orders are verified");
 
-        async Task Verify(string id, int cost)
+        async Task Verify(string id)
             => await _flow.CommandOkAsync(
                 $"api/v1/work-orders/{id}/verify",
-                new { version = await _flow.WorkOrderVersionAsync(id), actualCost = cost, result = "Đã kiểm tra kết quả", costVarianceReason = "Chi phí thực tế khác dự toán", assetCondition = "Đã sửa", assetStatus = 0 },
+                new { version = await _flow.WorkOrderVersionAsync(id) },
                 "owner",
-                "verify with the actual cost");
+                "Owner verifies Staff completion");
     }
 
     [SkippableFact(DisplayName = "ITC-BF07-014 Test returning a Work Order for rework.")]
@@ -515,7 +516,7 @@ public sealed class IncidentTests(PlanSessions sessions)
 
         // 1. Send a verification and a cancellation of the same Work Order at once, and with an old version.
         var answers = await Task.WhenAll(
-            _api.PostAsync($"api/v1/work-orders/{wo}/verify", new { version, actualCost = 200000, result = "Đạt", assetCondition = "Đã sửa", assetStatus = 0 }, owner, PlanData.IdempotencyKey()),
+            _api.PostAsync($"api/v1/work-orders/{wo}/verify", new { version }, owner, PlanData.IdempotencyKey()),
             _api.PostAsync($"api/v1/work-orders/{wo}/cancel", new { version, reason = "Hủy đồng thời", assetStatus = 1, assetCondition = "Còn hỏng" }, owner, PlanData.IdempotencyKey()));
         var stale = await _api.PostAsync($"api/v1/work-orders/{wo}/cancel", new { version, reason = "Hủy với version cũ", assetStatus = 1, assetCondition = "Còn hỏng" }, owner, PlanData.IdempotencyKey());
 

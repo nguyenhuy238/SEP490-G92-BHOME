@@ -85,7 +85,12 @@ export function useLocationAssignments() {
   });
   const refresh = async () => {
     await cache.invalidateQueries({ queryKey: root, refetchType: 'none' });
-    await Promise.all([directory.refetch(), data.refetch()]);
+    const [staffResult, overviewResult] = await Promise.all([directory.refetch(), data.refetch()]);
+    return (
+      !staffResult.isError &&
+      !overviewResult.isError &&
+      !!overviewResult.data?.every((row) => !!row.assignments && !row.error)
+    );
   };
   const retryLocation = async (id: string) => {
     await cache.invalidateQueries({ queryKey: [...root, 'assignments', id], refetchType: 'none' });

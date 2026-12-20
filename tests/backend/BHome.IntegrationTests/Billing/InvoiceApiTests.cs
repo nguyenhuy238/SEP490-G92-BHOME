@@ -47,7 +47,7 @@ public sealed partial class InvoiceApiTests(CaptureFixture fixture) : IClassFixt
         Assert.True(response.IsSuccessStatusCode, $"{response.StatusCode}: {await response.Content.ReadAsStringAsync()} {string.Join(Environment.NewLine, BHome.IntegrationTests.Compact24.Compact24WorkflowFixture.Diagnostics.TakeLast(2))}");
         return (await response.Content.ReadFromJsonAsync<T>())!;
     }
-    private async Task<Workspace> Setup(DateTimeOffset? activatedAt = null, bool includeService = false, DateOnly? primaryStart = null, decimal primaryDeposit = 0, bool personFee = false, DateOnly? primaryEnd = null)
+    private async Task<Workspace> Setup(DateTimeOffset? activatedAt = null, bool includeService = false, DateOnly? primaryStart = null, decimal primaryDeposit = 0, bool personFee = false, DateOnly? primaryEnd = null, int monthsBeforePeriod = 1)
     {
         var owner = await User(Roles.Owner); var staff = await User(Roles.Staff);
         var tenant = await User(Roles.Tenant); var other = await User(Roles.Tenant);
@@ -64,14 +64,14 @@ public sealed partial class InvoiceApiTests(CaptureFixture fixture) : IClassFixt
             TenantUserId = person.TenantUserId!.Value,
             RepresentativeResidentId = person.Id,
             Status = ContractStatus.Active,
-            StartDate = primary ? primaryStart ?? period.AddMonths(-1) : period.AddMonths(-1),
+            StartDate = primary ? primaryStart ?? period.AddMonths(-monthsBeforePeriod) : period.AddMonths(-monthsBeforePeriod),
             EndDate = primary ? primaryEnd ?? period.AddMonths(4) : period.AddMonths(4),
             RentAmount = 3000000,
             RequiredDeposit = primary ? primaryDeposit : 0,
             Terms = "SYNTHETIC TEST",
             ActivatedAt = activatedAt ?? DateTimeOffset.UtcNow,
             ActivatedByUserId = owner.Id,
-            Residents = [new ContractResident { ResidentId = person.Id, ResidenceFrom = primary ? primaryStart ?? period.AddMonths(-1) : period.AddMonths(-1), Role = ResidentType.Representative }]
+            Residents = [new ContractResident { ResidentId = person.Id, ResidenceFrom = primary ? primaryStart ?? period.AddMonths(-monthsBeforePeriod) : period.AddMonths(-monthsBeforePeriod), Role = ResidentType.Representative }]
         };
         var contract = ContractFor(resident, true); var secondContract = ContractFor(second);
         db.AddRange(location, room, resident, second, contract, secondContract,
@@ -222,7 +222,7 @@ public sealed partial class InvoiceApiTests(CaptureFixture fixture) : IClassFixt
     [Fact]
     public async Task InvoiceFiltersApplyBeforePaginationAndPreserveRecipientIsolation()
     {
-        var w = await Setup(); var draft = await Draft(w);
+        var w = await Setup(monthsBeforePeriod: 2); var draft = await Draft(w);
         var secondPeriod = w.Period.AddMonths(-1);
         await Success<InvoiceView>(await w.Owner.Client.PostAsJsonAsync("/api/v1/invoices/drafts", new DraftInvoiceInput(w.Room, secondPeriod, w.Contract)));
         var query = $"/api/v1/invoices?locationId={w.Location}&billingPeriod={w.Period:yyyy-MM-dd}&status=Draft&pageSize=1";

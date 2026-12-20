@@ -71,6 +71,15 @@ public sealed partial class Compact24NotificationMvpTests
         var closeResponse = await owner.PutAsJsonAsync(route,
             new StaffUpdate(activeStaff.AccountVersion, activeStaff.Email, "Synthetic staff", activeStaff.Phone,
                 true, closed, "Close first employment period"));
+        Assert.Equal(HttpStatusCode.Conflict, closeResponse.StatusCode);
+        var conflict = await closeResponse.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.Equal("employment_assignment_conflict", conflict.GetProperty("code").GetString());
+        Assert.Equal(activeStaff.AccountVersion, (await owner.GetFromJsonAsync<StaffView>(route))!.AccountVersion);
+        // Clear the fixture's legacy assignment before testing the independent employment history.
+        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE locations SET staff_assignments='[]' WHERE id={w.Location}");
+        closeResponse = await owner.PutAsJsonAsync(route,
+            new StaffUpdate(activeStaff.AccountVersion, activeStaff.Email, "Synthetic staff", activeStaff.Phone,
+                true, closed, "Close first employment period"));
         Assert.Equal(HttpStatusCode.OK, closeResponse.StatusCode);
         var closedStaff = (await closeResponse.Content.ReadFromJsonAsync<StaffView>())!;
         var periods = (await owner.GetFromJsonAsync<EmploymentPeriodView[]>(route + "/employments"))!;
@@ -201,7 +210,7 @@ public sealed partial class Compact24NotificationMvpTests
         var route = $"/api/v1/staff/{w.Staff.Id}";
         var employment = new EmploymentWrite("STAFF", "FullTime", Today.AddMonths(-1), Today, "Monthly", 5000000m, "Ended");
         var account = (await owner.GetFromJsonAsync<StaffView>(route))!;
-        var firstEmployment = employment with { EndDate = null, Status = "Active" };
+        var firstEmployment = employment with { StartDate = Today.AddYears(-2), EndDate = null, Status = "Active" };
         var firstUpdate = new StaffUpdate(account.AccountVersion, account.Email, "Synthetic staff", account.Phone,
             true, firstEmployment, "Create initial employment");
         var firstResponse = await owner.PutAsJsonAsync(route, firstUpdate);
@@ -210,8 +219,10 @@ public sealed partial class Compact24NotificationMvpTests
 
         var update = new StaffUpdate(account.AccountVersion, account.Email, "Synthetic staff", account.Phone, true, employment, "Record employment");
         var response = await owner.PutAsJsonAsync(route, update);
-        response.EnsureSuccessStatusCode();
-        account = (await response.Content.ReadFromJsonAsync<StaffView>())!;
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("employment_assignment_conflict",
+            (await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("code").GetString());
+        Assert.Equal(account.AccountVersion, (await owner.GetFromJsonAsync<StaffView>(route))!.AccountVersion);
         Assert.True(account.IsActive);
 
         var future = Guid.NewGuid();

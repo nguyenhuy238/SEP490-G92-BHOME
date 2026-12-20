@@ -176,14 +176,14 @@ export function OwnerLocationAssetReview({
     needsApproval &&
     ready &&
     review === reviewIdentity &&
-    (!exceptionRequired || exception.trim().length >= 10) &&
+    (!exceptionRequired || !!exception.trim()) &&
     exception.trim().length <= 2000;
   async function submit(kind: 'approve' | 'rework') {
     if (!api || !owner || lock.current) return;
     if (
       kind === 'approve'
         ? !canApprove
-        : !canRework || !selectionValid || reason.trim().length < 10 || reason.trim().length > 2000
+        : !canRework || !selectionValid || !reason.trim() || reason.trim().length > 2000
     )
       return;
     lock.current = true;
@@ -482,19 +482,14 @@ export function OwnerLocationAssetReview({
           {canRework && selected.length > 0 && (
             <Box>
               <Input
-                label="Lý do kiểm tra lại (tối thiểu 10 ký tự)"
+                label="Lý do kiểm tra lại"
                 value={reason}
                 onChange={setReason}
                 multiline
                 disabled={busy}
               />
               <Action
-                disabled={
-                  busy ||
-                  !selectionValid ||
-                  reason.trim().length < 10 ||
-                  reason.trim().length > 2000
-                }
+                disabled={busy || !selectionValid || !reason.trim() || reason.trim().length > 2000}
                 onPress={() => void submit('rework')}
               >
                 Gửi yêu cầu kiểm tra lại ({selected.length})

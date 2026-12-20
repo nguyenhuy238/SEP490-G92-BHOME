@@ -1,5 +1,9 @@
 # Nối màn CCCD dùng chung cho Người ở 1, 2, 3
 
+## Bổ sung luồng tạo hợp đồng chính thức
+
+Theo quyết định về hồ sơ hộ gia đình ngày 18/11/2026 (BF-03, UC-13/UC-15, GBR-01/02, DBR-02), Staff có thể chọn **Chưa có CCCD** cho người ở cùng và nhập họ tên, ngày sinh, quan hệ với người đại diện và số điện thoại nếu có. Người đại diện vẫn đi qua bước xác minh CCCD. Khi Staff xác nhận tiếp tục, mobile lưu hồ sơ rút gọn qua API hộ gia đình rồi dùng mã thành viên máy chủ trả về để chuẩn bị hợp đồng. Luồng này hỗ trợ cùng lúc thành viên đã xác minh CCCD và thành viên dùng hồ sơ rút gọn.
+
 Nguồn: yêu cầu trực tiếp ngày 26/11/2026, được làm rõ: dùng nguyên màn Kiểm tra thông tin của Người ở 1, chỉ nối luồng cho Người ở 2/3, không tùy biến giao diện. Phạm vi BF-03/04, UC-13, GBR-13.
 
 ## Thay đổi cuối cùng

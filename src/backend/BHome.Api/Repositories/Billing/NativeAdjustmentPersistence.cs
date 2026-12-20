@@ -24,10 +24,14 @@ internal static class NativeAdjustmentPersistence
         decimal EffectiveBefore, decimal EffectiveAfter, decimal PaidAtDecision, string SourceFingerprint,
         string Reason, Guid OwnerId, DateTimeOffset DecidedAt);
 
-    internal static IQueryable<InvoiceAdjustment> Visible(Compact24DbContext db, InvoiceScope scope)
+    internal static IQueryable<InvoiceAdjustment> Visible(Compact24DbContext db, InvoiceScope scope, string? outcome = null)
     {
         var invoices = NativeInvoicePersistence.Visible(db, scope);
-        return db.Set<InvoiceAdjustment>().AsNoTracking().Where(r => invoices.Any(i => i.Id == r.InvoiceId)
+        // Nullable JsonElement.Value.GetProperty cannot be translated by this provider.
+        var requests = outcome is null ? db.Set<InvoiceAdjustment>() : db.Set<InvoiceAdjustment>().FromSqlInterpolated($"""
+            SELECT * FROM invoice_adjustments WHERE decision_snapshot->>'outcome'={outcome}
+            """);
+        return requests.AsNoTracking().Where(r => invoices.Any(i => i.Id == r.InvoiceId)
             && (scope.Owner || scope.Tenant && r.RequestedByUserId == scope.Actor));
     }
 

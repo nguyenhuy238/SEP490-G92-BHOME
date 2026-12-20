@@ -15,6 +15,7 @@ import {
 import {
   Button,
   IconButton,
+  Icon,
   Checkbox,
   Portal,
   Text,
@@ -28,7 +29,6 @@ import {
   adjustmentStatus,
   signedVnd,
   type Adjustment,
-  type AdjustmentEffect,
 } from '../../../../../../packages/client-core/src/adjustments';
 import { formatContractMoney, vnd } from '../../../../../../packages/client-core/src/contracts';
 import { formatInstant } from '../../../../../../packages/client-core/src/localization';
@@ -76,10 +76,8 @@ export function TenantAdjustmentPanel({
   const { api, session } = useSession();
   const client = useMemo(() => (api ? adjustmentClient(api.request.bind(api)) : null), [api]);
   const [page, setPage] = useState(1),
-    [effectPage, setEffectPage] = useState(1),
     [selected, setSelected] = useState(''),
     [open, setOpen] = useState(initialOpen);
-  const [tab, setTab] = useState<'requests' | 'approved'>('requests');
   const [modal, setModal] = useState<'requests' | 'new' | null>(null);
   const [formBusy, setFormBusy] = useState(false);
   if (modal === 'new' && !canSubmit && !formBusy) {
@@ -95,19 +93,10 @@ export function TenantAdjustmentPanel({
       : null,
     { load: loadAdjustmentPage<Adjustment>, notifyError: false },
   );
-  const effects = useWorkspaceQuery<Page<AdjustmentEffect>>(
-    allowed && !compact
-      ? `/api/v1/invoices/${encodeURIComponent(invoice.id)}/adjustments?page=${effectPage}&pageSize=20`
-      : null,
-    { load: loadAdjustmentPage<AdjustmentEffect>, notifyError: false },
-  );
   const detail = useWorkspaceQuery<Adjustment>(
-    allowed && selected && tab === 'requests'
-      ? `/api/v1/invoice-adjustments/${encodeURIComponent(selected)}`
-      : null,
+    allowed && selected ? `/api/v1/invoice-adjustments/${encodeURIComponent(selected)}` : null,
     { load: loadTenantAdjustment, notifyError: false },
   );
-  const current = tab === 'requests' ? list : effects;
   if (!allowed || !client) return null;
   if (compact)
     return (
@@ -194,7 +183,7 @@ export function TenantAdjustmentPanel({
         historyOnly ? modalStyles.historySection : [invoiceUi.section, { borderBottomWidth: 0 }]
       }
     >
-      {!historyOnly && <Text style={invoiceUi.heading}>Điều chỉnh hóa đơn</Text>}
+      {!historyOnly && <Text style={invoiceUi.heading}>Yêu cầu điều chỉnh</Text>}
       {!historyOnly && canSubmit && open && (
         <RequestForm
           key={invoice.id + ':' + invoice.version}
@@ -202,95 +191,118 @@ export function TenantAdjustmentPanel({
           client={client}
           submitted={(id) => {
             setOpen(false);
-            setTab('requests');
+            setPage(1);
             setSelected(id);
             list.reload();
-            effects.reload();
           }}
         />
       )}
-      <View style={invoiceUi.tabBar}>
-        <TouchableRipple
-          style={[invoiceUi.tab, tab === 'requests' && invoiceUi.tabActive]}
-          accessibilityRole="tab"
-          accessibilityLabel="Yêu cầu của tôi"
-          accessibilityState={{ selected: tab === 'requests' }}
-          onPress={() => setTab('requests')}
-        >
-          <Text style={[invoiceUi.tabText, tab === 'requests' && invoiceUi.tabTextActive]}>
-            Yêu cầu của tôi ({list.error ? '—' : (list.data?.totalCount ?? '…')})
-          </Text>
-        </TouchableRipple>
-        <TouchableRipple
-          style={[invoiceUi.tab, tab === 'approved' && invoiceUi.tabActive]}
-          accessibilityRole="tab"
-          accessibilityLabel="Đã duyệt"
-          accessibilityState={{ selected: tab === 'approved' }}
-          onPress={() => setTab('approved')}
-        >
-          <Text style={[invoiceUi.tabText, tab === 'approved' && invoiceUi.tabTextActive]}>
-            Đã duyệt ({effects.error ? '—' : (effects.data?.totalCount ?? '…')})
-          </Text>
-        </TouchableRipple>
-      </View>
-      <InvoiceFeedback {...current} />
-      {tab === 'requests' && (
-        <>
-          {list.data?.items.length === 0 && (
-            <Text style={invoiceUi.secondary}>Chưa có yêu cầu điều chỉnh.</Text>
-          )}
-          {list.data?.items.map((r) => (
-            <View key={r.id} style={invoiceUi.divider}>
-              <View style={invoiceUi.row}>
-                <Pill tone={adjustmentTone(r.status)}>{adjustmentStatus(r.status)}</Pill>
+      <InvoiceFeedback {...list} />
+      {list.data?.items.length === 0 && (
+        <Text style={invoiceUi.secondary}>Chưa có yêu cầu điều chỉnh.</Text>
+      )}
+      {list.data?.items.map((r) => (
+        <View key={r.id} style={invoiceUi.divider}>
+          <TouchableRipple
+            accessibilityRole="button"
+            accessibilityLabel={`Xem yêu cầu ngày ${formatInstant(r.submittedAt)}`}
+            accessibilityState={{ expanded: selected === r.id }}
+            onPress={() => setSelected(selected === r.id ? '' : r.id)}
+            style={{ minHeight: 48, justifyContent: 'center' }}
+          >
+            <View style={invoiceUi.row}>
+              <View style={ui.grow}>
                 <Text variant="bodySmall" style={ui.muted}>
                   {formatInstant(r.submittedAt)}
                 </Text>
+                <Pill tone={adjustmentTone(r.status)}>{adjustmentStatus(r.status)}</Pill>
               </View>
-              <Button compact onPress={() => setSelected(r.id)}>
-                Xem yêu cầu của tôi
-              </Button>
+              <Icon source={selected === r.id ? 'chevron-up' : 'chevron-down'} size={24} />
             </View>
-          ))}
-          {list.data && (
-            <InvoicePager
-              page={page}
-              total={list.data.totalCount}
-              loading={list.loading}
-              onChange={setPage}
-            />
-          )}
-        </>
-      )}
-      {tab === 'approved' && (
-        <>
-          {effects.data?.items.length === 0 && (
-            <Text style={invoiceUi.secondary}>Chưa có điều chỉnh được duyệt.</Text>
-          )}
-          {effects.data?.items.map((e) => (
-            <View key={e.id} style={invoiceUi.divider}>
-              <View style={invoiceUi.row}>
-                <Text style={ui.grow}>
-                  {e.invoiceStatus === 'Draft'
-                    ? 'Đã áp dụng trước phát hành'
-                    : 'Điều chỉnh sau phát hành'}
-                </Text>
-                <Text style={invoiceUi.amount}>{signedVnd(e.delta)}</Text>
-              </View>
-              <Text variant="bodySmall" style={ui.muted}>
-                {formatInstant(e.decidedAt)}
-              </Text>
+          </TouchableRipple>
+          {selected === r.id && (
+            <View style={{ gap: 10 }}>
+              <InvoiceFeedback {...detail} />
+              {detail.data && (
+                <>
+                  <Pill tone={adjustmentTone(detail.data.status)}>
+                    {adjustmentStatus(detail.data.status)}
+                  </Pill>
+                  <Text>Lý do: {detail.data.reason}</Text>
+                  <InvoiceMoneyRow label="Giá trị khi gửi" value={detail.data.currentAmount} />
+                  {detail.data.proposedAmount === null ? (
+                    <Text style={ui.muted}>Không đề xuất số tiền.</Text>
+                  ) : (
+                    <InvoiceMoneyRow label="Giá trị đề xuất" value={detail.data.proposedAmount} />
+                  )}
+                  {detail.data.decision && (
+                    <>
+                      <Text>Quyết định Owner: {detail.data.decision.reason}</Text>
+                      <Text variant="bodySmall" style={ui.muted}>
+                        {formatInstant(detail.data.decision.decidedAt)} · Thay đổi{' '}
+                        {signedVnd(detail.data.decision.delta)}
+                      </Text>
+                    </>
+                  )}
+                  {detail.data.financials && (
+                    <>
+                      <InvoiceMoneyRow
+                        label="Tổng các khoản phí"
+                        value={detail.data.financials.effectivePayableAmount}
+                      />
+                      {!!detail.data.financials.prepaidRentApplied && (
+                        <InvoiceMoneyRow
+                          label="Tiền thuê đã trả trước"
+                          value={detail.data.financials.prepaidRentApplied}
+                        />
+                      )}
+                      <InvoiceMoneyRow
+                        label="Đã thanh toán hóa đơn"
+                        value={detail.data.financials.allocatedPayments}
+                      />
+                      <InvoiceMoneyRow
+                        label={
+                          detail.data.currentInvoice.status === 'Draft'
+                            ? 'Dự kiến còn phải trả'
+                            : 'Còn phải trả'
+                        }
+                        value={detail.data.financials.outstandingAmount}
+                      />
+                      {detail.data.financials.reviewStatus === 'PendingReview' && (
+                        <Text style={ui.muted}>
+                          Tiền thừa chờ xem xét:{' '}
+                          {formatContractMoney(detail.data.financials.potentialExcessAmount)}. Chưa
+                          hoàn tiền hoặc chuyển credit.
+                        </Text>
+                      )}
+                    </>
+                  )}
+                  {detail.data.evidence.map((e, index) => (
+                    <AdjustmentEvidenceImage
+                      key={e.id}
+                      client={client}
+                      id={selected}
+                      fileId={e.id}
+                      mime={e.contentType}
+                      number={index + 1}
+                    />
+                  ))}
+                </>
+              )}
             </View>
-          ))}
-          {effects.data && (
-            <InvoicePager
-              page={effectPage}
-              total={effects.data.totalCount}
-              loading={effects.loading}
-              onChange={setEffectPage}
-            />
           )}
-        </>
+        </View>
+      ))}
+      {list.data && (
+        <InvoicePager
+          page={page}
+          total={list.data.totalCount}
+          loading={list.loading}
+          onChange={(next) => {
+            setSelected('');
+            setPage(next);
+          }}
+        />
       )}
       {!historyOnly && canSubmit && (
         <Button
@@ -302,71 +314,6 @@ export function TenantAdjustmentPanel({
         >
           {open ? 'Đóng yêu cầu mới' : 'Gửi yêu cầu điều chỉnh'}
         </Button>
-      )}
-      {!!selected && tab === 'requests' && (
-        <View style={invoiceUi.divider}>
-          <View style={invoiceUi.row}>
-            <Text variant="titleSmall">Kết quả yêu cầu</Text>
-            <IconButton
-              icon="close"
-              accessibilityLabel="Đóng chi tiết yêu cầu"
-              onPress={() => setSelected('')}
-            />
-          </View>
-          <InvoiceFeedback {...detail} />
-          {detail.data && (
-            <>
-              <Pill tone={adjustmentTone(detail.data.status)}>
-                {adjustmentStatus(detail.data.status)}
-              </Pill>
-              <Text>Lý do: {detail.data.reason}</Text>
-              <InvoiceMoneyRow label="Giá trị khi gửi" value={detail.data.currentAmount} />
-              {detail.data.proposedAmount === null ? (
-                <Text style={ui.muted}>Không đề xuất số tiền.</Text>
-              ) : (
-                <InvoiceMoneyRow label="Giá trị đề xuất" value={detail.data.proposedAmount} />
-              )}
-              {detail.data.decision && (
-                <>
-                  <Text>Quyết định Owner: {detail.data.decision.reason}</Text>
-                  <Text variant="bodySmall" style={ui.muted}>
-                    {formatInstant(detail.data.decision.decidedAt)} · Thay đổi{' '}
-                    {signedVnd(detail.data.decision.delta)}
-                  </Text>
-                </>
-              )}
-              {detail.data.financials && (
-                <>
-                  <InvoiceMoneyRow
-                    label="Số tiền phải thanh toán"
-                    value={detail.data.financials.effectivePayableAmount}
-                  />
-                  <InvoiceMoneyRow
-                    label="Còn phải trả"
-                    value={detail.data.financials.outstandingAmount}
-                  />
-                  {detail.data.financials.reviewStatus === 'PendingReview' && (
-                    <Text style={ui.muted}>
-                      Tiền thừa chờ xem xét:{' '}
-                      {formatContractMoney(detail.data.financials.potentialExcessAmount)}. Chưa hoàn
-                      tiền hoặc chuyển credit.
-                    </Text>
-                  )}
-                </>
-              )}
-              {detail.data.evidence.map((e, index) => (
-                <AdjustmentEvidenceImage
-                  key={e.id}
-                  client={client}
-                  id={selected}
-                  fileId={e.id}
-                  mime={e.contentType}
-                  number={index + 1}
-                />
-              ))}
-            </>
-          )}
-        </View>
       )}
     </View>
   );

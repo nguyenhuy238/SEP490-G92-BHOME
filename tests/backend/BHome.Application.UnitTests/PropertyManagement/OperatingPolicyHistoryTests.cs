@@ -1,5 +1,7 @@
 using System.Text.Json;
+using BHome.Application.Common;
 using BHome.Application.IdentityAccess;
+using BHome.Application.Notifications;
 using BHome.Application.PropertyManagement;
 using BHome.Domain.IdentityAccess;
 using NSubstitute;
@@ -8,6 +10,47 @@ namespace BHome.Application.UnitTests.PropertyManagement;
 
 public sealed class OperatingPolicyHistoryTests
 {
+    [Fact]
+    public async Task StaffCurrentOnlyReturnsLatestEffectivePublishedPolicyAndEnforcesAssignment()
+    {
+        var (service, store, user, assignments) = Create(Roles.Staff);
+        var location = Guid.NewGuid(); var today = TimeProvider.System.BusinessToday();
+        var current = CurrentDocument(location, today, "Published", "Current", 2);
+        store.ListAsync(location, "OperatingPolicy", default).Returns(new[] {
+            CurrentDocument(location, today.AddDays(-1), "Published", "Old"), current,
+            CurrentDocument(location, today.AddDays(1), "Published", "Future"),
+            CurrentDocument(location, today, "Draft", "Draft") });
+        var policy = await service.StaffCurrentAsync(location, default);
+        Assert.Equal(current.Id, policy!.Id); Assert.Equal("Current", policy.Content); Assert.Equal(2, policy.Version);
+        assignments.IsAssignedAsync(user.UserId!.Value, location, default).Returns(false);
+        store.ClearReceivedCalls();
+        Assert.Equal(404, (await Assert.ThrowsAsync<PropertyException>(() => service.StaffCurrentAsync(location, default))).Status);
+        await store.DidNotReceiveWithAnyArgs().ListAsync(default, default!, default);
+    }
+
+    [Fact]
+    public async Task TenantCurrentResolvesOnlyOwnRoomsAndReturnsEmptyPolicyForUnconfiguredLocation()
+    {
+        var (service, store, user, _) = Create(Roles.Tenant);
+        var rooms = Substitute.For<INotificationWorkspace>();
+        var location = Guid.NewGuid(); var emptyLocation = Guid.NewGuid(); var today = TimeProvider.System.BusinessToday();
+        rooms.RoomsAsync(user.UserId!.Value, today, null, default).Returns(new[] {
+            new TenantRoomView(Guid.NewGuid(), location, "A", "101", "Occupied", 2),
+            new TenantRoomView(Guid.NewGuid(), emptyLocation, "B", "202", "Occupied", 2) });
+        store.ListAsync(location, "OperatingPolicy", default).Returns(new[] { CurrentDocument(location, today, "Published", "Rules A") });
+        store.ListAsync(emptyLocation, "OperatingPolicy", default).Returns(Array.Empty<SetupDocument>());
+        var result = await service.TenantCurrentAsync(rooms, default);
+        Assert.Equal(2, result.Count); Assert.Equal("101", Assert.Single(result[0].RoomNumbers));
+        Assert.Equal("Rules A", result[0].Policy!.Content); Assert.Null(result[1].Policy);
+        rooms.RoomsAsync(user.UserId!.Value, today, null, default).Returns(Array.Empty<TenantRoomView>());
+        store.ClearReceivedCalls(); Assert.Empty(await service.TenantCurrentAsync(rooms, default));
+        await store.DidNotReceiveWithAnyArgs().ListAsync(default, default!, default);
+    }
+
+    private static SetupDocument CurrentDocument(Guid location, DateOnly date, string status, string content, int edition = 1) =>
+        new(Guid.NewGuid(), location, "OperatingPolicy", status, 1,
+            JsonSerializer.SerializeToElement(new { locationId = location, title = "Rules", content, effectiveFrom = date, edition }), DateTimeOffset.UtcNow);
+
     [Theory]
     [InlineData(Roles.Owner, 3)]
     [InlineData(Roles.Staff, 1)]

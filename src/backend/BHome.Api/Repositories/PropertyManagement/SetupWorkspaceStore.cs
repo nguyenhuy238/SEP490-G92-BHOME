@@ -5,6 +5,7 @@ using BHome.Application.Storage;
 using BHome.Domain.PropertyManagement;
 using BHome.Domain.TenantContracts;
 using BHome.Infrastructure.Modules.Notifications;
+using BHome.Infrastructure.Modules.StaffOperations.Persistence;
 using BHome.Infrastructure.Persistence.Compact24;
 using Microsoft.EntityFrameworkCore;
 using Native = BHome.Domain.Entities;
@@ -113,6 +114,9 @@ internal sealed class SetupWorkspaceStore(Compact24DbContext db, CompactNotifica
             await LocationAssetInventoryTaskFactory.RefreshOpenAsync(db, this, locationId, actor, sql.Now, t);
         return doc;
     }
+    public Task RefreshLocationInventoryAsync(Guid locationId, Guid actor, CancellationToken t) =>
+        LocationAssetInventoryTaskFactory.RefreshOpenAsync(db, this, locationId, actor, sql.Now, t);
+
     public async Task<IReadOnlyList<SetupDocument>> SaveBatchAsync(Guid locationId, IReadOnlyList<SetupDocumentWrite> documents, Guid actor, CancellationToken t)
     {
         if (documents.Count == 0) return [];
@@ -327,7 +331,14 @@ internal sealed class SetupWorkspaceStore(Compact24DbContext db, CompactNotifica
     public Task<bool> HasOpenAssetWorkAsync(Guid id, CancellationToken t) =>
         db.Set<BHome.Domain.Billing.OperationalTask>().AsNoTracking().AnyAsync(w => w.TaskType == "WORK_ORDER" && w.AssetId == id &&
             w.Status != "Verified" && w.Status != "Cancelled", t);
-    public async Task<IReadOnlySet<Guid>> AssetsWithOpenWorkflowsAsync(Guid locationId, Guid[] assetIds, CancellationToken t)
+    public Task<IReadOnlySet<Guid>> AssetsWithOpenWorkflowsAsync(Guid locationId, Guid[] assetIds, CancellationToken t) =>
+        AssetsWithOpenWorkflowsAsync(locationId, assetIds, false, t);
+
+    public Task<IReadOnlySet<Guid>> AssetsBlockingScopeWithdrawalAsync(Guid locationId, Guid[] assetIds, CancellationToken t) =>
+        AssetsWithOpenWorkflowsAsync(locationId, assetIds, true, t);
+
+    private async Task<IReadOnlySet<Guid>> AssetsWithOpenWorkflowsAsync(Guid locationId, Guid[] assetIds,
+        bool allowResolvedLocationWithdrawal, CancellationToken t)
     {
         var ids = assetIds.Where(id => id != Guid.Empty).ToHashSet();
         var blocked = new HashSet<Guid>();
@@ -363,6 +374,19 @@ internal sealed class SetupWorkspaceStore(Compact24DbContext db, CompactNotifica
             """).ToArrayAsync(t);
         blocked.UnionWith(inspections);
 
+        // Only an already retired asset with an exact resolved discrepancy may leave an open
+        // Location checklist scope. Do not relax any repair, inspection, move-in or contract lock.
+        var retired = allowResolvedLocationWithdrawal
+            ? (await db.Set<BHome.Domain.PropertyManagement.Asset>().AsNoTracking()
+                .Where(a => a.LocationId == locationId && ids.Contains(a.Id) && a.Status == AssetStatus.Retired)
+                .Select(a => a.Id).ToArrayAsync(t)).ToHashSet() : [];
+        var resolved = retired.Count > 0
+            ? await db.Set<BHome.Domain.IncidentMaintenance.IncidentReport>().AsNoTracking()
+                .Where(i => i.LocationId == locationId && i.AssetId.HasValue && retired.Contains(i.AssetId.Value) &&
+                    i.Status == BHome.Domain.IncidentMaintenance.IncidentStatus.Resolved)
+                .Select(i => new BHome.Application.StaffOperations.TaskIncidentTarget(i.Id, i.LocationId, i.RoomId, i.AssetId,
+                    i.ReporterUserId, true, true)).ToArrayAsync(t) : [];
+
         // GENERAL tasks persist their frozen inventory snapshots inside task_data.state.
         // An open location handover or move-in checklist owns the asset until it is completed;
         // completed move-in tasks still own assets with outstanding reinspection item IDs.
@@ -378,7 +402,30 @@ internal sealed class SetupWorkspaceStore(Compact24DbContext db, CompactNotifica
             var terminal = task.Status is "2" or "3";
             if (taskKind == (int)BHome.Domain.StaffOperations.OperationalTaskKind.LocationAssetHandover)
             {
-                if (!terminal) AddSnapshotAssets(state, "locationAssetInventoryJson", ids, blocked);
+                if (!terminal)
+                {
+                    var candidates = new HashSet<Guid>();
+                    AddSnapshotAssets(state, "locationAssetInventoryJson", ids, candidates);
+                    if (retired.Count > 0 && TryGetJsonProperty(state, "locationAssetInventoryJson", out var value))
+                    {
+                        BHome.Application.StaffOperations.LocationAssetInventorySnapshot? snapshot;
+                        try { snapshot = JsonSerializer.Deserialize<BHome.Application.StaffOperations.LocationAssetInventorySnapshot>(value.GetString()!, Json); }
+                        catch (JsonException) { throw new PropertyException(409, "asset_workflow_state_unavailable"); }
+                        if (snapshot?.Items is not null)
+                            foreach (var id in candidates.Where(retired.Contains).ToArray())
+                            {
+                                var rows = snapshot.Items.Where(i => i.AssetId == id).ToArray();
+                                if (rows.Length == 1 && rows[0] is
+                                    {
+                                        Checked: true, Inherited: false, SourceHandoverContractId: null,
+                                        RecheckOfHandoverContractId: null, Condition: "Missing" or "Damaged", IncidentId: { } incidentId
+                                    } row &&
+                                    resolved.Any(i => i.Id == incidentId && i.RoomId == row.RoomId && i.AssetId == id))
+                                    candidates.Remove(id);
+                            }
+                    }
+                    blocked.UnionWith(candidates);
+                }
                 continue;
             }
 
@@ -566,15 +613,26 @@ internal sealed class SetupWorkspaceStore(Compact24DbContext db, CompactNotifica
     }
     public async Task NotifyPolicyPublicationAsync(Guid locationId, Guid policyId, CancellationToken t)
     {
-        var recipients = await (from c in db.Set<BHome.Domain.TenantContracts.Contract>().AsNoTracking()
-                                join r in db.Set<BHome.Domain.PropertyManagement.Room>().AsNoTracking() on c.RoomId equals r.Id
-                                where r.LocationId == locationId && c.Status == ContractStatus.Active &&
-                                    (c.ContractType == BHome.Domain.TenantContracts.ContractKind.Main || c.ContractType == BHome.Domain.TenantContracts.ContractKind.Renewal || c.ContractType == BHome.Domain.TenantContracts.ContractKind.Addendum) &&
-                                    c.TenantUserId != null
-                                select new { c.Id, c.TenantUserId }).ToArrayAsync(t);
-        foreach (var recipient in recipients)
-            await sql.Emit(recipient.TenantUserId!.Value, "Tenant", locationId, $"policy-published:{policyId}:{recipient.Id}", "OperatingPolicyPublished", "Contract",
-                "Công bố phiên bản nội quy", "Phiên bản nội quy mới đã được công bố. Nội quy của hợp đồng đã ký chỉ thay đổi qua phụ lục được chấp thuận.", "Contract", recipient.Id, t);
+        var today = sql.BusinessToday;
+        var locationName = await sql.Scalar<string>("SELECT name FROM locations WHERE id=@location AND is_active", t, ("location", locationId));
+        if (locationName is null) return;
+        var tenants = new List<Guid>();
+        // Same active-tenancy conditions as the Tenant current-policy read; include
+        // co-residents with accounts and deduplicate across rooms/contracts.
+        await using (var command = await sql.Command("""
+            SELECT DISTINCT u.id FROM contract_residents cr JOIN residents r ON r.id=cr.resident_id
+            JOIN users u ON u.id=r.user_id JOIN contracts c ON c.id=cr.contract_id JOIN rooms rm ON rm.id=c.room_id
+            WHERE rm.location_id=@location AND u.is_active AND 'Tenant'=ANY(u.roles)
+              AND c.status=3 AND c.contract_type<>'HOLDING' AND c.start_date<=@today AND COALESCE(c.actual_end_date,c.end_date)>=@today
+              AND cr.residence_from<=@today AND (cr.residence_to IS NULL OR cr.residence_to>=@today)
+            """, t, ("location", locationId), ("today", today)))
+        await using (var reader = await command.ExecuteReaderAsync(t))
+            while (await reader.ReadAsync(t)) tenants.Add(reader.GetGuid(0));
+        var staff = await NativeOperationalTaskPersistence.Assignments(db, today)
+            .Where(a => a.LocationId == locationId && a.IsActive).Select(a => a.StaffUserId).Distinct().ToArrayAsync(t);
+        foreach (var (recipient, role) in tenants.Select(id => (id, "Tenant")).Concat(staff.Select(id => (id, "Staff"))))
+            await sql.Emit(recipient, role, locationId, $"policy-published:{policyId}:{role}", "OperatingPolicyPublished", "OperatingPolicy",
+                "Nội quy & chính sách có cập nhật", $"Cơ sở {locationName} vừa cập nhật nội quy. Nhấn để xem nội quy hiện hành.", "OperatingPolicy", locationId, t);
     }
     public async Task<string?> EvidenceHashAsync(string objectKey, CancellationToken t)
     {

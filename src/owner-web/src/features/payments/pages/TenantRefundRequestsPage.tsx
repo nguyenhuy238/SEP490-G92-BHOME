@@ -436,6 +436,14 @@ function TenantRefundRequestDetails({
         ...(row.moveOutProposalId
           ? [
               cache.invalidateQueries({ queryKey: ['refund-source'] }),
+              cache.invalidateQueries({ queryKey: ['move-out-inbox'] }),
+              cache.invalidateQueries({ queryKey: ['contracts'] }),
+              cache.invalidateQueries({ queryKey: ['contract-expiry-reminders'] }),
+              cache.invalidateQueries({
+                queryKey: ['owner-move-out-review', row.sourceContractId],
+              }),
+              cache.invalidateQueries({ queryKey: ['contract-workflow', row.sourceContractId] }),
+              cache.invalidateQueries({ queryKey: ['property-setup'] }),
               cache.invalidateQueries({ queryKey: ['owner-move-out-completion-summary'] }),
             ]
           : []),
@@ -443,7 +451,9 @@ function TenantRefundRequestDetails({
       onSaved(
         decision
           ? approve
-            ? 'Đã duyệt đơn hoàn tiền.'
+            ? row.moveOutProposalId
+              ? 'Đã duyệt đơn và chấm dứt hợp đồng. Khoản hoàn cọc đang chờ chuyển tiền.'
+              : 'Đã duyệt đơn hoàn tiền.'
             : 'Đã từ chối đơn và lưu lý do.'
           : 'Đã ghi nhận chứng từ chuyển khoản hoàn tiền.',
       );
@@ -528,58 +538,34 @@ function TenantRefundRequestDetails({
         <Divider />
         {row.moveOutProposalId && (
           <Alert severity="info">
-            Đây là yêu cầu hoàn tiền cọc từ đề xuất quyết toán trả phòng đã được Tenant chấp thuận.
-            Owner có thể duyệt hoặc từ chối tại đây, nhưng việc chuyển khoản hoàn cọc và lưu chứng
-            từ phải được xử lý trong luồng hoàn cọc của hợp đồng để tránh trả trùng.
-            {state === 'APPROVED' && ' Đơn đã duyệt không đồng nghĩa đã chuyển tiền.'}
+            {decision &&
+              'Duyệt đơn sẽ chấm dứt hợp đồng và trả phòng về trạng thái trống nếu không còn người thuê. '}
+            BHOME không tự chuyển tiền. Owner cần chuyển khoản và lưu chứng từ trong luồng hoàn cọc
+            của hợp đồng.
           </Alert>
         )}
-        {row.moveOutProposalId && row.sourceContractId && (
+        {!row.moveOutProposalId && row.sourcePaymentId && (
           <Button
             component={Link}
-            to={`/handovers?tab=move-out&contractId=${encodeURIComponent(row.sourceContractId)}`}
+            to={`/payments?transferId=${encodeURIComponent(row.sourcePaymentId)}`}
             variant="outlined"
             endIcon={<ArrowRight size={16} />}
-            sx={{ alignSelf: 'flex-start' }}
+            sx={{ alignSelf: 'flex-start', minHeight: 40 }}
           >
-            Mở sổ hoàn cọc trả phòng
+            Xem thanh toán liên quan
           </Button>
         )}
-        <Stack spacing={1}>
-          <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-            Giao dịch và hợp đồng liên quan
-          </Typography>
-          {row.sourcePaymentId ? (
-            <Button
-              component={Link}
-              to={`/payments?transferId=${encodeURIComponent(row.sourcePaymentId)}`}
-              variant="outlined"
-              endIcon={<ArrowRight size={16} />}
-              sx={{ alignSelf: 'flex-start', minHeight: 40 }}
-            >
-              Xem thanh toán liên quan
-            </Button>
-          ) : (
-            <Typography variant="body2" color="text.secondary">
-              Không liên kết giao dịch thanh toán.
-            </Typography>
-          )}
-          {row.sourceContractId ? (
-            <Button
-              component={Link}
-              to={`/contracts?contractId=${encodeURIComponent(row.sourceContractId)}`}
-              variant="outlined"
-              endIcon={<ArrowRight size={16} />}
-              sx={{ alignSelf: 'flex-start', minHeight: 40 }}
-            >
-              Xem hợp đồng liên quan
-            </Button>
-          ) : (
-            <Typography variant="body2" color="text.secondary">
-              Không liên kết hợp đồng.
-            </Typography>
-          )}
-        </Stack>
+        {!row.moveOutProposalId && row.sourceContractId && (
+          <Button
+            component={Link}
+            to={`/contracts?contractId=${encodeURIComponent(row.sourceContractId)}`}
+            variant="outlined"
+            endIcon={<ArrowRight size={16} />}
+            sx={{ alignSelf: 'flex-start', minHeight: 40 }}
+          >
+            Xem hợp đồng liên quan
+          </Button>
+        )}
         {(row.decidedAt ||
           row.decisionReason ||
           row.executedAt ||

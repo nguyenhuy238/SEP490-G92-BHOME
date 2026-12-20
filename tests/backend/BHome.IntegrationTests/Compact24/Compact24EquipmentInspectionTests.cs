@@ -4,6 +4,7 @@ using System.Text.Json;
 using BHome.Application.IncidentMaintenance;
 using BHome.Application.Finance;
 using BHome.Domain.IncidentMaintenance;
+using BHome.Domain.PropertyManagement;
 using BHome.Infrastructure.Persistence.Compact24;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
@@ -106,9 +107,11 @@ public sealed partial class Compact24OwnerSetupTests
         upload.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString()); upload.Content.Headers.ContentType = new("image/png");
         var evidence = await Read<IncidentCommandResult>(await staff.SendAsync(upload));
         work = (await staff.GetFromJsonAsync<WorkOrderView>(workRoute))!;
-        await Read<IncidentCommandResult>(await Keyed(staff, workRoute + "/submit", new WorkOrderAction(work.Version, "Synthetic completion", [evidence.ResourceId!.Value]), Guid.NewGuid()));
+        await Read<IncidentCommandResult>(await Keyed(staff, workRoute + "/submit",
+            new WorkOrderCompletionSubmission(work.Version, "Synthetic completion", 100000m, null,
+                work.AssetId is null ? null : "Repaired", work.AssetId is null ? null : AssetStatus.Active, [evidence.ResourceId!.Value]), Guid.NewGuid()));
         work = (await owner.GetFromJsonAsync<WorkOrderView>(workRoute))!;
-        var verification = new MaintenanceVerification(work.Version, 100000, "Synthetic verification", null, "Repaired");
+        var verification = new WorkOrderVerification(work.Version);
         var verificationKey = Guid.NewGuid();
         await Read<IncidentCommandResult>(await Keyed(owner, workRoute + "/verify", verification, verificationKey));
         await Read<IncidentCommandResult>(await Keyed(owner, workRoute + "/verify", verification, verificationKey));

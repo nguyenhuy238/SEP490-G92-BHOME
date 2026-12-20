@@ -170,7 +170,9 @@ it('only opens read-only contract detail, without actions or financial endpoints
   await screen.findByText('Bạn hiện không có phòng đang thuê');
   fireEvent.click(screen.getByText('Xem lịch sử hợp đồng'));
   fireEvent.click(await screen.findByText('Xem chi tiết hợp đồng'));
-  await screen.findByText(/Điều khoản thuê đã ký/);
+  await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
+  expect(screen.queryByText('Điều khoản hợp đồng')).toBeNull();
+  expect(screen.queryByText(/Điều khoản thuê đã ký/)).toBeNull();
   expect(screen.getByText('Chi tiết hợp đồng')).toBeTruthy();
   expect(screen.getByText('Thông tin hợp đồng')).toBeTruthy();
   expect(screen.getByText('Loại hợp đồng')).toBeTruthy();
@@ -230,7 +232,13 @@ it('shows only the selected terminated contract’s linked refund and destinatio
   const request = api(async (path) => {
     if (path.includes('status=Active')) return page([]);
     if (path === '/api/v1/contracts/' + id)
-      return { ...selected, actualEndDate: '2026-11-15', terms: 'Điều khoản đã ký' };
+      return {
+        ...selected,
+        actualEndDate: '2026-11-15',
+        terms:
+          'Điều khoản đã ký. '.repeat(15) +
+          'Thanh toán tiền thuê 1 kỳ: 01/01/2025–31/01/2025: 3000000 VNĐ. Khoản bắt buộc: 3000000 VNĐ; trả trước tự nguyện bổ sung: 0 VNĐ; tổng: 3000000 VNĐ. Tiền thuê đã trả trước sử dụng chung cho phòng.',
+      };
     if (path.startsWith('/api/v1/tenant/refund-requests?')) return page([petition, other], 1, 20);
     return page([selected], 1, 20);
   });
@@ -239,6 +247,14 @@ it('shows only the selected terminated contract’s linked refund and destinatio
   fireEvent.click(screen.getByText('Xem lịch sử hợp đồng'));
   fireEvent.click(await screen.findByText('Xem chi tiết hợp đồng'));
   expect(await screen.findByText('Sổ hoàn cọc: Đã ghi nhận hoàn thực tế')).toBeTruthy();
+  expect(screen.getByText('Ngày kết thúc thực tế')).toBeTruthy();
+  expect(screen.getByText('15/11/2026')).toBeTruthy();
+  expect(screen.getByText('Thanh toán tiền thuê 1 kỳ')).toBeTruthy();
+  expect(screen.queryByText('Điều khoản hợp đồng')).toBeNull();
+  expect(screen.queryByText(/Điều khoản đã ký/)).toBeNull();
+  expect(screen.queryByText(/Tiền thuê đã trả trước sử dụng chung/)).toBeNull();
+  expect(screen.getByText('Tháng 1')).toBeTruthy();
+  expect(screen.getByText('Tổng thanh toán')).toBeTruthy();
   expect(screen.getByText('Số tài khoản: 000123456')).toBeTruthy();
   expect(screen.queryByText('Số tài khoản: 999999')).toBeNull();
   expect(screen.queryByTestId('private-deep-link')).toBeNull();

@@ -17,7 +17,11 @@ public sealed class CaptureController(CaptureService service) : ControllerBase
     [HttpPost("locations"), Authorize(Roles = Roles.Owner)] public Task<IdResult> Location(LocationInput x, CancellationToken t) => service.CreateLocationAsync(x, t);
     [HttpGet("locations/{id:guid}/residents")] public Task<IReadOnlyList<ResidentSummary>> Residents(Guid id, CancellationToken t) => service.ResidentsAsync(id, t);
     [HttpPost("residents")] public Task<IdResult> Resident(ResidentInput x, CancellationToken t) => service.CreateResidentAsync(x, t);
-    [HttpPost("residents/{id:guid}/confirm"), Authorize(Roles = Roles.Staff), RequestSizeLimit(16384)] public Task<IdentityConfirmationResult> Identity(Guid id, IdentityConfirmation x, CancellationToken t) => service.ConfirmIdentityAsync(id, x, t);
+    [HttpGet("residents/{id:guid}/confirmed-identity"), Authorize(Roles = Roles.Staff)]
+    public Task<ConfirmedIdentityView> ConfirmedIdentity(Guid id, CancellationToken t) => service.ConfirmedIdentityAsync(id, t);
+    [HttpPost("residents/{id:guid}/confirm"), Authorize(Roles = Roles.Staff), RequestSizeLimit(16384)]
+    public Task<IdentityConfirmationResult> Identity(Guid id, IdentityConfirmation x, CancellationToken t, [FromQuery] DateTimeOffset? expectedConfirmedAt = null)
+        => service.ConfirmIdentityAsync(id, x, t, expectedConfirmedAt);
     [HttpGet("locations/{id:guid}/meters")] public Task<IReadOnlyList<NamedResource>> Meters(Guid id, CancellationToken t) => service.MetersAsync(id, t);
     [HttpPost("meters"), Authorize(Roles = Roles.Owner)] public Task<IdResult> Meter(MeterInput x, CancellationToken t) => service.CreateMeterAsync(x, t);
     [HttpGet("meter-tasks")] public Task<IReadOnlyList<MeterTaskSummary>> Tasks([FromQuery] MeterTaskQuery q, CancellationToken t) => service.TasksAsync(t, q);

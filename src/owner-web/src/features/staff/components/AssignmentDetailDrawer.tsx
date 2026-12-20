@@ -131,6 +131,12 @@ export function AssignmentDetailDrawer({
             <Typography sx={{ fontSize: 14 }}>
               {assignmentDate(current.startDate)} – {assignmentDate(current.endDate)}
             </Typography>
+            {current.endDate === '9999-12-31' && (
+              <Alert severity="warning" sx={{ py: 0.5 }}>
+                Cần cập nhật thời hạn: phân công cũ chưa có ngày kết thúc cụ thể. Chọn Chỉnh thời
+                hạn để lưu ngày kết thúc phù hợp với hợp đồng lao động.
+              </Alert>
+            )}
             <Stack
               direction="row"
               sx={{
@@ -178,6 +184,11 @@ export function AssignmentDetailDrawer({
             <Typography sx={{ fontSize: 13 }}>
               {assignmentDate(item.startDate)} – {assignmentDate(item.endDate)}
             </Typography>
+            {item.endDate === '9999-12-31' && (
+              <Alert severity="warning" sx={{ py: 0.5 }}>
+                Cần cập nhật thời hạn: phân công cũ chưa có ngày kết thúc cụ thể.
+              </Alert>
+            )}
             <Stack
               direction="row"
               sx={{

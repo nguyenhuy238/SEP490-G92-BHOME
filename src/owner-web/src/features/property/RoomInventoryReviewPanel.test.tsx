@@ -98,6 +98,7 @@ let result: ReviewResponse;
 let writes: ConfirmInput[];
 let uploads: { path: string; init?: RequestInit }[];
 let failNextConfirm: boolean;
+const originalMediaDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
 
 beforeEach(() => {
   state.roles = ['Owner'];
@@ -156,7 +157,41 @@ beforeEach(() => {
     throw new Error(`Unexpected request: ${path}`);
   });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  if (originalMediaDevices) Object.defineProperty(navigator, 'mediaDevices', originalMediaDevices);
+  else Reflect.deleteProperty(navigator, 'mediaDevices');
+});
+
+it('recovers a verified legacy withdrawal automatically before displaying editable room inventory', async () => {
+  const client = propertySetupClient(
+    <T,>(path: string, init?: RequestInit) => state.request(path, init) as Promise<T>,
+  );
+  const original = state.request.getMockImplementation()!;
+  let repaired = false;
+  const current = {
+    rooms: [room('b', 'P.102', ['chair-b', 'retired'])],
+    pendingWithdrawals: [{ incidentId: 'incident-old', version: 4 }],
+  };
+  const after = { rooms: [room('b', 'P.102', ['chair-b'])], pendingWithdrawals: [] };
+  state.request.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path.endsWith('/reconcile-withdrawal')) {
+      expect(init?.method).toBe('POST');
+      expect(JSON.parse(String(init?.body))).toEqual({ version: 4 });
+      expect(init?.headers).toMatchObject({ 'Idempotency-Key': expect.any(String) });
+      repaired = true;
+      return { incidentId: 'incident-old' };
+    }
+    if (path.endsWith('/room-inventory-review')) return repaired ? after : current;
+    return original(path, init);
+  });
+  const view = await client.roomInventoryReviewWithRecovery('location');
+  expect(view.rooms[0]?.items.map((i) => i.id)).toEqual(['chair-b']);
+  expect(
+    state.request.mock.calls.filter(([path]) => path.endsWith('/reconcile-withdrawal')),
+  ).toHaveLength(1);
+});
 
 function mount() {
   return render(
@@ -303,6 +338,100 @@ it('rejects more than five photos for one group before uploading', async () => {
     },
   });
   expect(await dialog.findByText('Mỗi nhóm tài sản chỉ được đính kèm tối đa 5 ảnh.')).toBeVisible();
+  expect(uploads).toHaveLength(0);
+});
+
+function mockCamera(getUserMedia: ReturnType<typeof vi.fn>) {
+  Object.defineProperty(navigator, 'mediaDevices', {
+    configurable: true,
+    value: { getUserMedia },
+  });
+}
+
+it('captures a JPEG, previews it, and uploads evidence only to the selected asset on acceptance', async () => {
+  const stop = vi.fn();
+  const getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [{ stop }] });
+  mockCamera(getUserMedia);
+  const drawImage = vi.fn();
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    drawImage,
+  } as unknown as CanvasRenderingContext2D);
+  vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(
+    'data:image/jpeg;base64,/9j/2Q==',
+  );
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: 'Kiểm kê P.101' }));
+  const inventory = within(screen.getByRole('dialog'));
+  fireEvent.click(inventory.getByLabelText('Đã kiểm tra và đủ theo thiết lập · Ghế (P.101)'));
+  fireEvent.click(inventory.getByRole('button', { name: 'Chụp ảnh · Ghế (P.101)' }));
+  const camera = within(
+    await screen.findByRole('dialog', { name: 'Chụp ảnh bằng chứng · Ghế (P.101)' }),
+  );
+  await waitFor(() =>
+    expect(getUserMedia).toHaveBeenCalledWith({
+      audio: false,
+      video: { facingMode: { ideal: 'environment' } },
+    }),
+  );
+  const video = camera.getByLabelText('Camera trực tiếp');
+  await waitFor(() => expect((video as HTMLVideoElement).srcObject).toBeTruthy());
+  Object.defineProperties(video, { videoWidth: { value: 1920 }, videoHeight: { value: 1080 } });
+  fireEvent.canPlay(video);
+  fireEvent.click(camera.getByRole('button', { name: 'Chụp ảnh' }));
+  expect(await camera.findByAltText('Ảnh vừa chụp')).toBeVisible();
+  expect(drawImage).toHaveBeenCalledWith(video, 0, 0, 1600, 900);
+  expect(stop).toHaveBeenCalledTimes(1);
+  expect(uploads).toHaveLength(0);
+  fireEvent.click(camera.getByRole('button', { name: 'Sử dụng ảnh' }));
+  await inventory.findByText(/camera-.*\.jpg/);
+  expect(uploads).toHaveLength(1);
+  fireEvent.click(inventory.getByRole('button', { name: 'Xác nhận đã kiểm tra' }));
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0].rooms[0].items.map((item) => item.evidenceIds)).toEqual([['evidence-1'], []]);
+});
+
+it('handles denied camera permission and retains file upload', async () => {
+  mockCamera(vi.fn().mockRejectedValue(new DOMException('denied', 'NotAllowedError')));
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: 'Kiểm kê P.101' }));
+  const inventory = within(screen.getByRole('dialog'));
+  fireEvent.click(inventory.getByLabelText('Đã kiểm tra và đủ theo thiết lập · Ghế (P.101)'));
+  fireEvent.click(inventory.getByRole('button', { name: 'Chụp ảnh · Ghế (P.101)' }));
+  const camera = within(
+    await screen.findByRole('dialog', { name: 'Chụp ảnh bằng chứng · Ghế (P.101)' }),
+  );
+  expect(await camera.findByText(/Chưa được cấp quyền camera/)).toBeVisible();
+  expect(camera.getByRole('button', { name: 'Chụp ảnh' })).toBeDisabled();
+  fireEvent.click(camera.getByRole('button', { name: 'Hủy chụp' }));
+  const file = new File(['evidence'], 'fallback.png', { type: 'image/png' });
+  fireEvent.change(inventory.getByLabelText('Ảnh bằng chứng chair-a'), {
+    target: { files: [file] },
+  });
+  expect(await inventory.findByText('fallback.png')).toBeVisible();
+  expect(uploads).toHaveLength(1);
+});
+
+it('stops a camera stream that resolves after cancellation and does not upload', async () => {
+  const stop = vi.fn();
+  let resolveStream!: (stream: { getTracks: () => { stop: () => void }[] }) => void;
+  mockCamera(
+    vi.fn().mockReturnValue(
+      new Promise((resolve) => {
+        resolveStream = resolve;
+      }),
+    ),
+  );
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: 'Kiểm kê P.101' }));
+  const inventory = within(screen.getByRole('dialog'));
+  fireEvent.click(inventory.getByLabelText('Đã kiểm tra và đủ theo thiết lập · Ghế (P.101)'));
+  fireEvent.click(inventory.getByRole('button', { name: 'Chụp ảnh · Ghế (P.101)' }));
+  const camera = within(
+    await screen.findByRole('dialog', { name: 'Chụp ảnh bằng chứng · Ghế (P.101)' }),
+  );
+  fireEvent.click(camera.getByRole('button', { name: 'Hủy chụp' }));
+  resolveStream({ getTracks: () => [{ stop }] });
+  await waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
   expect(uploads).toHaveLength(0);
 });
 

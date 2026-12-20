@@ -122,6 +122,10 @@ public sealed class LocationAssetHandoverSigningTests(Compact24Fixture fixture) 
                     }},
                     unlinkedAssetIds = Array.Empty<Guid>()
                 }, 0, owner.Id, default);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO staff_employments(id,staff_user_id,start_date,status)
+                VALUES ({Guid.NewGuid()},{staff.Id},{Today},'Active')
+                """);
             var assignments = scope.ServiceProvider.GetRequiredService<ILocationAssignments>();
             Assert.Equal(CreateAssignmentStatus.Created, (await assignments.CreateAssignmentAsync(
                 owner.Id, locationId, staff.Id, Today, Today.AddDays(14), default)).Status);
@@ -167,12 +171,14 @@ public sealed class LocationAssetHandoverSigningTests(Compact24Fixture fixture) 
 
         // Owner rejects just one checklist item; Staff's normal task returns to InProgress.
         var checkedItem = Assert.Single(inventory.Items);
+        Assert.Equal(HttpStatusCode.BadRequest, (await ownerClient.PostAsJsonAsync(handover + "/rework",
+            new { taskVersion = task.Version, itemIds = new[] { checkedItem.Id }, note = "   " })).StatusCode);
         var rework = await ownerClient.PostAsJsonAsync(handover + "/rework",
             new
             {
                 taskVersion = task.Version,
                 itemIds = new[] { checkedItem.Id },
-                note = "Kiểm tra lại tài sản khu vực chung trước khi ký bàn giao."
+                note = "Xem lại"
             });
         Assert.Equal(HttpStatusCode.OK, rework.StatusCode);
         var reopened = (await rework.Content.ReadFromJsonAsync<LocationAssetInventoryView>())!;
@@ -440,7 +446,7 @@ public sealed class LocationAssetHandoverSigningTests(Compact24Fixture fixture) 
             var locationVersion = await db.Locations.Where(location => location.Id == locationId)
                 .Select(location => location.Version).SingleAsync();
             var replaced = await scope.ServiceProvider.GetRequiredService<ILocationAssignments>()
-                .ReplaceAssignmentAsync(owner.Id, locationId, successor.Id, Today, locationVersion,
+                .ReplaceAssignmentAsync(owner.Id, locationId, successor.Id, Today, Today.AddDays(14), locationVersion,
                     "Synthetic archive successor", default);
             Assert.Equal(ChangeAssignmentStatus.Changed, replaced.Status);
             await db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -1084,7 +1090,7 @@ public sealed class LocationAssetHandoverSigningTests(Compact24Fixture fixture) 
             var locationVersion = await db.Locations.Where(location => location.Id == locationId)
                 .Select(location => location.Version).SingleAsync();
             var replaced = await scope.ServiceProvider.GetRequiredService<ILocationAssignments>()
-                .ReplaceAssignmentAsync(owner.Id, locationId, successor.Id, Today, locationVersion,
+                .ReplaceAssignmentAsync(owner.Id, locationId, successor.Id, Today, Today.AddDays(14), locationVersion,
                     "Synthetic Location handover successor", default);
             Assert.Equal(ChangeAssignmentStatus.Changed, replaced.Status);
             successorAssignmentId = replaced.Assignment!.Id;

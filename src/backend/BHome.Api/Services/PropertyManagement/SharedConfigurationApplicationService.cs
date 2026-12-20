@@ -96,7 +96,7 @@ public sealed class SharedConfigurationApplicationService(ISharedConfigurationSt
                     created = (await properties.CreatePolicyAsync(new(input.LocationId, input.RoomId, fee.Category, fee.ChargeCode, source.Name, fee.Method, fee.ReferenceRate, fee.EffectiveFrom, fee.EffectiveTo, $"Applied shared edition {source.Id}"), t)).Id; break;
                 case "policy-templates":
                     var policy = Data<SharedPolicyData>(source);
-                    created = (await policies.SaveReadyAsync(null, new(input.LocationId, source.Name, policy.Content, policy.EffectiveFrom), t)).Id; break;
+                    created = (await policies.SaveReadyAsync(null, new(input.LocationId, source.Name, policy.Content), t)).Id; break;
                 default: throw new PropertyException(400, "shared_resource_not_applicable");
             }
             var operation = new SharedOperation(Guid.NewGuid(), "Apply", key, fingerprint, actor, clock.GetUtcNow(), source.Id, null, source.FamilyId, source.Version, source.Edition, resource, input.LocationId, "Completed", [created], [new(source.Id, source.Version, resource)], Hash(source), plan.TargetState);

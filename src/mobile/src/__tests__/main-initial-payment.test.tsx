@@ -141,10 +141,10 @@ it('separates household room prepayments from contract periods and preserves pol
     },
   }));
   render(<MainInitialPaymentCard api={api} contractId="main" onPaid={paid} focused />);
-  await screen.findByText('1/1 kỳ đã thanh toán');
-  expect(screen.getByText('1 kỳ đã thanh toán · 1 kỳ chưa sử dụng')).toBeTruthy();
+  await screen.findByText('1/1 tháng đã thanh toán');
+  expect(screen.getByText('1 tháng đã thanh toán · 1 tháng chưa sử dụng')).toBeTruthy();
   expect(screen.queryByText('01/02/2027 – 28/02/2027')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Kỳ đã thanh toán chung của phòng' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Tháng đã thanh toán chung của phòng' }));
   expect(screen.getByText('01/02/2027 – 28/02/2027')).toBeTruthy();
   expect(screen.queryByText('01/01/2027 – 31/01/2027')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Quy định tiền thuê trả trước' }));
@@ -198,7 +198,7 @@ it('shows only deposit and first month rent from backend and generates one total
   expect(screen.getAllByText(/3.000.000/).length).toBeGreaterThan(0);
   expect(screen.queryByText('Internet')).toBeNull();
   expect(screen.getByText('Tiền cọc còn thiếu')).toBeTruthy();
-  expect(screen.getByText('Tiền thuê tháng đầu tiên')).toBeTruthy();
+  expect(screen.getByText('Tiền thuê tháng đầu')).toBeTruthy();
   fireEvent.click(button);
   await screen.findByText('QR thanh toán ban đầu');
   expect(
@@ -257,8 +257,8 @@ it('shows registered rent periods and optional amount without inferring activati
   }));
   render(<MainInitialPaymentCard api={api} contractId="main" onPaid={paid} />);
   await screen.findByText('Tiền thuê bổ sung tự nguyện');
-  expect(screen.getByText('3 kỳ')).toBeTruthy();
-  expect(screen.getByText('0 kỳ')).toBeTruthy();
+  expect(screen.getByText('3 tháng')).toBeTruthy();
+  expect(screen.getByText('0 tháng')).toBeTruthy();
   expect(screen.getByText('01/12/2026 – 31/12/2026')).toBeTruthy();
   expect(screen.getByText(/Điện, nước và dịch vụ vẫn thanh toán hàng tháng/)).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Tạo QR thanh toán' })).toBeTruthy();
@@ -286,8 +286,8 @@ it('uses the backend closed checkout and actual paid period count after a partia
     },
   }));
   render(<MainInitialPaymentCard api={api} contractId="main" onPaid={paid} />);
-  await screen.findByText('2 kỳ');
-  expect(screen.getByText('4 kỳ')).toBeTruthy();
+  await screen.findByText('2 tháng');
+  expect(screen.getByText('4 tháng')).toBeTruthy();
   expect(paid).toHaveBeenCalledOnce();
   expect(screen.queryByRole('button', { name: 'Tạo QR thanh toán' })).toBeNull();
 });

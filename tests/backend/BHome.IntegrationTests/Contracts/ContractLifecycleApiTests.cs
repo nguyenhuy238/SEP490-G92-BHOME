@@ -332,14 +332,14 @@ public sealed partial class ContractLifecycleApiTests : IClassFixture<ContractFi
     {
         BeginNoticePeriod();
         var w = await Setup(); var outsider = await Setup(); var id = await Active(w);
-        var date = Today.AddDays(30 + daysFromToday);
+        var date = Today.AddDays(daysFromToday);
         var input = new TerminationInput(date, "Synthetic owner move-out request");
         Assert.Equal(HttpStatusCode.Forbidden, (await Post(w.Tenant, Path(id, "expiry-move-out"), input)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await Post(w.Staff, Path(id, "expiry-move-out"), input)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await Post(outsider.Tenant, Path(id, "termination-requests"), input)).StatusCode);
 
         Assert.Equal(HttpStatusCode.BadRequest, (await Post(w.Tenant, Path(id, "termination-requests"),
-            new TerminationInput(Today.AddDays(29), input.Reason))).StatusCode);
+            new TerminationInput(Today.AddDays(-1), input.Reason))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await Post(w.Tenant, Path(id, "termination-requests"),
             input with { ProposedDate = Today.AddDays(90) })).StatusCode);
         var key = Guid.NewGuid();

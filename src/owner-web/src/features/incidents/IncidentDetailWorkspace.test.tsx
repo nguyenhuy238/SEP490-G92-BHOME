@@ -378,6 +378,40 @@ it('requires repair or rework when the emergency response is not fully safe', as
   expect(screen.getByText(/Hãy tạo lệnh sửa chữa riêng/)).toBeVisible();
 });
 
+it('accepts a short emergency rework reason but rejects whitespace', async () => {
+  mocks.incident = {
+    ...baseIncident,
+    severity: 'Emergency',
+    status: 'InProgress',
+    acknowledgedAt: '2026-11-29T08:00:00Z',
+    emergencyResponseStatus: 'PendingOwnerConfirmation',
+    emergencyResponseResult: 'Chưa kiểm soát được nguy cơ.',
+    emergencySafetyStatus: 'Uncontrolled',
+    emergencyRepairRequired: true,
+  };
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: 'Yêu cầu Staff ứng phó lại' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Yêu cầu ứng phó khẩn cấp bổ sung' });
+  const reason = within(dialog).getByRole('textbox', { name: 'Lý do yêu cầu ứng phó lại' });
+  const confirm = within(dialog).getByRole('button', { name: 'Xác nhận' });
+  fireEvent.change(reason, { target: { value: '   ' } });
+  fireEvent.click(confirm);
+  expect(await within(dialog).findByText('Nhập lý do yêu cầu ứng phó lại.')).toBeVisible();
+  expect(mocks.request.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
+  fireEvent.change(reason, { target: { value: '  Còn rò  ' } });
+  fireEvent.click(confirm);
+  await vi.waitFor(() => {
+    const call = mocks.request.mock.calls.find(
+      ([path, init]) => path.endsWith('/emergency-response/decision') && init?.method === 'POST',
+    );
+    expect(JSON.parse(call![1].body)).toEqual({
+      version: 7,
+      decision: 'RequireRework',
+      reason: 'Còn rò',
+    });
+  });
+});
+
 it('allows Owner to explicitly close a contained emergency after its repair order is stopped', async () => {
   mocks.incident = {
     ...baseIncident,
@@ -428,7 +462,11 @@ it('shows a completed incident read-only without forcing the standard repair wor
 it('creates work directly from an unclassified report and links to the resulting work', async () => {
   const staffId = '11111111-1111-4111-8111-111111111111';
   const original = mocks.request.getMockImplementation()!;
-  mocks.request.mockImplementation(async (path: string, init?: RequestInit) => {
+  mocks.request.mockImplementation(async (path: string, init?: RequestInit, type?: string) => {
+    if (type === 'blob')
+      return new Blob([Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10])], {
+        type: 'image/png',
+      });
     if (path === '/api/v1/staff-location-assignments?locationId=location') {
       return [{ staffUserId: staffId, startDate: '2026-01-01', endDate: '2027-12-31' }];
     }
@@ -454,6 +492,13 @@ it('creates work directly from an unclassified report and links to the resulting
           activityId: null,
           contentType: 'image/png',
         },
+        {
+          id: 'completion-proof',
+          kind: 'Completion',
+          workOrderId: 'work-existing',
+          activityId: 'completion-activity',
+          contentType: 'image/jpeg',
+        },
       ];
     }
     if (path === '/api/v1/incidents/incident/work-orders' && init?.method === 'POST') {
@@ -478,7 +523,7 @@ it('creates work directly from an unclassified report and links to the resulting
       ];
       return { incidentId: 'incident', workOrderId: 'work-new' };
     }
-    return original(path, init);
+    return original(path, init, type);
   });
   const onOpenWorkOrder = vi.fn();
   mount(undefined, onOpenWorkOrder);
@@ -487,7 +532,8 @@ it('creates work directly from an unclassified report and links to the resulting
     'Công việc liên quan',
     'Tiến độ',
   ]);
-  expect(screen.queryByText('Ảnh báo cáo ban đầu')).not.toBeInTheDocument();
+  expect(await screen.findByText('Ảnh báo cáo ban đầu (1)')).toBeVisible();
+  expect(screen.queryByText('Ảnh kết quả sửa chữa')).not.toBeInTheDocument();
   expect(mocks.request.mock.calls.some(([path]) => path.includes('/evidence/proof'))).toBe(false);
   fireEvent.click(await screen.findByRole('button', { name: 'Tạo công việc xử lý' }));
   const dialog = await screen.findByRole('dialog', { name: 'Giao lệnh sửa chữa' });

@@ -92,7 +92,8 @@ public sealed record HandoverDraftView(
     // property, so clients must not sign until the backend can bind real ink.
     bool OwnerInkSigningSupported = false,
     [property: System.Text.Json.Serialization.JsonIgnore] string? OwnerName = null,
-    [property: System.Text.Json.Serialization.JsonIgnore] string? TenantName = null);
+    [property: System.Text.Json.Serialization.JsonIgnore] string? TenantName = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] string? ContractCode = null);
 
 // Owner inbox: one row per persisted move-in preparation, not a list of every
 // contract. Detail/evidence remain available only through the existing

@@ -119,7 +119,11 @@ public sealed partial class AdjustmentService(IAdjustmentRepository repository, 
     private static AdjustmentView View(InvoiceAdjustment r, Invoice i, InvoiceFinancialView? financial = null) => new(r.Id, r.InvoiceId, i.LocationName, i.RoomNumber, i.BillingPeriod,
         r.RequesterId, r.InvoiceLineId, r.ChargeCode, r.CurrentAmount, r.ProposedAmount, r.Reason, r.InvoiceSnapshot,
         r.InvoiceStatus.ToString(), r.InvoiceVersion, r.FinancialVersion, r.Decision?.Outcome ?? "Pending", r.Decision is null ? 1 : 2, r.SubmittedAt,
-        r.EvidenceItems.Select(e => new AdjustmentEvidenceView(e.Id, e.ContentType, e.Length)).ToArray(), InvoiceService.View(i),
+        r.EvidenceItems.Select(e => new AdjustmentEvidenceView(e.Id, e.ContentType, e.Length)).ToArray(), InvoiceService.View(i) with
+        {
+            PrepaidRentAmount = financial?.PrepaidRentApplied ?? 0,
+            DraftRemainingAfterPrepaidRent = i.Status == InvoiceStatus.Draft ? financial?.OutstandingAmount : null
+        },
         r.Decision is { } d ? new(d.Outcome, d.InvoiceStatus.ToString(), d.ChargeCode, d.BeforeAmount, d.CorrectedAmount, d.Delta,
             d.EffectiveBefore, d.EffectiveAfter, d.PaidAtDecision, d.Reason, d.OwnerId, d.DecidedAt) : null, financial?.FinancialVersion ?? 0, financial);
     public async Task<AdjustmentEvidenceView> UploadAsync(Guid invoiceId, Stream input, CancellationToken t)

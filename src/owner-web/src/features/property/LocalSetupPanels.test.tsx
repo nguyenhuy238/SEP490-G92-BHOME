@@ -189,6 +189,7 @@ it('saves a local Draft as usable without implicitly synchronizing rooms', async
   });
   mount(<LocalAssetSetup locationId="location" />);
   fireEvent.click(await screen.findByRole('button', { name: 'Chỉnh sửa' }));
+  expect(screen.queryByLabelText('Ngày hiệu lực nội quy')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
   await waitFor(() =>
     expect(state.request).toHaveBeenCalledWith(
@@ -379,9 +380,42 @@ it('saves OperatingPolicy ready without overwriting a Contract and requests fami
     ),
   );
   expect(state.request.mock.calls.some(([path]) => path.endsWith('/publish'))).toBe(false);
+  const write = state.request.mock.calls.find(
+    ([path, init]) => path.endsWith('/policy/ready') && init?.method === 'PUT',
+  );
+  expect(JSON.parse(write![1].body)).not.toHaveProperty('effectiveFrom');
   expect(
     state.request.mock.calls.some(([path, init]) => path.includes('/contracts/') && init?.method),
   ).toBe(false);
+});
+it('requires explicit confirmation to apply a legacy scheduled policy immediately', async () => {
+  const scheduled = {
+    ...policy,
+    status: 'Published',
+    data: { ...policy.data, effectiveFrom: '2099-12-31', edition: 2 },
+  };
+  state.request.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (init?.method === 'PUT') return scheduled;
+    if (path.includes('operating-policies?')) return [scheduled];
+    return reads(path);
+  });
+  mount(<OperatingPoliciesPanel locationId="location" />);
+  expect(await screen.findByText('Chờ áp dụng (lịch cũ)')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Áp dụng ngay' }));
+  expect(screen.getByText(/Phiên bản này đang chờ theo lịch cũ/)).toBeVisible();
+  expect(state.request.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu và áp dụng ngay' }));
+  await waitFor(() =>
+    expect(
+      state.request.mock.calls.some(
+        ([path, init]) => path.endsWith('/policy/ready') && init?.method === 'PUT',
+      ),
+    ).toBe(true),
+  );
+  const write = state.request.mock.calls.find(
+    ([path, init]) => path.endsWith('/policy/ready') && init?.method === 'PUT',
+  );
+  expect(JSON.parse(write![1].body)).not.toHaveProperty('effectiveFrom');
 });
 it('retains edited policy content after a stale-version rejection', async () => {
   state.request.mockImplementation(async (path: string, init?: RequestInit) => {

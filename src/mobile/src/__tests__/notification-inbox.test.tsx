@@ -320,6 +320,38 @@ it('opens the authorized meter period list in the correct location', async () =>
   expect(s.navigateInStaffLocation).toHaveBeenCalledWith(targetId, expect.any(Function));
   expect(s.push).not.toHaveBeenCalled();
 });
+it.each(['Staff', 'Tenant'])(
+  'opens the current location policy from an authorized %s notification',
+  async (role) => {
+    s.role = role;
+    const { fetcher } = server(
+      [
+        item(1, {
+          category: 'OperatingPolicy',
+          title: 'Nội quy & chính sách có cập nhật',
+          relatedObjectType: 'OperatingPolicy',
+          relatedObjectId: targetId,
+          eventType: 'OperatingPolicyPublished',
+        }),
+      ],
+      async (url) =>
+        url.pathname.endsWith('/target')
+          ? json({ objectType: 'OperatingPolicy', objectId: targetId, locationId: targetId })
+          : undefined,
+    );
+    render(<NotificationsScreen />);
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Nội quy & chính sách có cập nhật' }),
+    );
+    await waitFor(() =>
+      expect(s.go).toHaveBeenCalledWith('location-policies', { locationId: targetId }),
+    );
+    if (role === 'Staff')
+      expect(s.navigateInStaffLocation).toHaveBeenCalledWith(targetId, expect.any(Function));
+    else expect(s.navigateInStaffLocation).not.toHaveBeenCalled();
+    expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/read'))).toBe(true);
+  },
+);
 it.each(['MeterPeriod', 'MeterOverduePeriod'])(
   'opens the full meter period list from overdue notices (%s)',
   async (objectType) => {
@@ -579,7 +611,8 @@ it('uses supported category filters and resets to the first page when filters ch
   fireEvent.click(await screen.findByText('Tải thêm'));
   await screen.findByRole('button', { name: 'Thông báo 21' });
   fireEvent.click(screen.getByText('Bộ lọc'));
-  expect(screen.getAllByRole('menuitem')).toHaveLength(6);
+  expect(screen.getAllByRole('menuitem')).toHaveLength(7);
+  expect(screen.getByRole('menuitem', { name: 'Nội quy & chính sách' })).toBeTruthy();
   fireEvent.click(screen.getByRole('menuitem', { name: 'Hóa đơn' }));
   await screen.findByRole('button', { name: 'Thông báo 1' });
   expect(screen.queryByRole('button', { name: 'Thông báo 21' })).toBeNull();

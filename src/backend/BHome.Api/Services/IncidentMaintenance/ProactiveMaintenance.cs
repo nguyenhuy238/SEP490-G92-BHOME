@@ -49,7 +49,7 @@ public sealed partial class IncidentService
     public async Task<IncidentCommandResult> CreateProactiveAsync(ProactiveMaintenance input, Guid key, CancellationToken t)
     {
         await PermitAsync(Permissions.Incidents.Manage, t);
-        var description = Text(input.Description, 10); var outcome = Text(input.ExpectedOutcome, 1, 4000);
+        var description = Text(input.Description); var outcome = Text(input.ExpectedOutcome, 1, 4000);
         var area = input.RoomId.HasValue ? null : Text(input.CommonArea, 1, 200);
         await ValidateTargetAsync(input.LocationId, input.RoomId, area, input.AssetId, t);
         return await CommandAsync(input.LocationId, input.RoomId, key, "proactive", input,

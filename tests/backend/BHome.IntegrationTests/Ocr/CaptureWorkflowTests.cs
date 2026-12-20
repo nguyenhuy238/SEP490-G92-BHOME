@@ -36,7 +36,7 @@ public sealed class CaptureWorkflowTests : IClassFixture<CaptureFixture>
     private const string Password = "Synthetic-Test-Password!123";
     private readonly string identityNumber = "000" + RandomNumberGenerator.GetInt32(1_000_000_000).ToString("D9");
 
-    private async Task<(HttpClient Client, Guid UserId)> User(string role)
+    private async Task<(HttpClient Client, Guid UserId)> User(string role, DateOnly? employmentStart = null)
     {
         var name = Guid.NewGuid().ToString(); var id = Guid.NewGuid();
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
@@ -44,6 +44,8 @@ public sealed class CaptureWorkflowTests : IClassFixture<CaptureFixture>
             var u = new User { Id = id, UserName = name, Email = name + "@example.invalid", LockoutEnabled = true };
             u = await BHome.IntegrationTests.Compact24.WorkflowTestUsers.CreateAsync(scope.ServiceProvider, u, role, Password, reuseOwner: true);
             id = u.Id; name = u.Email!;
+            if (employmentStart is { } start)
+                await BHome.IntegrationTests.Compact24.WorkflowTestUsers.AddAssignmentEmploymentAsync(scope.ServiceProvider, id, start);
         }
         var client = fixture.Factory.CreateClient();
         var response = await client.PostAsJsonAsync("/api/v1/auth/login", new { email = name, password = Password });
@@ -65,10 +67,11 @@ public sealed class CaptureWorkflowTests : IClassFixture<CaptureFixture>
     }
     private async Task<(HttpClient Owner, HttpClient Staff, Guid OwnerId, Guid StaffId, Guid Location, Guid Room, Guid Resident, Guid Meter)> Workspace()
     {
-        var owner = await User(Roles.Owner); var staff = await User(Roles.Staff);
+        var owner = await User(Roles.Owner); var staff = await User(Roles.Staff, Today.AddDays(-30));
         var location = await Create(owner.Client, "locations", new LocationInput("Synthetic Location", "Synthetic Address"));
         var room = await CreateRoom(owner.Client, location, "TEST-01");
-        (await owner.Client.PostAsJsonAsync("/api/v1/staff-location-assignments", new { locationId = location, staffUserId = staff.UserId, startDate = Today.AddDays(-20), endDate = Today.AddDays(365) })).EnsureSuccessStatusCode();
+        var assignment = await owner.Client.PostAsJsonAsync("/api/v1/staff-location-assignments", new { locationId = location, staffUserId = staff.UserId, startDate = Today.AddDays(-20), endDate = Today.AddDays(365) });
+        Assert.True(assignment.StatusCode == HttpStatusCode.Created, await assignment.Content.ReadAsStringAsync());
         var resident = await Create(staff.Client, "residents", new ResidentInput(room, "Hồ sơ kiểm thử", ResidentType.CoOccupant, $"capture-{Guid.NewGuid():N}@example.invalid"));
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
         {
@@ -127,6 +130,56 @@ public sealed class CaptureWorkflowTests : IClassFixture<CaptureFixture>
         var listing = await w.Staff.GetStringAsync($"/api/v1/capture/locations/{w.Location}/residents");
         Assert.DoesNotContain("IdentityData", listing); Assert.DoesNotContain(identityNumber, listing);
     }
+    [Fact]
+    public async Task AssignedStaffCanReopenAndCorrectIdentityWithVersionAndAudit()
+    {
+        var w = await Workspace();
+        var outsider = await User(Roles.Staff);
+        var path = $"/api/v1/capture/residents/{w.Resident}";
+        (await w.Staff.PostAsJsonAsync(path + "/confirm", Identity())).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Forbidden, (await w.Owner.GetAsync(path + "/confirmed-identity")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await outsider.Client.GetAsync(path + "/confirmed-identity")).StatusCode);
+        var original = (await w.Staff.GetFromJsonAsync<ConfirmedIdentityView>(path + "/confirmed-identity"))!;
+        Assert.True(original.CanCorrect);
+        Assert.Equal(identityNumber, original.Identity.CitizenIdentityNumber);
+        var correction = path + "/confirm?expectedConfirmedAt=" + Uri.EscapeDataString(original.ConfirmedAt!.Value.ToString("O"));
+        var updated = Identity() with { FullName = "TÊN ĐÃ ĐỐI CHIẾU", CitizenIdentityNumber = "001" + identityNumber[3..] };
+        Assert.Equal(HttpStatusCode.BadRequest, (await w.Staff.PostAsJsonAsync(correction, updated with { HumanConfirmed = false })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await outsider.Client.PostAsJsonAsync(correction, updated)).StatusCode);
+        (await w.Staff.PostAsJsonAsync(correction, updated)).EnsureSuccessStatusCode();
+        (await w.Staff.PostAsJsonAsync(correction, updated)).EnsureSuccessStatusCode();
+        var stale = await w.Staff.PostAsJsonAsync(correction, updated with { FullName = "LẦN SỬA CŨ" });
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        Assert.Contains("identity_confirmation_changed", await stale.Content.ReadAsStringAsync());
+        var current = (await w.Staff.GetFromJsonAsync<ConfirmedIdentityView>(path + "/confirmed-identity"))!;
+        Assert.Equal(updated, current.Identity);
+        Assert.NotEqual(original.ConfirmedAt, current.ConfirmedAt);
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetFixturePersistence();
+        var audit = await db.SecurityAudit.SingleAsync(a => a.Event == "IdentityCorrected" && a.TargetId == w.Resident);
+        Assert.Equal(w.StaffId, audit.UserId);
+        db.Add(new Contract
+        {
+            RoomId = w.Room,
+            OwnerSignerId = w.OwnerId,
+            RepresentativeResidentId = w.Resident,
+            Kind = ContractKind.Main,
+            Status = ContractStatus.Draft,
+            StartDate = Today,
+            EndDate = Today.AddMonths(6),
+            RentAmount = 1000000,
+            Residents = [new() { ResidentId = w.Resident, ResidenceFrom = Today }]
+        });
+        await db.SaveChangesAsync();
+        var linked = (await w.Staff.GetFromJsonAsync<ConfirmedIdentityView>(path + "/confirmed-identity"))!;
+        Assert.False(linked.CanCorrect);
+        Assert.Equal(updated, linked.Identity);
+        var lockedPath = path + "/confirm?expectedConfirmedAt=" + Uri.EscapeDataString(linked.ConfirmedAt!.Value.ToString("O"));
+        var locked = await w.Staff.PostAsJsonAsync(lockedPath, updated with { FullName = "KHÔNG ĐƯỢC ĐỔI" });
+        Assert.Equal(HttpStatusCode.Conflict, locked.StatusCode);
+        Assert.Contains("identity_locked_by_contract", await locked.Content.ReadAsStringAsync());
+    }
+
     [Fact]
     public async Task GlobalOwnerOtherStaffExpiredAssignmentAndTenantAuthorizationIsEnforced()
     {

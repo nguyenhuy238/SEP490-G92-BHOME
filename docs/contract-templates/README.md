@@ -18,7 +18,8 @@ và điều khoản đã chốt để không làm mất dữ liệu khi đổi m
 xem trước, thông tin mẫu và resolver dùng cùng phiên bản. Giữ nguyên
 `main-standard-v1.docx` và chọn tài nguyên theo phiên bản đã lưu trong binding;
 kiểm tra hash vẫn bắt buộc. Mẫu Holding và mẫu riêng của Owner không thay đổi.
-Không tự bật các cờ áp dụng mẫu động; renderer legacy vẫn dùng tài nguyên riêng.
+Luồng tạo PDF thuê chính thức khi chưa gắn mẫu riêng cũng dùng mẫu truyền thống.
+PDF đã đưa đi ký tiếp tục dùng bản đã lưu cùng bằng chứng ký.
 
 `TraditionalDefaultTemplateTests` kiểm tra nhận dạng, bảo toàn điều khoản/bố cục,
 điền dữ liệu giả, binding cũ/mới và từ chối hash sai. Có thể tái tạo tài nguyên

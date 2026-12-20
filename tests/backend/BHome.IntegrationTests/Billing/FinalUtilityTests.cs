@@ -42,7 +42,7 @@ public sealed partial class InvoiceApiTests
         var activatedAt = new DateTimeOffset(period.AddMonths(-1).ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(7)).ToUniversalTime();
         // Include the current month's unpaid rent as well as the periodic
         // invoice's advance rent; this fixture has no verified initial payment.
-        var agreedDeposit = reviewRefund ? offsetAllDeposit ? 6215000m : 7000000m : 0m;
+        var agreedDeposit = reviewRefund ? offsetAllDeposit ? 3215000m : 7000000m : 0m;
         // Refund/offset scenarios depart at expiry; seal that date into the
         // original contract snapshot instead of triggering early deposit retention.
         var w = await Setup(activatedAt, primaryStart: reviewRefund ? period : null, primaryDeposit: agreedDeposit,
@@ -239,7 +239,7 @@ public sealed partial class InvoiceApiTests
         var tenantView = await Success<SettlementReceivablesView>(await w.OtherTenant.Client.GetAsync($"/api/v1/contracts/{w.Contract}/move-out/receivables"));
         Assert.Equal(charge.Id, Assert.Single(tenantView.Receivables).Charge.Id);
         var receivablesRoute = $"/api/v1/contracts/{w.Contract}/move-out/receivables";
-        if (reviewRefund) { await ReviewChargesOffsetAndRefundRemainder(w, charge, finalDate, offsetAllDeposit ? invoice.Total + 3000000 + 94000 : 7000000, autoFinancialClose, autoFinancialClose && offsetAllDeposit); return; }
+        if (reviewRefund) { await ReviewChargesOffsetAndRefundRemainder(w, charge, finalDate, offsetAllDeposit ? invoice.Total + 94000 : 7000000, autoFinancialClose, autoFinancialClose && offsetAllDeposit); return; }
         var instructions = await Success<SettlementTransferInstructions>(await w.OtherTenant.Client.GetAsync(receivablesRoute + $"/{charge.Id}/transfer-instructions"));
         var receipt = await Success<TransferView>(await UtilityPost(w.Owner.Client, "/api/v1/payment-transactions",
             new PaymentTransferInput("SYNTHETIC-UTILITY", "SYN-UTILITY-" + Guid.NewGuid(), charge.Amount, "VND", DateTimeOffset.UtcNow.AddSeconds(-1),

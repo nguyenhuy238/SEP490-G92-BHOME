@@ -1500,7 +1500,7 @@ public sealed class AnonymousSigningTests(Compact24Fixture fixture) : IClassFixt
         Assert.Contains("10.000", text);
         Assert.Contains("phòng/tháng", text);
         Assert.Contains("người/tháng", text);
-        Assert.Contains("Theo sức chứa phòng", text);
+        Assert.Contains("Theo số cư dân thực tế", text);
         Assert.Equal(1, text.Split("Tiền giữ chỗ đã cấn trừ:", StringSplitOptions.None).Length - 1);
         Assert.Equal(1, text.Split("Tiền cọc còn phải thanh toán:", StringSplitOptions.None).Length - 1);
         Assert.Contains("750.000", text);

@@ -1,7 +1,30 @@
+vi.mock('../features/incidents/IncidentDateTimePicker', () => ({
+  IncidentDateTimePicker: () => null,
+}));
 // @vitest-environment jsdom
 import React, { useEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+vi.mock('../components/IdentityDateField', () => ({
+  IdentityDateField: ({
+    accessibilityLabel,
+    value,
+    onChange,
+    disabled,
+  }: {
+    accessibilityLabel: string;
+    value: string;
+    onChange: (value: string) => void;
+    disabled: boolean;
+  }) => (
+    <input
+      aria-label={accessibilityLabel}
+      value={value}
+      disabled={disabled}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  ),
+}));
 import { MobileApi } from '../lib/api';
 import { IncidentReportForm } from '../features/incidents/IncidentReportForm';
 import { queryPolicies } from '../lib/queryPolicies';
@@ -37,6 +60,7 @@ vi.mock('../lib/toast', () => ({
 }));
 vi.mock('expo-router', () => ({
   useFocusEffect: (callback: () => void) => useEffect(callback, [callback]),
+  usePreventRemove: () => () => {},
   router: { canGoBack: () => false, back: vi.fn() },
 }));
 vi.mock('../components/ContextPortal', () => ({
@@ -279,7 +303,7 @@ it('keeps the single selected room in a bounded, readable lookup viewport', asyn
   expect(selected.getAttribute('aria-selected')).toBe('true');
   const viewport = screen.getByTestId('incident-lookup-scroll');
   expect(viewport.style.minHeight).toBe('56px');
-  expect(viewport.style.maxHeight).toBe('280px');
+  expect(viewport.style.maxHeight).toBe('360px');
   expect(viewport.contains(selected)).toBe(true);
   const actions = screen.getByTestId('incident-lookup-actions');
   expect(actions.style.flexGrow).toBe('0');
@@ -342,7 +366,7 @@ it('clears incompatible room assets on common-area switch and preserves descript
   fireEvent.click(screen.getByText('Thư viện'));
   await screen.findByAltText('Ảnh hiện trường 1');
   fireEvent.click(screen.getByText('Tài sản liên quan (tùy chọn)'));
-  fireEvent.click(await screen.findByRole('button', { name: 'Vòi nước · Water · Hoạt động' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Vòi nước · Water' }));
   fireEvent.click(screen.getByRole('radio', { name: 'Khu vực chung' }));
   fireEvent.change(screen.getByLabelText('Tên khu vực chung'), {
     target: { value: 'Hành lang tầng 2' },
@@ -363,9 +387,13 @@ it('validates description after interaction, retains overlong text and explains 
   render(<IncidentReportForm />);
   await screen.findByText('Phòng M101');
   expect(screen.queryByRole('alert')).toBeNull();
-  describeIncident('Quá ngắn');
+  describeIncident('   ');
   fireEvent.blur(screen.getByLabelText('Mô tả sự cố'));
-  expect(screen.getByRole('alert').textContent).toContain('10 đến 8.000');
+  expect(screen.getByRole('alert').textContent).toContain('Nhập mô tả sự cố');
+  expect((screen.getByText('Gửi báo cáo') as HTMLButtonElement).disabled).toBe(true);
+  describeIncident('Hỏng vòi');
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect((screen.getByText('Gửi báo cáo') as HTMLButtonElement).disabled).toBe(false);
   const long = 'a'.repeat(8001);
   describeIncident(long);
   expect((screen.getByLabelText('Mô tả sự cố') as HTMLTextAreaElement).value).toHaveLength(8001);

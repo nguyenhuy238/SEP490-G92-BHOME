@@ -50,7 +50,8 @@ internal sealed partial class SharedConfigurationStore
             ? r.GetGuid() : null;
         return new(policy.Id, policy.LocationId, policy.RoomId, policy.Category, policy.ChargeCode,
             name, policy.Method, policy.Rate, policy.EffectiveFrom, policy.EffectiveTo, policy.Version,
-            forSetup ? null : policy.FirstUsedAt, roomType, null);
+            forSetup ? null : policy.FirstUsedAt, roomType, null)
+        { MinimumChargeAge = policy.MinimumChargeAge };
     }
     public async Task<SharedOperation?> OperationAsync(Guid actor, string kind, Guid key, CancellationToken t)
     {

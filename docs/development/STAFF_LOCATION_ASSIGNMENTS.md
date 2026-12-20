@@ -1,5 +1,33 @@
 # Staff Location assignments
 
+## BF-02 update — 17 December 2026
+
+UC-08/09: new and amended assignments must have a finite, inclusive end date. The
+entire assignment must fit within exactly one Active employment period, and for a
+fixed-term employment its inclusive assignment end must be strictly earlier than
+the employment end. An open-ended employment still requires a finite assignment
+end. An active account without an employment record is not eligible for a new
+assignment. Legacy effective-date reads remain compatible until existing
+assignments are reviewed; signed handovers and historical assignments are retained.
+
+Owner Web loads the applicable employment history and proposes a start of today
+or the future employment start (adjusted for existing assignment periods), with an
+end of employment end minus one calendar day, capped before the next scheduled
+assignment. The proposed dates remain editable within the allowed period.
+Replacing a Staff member now also requires `endDate` in the PUT request; the
+effective start remains the current business date. Employment changes that
+invalidate current/future assignments must be resolved before saving.
+
+Staff Mobile Home exposes an explicit location-name selector using the existing
+shared authorized Location provider and unsaved-work navigation guard. Location
+access remains enforced by the API; the mobile catalogue is revalidated periodically.
+
+Data audit: `scripts/Audit-StaffAssignmentPeriods.sql` is read-only and reports
+aggregate counts. Review invalid current/future records before changing them;
+do not bulk truncate or remove history. No new schema table is required. The
+previous sections below are historical descriptions; where contradictory, this
+update supersedes them.
+
 ## BF-02 Phase 2 — effective responsibility
 
 UC-09–12 / DBR-01 / GBR-01–03: dates are inclusive in Asia/Ho_Chi_Minh. The Compact24

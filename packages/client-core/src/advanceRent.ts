@@ -43,13 +43,13 @@ export interface AdvanceRentSummary {
 export function conversionPaymentRows(summary: AdvanceRentSummary): [string, string][] {
   const fields: [string, string | null | undefined][] = [
     [
-      summary.rentPeriodVersion === 2 ? 'Đơn giá thuê mỗi kỳ' : 'Giá thuê tháng',
+      summary.rentPeriodVersion === 2 ? 'Giá thuê mỗi tháng' : 'Giá thuê tháng',
       summary.monthlyRent,
     ],
     ['Tiền cọc chính thức', summary.requiredDeposit],
     ['Đã thanh toán giữ chỗ', summary.holdingCredit],
     ['Tiền cọc còn thiếu', summary.outstandingDeposit],
-    ['Tiền thuê kỳ đầu', summary.initialRent],
+    ['Tiền thuê tháng đầu', summary.initialRent],
   ];
   return fields.every(([, value]) => value != null)
     ? fields.map(([label, value]) => [label, value!])
@@ -63,8 +63,8 @@ export const advanceRentTerms =
 
 export function rentPeriodTitle(summary: AdvanceRentSummary): string {
   return summary.rentPeriodVersion === 2
-    ? 'Các kỳ tiền thuê theo chu kỳ phòng (ngày kết thúc được tính)'
-    : 'Chi tiết các kỳ tiền thuê';
+    ? 'Các tháng tiền thuê theo chu kỳ phòng'
+    : 'Các tháng tiền thuê';
 }
 
 export function advanceRentAgreement(summary: AdvanceRentSummary): string {
@@ -110,7 +110,7 @@ export function advanceRentStatus(status: string): string {
       PAID: 'Đã thanh toán',
       FUNDED: 'Đã chốt thanh toán',
       EXHAUSTED: 'Đã sử dụng hết',
-      INITIAL: 'Đã thanh toán kỳ đầu',
+      INITIAL: 'Đã thanh toán tháng đầu',
       COVERED: 'Đã thanh toán theo nghĩa vụ chung',
       SHARED: 'Đã được bao phủ theo nghĩa vụ chung',
       AVAILABLE: 'Chưa sử dụng',
