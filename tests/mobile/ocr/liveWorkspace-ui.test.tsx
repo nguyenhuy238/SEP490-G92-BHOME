@@ -1,3 +1,6 @@
+vi.mock('../../../src/mobile/src/features/incidents/IncidentDateTimePicker', () => ({
+  IncidentDateTimePicker: () => null,
+}));
 vi.mock('../../../src/mobile/src/components/IncidentEvidencePicker', () => ({
   IncidentEvidencePicker: () => null,
   incidentPhotoUri: () => '',

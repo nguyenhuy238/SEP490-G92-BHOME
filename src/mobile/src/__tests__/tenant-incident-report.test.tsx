@@ -1,3 +1,6 @@
+vi.mock('../features/incidents/IncidentDateTimePicker', () => ({
+  IncidentDateTimePicker: () => null,
+}));
 // @vitest-environment jsdom
 import React, { useEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -300,7 +303,7 @@ it('keeps the single selected room in a bounded, readable lookup viewport', asyn
   expect(selected.getAttribute('aria-selected')).toBe('true');
   const viewport = screen.getByTestId('incident-lookup-scroll');
   expect(viewport.style.minHeight).toBe('56px');
-  expect(viewport.style.maxHeight).toBe('280px');
+  expect(viewport.style.maxHeight).toBe('360px');
   expect(viewport.contains(selected)).toBe(true);
   const actions = screen.getByTestId('incident-lookup-actions');
   expect(actions.style.flexGrow).toBe('0');
@@ -363,7 +366,7 @@ it('clears incompatible room assets on common-area switch and preserves descript
   fireEvent.click(screen.getByText('Thư viện'));
   await screen.findByAltText('Ảnh hiện trường 1');
   fireEvent.click(screen.getByText('Tài sản liên quan (tùy chọn)'));
-  fireEvent.click(await screen.findByRole('button', { name: 'Vòi nước · Water · Hoạt động' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Vòi nước · Water' }));
   fireEvent.click(screen.getByRole('radio', { name: 'Khu vực chung' }));
   fireEvent.change(screen.getByLabelText('Tên khu vực chung'), {
     target: { value: 'Hành lang tầng 2' },

@@ -215,6 +215,7 @@ export function Input({
         label={placeholder ? undefined : label}
         accessibilityLabel={label}
         placeholder={placeholder}
+        placeholderTextColor="#a3abbd"
         value={value}
         error={!!error}
         onChangeText={onChange}

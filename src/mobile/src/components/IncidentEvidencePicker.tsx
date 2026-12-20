@@ -171,14 +171,27 @@ export function IncidentEvidencePicker({
   }
   const photos = value ?? local;
   return (
-    <View style={{ gap: 8 }}>
-      <Text>
-        Ảnh minh chứng {photos.length}/5
-        {required === true ? ' (bắt buộc ít nhất 1 ảnh)' : required === false ? ' (tùy chọn)' : ''}
-        {' · tối đa 5 MB/ảnh.'}
-      </Text>
+    <View
+      style={{
+        gap: 10,
+        borderWidth: 1,
+        borderStyle: 'dashed',
+        borderColor: '#c7d0e8',
+        borderRadius: 14,
+        padding: 12,
+        backgroundColor: '#fafbff',
+      }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <Text style={{ flex: 1, fontSize: 15, fontWeight: '700' }}>
+          Ảnh minh chứng
+          {required === true ? ' *' : required === false ? ' (tùy chọn)' : ''}
+        </Text>
+        <Text style={ui.muted}>{photos.length}/5</Text>
+      </View>
       <Text style={ui.muted}>
-        Ảnh chỉ được tải lên khi gửi thao tác. Không chụp giấy tờ cá nhân.
+        {required === true ? 'Cần ít nhất 1 ảnh · ' : ''}Tối đa 5 MB/ảnh · không chụp giấy tờ cá
+        nhân
       </Text>
       {Platform.OS === 'web' ? (
         <Button
@@ -198,6 +211,17 @@ export function IncidentEvidencePicker({
           onCapture={async (bytes) => add(bytes)}
         />
       )}
+      <Button
+        mode="outlined"
+        icon="image-outline"
+        disabled={disabled || picking || photos.length >= 5}
+        loading={picking}
+        onPress={() => void choose()}
+        style={{ borderRadius: 12 }}
+        contentStyle={{ minHeight: 44 }}
+      >
+        Chọn ảnh từ thư viện
+      </Button>
       {Platform.OS === 'web' && localSample && (
         <Button
           mode="outlined"
@@ -219,14 +243,6 @@ export function IncidentEvidencePicker({
           Tạo ảnh mẫu
         </Button>
       )}
-      <Button
-        icon="image-outline"
-        disabled={disabled || picking || photos.length >= 5}
-        loading={picking}
-        onPress={() => void choose()}
-      >
-        Chọn ảnh từ thư viện
-      </Button>
       {!!error && (
         <Text accessibilityRole="alert" style={ui.red}>
           {error}
@@ -242,6 +258,10 @@ export function IncidentEvidencePicker({
             />
             <IconButton
               icon="close-circle"
+              size={22}
+              iconColor="#ffffff"
+              containerColor="rgba(15,23,42,0.6)"
+              style={{ position: 'absolute', top: -6, right: -6, margin: 0 }}
               disabled={disabled}
               accessibilityLabel={`Xóa ảnh hiện trường ${index + 1}`}
               onPress={() => {

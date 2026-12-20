@@ -332,6 +332,7 @@ function IncidentDetailBody({
   const [workChoice, setSelectedWork] = useState<string | undefined>(initialWorkOrderId);
   const [command, setCommand] = useState<IncidentCommand | null>(null);
   const [showCosts, setShowCosts] = useState(false);
+  // Nút "Quyết định chi phí ứng phó" mở phần chi phí ở cuối trang: cuộn tới đó để Owner thấy ngay.
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const cache = useQueryClient();
 
@@ -705,6 +706,13 @@ function IncidentDetailBody({
             setTab('overview');
             setShowCosts(true);
           } else setTab('cost');
+          window.setTimeout(
+            () =>
+              document
+                .getElementById('incident-cost-section')
+                ?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }),
+            80,
+          );
         },
       };
     } else if (emergencyResponsePending) {
@@ -1502,7 +1510,7 @@ function IncidentDetailBody({
                 </Button>
               )}
               {activeCosts && (
-                <Stack spacing={2}>
+                <Stack spacing={2} id="incident-cost-section">
                   {incident.severity === 'Emergency' && (
                     <>
                       <SectionHeading
