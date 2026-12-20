@@ -6,7 +6,8 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { IconButton, Modal, Portal, Text } from 'react-native-paper';
+import { IconButton, Modal, Text } from 'react-native-paper';
+import { ContextPortal } from '../../components/ContextPortal';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors as c } from '../../theme/theme';
 
@@ -30,7 +31,8 @@ export function IncidentActionSheet({
   const { height } = useWindowDimensions();
   const maxHeight = Math.max(320, height - insets.top - 48);
   return (
-    <Portal>
+    // ContextPortal giữ phiên đăng nhập/điều hướng cho form trong sheet (chọn tài sản, ảnh...).
+    <ContextPortal>
       <Modal
         visible={visible}
         onDismiss={() => !closeDisabled && onClose()}
@@ -90,6 +92,6 @@ export function IncidentActionSheet({
           </ScrollView>
         </KeyboardAvoidingView>
       </Modal>
-    </Portal>
+    </ContextPortal>
   );
 }

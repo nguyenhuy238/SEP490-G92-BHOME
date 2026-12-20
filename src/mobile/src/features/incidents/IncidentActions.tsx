@@ -1555,7 +1555,7 @@ export function IncidentActionPanel({
             {assetPicker && (
               <IncidentLookupDialog<ReportingAsset>
                 title="Chọn tài sản đúng phòng hoặc khu vực"
-                prefix={`/api/v1/incidents/reporting-assets?locationId=${report.locationId}${report.roomId ? '&roomId=' + report.roomId : ''}`}
+                prefix={`/api/v1/incidents/reporting-assets?locationId=${report.locationId}${report.roomId ? '&roomId=' + report.roomId : ''}&`}
                 load={(client, path, signal) => client.request(path, { signal })}
                 identity={(asset) => asset.assetId}
                 label={(asset) => `${asset.name} · ${assetCategoryText(asset.category)}`}

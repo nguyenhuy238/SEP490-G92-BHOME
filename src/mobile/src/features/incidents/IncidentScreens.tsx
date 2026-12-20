@@ -1862,7 +1862,9 @@ function StaffWorkOverview({
               <Text style={heroStyles.chipText}>
                 {work.assignmentMode === 'DirectExecution'
                   ? 'Hạn mức chi phí được duyệt'
-                  : work.status === 'PendingApproval' && !workApproved(work)
+                  : !work.planApproved &&
+                      !work.canStart &&
+                      ['Assigned', 'PendingApproval'].includes(work.status)
                     ? 'Chi phí dự kiến'
                     : 'Chi phí được duyệt'}{' '}
                 <Text style={heroStyles.chipStrong}>{incidentMoney(limit)}</Text>
