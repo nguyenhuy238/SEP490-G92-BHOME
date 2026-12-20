@@ -14,10 +14,8 @@ import {
   ActivityIndicator,
   Badge,
   Button,
-  Dialog,
   Icon,
   IconButton,
-  Portal,
   Text,
   TouchableRipple,
 } from 'react-native-paper';
@@ -49,6 +47,7 @@ import {
   type WorkspaceHeaderAction,
 } from './WorkspaceHeaderContext';
 import { WorkspaceFooterContext } from './WorkspaceFooter';
+import { StaffLocationPicker } from './StaffLocationPicker';
 
 // Metro requires a literal path for native image bundling.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -125,20 +124,7 @@ export function WorkspaceShell({
   backDisabled?: boolean;
   contentRevision?: number;
 }) {
-  const {
-    role,
-    preview,
-    go,
-    leavePreview,
-    scrollRevision,
-    requestNavigation,
-    staffLocationId,
-    staffLocations,
-    staffLocationsLoading,
-    staffLocationsError,
-    selectStaffLocation,
-    reloadStaffLocations,
-  } = useWorkspace();
+  const { role, preview, go, leavePreview, scrollRevision, requestNavigation } = useWorkspace();
   const [locationPickerOpen, setLocationPickerOpen] = useState(false);
   const { width } = useWindowDimensions();
   const narrowStaff = width <= 360;
@@ -206,18 +192,26 @@ export function WorkspaceShell({
   const compactContracts = staff && ['signing', 'contract'].includes(screen) && !preview;
   const compactTasks =
     staff &&
-    ['work-orders', 'task-detail', 'staff-handovers', 'maintenance-detail'].includes(screen) &&
+    [
+      'work-orders',
+      'task-detail',
+      'staff-handovers',
+      'maintenance-detail',
+      'incident-detail',
+    ].includes(screen) &&
     !preview;
   const compactTaskDetail = compactTasks && screen === 'task-detail';
   const compactMeter = staff && screen === 'meter-reading' && !preview;
   const staffIncidentList = staff && screen === 'staff-incidents' && !preview;
   const tenantRoom = role === 'Tenant' && screen === 'tenant-room' && !preview;
   const tenantPageTitle =
-    screen === 'security'
-      ? 'Đổi mật khẩu'
-      : tenant && !preview
-        ? tenantPageTitles[screen]
-        : undefined;
+    screen === 'location-policies'
+      ? 'Nội quy & chính sách'
+      : screen === 'security'
+        ? 'Đổi mật khẩu'
+        : tenant && !preview
+          ? tenantPageTitles[screen]
+          : undefined;
   const tenantResidence = role === 'Tenant' && screen === 'residence' && !preview;
   const tenantLedger = role === 'Tenant' && screen === 'billing-history' && !preview;
   const tenantIncidentForm = role === 'Tenant' && screen === 'incidents';
@@ -293,16 +287,17 @@ export function WorkspaceShell({
         <TouchableRipple
           onPress={() => {
             if (staff && !preview) {
-              setLocationPickerOpen(true);
+              if (screen === 'staff-home') go('staff-home');
+              else setLocationPickerOpen(true);
               return;
             }
             go(preview || tenant || owner ? homeScreen[role] : 'contract');
           }}
           accessibilityRole="button"
           accessibilityLabel={
-            staff && !preview
+            staff && !preview && screen !== 'staff-home'
               ? 'Đổi cơ sở'
-              : role === 'Tenant' || owner
+              : role === 'Tenant' || owner || (staff && !preview)
                 ? 'Về trang chủ'
                 : 'Xem cơ sở được phép'
           }
@@ -599,9 +594,11 @@ export function WorkspaceShell({
                                   : compactTasks
                                     ? compactTaskDetail || screen === 'maintenance-detail'
                                       ? 'Chi tiết công việc'
-                                      : screen === 'staff-handovers'
-                                        ? 'Bàn giao / Trả phòng'
-                                        : (headerAction?.title ?? 'Công việc vận hành')
+                                      : screen === 'incident-detail'
+                                        ? 'Chi tiết báo cáo sự cố'
+                                        : screen === 'staff-handovers'
+                                          ? 'Bàn giao / Trả phòng'
+                                          : (headerAction?.title ?? 'Công việc vận hành')
                                     : compactContracts
                                       ? (headerAction?.title ?? 'Hợp đồng')
                                       : compactMeter
@@ -629,7 +626,9 @@ export function WorkspaceShell({
                               (compactMeter
                                 ? 'Tải lại danh sách ghi chỉ số'
                                 : compactTasks
-                                  ? `Tải lại ${headerAction?.title ?? 'công việc'}`
+                                  ? screen === 'incident-detail'
+                                    ? 'Tải lại chi tiết sự cố'
+                                    : `Tải lại ${headerAction?.title ?? 'công việc'}`
                                   : 'Tải lại')
                             }
                             icon={() => <ActivityIndicator size="small" />}
@@ -648,7 +647,9 @@ export function WorkspaceShell({
                                   : compactMeter
                                     ? 'Tải lại danh sách ghi chỉ số'
                                     : compactTasks
-                                      ? `Tải lại ${headerAction?.title ?? 'công việc'}`
+                                      ? screen === 'incident-detail'
+                                        ? 'Tải lại chi tiết sự cố'
+                                        : `Tải lại ${headerAction?.title ?? 'công việc'}`
                                       : tenantLedger
                                         ? 'Tải lại giao dịch'
                                         : tenantInvoice
@@ -715,42 +716,7 @@ export function WorkspaceShell({
         />
       )}
       {staff && !preview && locationPickerOpen && (
-        <Portal>
-          <Dialog visible onDismiss={() => setLocationPickerOpen(false)}>
-            <Dialog.Title>Đổi cơ sở</Dialog.Title>
-            <Dialog.Content>
-              {staffLocationsLoading ? (
-                <Text>Đang tải cơ sở…</Text>
-              ) : staffLocationsError ? (
-                <View style={{ gap: 8 }}>
-                  <Text accessibilityRole="alert">{staffLocationsError}</Text>
-                  <Button onPress={reloadStaffLocations}>Tải lại cơ sở</Button>
-                </View>
-              ) : staffLocations.length === 0 ? (
-                <Text>Chưa có cơ sở được phân công.</Text>
-              ) : (
-                <ScrollView style={{ maxHeight: 360 }}>
-                  {staffLocations.map((location) => (
-                    <Button
-                      key={location.id}
-                      mode={location.id === staffLocationId ? 'contained-tonal' : 'text'}
-                      icon={location.id === staffLocationId ? 'check' : undefined}
-                      onPress={() => {
-                        setLocationPickerOpen(false);
-                        if (location.id !== staffLocationId) selectStaffLocation(location.id);
-                      }}
-                    >
-                      {location.label}
-                    </Button>
-                  ))}
-                </ScrollView>
-              )}
-            </Dialog.Content>
-            <Dialog.Actions>
-              <Button onPress={() => setLocationPickerOpen(false)}>Đóng</Button>
-            </Dialog.Actions>
-          </Dialog>
-        </Portal>
+        <StaffLocationPicker open={locationPickerOpen} close={() => setLocationPickerOpen(false)} />
       )}
     </SafeAreaView>
   );

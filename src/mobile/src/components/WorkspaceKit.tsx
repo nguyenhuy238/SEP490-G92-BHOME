@@ -114,13 +114,13 @@ export function Heading({
     <Row spread>
       <View style={ui.grow}>
         <Text variant="titleLarge">{title}</Text>
-        {detail && (
+        {!!detail && (
           <Text variant="labelSmall" style={ui.muted}>
             {detail}
           </Text>
         )}
       </View>
-      {action && (
+      {!!action && (
         <Button compact onPress={onPress} textColor={c.blue} labelStyle={{ fontSize: 11 }}>
           {action}
         </Button>
@@ -285,7 +285,7 @@ export function InfoRow({
       </View>
       <View style={ui.grow}>
         <Text variant="titleMedium">{title}</Text>
-        {detail && (
+        {!!detail && (
           <Text variant="bodySmall" style={ui.muted}>
             {detail}
           </Text>

@@ -32,7 +32,7 @@ import {
   requiresNewDocument,
 } from './pdfPreview';
 
-type Client = ReturnType<typeof mainDraftClient>;
+type Client = Pick<ReturnType<typeof mainDraftClient>, 'previewInfo' | 'previewPage'>;
 
 function PdfPage({
   client,
@@ -159,10 +159,12 @@ export function ContractPdfPreview({
   onDocumentError,
   onReady,
   hideUnavailableActions = false,
+  title = 'Bản hợp đồng PDF',
+  openInside = false,
 }: {
   client: Client;
   contractId: string;
-  document: PreviewDocument | null;
+  document: Pick<PreviewDocument, 'id'> | null;
   busy: boolean;
   previewErrorCode: string | null;
   onRegenerate: () => void;
@@ -173,6 +175,8 @@ export function ContractPdfPreview({
   onDownloadPdf?: () => void;
   onDocumentError?: (error: unknown) => void;
   onReady?: (id: string) => void;
+  title?: string;
+  openInside?: boolean;
 }) {
   const window = useWindowDimensions();
   const [width, setWidth] = useState(Math.max(240, Math.min(window.width - 56, 664)));
@@ -266,7 +270,7 @@ export function ContractPdfPreview({
       <View style={styles.heading}>
         <Icon source="file-pdf-box" color={c.blue} size={24} />
         <View style={styles.grow}>
-          <Text style={styles.title}>Bản hợp đồng PDF</Text>
+          <Text style={styles.title}>{title}</Text>
           <Text style={styles.muted}>
             {info
               ? `${info.pages.length} trang · Mở rộng để đọc`
@@ -350,6 +354,10 @@ export function ContractPdfPreview({
             icon="open-in-new"
             disabled={!fileId || busy}
             onPress={() => {
+              if (openInside) {
+                openFullscreen();
+                return;
+              }
               void Promise.resolve(onOpenPdf()).then((valid) => {
                 if (valid) onReady?.(fileId);
               });

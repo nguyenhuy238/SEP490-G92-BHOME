@@ -67,7 +67,8 @@ vi.mock('../components/Controls', () => ({
 }));
 import Setup from '../app/setup';
 import { MobileApiError } from '../lib/api';
-import { roomSetupInput } from '../services/setup';
+import { roomSetupInput, setupAssignmentDefaults, validSetupAssignment } from '../services/setup';
+import { businessToday } from '../../../../packages/client-core/src/contracts';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -164,4 +165,54 @@ it('rejects invalid room capacities before request serialization', () => {
   for (const capacity of ['', '0', '-1', '1.5', '32768', 'NaN'])
     expect(() => roomSetupInput('location-1', 'A101', capacity)).toThrow();
   expect(() => roomSetupInput('', 'A101', '2')).toThrow();
+});
+
+it('prefills a finite assignment from the applicable employment and submits the edited date', async () => {
+  const today = businessToday();
+  const end = '2099-12-31';
+  state.request.mockImplementation(async (path: string) => {
+    if (path === '/api/v1/capture/locations') return [{ id: 'location-1', label: 'Cơ sở mẫu' }];
+    if (path === '/api/v1/capture/staff') return [{ id: 'staff-1', label: 'Nhân viên mẫu' }];
+    if (path.endsWith('/employments'))
+      return [{ startDate: '2020-01-01', endDate: end, status: 'Active' }];
+    return [];
+  });
+  render(<Setup />);
+  await screen.findByRole('option', { name: 'Nhân viên mẫu' });
+  fireEvent.change(screen.getByLabelText('Cơ sở thao tác'), { target: { value: 'location-1' } });
+  fireEvent.change(screen.getByLabelText('Staff thuộc Owner'), { target: { value: 'staff-1' } });
+  const startInput = screen.getByLabelText('Phân công từ ngày (dd/MM/yyyy)') as HTMLInputElement;
+  const endInput = screen.getByLabelText('Đến ngày (dd/MM/yyyy, bắt buộc)') as HTMLInputElement;
+  await waitFor(() => expect(endInput.value).toBe('30/12/2099'));
+  expect(startInput.value).toBe(today.split('-').reverse().join('/'));
+  const button = screen.getByRole('button', {
+    name: 'Phân công Staff vào cơ sở',
+  }) as HTMLButtonElement;
+  fireEvent.change(endInput, { target: { value: '31/12/2099' } });
+  expect(button.disabled).toBe(true);
+  fireEvent.change(endInput, { target: { value: '29/12/2099' } });
+  expect(button.disabled).toBe(false);
+  fireEvent.click(button);
+  await waitFor(() =>
+    expect(state.json).toHaveBeenCalledWith('/api/v1/staff-location-assignments', {
+      locationId: 'location-1',
+      staffUserId: 'staff-1',
+      startDate: today,
+      endDate: '2099-12-29',
+    }),
+  );
+});
+
+it('bounds defaults by a future assignment and rejects missing or overlapping employment', () => {
+  const employment = { startDate: '2026-12-01', endDate: '2026-12-31', status: 'Active' };
+  const future = { startDate: '2026-12-25', endDate: '2026-12-30' };
+  expect(setupAssignmentDefaults([employment], [future], '2026-12-17')).toEqual({
+    start: '2026-12-17',
+    end: '2026-12-24',
+  });
+  expect(validSetupAssignment([], [], '2026-12-17', '2026-12-24')).toBe(false);
+  expect(validSetupAssignment([employment, employment], [], '2026-12-17', '2026-12-24')).toBe(
+    false,
+  );
+  expect(validSetupAssignment([employment], [], '2026-12-17', '9999-12-31')).toBe(false);
 });

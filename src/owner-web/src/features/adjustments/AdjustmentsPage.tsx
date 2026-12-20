@@ -538,26 +538,40 @@ export function OwnerAdjustmentList({
     </Stack>
   );
 }
-export function FinancialSummary({ value }: { value: AdjustmentFinancials }) {
+export function FinancialSummary({
+  value,
+  draft = false,
+}: {
+  value: AdjustmentFinancials;
+  draft?: boolean;
+}) {
   return (
     <Paper variant="outlined" sx={{ p: 2, borderRadius: 2, bgcolor: 'background.default' }}>
       <Typography variant="subtitle2" sx={{ fontWeight: 750, mb: 1 }}>
-        Số dư sau điều chỉnh
+        {draft ? 'Số dư dự kiến sau điều chỉnh' : 'Số dư sau điều chỉnh'}
       </Typography>
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1 }}>
         <Typography variant="body2">
-          Tiền hóa đơn gốc: {formatContractMoney(value.originalIssuedAmount)}
+          {draft ? 'Tổng tạm tính' : 'Tiền hóa đơn gốc'}:{' '}
+          {formatContractMoney(value.originalIssuedAmount)}
         </Typography>
         <Typography variant="body2">
           Điều chỉnh sau phát hành: {signedVnd(value.approvedAdjustmentTotal)}
         </Typography>
         <Typography variant="body2">
-          Nghĩa vụ hiện hành: {formatContractMoney(value.effectivePayableAmount)} · Đã xác minh:{' '}
+          Nghĩa vụ hiện hành: {formatContractMoney(value.effectivePayableAmount)} ·{' '}
+          {draft ? 'Thanh toán hóa đơn' : 'Đã xác minh'}:{' '}
           {formatContractMoney(value.allocatedPayments)}
         </Typography>
         <Typography variant="body2" sx={{ fontWeight: 750 }}>
-          Còn phải trả: {formatContractMoney(value.outstandingAmount)}
+          {draft ? 'Dự kiến còn phải trả' : 'Còn phải trả'}:{' '}
+          {formatContractMoney(value.outstandingAmount)}
         </Typography>
+        {value.prepaidRentApplied && value.prepaidRentApplied !== '0' && (
+          <Typography variant="body2">
+            Tiền thuê đã trả trước: {formatContractMoney(value.prepaidRentApplied)}
+          </Typography>
+        )}
       </Box>
       {value.reviewStatus === 'PendingReview' && (
         <Alert severity="warning" sx={{ mt: 1 }}>
@@ -674,7 +688,12 @@ export function OwnerAdjustmentDetail({ id }: { id: string }) {
                 ? 'Khoản nguồn đã thay đổi'
                 : formatContractMoney(detail.data.currentChargeAmount)}
             </Typography>
-            {detail.data.financials && <FinancialSummary value={detail.data.financials} />}
+            {detail.data.financials && (
+              <FinancialSummary
+                value={detail.data.financials}
+                draft={detail.data.currentInvoice.status === 'Draft'}
+              />
+            )}
             <Accordion
               variant="outlined"
               disableGutters

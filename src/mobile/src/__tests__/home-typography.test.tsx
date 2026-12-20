@@ -98,6 +98,8 @@ it('keeps every compact directory workflow and scopes contract-specific links to
   expect(go).toHaveBeenLastCalledWith('refund-requests');
   fireEvent.click(screen.getByRole('button', { name: 'Báo sự cố' }));
   expect(go).toHaveBeenLastCalledWith('incidents');
+  fireEvent.click(screen.getByRole('button', { name: 'Nội quy & chính sách' }));
+  expect(go).toHaveBeenLastCalledWith('location-policies');
 });
 it('uses loaded static Inter faces for every Paper slot, including unvarianted text', () => {
   for (const font of Object.values(theme.fonts)) {

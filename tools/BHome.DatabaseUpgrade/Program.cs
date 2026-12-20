@@ -17,11 +17,17 @@ try
     var archiveLegacy = args.SequenceEqual(new[] { "--archive-legacy" });
     var upgradeProperty = args.SequenceEqual(new[] { "--upgrade-property-schema" });
     var upgradeWorkOrder = args.SequenceEqual(new[] { "--upgrade-work-order-schema" });
-    if (args.Length > 0 && !checkOnly && !archiveLegacy && !upgradeProperty && !upgradeWorkOrder)
-        throw new DevelopmentDatabaseException("use_check_archive_legacy_upgrade_property_or_work_order_schema");
+    var upgradeLocal = args.SequenceEqual(new[] { "--upgrade-local-schema" });
+    if (args.Length > 0 && !checkOnly && !archiveLegacy && !upgradeProperty && !upgradeWorkOrder && !upgradeLocal)
+        throw new DevelopmentDatabaseException("use_check_archive_legacy_upgrade_property_work_order_or_local_schema");
     var environment = Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT") ?? Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT");
     var connection = Environment.GetEnvironmentVariable("ConnectionStrings__Database") ?? "";
-    var result = upgradeWorkOrder ? await Compact24WorkOrderUpgrade.ApplyAsync(environment, connection) :
+    // The operator CLI must never accept a deployed or disposable database name.
+    // Isolated integration tests exercise the underlying upgrade service directly.
+    if (upgradeLocal && new Npgsql.NpgsqlConnectionStringBuilder(connection).Database != "bhome")
+        throw new DevelopmentDatabaseException("local_upgrade_cli_requires_bhome_database");
+    var result = upgradeLocal ? await Compact24LocalSchemaUpgrade.ApplyAsync(environment, connection) :
+        upgradeWorkOrder ? await Compact24WorkOrderUpgrade.ApplyAsync(environment, connection) :
         upgradeProperty ? await Compact24PropertyUpgrade.ApplyAsync(environment, connection) : await Compact24DevelopmentDatabase.PrepareAsync(
         Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT") ?? Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"),
         Environment.GetEnvironmentVariable("ConnectionStrings__Database") ?? "", archiveLegacy, checkOnly);

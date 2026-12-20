@@ -47,7 +47,11 @@ public static class MoveOutProposalSettlementRules
         if (consolidated.Length > 0)
         {
             if (consolidated.Length != 1 || charges.Any(charge => created.Contains(charge.Id) &&
-                charge.Kind is not (ConsolidatedKind or EarlyTerminationDepositKind))) return false;
+                charge.Kind is not (ConsolidatedKind or EarlyTerminationDepositKind) &&
+                !(charge.Kind == "FinalFixed" && charge.FixedCharge?.ChargeCode == "RENT" &&
+                  source.Context.View.Receivables.Single(row => row.Charge.Id == charge.Id).PrepaidRentApplied == charge.Amount &&
+                  proposal.AutomaticCharges.Any(line => line.Kind == "FinalFixed" && line.Code == "RENT" &&
+                    line.PrepaidRentApplied == charge.Amount && line.Amount == charge.Amount)))) return false;
             var invoice = consolidated[0];
             if (!ValidConsolidatedCharge(invoice) || invoice.SourceKey != $"move-out-proposal:{proposal.Id:N}" ||
                 !invoice.RecipientUserIds.ToHashSet().SetEquals(proposal.RecipientUserIds) ||
@@ -269,11 +273,11 @@ public sealed partial class SettlementReceivablesService
             if (!offered.TryGetValue(key, out var observed) || !observed.Chargeable)
                 return NeedsReview("move_out_proposal_item_changed");
             var code = charge.Kind == "Access" ? "access_room_key" : charge.RoomCheckCode;
-            // Each fee must have private Staff Final photos linked to that exact
-            // physical item. Owner price approval plus Tenant consent never
-            // turns an unrelated overall photo into evidence for a charge.
+            // Owner pricing plus immutable Tenant consent authorizes this fee.
+            // Item photos are optional for that path; validate any supplied ones.
+            // Forced move-out has no Tenant acceptance and keeps its evidence gate.
             var proofs = observed.EvidenceIds.Distinct().Order().ToArray();
-            if (proofs.Length is < 1 or > 5 ||
+            if (ownerForced && proofs.Length == 0 || proofs.Length > 5 ||
                 !proofs.All(id => context.EvidenceIds.Contains(id)))
                 return NeedsReview("verified_item_evidence_required");
             var sourceKey = $"damage:{id:N}:{charge.AssetId?.ToString("N") ?? code ?? "room"}";
@@ -322,12 +326,16 @@ public sealed partial class SettlementReceivablesService
                 RoomCheckCode: plan.RoomCheckCode, PaymentMode: channel);
             created.Add(record);
         }
-        // The advance-rent usage ledger is pinned to a standalone immutable RENT
-        // receivable (including its fixedCharge snapshot). Preserve that canonical
-        // path for quotes applying prepaid rent; ordinary quotes remain consolidated.
-        if (!ownerForced && !automaticLines.Any(line => line.PrepaidRentApplied > 0))
+        // Keep fully prepaid RENT as a standalone usage-ledger source, while
+        // consolidating the remaining fees into one payable QR. A partially
+        // prepaid rent still keeps the existing separate-obligation flow.
+        var prepaidRentLines = automaticLines.Where(line => line.PrepaidRentApplied > 0).ToArray();
+        bool FullyPrepaidRent(SettlementReceivable charge) => charge.Kind == "FinalFixed" &&
+            charge.FixedCharge?.ChargeCode == "RENT" && prepaidRentLines.Any(line =>
+                line.Code == "RENT" && line.Amount == charge.Amount && line.PrepaidRentApplied == charge.Amount);
+        if (!ownerForced && prepaidRentLines.All(line => line.Amount == line.PrepaidRentApplied))
         {
-            var lines = created.Where(charge => charge.Kind != MoveOutProposalSettlementRules.EarlyTerminationDepositKind)
+            var lines = created.Where(charge => charge.Kind != MoveOutProposalSettlementRules.EarlyTerminationDepositKind && !FullyPrepaidRent(charge))
                 .OrderBy(charge => charge.Amount).ThenBy(charge => charge.Id).ToArray();
             // An accepted final-room quote can include historical shared room
             // utility/service liabilities. Their recipients include former
@@ -349,7 +357,7 @@ public sealed partial class SettlementReceivablesService
                     PaymentMode: channel, Lines: lines);
                 if (!MoveOutProposalSettlementRules.ValidConsolidatedCharge(invoice))
                     throw ContractException.Conflict("settlement_ledger_integrity_failed");
-                created.RemoveAll(charge => charge.Kind != MoveOutProposalSettlementRules.EarlyTerminationDepositKind);
+                created.RemoveAll(charge => charge.Kind != MoveOutProposalSettlementRules.EarlyTerminationDepositKind && !FullyPrepaidRent(charge));
                 created.Add(invoice);
             }
         }

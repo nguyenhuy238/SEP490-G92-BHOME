@@ -166,7 +166,7 @@ internal sealed class HandoverPdfRenderer : IHandoverDocumentRenderer, IHandover
             doc.SetFont(font).SetFontSize(10).SetMargins(35, 38, 40, 38);
             pdf.GetDocumentInfo().SetTitle(signing ? "BHOME - Biên bản bàn giao phòng - Chờ ký" :
                 "BHOME - Biên bản bàn giao phòng - Bản nháp").SetCreator("BHOME");
-            Title(doc, "BIÊN BẢN BÀN GIAO PHÒNG Ở", $"Căn cứ hợp đồng thuê phòng: {r.ContractId} · Phiên bản {r.Version}");
+            Title(doc, "BIÊN BẢN BÀN GIAO PHÒNG Ở", $"Căn cứ hợp đồng thuê phòng: {(string.IsNullOrWhiteSpace(r.ContractCode) ? "Chưa cấp mã" : r.ContractCode)}");
             if (!signing)
                 doc.Add(new Paragraph("BẢN NHÁP - CHƯA KÝ")
                     .SetTextAlignment(TextAlignment.CENTER).SetFontSize(9).SetFontColor(Subtle));
@@ -275,9 +275,10 @@ internal sealed class HandoverPdfRenderer : IHandoverDocumentRenderer, IHandover
             info.SetMoreInfo("BHomeDocumentId", r.DocumentId.ToString());
             info.SetMoreInfo("BHomeContractId", r.ContractId.ToString());
             info.SetMoreInfo("BHomeVersion", r.Version.ToString(CultureInfo.InvariantCulture));
-            Title(doc, title, $"Biên bản {r.DocumentId} · Phiên bản {r.Version}");
+            var contractCode = string.IsNullOrWhiteSpace(r.ContractCode) ? "Chưa cấp mã" : r.ContractCode;
+            Title(doc, title, r.Type == "MoveIn" ? $"Căn cứ hợp đồng thuê phòng: {contractCode}" : $"Biên bản {r.DocumentId}");
             Section(doc, "1. THÔNG TIN CĂN CỨ");
-            Line(doc, "Hợp đồng", r.ContractId.ToString());
+            Line(doc, "Hợp đồng", contractCode);
             if (r.Type == "MoveIn")
             {
                 Line(doc, "Bên giao", "Chủ nhà (theo hợp đồng thuê phòng nêu trên)");

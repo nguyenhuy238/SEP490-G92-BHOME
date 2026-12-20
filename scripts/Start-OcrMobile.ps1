@@ -26,5 +26,19 @@ foreach ($line in Get-Content -LiteralPath $configurationPath) {
     }
 }
 Push-Location $repo
-try { dotnet run --project src/backend/BHome.Api --no-launch-profile; exit $LASTEXITCODE }
+# Keep the standalone mobile build separate from Visual Studio and backend tests.
+# Concurrent builds of the default obj/bin can lock apphost.exe (MSB4018).
+$artifactsPath = Join-Path $repo '.tools/mobile-api-artifacts'
+try {
+    dotnet build src/backend/BHome.Api/BHome.Api.csproj --configuration Debug --artifacts-path $artifactsPath -p:UseAppHost=false
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    # .NET 8 dotnet run can still resolve its executable from the default bin
+    # directory with --artifacts-path. Launch the isolated DLL explicitly.
+    $apiDll = Join-Path $artifactsPath 'bin/BHome.Api/debug/BHome.Api.dll'
+    if (-not (Test-Path -LiteralPath $apiDll)) { throw "Mobile API build output missing: $apiDll" }
+    # Retain dotnet run's project working directory for configuration/content.
+    Push-Location (Join-Path $repo 'src/backend/BHome.Api')
+    try { dotnet $apiDll; exit $LASTEXITCODE }
+    finally { Pop-Location }
+}
 finally { Pop-Location }

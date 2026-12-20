@@ -15,7 +15,8 @@ public sealed class IncidentSubmitForm
     [StringLength(200)] public string? CommonArea { get; set; }
     public Guid? AssetId { get; set; }
     [Required] public IncidentSeverity? Severity { get; set; }
-    [Required, StringLength(8000, MinimumLength = 10)] public string Description { get; set; } = "";
+    [Required, StringLength(8000)] public string Description { get; set; } = "";
+    public DateTimeOffset? IncidentOccurredAt { get; set; }
     [MaxLength(5)] public List<IFormFile> Images { get; set; } = [];
 }
 
@@ -43,7 +44,7 @@ public sealed class IncidentReportsController(IncidentService service) : Control
                 await stream.CopyToAsync(memory, t); images.Add(new(memory.ToArray()));
             }
             var result = await service.SubmitAsync(new(input.LocationId, input.RoomId, input.CommonArea, input.AssetId,
-                input.Severity ?? throw IncidentException.Invalid("severity_required"), input.Description), images, key, t);
+                input.Severity ?? throw IncidentException.Invalid("severity_required"), input.Description, input.IncidentOccurredAt), images, key, t);
             return CreatedAtAction(nameof(Get), new { id = result.IncidentId }, result);
         }
         finally { foreach (var image in images) CryptographicOperations.ZeroMemory(image.Content); }
@@ -76,6 +77,9 @@ public sealed class IncidentReportsController(IncidentService service) : Control
     { var result = await service.AssignAsync(id, input, Key(), t); return Created($"/api/v1/work-orders/{result.WorkOrderId}", result); }
     [HttpPost("{id:guid}/direct-completion"), Authorize(Policy = Permissions.Incidents.Manage)]
     public Task<IncidentCommandResult> Direct(Guid id, DirectCompletion input, CancellationToken t) => service.DirectAsync(id, input, Key(), t);
+    [HttpPost("{id:guid}/reconcile-withdrawal"), Authorize(Policy = Permissions.Incidents.Manage)]
+    public Task<IncidentCommandResult> ReconcileWithdrawal(Guid id, WorkOrderAction input, CancellationToken t) =>
+        service.ReconcileWithdrawalAsync(id, input, Key(), t);
     [HttpPost("{id:guid}/acknowledge"), Authorize(Policy = Permissions.Incidents.Respond)]
     public Task<IncidentCommandResult> Acknowledge(Guid id, WorkOrderAction input, CancellationToken t) => service.AcknowledgeAsync(id, input, Key(), t);
     [HttpPost("{id:guid}/emergency-actions")]

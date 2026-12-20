@@ -24,6 +24,7 @@ export const notificationCategories = {
   Payment: 'Thanh toán',
   Adjustment: 'Điều chỉnh',
   Task: 'Công việc',
+  OperatingPolicy: 'Nội quy & chính sách',
 };
 export const ownerNotificationCategories = {
   ...notificationCategories,

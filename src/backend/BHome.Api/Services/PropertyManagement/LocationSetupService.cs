@@ -39,9 +39,10 @@ public sealed record SetupRoomInput(Guid Key, string RoomNumber, string Floor, G
 public sealed record SetupFeeInput(Guid? RoomKey, [property: JsonRequired] ChargeCategory Category, string ChargeCode,
     string Name, [property: JsonRequired] ChargingMethod Method,
     [property: JsonRequired, JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal Rate,
-    DateOnly EffectiveFrom, DateOnly? EffectiveTo);
+    DateOnly EffectiveFrom, DateOnly? EffectiveTo,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? MinimumChargeAge = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record SetupPolicyInput(string Title, string Content, DateOnly EffectiveFrom);
+public sealed record SetupPolicyInput(string Title, string Content, DateOnly EffectiveFrom = default);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record LocationSetupInput(LocationSetupInformation Location, SetupRoomDefaultsInput[] RoomTypes,
     SetupRoomInput[] Rooms, SetupFeeInput[] Fees, SetupPolicyInput? Policy, [property: JsonRequired] bool Activate,
@@ -670,7 +671,6 @@ public sealed class LocationSetupService(ISharedConfigurationStore shared, ISetu
             if (input.Policy is { } policyInput)
             {
                 _ = Text(policyInput.Title, 150); _ = Text(policyInput.Content, 12000);
-                if (policyInput.EffectiveFrom == default) throw new PropertyException(400, "effective_date_required");
             }
 
             // All inner services participate in the existing scoped Compact24 transaction.
@@ -715,7 +715,7 @@ public sealed class LocationSetupService(ISharedConfigurationStore shared, ISetu
             {
                 Guid? targetRoom = fee.RoomKey is { } roomKey ? rooms[roomKey].Id : null;
                 var saved = await properties.CreatePolicyAsync(new(location.Id, targetRoom, fee.Category, fee.ChargeCode, fee.Name, fee.Method, fee.Rate,
-                    fee.EffectiveFrom, fee.EffectiveTo, "Owner-confirmed location setup fee"), t);
+                    fee.EffectiveFrom, fee.EffectiveTo, "Owner-confirmed location setup fee", MinimumChargeAge: fee.MinimumChargeAge), t);
                 created.Add(saved.Id);
             }
             if (input.Policy is { } policy)

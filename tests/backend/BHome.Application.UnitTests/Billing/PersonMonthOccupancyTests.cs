@@ -64,4 +64,42 @@ public sealed class PersonMonthOccupancyTests
         var result = FixedChargeCalculation.Calculate(Period, Fee, new(), "signed", 30, [], missing);
         Assert.Null(result.Amount); Assert.Contains("fixed_charge_resident_occupancy_required", result.MissingInputs);
     }
+
+    [Fact]
+    public void NewFeesCountActualResidentsAndFreezeAgeAtTenancyStart()
+    {
+        var adult = Guid.NewGuid(); var child = Guid.NewGuid(); var unknown = Guid.NewGuid(); var boundary = Guid.NewGuid();
+        var contract = Tenancy(adult, Period, Period.AddYears(1), Member(adult, Period), Member(child, Period), Member(unknown, Period), Member(boundary, Period));
+        var people = new BillingOccupancy(contract, [], BirthDates: new Dictionary<Guid, DateOnly?>
+        { [adult] = Period.AddYears(-30), [child] = Period.AddYears(-6).AddDays(1), [unknown] = null, [boundary] = Period.AddYears(-6) });
+        var capacity = PersonMonthOccupancy.ForRoomCapacity(5, 30);
+        var policy = Fee with { UseActualResidents = true, MinimumChargeAge = 6 };
+        var first = PersonMonthOccupancy.ForPolicy(Period, [people], policy, capacity);
+        var later = PersonMonthOccupancy.ForPolicy(Period.AddMonths(1), [people], policy, capacity);
+        Assert.Equal(1, first.ExemptResidentCount); Assert.Equal(3, first.ResidentCount); Assert.Equal(3, later.ResidentCount);
+        var renewalStart = Period.AddYears(1);
+        var renewal = Tenancy(adult, renewalStart, renewalStart.AddYears(1), Member(adult, renewalStart), Member(child, renewalStart), Member(unknown, renewalStart), Member(boundary, renewalStart));
+        Assert.Equal(4, PersonMonthOccupancy.ForPolicy(renewalStart, [people with { Contract = renewal }], policy, capacity).ResidentCount);
+        Assert.Equal(4, PersonMonthOccupancy.ForPolicy(Period, [people], policy with { MinimumChargeAge = null }, capacity).ResidentCount);
+        Assert.Equal(5, PersonMonthOccupancy.ForPolicy(Period, [people], Fee, capacity).ResidentCount);
+        var result = FixedChargeCalculation.Calculate(Period, policy, new() { PartialMonth = PartialMonthRule.FullMonth }, "signed", 30, [], first);
+        Assert.Empty(result.MissingInputs); Assert.Equal(300003m, result.Amount); Assert.Equal(1, result.Source.ExemptResidentCount); Assert.Equal(6, result.Source.MinimumChargeAge);
+    }
+
+    [Fact]
+    public void AllExemptResidentsProduceZeroAndCanBeReconciled()
+    {
+        var child = Guid.NewGuid();
+        var contract = Tenancy(child, Period, Period.AddMonths(1), Member(child, Period));
+        var policy = Fee with { UseActualResidents = true, MinimumChargeAge = 6 };
+        var people = PersonMonthOccupancy.ForPolicy(Period,
+            [new(contract, [], BirthDates: new Dictionary<Guid, DateOnly?> { [child] = Period.AddYears(-4) })], policy,
+            PersonMonthOccupancy.ForRoomCapacity(3, 30));
+        Assert.True(people.IsComplete); Assert.Equal(0, people.ResidentCount);
+        var schedule = new BillingSchedule { PartialMonth = PartialMonthRule.FullMonth };
+        var result = FixedChargeCalculation.Calculate(Period, policy, schedule, "signed", 30, [], people);
+        Assert.Empty(result.MissingInputs); Assert.Equal(0m, result.Amount);
+        Assert.Equal(0m, FixedChargeCalculation.Calculate(Period, policy, schedule, "signed", 30, [new(Guid.NewGuid(), result.Source)], people).Amount);
+        Assert.NotEqual(FixedChargeCalculation.PolicyReference(Fee, schedule, "signed"), FixedChargeCalculation.PolicyReference(policy, schedule, "signed"));
+    }
 }

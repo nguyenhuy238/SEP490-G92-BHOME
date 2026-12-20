@@ -205,7 +205,7 @@ public sealed partial class ContractService
             state.OwnerReadyReason, state.OwnerHandlingPlan,
             user.IsInRole(Roles.Owner) || user.IsInRole(Roles.Staff) ? state.StaffSubmittedBy : null,
             canonical?.Items,
-            user.IsInRole(Roles.Owner) && handoverInkRenderer is not null);
+            user.IsInRole(Roles.Owner) && handoverInkRenderer is not null, ContractCode: contract.ContractCode);
     }
 
     public async Task<HandoverDraftView> GetHandoverDraftAsync(Guid id, CancellationToken token)

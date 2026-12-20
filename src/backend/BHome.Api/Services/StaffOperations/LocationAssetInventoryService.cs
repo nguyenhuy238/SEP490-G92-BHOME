@@ -29,7 +29,11 @@ public sealed partial class OperationalTaskService
         new LocationAssetInventoryView(task.Id, task.RequiredLocationId, snapshot.AssignmentId, task.MeterStatus.ToString(), task.Version,
             snapshot.Items.Length, snapshot.Items.Count(item => item.Checked && !item.IncidentRecheckRequired), snapshot.Items,
             snapshot.PendingOwnerRooms, snapshot.PendingOwnerCommonAssets)
-        { CanUpdateObservations = task.MeterStatus is MeterTaskStatus.InProgress or MeterTaskStatus.PendingVerification };
+        {
+            CanUpdateObservations = task.MeterStatus is MeterTaskStatus.InProgress or MeterTaskStatus.PendingVerification,
+            ScopeRemovals = snapshot.ScopeRemovals,
+            PreviousScopeQuantities = snapshot.PreviousScopeQuantities
+        };
 
     public async Task<LocationAssetInventoryView> LocationAssetInventoryAsync(Guid taskId, CancellationToken t)
     {
@@ -38,8 +42,20 @@ public sealed partial class OperationalTaskService
         await AccessAsync(task, t);
         var snapshot = LocationInventory(task);
         snapshot = await ProtectLegacyReworkAsync(task, snapshot, t);
+        // Project the verified Owner scope even for submitted tasks. A verified
+        // withdrawal is historical, not another Staff inspection requirement.
+        if (task.MeterStatus is MeterTaskStatus.InProgress or MeterTaskStatus.PendingVerification)
+        {
+            var confirmed = await repository.OwnerConfirmedInventoryAsync(task, t);
+            if (confirmed is not null && LocationAssetInventorySync.TryMerge(snapshot, confirmed, out var merged) &&
+                (LocationAssetInventorySync.Changed(snapshot, merged) &&
+                    ((merged.ScopeRemovals?.Length ?? 0) > 0 || (merged.PreviousScopeQuantities?.Length ?? 0) > 0)))
+                snapshot = merged;
+        }
         var view = LocationInventoryView(task, await ProjectIncidentRechecksAsync(task, snapshot, t));
-        return view.CanUpdateObservations && await repository.HasLocationHandoverApprovalAsync(task.Id, task.Version, t)
+        return view.CanUpdateObservations && !LocationAssetInventorySync.HasPendingRemovals(snapshot) &&
+            !snapshot.Items.Any(i => i.RequiresDirectRecheck && !i.Checked) &&
+            await repository.HasLocationHandoverApprovalAsync(task.Id, task.Version, t)
             ? view with { CanUpdateObservations = false } : view;
     }
 
@@ -108,7 +124,12 @@ public sealed partial class OperationalTaskService
         var confirmedIds = confirmed.Items.Select(item => item.Id).ToHashSet();
         var removed = current.Items.Where(item => !confirmedIds.Contains(item.Id)).ToArray();
         var conflict = !LocationAssetInventorySync.TryMerge(current, confirmed, out _);
-        var reason = task.MeterStatus is not (MeterTaskStatus.Assigned or MeterTaskStatus.InProgress)
+        var canReopen = task.MeterStatus == MeterTaskStatus.PendingVerification &&
+            LocationAssetInventorySync.TryMerge(current, confirmed, out var merged) &&
+            (LocationAssetInventorySync.HasPendingRemovals(merged) ||
+                merged.Items.Any(i => !i.Checked && i.RequiresDirectRecheck &&
+                    (merged.PreviousScopeQuantities ?? []).Any(p => p.Id == i.Id)));
+        var reason = task.MeterStatus is not (MeterTaskStatus.Assigned or MeterTaskStatus.InProgress) && !canReopen
             ? "location_asset_inventory_reconciliation_locked"
             : confirmed.Items.Length == 0 ? "location_asset_inventory_owner_confirmation_required"
             : conflict ? "location_asset_inventory_staff_work_conflict" : null;
@@ -217,7 +238,14 @@ public sealed partial class OperationalTaskService
     private Task RecordLocationInventorySyncAsync(OperationalTask task, LocationAssetInventorySnapshot current,
         LocationAssetInventorySnapshot merged, CancellationToken t) =>
         RecordAsync(task, "location_asset_inventory_owner_reconciled", "Đồng bộ phạm vi Owner đã xác nhận",
-            new { previousCount = current.Items.Length, ownerConfirmedCount = merged.Items.Length, Automatic = true },
+            new
+            {
+                previousCount = current.Items.Length,
+                ownerConfirmedCount = merged.Items.Length,
+                Automatic = true,
+                removals = merged.ScopeRemovals,
+                previousQuantities = merged.PreviousScopeQuantities
+            },
             task.AssignedStaffUserId is { } staff ? [staff] : [], t);
 
     private async Task AutoSubmitLocationInventoryAsync(OperationalTask task, LocationAssetInventorySnapshot snapshot,
@@ -273,6 +301,14 @@ public sealed partial class OperationalTaskService
                 if (!LocationAssetInventorySync.Changed(current, merged) && !ready)
                     return LocationInventoryView(task, current);
                 repository.Track(task);
+                if (task.MeterStatus == MeterTaskStatus.PendingVerification &&
+                    (LocationAssetInventorySync.HasPendingRemovals(merged) ||
+                        merged.Items.Any(i => !i.Checked && i.RequiresDirectRecheck &&
+                            (merged.PreviousScopeQuantities ?? []).Any(p => p.Id == i.Id))))
+                {
+                    task.MeterStatus = MeterTaskStatus.InProgress;
+                    task.Result = null;
+                }
                 task.LocationAssetInventoryJson = JsonSerializer.Serialize(merged);
                 await RecordAsync(task, "location_asset_inventory_owner_reconciled", "Owner xác nhận lại phạm vi kiểm kê",
                     new
@@ -351,11 +387,34 @@ public sealed partial class OperationalTaskService
                 if (!LocationAssetInventorySync.TryMerge(current, confirmed, out var snapshot))
                     throw OperationalTaskException.Conflict("location_asset_inventory_staff_work_conflict");
                 snapshot = await ProjectIncidentRechecksAsync(task, snapshot, t);
+                if (input.ConfirmRemoval)
+                {
+                    var entries = snapshot.ScopeRemovals ?? [];
+                    var removalIndex = Array.FindIndex(entries, r => r.PreviousItem.Id == itemId && !r.OwnerApproved && r.ConfirmedBy is null);
+                    if (removalIndex < 0 || !input.Checked || input.VerifiedQuantity != 0 ||
+                        input.Condition != "Missing" || input.RecheckEvidenceIds is { Length: > 0 } ||
+                        input.IncidentId != entries[removalIndex].PreviousItem.IncidentId)
+                        throw OperationalTaskException.Conflict("location_asset_inventory_removal_not_pending");
+                    repository.Track(task);
+                    task.MeterStatus = MeterTaskStatus.InProgress;
+                    task.Result = null;
+                    entries = entries.ToArray();
+                    entries[removalIndex] = entries[removalIndex] with { ConfirmedBy = Actor, ConfirmedAt = Now };
+                    snapshot = snapshot with { ScopeRemovals = entries };
+                    task.LocationAssetInventoryJson = JsonSerializer.Serialize(snapshot);
+                    await RecordAsync(task, "location_asset_inventory_removal_confirmed",
+                        "Staff confirmed withdrawal from current inventory", entries[removalIndex], [], t);
+                    await AutoSubmitLocationInventoryAsync(task, snapshot, t);
+                    task.Version++;
+                    return LocationInventoryView(task, snapshot);
+                }
                 var index = Array.FindIndex(snapshot.Items, item => item.Id == itemId);
                 if (index < 0) throw OperationalTaskException.Missing();
                 var previous = snapshot.Items[index];
                 var incidentRecheck = previous.IncidentRecheckRequired;
-                if (!incidentRecheck && await repository.HasLocationHandoverApprovalAsync(task.Id, task.Version, t))
+                if (!incidentRecheck && !(previous.RequiresDirectRecheck && !previous.Checked &&
+                    (snapshot.PreviousScopeQuantities ?? []).Any(i => i.Id == previous.Id)) &&
+                    await repository.HasLocationHandoverApprovalAsync(task.Id, task.Version, t))
                     throw OperationalTaskException.Conflict("location_handover_already_approved");
                 var replacesIncident = previous.IncidentId.HasValue && input.IncidentId != previous.IncidentId;
                 if (replacesIncident && (previous.Inherited || previous.IncidentStatus != "Resolved"))
@@ -476,7 +535,7 @@ public sealed partial class OperationalTaskService
         var snapshot = await ProjectIncidentRechecksAsync(task, LocationInventory(task), t);
         if (snapshot.Items.Length == 0)
             throw OperationalTaskException.Conflict("location_asset_inventory_owner_confirmation_required");
-        if (snapshot.Items.Any(item => !item.Checked || item.IncidentRecheckRequired))
+        if (LocationAssetInventorySync.HasPendingRemovals(snapshot) || snapshot.Items.Any(item => !item.Checked || item.IncidentRecheckRequired))
             throw OperationalTaskException.Conflict("location_asset_inventory_incomplete");
         if (snapshot.Items.Any(item => item.Condition is "Missing" or "Damaged" &&
                 (string.IsNullOrWhiteSpace(item.Note) || item.IncidentId is null)))

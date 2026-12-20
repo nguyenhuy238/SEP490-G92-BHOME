@@ -5,7 +5,9 @@ using BHome.Domain.PropertyManagement;
 namespace BHome.Infrastructure.Contracts.TemplateEngine;
 
 // Keep the legacy list contract while exposing actual snapshot columns.
-internal sealed record ContractChargeRow(string Name, decimal Rate, ChargingMethod Method)
+internal sealed record ContractChargeRow(string Name, decimal Rate, ChargingMethod Method,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool UseActualResidents = false,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? MinimumChargeAge = null)
 {
     internal string Amount => Rate.ToString("#,0.####", CultureInfo.GetCultureInfo("vi-VN"));
     internal string Unit => Method switch
@@ -14,8 +16,9 @@ internal sealed record ContractChargeRow(string Name, decimal Rate, ChargingMeth
         ChargingMethod.FixedPerRoomPerMonth => "phòng/tháng",
         _ => throw new ArgumentException("Đơn vị phí bổ sung không được hỗ trợ.")
     };
-    internal string Calculation => Method == ChargingMethod.FixedPerPersonPerMonth ? "Theo sức chứa phòng" : "Cố định";
-    internal string Summary => $"{Name}: {Amount} đ/{Unit}{(Method == ChargingMethod.FixedPerPersonPerMonth ? " (tính theo sức chứa phòng)" : "")}.";
+    internal string Calculation => Method != ChargingMethod.FixedPerPersonPerMonth ? "Cố định" : !UseActualResidents ? "Theo sức chứa phòng" :
+        MinimumChargeAge is { } age ? $"Theo số cư dân thực tế; miễn dưới {age} tuổi tại ngày bắt đầu cư trú theo hợp đồng" : "Theo số cư dân thực tế";
+    internal string Summary => $"{Name}: {Amount} đ/{Unit}{(Method == ChargingMethod.FixedPerPersonPerMonth ? UseActualResidents ? $" ({Calculation})" : " (tính theo sức chứa phòng)" : "")}.";
 }
 
 internal sealed record ContractChargeRowsSnapshot(int Version, ContractChargeRow[] Rows, string[] SupplementaryLines);

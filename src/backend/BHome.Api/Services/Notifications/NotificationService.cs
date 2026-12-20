@@ -47,7 +47,7 @@ public sealed class NotificationService(INotificationRepository repository, ICur
     public Task<PagedResult<NotificationView>> ListAsync(NotificationQuery q, CancellationToken t)
     {
         var scope = Scope;
-        if (q.Page < 1 || q.PageSize is < 1 or > 100 || q.Page > int.MaxValue / q.PageSize || q.Category is not (null or "Contract" or "Invoice" or "Payment" or "Adjustment" or "Task" or "Incident" or "Account" or "Announcement" or "Residence" or "Other")) throw new NotificationException(400, "invalid_notification_query");
+        if (q.Page < 1 || q.PageSize is < 1 or > 100 || q.Page > int.MaxValue / q.PageSize || q.Category is not (null or "Contract" or "Invoice" or "Payment" or "Adjustment" or "Task" or "Incident" or "Account" or "Announcement" or "Residence" or "OperatingPolicy" or "Other")) throw new NotificationException(400, "invalid_notification_query");
         return repository.ListAsync(scope, q, t);
     }
     public async Task<NotificationCount> UnreadAsync(CancellationToken t) => new(await repository.UnreadAsync(Scope, t));

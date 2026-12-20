@@ -98,6 +98,36 @@ beforeEach(() => {
   mocks.api.policies.mockResolvedValue({ items: [], page: 1, totalCount: 0 });
 });
 afterEach(cleanup);
+it('shows the contract month and both saved billing ranges in invoice details', async () => {
+  const contractInvoice: Invoice = {
+    ...invoice,
+    billingPeriod: '2027-01-01',
+    contractPeriod: {
+      month: 2,
+      cycleId: 'synthetic-cycle',
+      anchor: '2026-12-25',
+      rentStart: '2027-01-25',
+      rentEnd: '2027-02-24',
+      usageStart: '2026-12-25',
+      usageEnd: '2027-01-24',
+    },
+  };
+  mocks.api.list.mockResolvedValue({
+    items: [contractInvoice],
+    page: 1,
+    pageSize: 20,
+    totalCount: 1,
+  });
+  mocks.api.get.mockResolvedValue(contractInvoice);
+  mount(<LiveInvoicesPage />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Xem chi tiết' }));
+  expect(await screen.findByText(/Phòng P101 · Tháng thứ 2 của hợp đồng/)).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      /Tiền thuê: 25\/01\/2027 – 24\/02\/2027 · Điện nước, dịch vụ: 25\/12\/2026 – 24\/01\/2027/,
+    ),
+  ).toBeInTheDocument();
+});
 it('renders the actual live invoice route (not demo) when API mode is enabled', async () => {
   mount(<InvoicesPage />);
   await screen.findByRole('table', { name: 'Danh sách hóa đơn' });

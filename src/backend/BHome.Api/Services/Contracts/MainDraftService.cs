@@ -141,7 +141,7 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
                 Charges = holdingPrices.Charges.Select(p => new PolicyDto(p.PolicyId, p.PolicyLocationId ?? room.LocationId,
                     p.PolicyRoomId, (ChargeCategory)p.Category, p.ChargeCode, p.Name ?? p.ChargeCode, (ChargingMethod)p.Method,
                     p.Rate, p.EffectiveFrom, p.EffectiveTo, p.Version)
-                { RoomTypeId = p.PolicyRoomTypeId }).ToArray(),
+                { RoomTypeId = p.PolicyRoomTypeId, MinimumChargeAge = p.MinimumChargeAge, UseActualResidents = p.UseActualResidents }).ToArray(),
                 Blockers = preparation.Blockers.Where(b => b != "room_not_available" && b != "unsupported_contract_charge_unit" &&
                     !b.StartsWith("missing_policy_", StringComparison.Ordinal)).ToArray(),
                 HoldingConversion = new(required, credit, required - credit),
@@ -220,7 +220,8 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
             summaries.Add(new(r.Id, identity.FullName, number is { Length: >= 4 } ? "********" + number[^4..] : "Chưa cung cấp", identity.DateOfIssue, r.Id == representative,
                 member?.Phone ?? await data.PhoneAsync(roomId, r.Id, t), r.Id == representative ? await data.EmailAsync(roomId, r.Id, t) : null, identity.DateOfBirth, member?.Relationship));
         }
-        return new(roomId, room.LocationId, room.Location.Name, room.RoomNumber, room.Location.Address, on, summaries, pricing.Charges,
+        return new(roomId, room.LocationId, room.Location.Name, room.RoomNumber, room.Location.Address, on, summaries,
+            pricing.Charges.Select(p => p.Method == ChargingMethod.FixedPerPersonPerMonth ? p with { UseActualResidents = true } : p).ToArray(),
             pricing.Charges.SingleOrDefault(p => p.ChargeCode == "RENT")?.Rate,
             settings?.PaymentTerms, settings?.Owner.FullName, blockers.Distinct().ToArray());
     }
@@ -712,7 +713,7 @@ public sealed class MainDraftService(IContractRepository repository, IMainDraftD
             c.Terms = string.Join("\n", new[] { state.ResolvedPaymentTerms ?? settings.PaymentTerms, c.Terms }.Where(term => !string.IsNullOrWhiteSpace(term)));
             // The reviewed draft is the authoritative source. Legacy unsigned drafts
             // are upgraded from the reviewed encrypted state, never live prices.
-            ContractChargeSnapshot.Store(c, ContractChargeSnapshot.FromPolicies(c, state.Charges), "MainDraftReleased", clock.GetUtcNow());
+            ContractChargeSnapshot.Store(c, ContractChargeSnapshot.FromPolicies(c, state.Charges.Select(p => p with { UseActualResidents = p.UseActualResidents == true }).ToArray()), "MainDraftReleased", clock.GetUtcNow());
             await ContractChargeSnapshot.ValidateBindingAsync(repository, c, t);
             ContractChargeSnapshot.MarkMainBound(c, clock.GetUtcNow());
             c.SnapshotHashOrEmpty = ContractDocumentSnapshot.Hash(ContractService.Document(c)); c.Status = ContractStatus.PendingSigning;

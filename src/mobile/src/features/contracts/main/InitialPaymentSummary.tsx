@@ -60,7 +60,7 @@ export function InitialPaymentSummary({
     ['Tiền cọc đã thanh toán', data.verifiedDeposit],
     ['Tiền cọc còn thiếu', data.outstandingDeposit],
     ['Tiền giữ chỗ chuyển thành tiền cọc', data.holdingCredit],
-    ['Tiền thuê kỳ đầu', data.firstMonthRent],
+    ['Tiền thuê tháng đầu', data.firstMonthRent],
     ['Tiền thuê đã xác minh', data.verifiedRentAndFees],
     ['Tiền thuê còn thiếu', data.outstandingRentAndFees],
   ];
@@ -148,10 +148,13 @@ export function InitialPaymentSummary({
                     }
                   />
                 ))}
-                <ContractPaymentRow label="Số kỳ đăng ký" value={`${plan.requestedPeriods} kỳ`} />
                 <ContractPaymentRow
-                  label="Số kỳ đã thanh toán đủ"
-                  value={`${plan.paidPeriods} kỳ`}
+                  label="Số tháng đăng ký"
+                  value={`${plan.requestedPeriods} tháng`}
+                />
+                <ContractPaymentRow
+                  label="Số tháng đã thanh toán đủ"
+                  value={`${plan.paidPeriods} tháng`}
                 />
                 <ContractPaymentRow
                   label="Khoản thanh toán bắt buộc"
@@ -179,8 +182,8 @@ export function InitialPaymentSummary({
           {plan && (
             <>
               <PaymentDisclosure
-                title="Kỳ tiền thuê của hợp đồng"
-                summary={`${plan.paidPeriods}/${plan.requestedPeriods} kỳ đã thanh toán`}
+                title="Tháng tiền thuê của hợp đồng"
+                summary={`${plan.paidPeriods}/${plan.requestedPeriods} tháng đã thanh toán`}
               >
                 {plan.periods.length ? (
                   <RentPeriodList
@@ -189,13 +192,13 @@ export function InitialPaymentSummary({
                     showRegistered
                   />
                 ) : (
-                  <Text style={styles.note}>Chưa có kỳ tiền thuê trong yêu cầu này.</Text>
+                  <Text style={styles.note}>Chưa có tháng tiền thuê trong yêu cầu này.</Text>
                 )}
               </PaymentDisclosure>
               {shared.length > 0 && (
                 <PaymentDisclosure
-                  title="Kỳ đã thanh toán chung của phòng"
-                  summary={`${shared.length} kỳ đã thanh toán${unused ? ` · ${unused} kỳ chưa sử dụng` : ''}`}
+                  title="Tháng đã thanh toán chung của phòng"
+                  summary={`${shared.length} tháng đã thanh toán${unused ? ` · ${unused} tháng chưa sử dụng` : ''}`}
                 >
                   <RentPeriodList
                     periods={shared}

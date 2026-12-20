@@ -8,6 +8,7 @@ import {
   workActions,
   incidentError,
   type WorkOrder,
+  type CostAdjustment,
 } from '../services/incidents';
 import { MobileApi, MobileApiError } from '../lib/api';
 
@@ -128,7 +129,7 @@ it('gates work actions by assignee, role, approval and workflow state', () => {
   expect(workActions({ ...w, status: 'InProgress' }, 'Staff', key)).toEqual([
     'asset-proposal',
     'progress',
-    'blocker',
+    'cost-adjustments',
     'submit',
   ]);
   expect(workActions({ ...w, status: 'PendingVerification' }, 'Owner', key)).toEqual([
@@ -139,6 +140,34 @@ it('gates work actions by assignee, role, approval and workflow state', () => {
   ]);
   expect(workActions({ ...w, status: 'Verified' }, 'Owner', key)).toEqual([]);
   expect(workActions({ ...w, incidentId: key }, 'Owner', key)).toEqual(['reassign', 'revoke']);
+});
+it('blocks Staff submission and repeat requests while cost approval is pending', () => {
+  const adjustment: CostAdjustment = {
+    id: key,
+    previousCost: 100000,
+    requestedCost: 150000,
+    reason: 'Additional repair cost',
+    requestedAt: '2026-12-18T00:00:00Z',
+    status: 'Pending',
+  };
+  const work = {
+    assignedStaffId: key,
+    status: 'InProgress',
+    costAdjustments: [adjustment],
+  } as WorkOrder;
+  const staffActions = workActions(work, 'Staff', key);
+  expect(staffActions).not.toContain('cost-adjustments');
+  expect(staffActions).not.toContain('submit');
+  expect(staffActions).not.toContain('cost-adjustment-decision');
+  expect(workActions(work, 'Staff', 'other-staff')).toEqual([]);
+  expect(workActions(work, 'Tenant', key)).toEqual([]);
+  expect(workActions(work, 'Owner', key)).toContain('cost-adjustment-decision');
+  const approved: WorkOrder = {
+    ...work,
+    costAdjustments: [{ ...adjustment, status: 'Approved' }],
+  };
+  expect(workActions(approved, 'Staff', key)).toContain('submit');
+  expect(workActions(approved, 'Owner', key)).not.toContain('cost-adjustment-decision');
 });
 it('uploads proactive evidence through the WorkOrder endpoint and gates fast repair fallback', async () => {
   const request = vi
@@ -221,11 +250,11 @@ it('checks the canonical controller roots and command endpoints against the actu
     'plan-decision',
     'start',
     'progress',
-    'blocker',
     'submit',
     'verify',
     'rework',
     'cancel',
   ])
     expect(work).toContain(`{id:guid}/${action}`);
+  expect(work).not.toContain('{id:guid}/blocker');
 });

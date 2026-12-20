@@ -1,7 +1,78 @@
+vi.mock('../features/incidents/IncidentDateTimeField', () => ({
+  incidentLocalTime: () => '2026-12-20T07:00:00+07:00',
+  IncidentDateTimeField: ({
+    label,
+    value,
+    onChange,
+  }: {
+    label: string;
+    value: string;
+    onChange: (v: string) => void;
+  }) => (
+    <input aria-label={label} value={value} onChange={(event) => onChange(event.target.value)} />
+  ),
+}));
 // @vitest-environment jsdom
 import React, { useEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+vi.mock('../features/incidents/IncidentActionLayout', () => ({
+  CostInfo: ({ label, value }: { label: string; value: string }) => (
+    <p>
+      {label}: {value}
+    </p>
+  ),
+  staffPanelBox: {},
+  staffPanelKicker: {},
+  StaffActionGrid: ({
+    items,
+    onSelect,
+  }: {
+    items: { id: string; label: string }[];
+    onSelect: (id: string) => void;
+  }) => (
+    <>
+      {items.map((item) => (
+        <button key={item.id} onClick={() => onSelect(item.id)}>
+          {item.label}
+        </button>
+      ))}
+    </>
+  ),
+}));
+vi.mock('../features/incidents/IncidentActionSheet', () => ({
+  IncidentActionSheet: ({
+    visible,
+    onClose,
+    children,
+  }: React.PropsWithChildren<{ visible: boolean; onClose: () => void }>) =>
+    visible ? (
+      <div role="region" aria-label="Biểu mẫu thao tác">
+        <button aria-label="Đóng thao tác" onClick={onClose} />
+        {children}
+      </div>
+    ) : null,
+}));
+vi.mock('../components/IdentityDateField', () => ({
+  IdentityDateField: ({
+    accessibilityLabel,
+    value,
+    onChange,
+    disabled,
+  }: {
+    accessibilityLabel: string;
+    value: string;
+    onChange: (value: string) => void;
+    disabled: boolean;
+  }) => (
+    <input
+      aria-label={accessibilityLabel}
+      value={value}
+      disabled={disabled}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  ),
+}));
 import { QueryCache } from '../lib/queryCache';
 import { MobileApiError } from '../lib/api';
 import type { OperationalTask } from '../services/operationalTasks';
@@ -43,6 +114,7 @@ vi.mock('../features/workspace/WorkspaceProvider', () => ({
 }));
 vi.mock('expo-router', () => ({
   useFocusEffect: (callback: () => void) => useEffect(callback, [callback]),
+  usePreventRemove: () => () => {},
 }));
 vi.mock('../lib/toast', () => ({
   conciseMessage: (value: string) => value,
@@ -314,7 +386,7 @@ it('requires reviewed current inventory and exception decision, then creates the
   confirm('Tôi đã đối chiếu kết quả kiểm kê');
   expect(button('Duyệt và lập biên bản').disabled).toBe(true);
   fireEvent.change(screen.getByLabelText('Quyết định ngoại lệ'), {
-    target: { value: 'Chấp nhận thiếu, đã đối chiếu sự cố' },
+    target: { value: 'Đã rõ' },
   });
   expect(button('Duyệt và lập biên bản').disabled).toBe(true);
   confirm('Tôi đã đối chiếu kết quả kiểm kê');
@@ -333,7 +405,7 @@ it('requires reviewed current inventory and exception decision, then creates the
       method: 'POST',
       body: JSON.stringify({
         taskVersion: task.version,
-        exceptionDecision: 'Chấp nhận thiếu, đã đối chiếu sự cố',
+        exceptionDecision: 'Đã rõ',
       }),
     },
   ]);
@@ -374,8 +446,10 @@ it('requests rework for selected items using the exact task version and never ca
   render(<OwnerLocationAssetReview task={pendingTask} onChanged={changed} />);
   await screen.findByLabelText('Kiểm tra lại Quạt');
   confirm('Kiểm tra lại Quạt');
-  fireEvent.change(screen.getByLabelText('Lý do kiểm tra lại (tối thiểu 10 ký tự)'), {
-    target: { value: 'Kiểm tra số lượng thực tế' },
+  fireEvent.change(screen.getByLabelText('Lý do kiểm tra lại'), { target: { value: '   ' } });
+  expect(button('Gửi yêu cầu kiểm tra lại (1)').disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText('Lý do kiểm tra lại'), {
+    target: { value: 'Thiếu ảnh' },
   });
   fireEvent.click(button('Gửi yêu cầu kiểm tra lại (1)'));
   await screen.findByText('Đã gửi yêu cầu kiểm tra lại cho Staff.');
@@ -387,7 +461,7 @@ it('requests rework for selected items using the exact task version and never ca
         body: JSON.stringify({
           taskVersion: task.version,
           itemIds: [assetId],
-          note: 'Kiểm tra số lượng thực tế',
+          note: 'Thiếu ảnh',
         }),
       },
     ],

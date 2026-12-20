@@ -28,10 +28,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../../../../../packages/client-core/src/auth';
 import {
   invoiceError,
+  invoicePeriodLabel,
+  invoicePeriodRange,
   formatBillingDecimal,
   hasSettlementUsageCoverage,
   hasSettlementFixedCoverage,
   invoicePersonMonths,
+  invoiceAgeExemptionNote,
   missingBillingInput,
   type InvoiceListFilter,
 } from '../../../../../../packages/client-core/src/invoices';
@@ -808,8 +811,8 @@ export function LiveInvoicesPage() {
             <Stack spacing={2}>
               {!!error && <Alert severity="error">{error}</Alert>}
               <Typography variant="body2" color="text.secondary">
-                Chọn cơ sở, phòng và kỳ kiểm thử. Máy chủ tự chọn hợp đồng đối chiếu đủ điều kiện,
-                tính điện, nước, dịch vụ của kỳ và tiền thuê tháng kế tiếp.
+                Chọn cơ sở, phòng và tháng chạy lịch. Máy chủ tự xác định tháng hợp đồng, tiền thuê
+                của kỳ được thu và điện, nước, dịch vụ của kỳ liền trước.
               </Typography>
               <Stack spacing={2} sx={{ pt: 1 }}>
                 <TextField
@@ -977,7 +980,7 @@ export function LiveInvoicesPage() {
                 {
                   label: 'Kỳ hóa đơn',
                   render: (item) =>
-                    item.type === 'AD_HOC' ? 'Hóa đơn riêng' : item.billingPeriod.slice(0, 7),
+                    item.type === 'AD_HOC' ? 'Hóa đơn riêng' : invoicePeriodLabel(item),
                 },
                 {
                   label: 'Trạng thái',
@@ -1091,10 +1094,13 @@ export function LiveInvoicesPage() {
                   }}
                 >
                   <Typography variant="h6" component="h2" sx={{ fontWeight: 700 }}>
-                    Phòng {invoice.roomNumber} · Kỳ {invoice.billingPeriod.slice(0, 7)}
+                    Phòng {invoice.roomNumber} · {invoicePeriodLabel(invoice)}
                   </Typography>
                   <StatusChip label={invoice.status === 'Final' ? 'Đã phát hành' : 'Bản nháp'} />
                 </Stack>
+                {invoicePeriodRange(invoice) && (
+                  <Typography variant="body2">{invoicePeriodRange(invoice)}</Typography>
+                )}
                 <Typography>
                   {invoice.status === 'Final'
                     ? 'Đã phát hành — chi phí được giữ nguyên'
@@ -1186,6 +1192,15 @@ export function LiveInvoicesPage() {
                         <TableRow key={line.id}>
                           <TableCell>
                             {line.name}
+                            {invoiceAgeExemptionNote(line) && (
+                              <Typography
+                                variant="caption"
+                                color="text.secondary"
+                                sx={{ display: 'block' }}
+                              >
+                                {invoiceAgeExemptionNote(line)}
+                              </Typography>
+                            )}
                             <Typography variant="caption" sx={{ display: 'block' }}>
                               Giá theo hợp đồng đã thỏa thuận
                             </Typography>
@@ -1260,7 +1275,7 @@ export function LiveInvoicesPage() {
             )}
             <Stack spacing={1.5}>
               <Typography>
-                Phòng {invoice?.roomNumber}, kỳ {invoice?.billingPeriod.slice(0, 7)}, tổng{' '}
+                Phòng {invoice?.roomNumber}, {invoice && invoicePeriodLabel(invoice)}, tổng{' '}
                 <Box component="span" sx={{ fontWeight: 700 }}>
                   {invoice && formatContractMoney(invoice.total)}
                 </Box>

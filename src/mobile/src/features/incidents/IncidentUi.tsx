@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { Image, Modal, View } from 'react-native';
-import { Button, Text } from 'react-native-paper';
-import { Action, Box, Heading, ui } from '../../components/WorkspaceKit';
+import { ActivityIndicator, Button, Icon, Text, TouchableRipple } from 'react-native-paper';
+import { colors as c } from '../../theme/theme';
+import { Box, Heading, ui } from '../../components/WorkspaceKit';
 import { usePrivatePhoto } from '../../lib/usePrivatePhoto';
 import { useSession } from '../../lib/SessionProvider';
 import type { Incident } from '../../services/incidents';
@@ -68,9 +69,11 @@ export function IncidentPlace({ report }: { report: Incident }) {
 export function EvidenceImage({
   incidentId,
   evidence,
+  size = 104,
 }: {
   incidentId: string | null;
   evidence: IncidentEvidence;
+  size?: number;
 }) {
   const { api } = useSession();
   const [attempt, setAttempt] = useState(1);
@@ -92,38 +95,61 @@ export function EvidenceImage({
   const uri = thumbnail.uri;
   const loading = thumbnail.loading;
   const error = displayError || (thumbnail.error ? incidentError(thumbnail.error) : '');
+  const retry = () => {
+    setError('');
+    setAttempt(attempt + 1);
+  };
+  // Ô ảnh thu nhỏ: bấm ảnh để xem toàn màn hình; nút tải lại là biểu tượng nhỏ cạnh tên ảnh.
   return (
-    <Box>
-      <Text>
-        {incidentText(evidence.kind)} · {evidence.contentType} ·{' '}
-        {evidence.length.toLocaleString('vi-VN')} byte
-      </Text>
-      {uri && (
-        <>
+    <View style={{ width: size, gap: 4 }}>
+      <TouchableRipple
+        accessibilityRole="button"
+        accessibilityLabel="Xem ảnh toàn màn hình"
+        disabled={!uri}
+        onPress={() => setOpen(true)}
+        style={{
+          width: size,
+          height: size,
+          borderRadius: 10,
+          overflow: 'hidden',
+          backgroundColor: c.tint,
+          borderWidth: 1,
+          borderColor: c.border,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        {uri ? (
           <Image
             source={{ uri }}
             accessibilityLabel="Ảnh minh chứng đã tải từ máy chủ"
-            style={{ width: '100%', height: 200 }}
-            resizeMode="contain"
+            style={{ width: size, height: size }}
+            resizeMode="cover"
             onError={() => setError('Không hiển thị được ảnh. Hãy tải lại.')}
           />
-          <Action secondary onPress={() => setOpen(true)}>
-            Xem ảnh toàn màn hình
-          </Action>
-        </>
-      )}
-      <Button
-        loading={loading}
-        disabled={loading}
-        onPress={() => {
-          setError('');
-          setAttempt(attempt + 1);
-        }}
-      >
-        {uri ? 'Tải lại ảnh' : 'Tải ảnh minh chứng'}
-      </Button>
+        ) : loading ? (
+          <ActivityIndicator />
+        ) : (
+          <Text style={[ui.muted, { fontSize: 11 }]}>Chưa tải</Text>
+        )}
+      </TouchableRipple>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+        <Text numberOfLines={2} style={[ui.muted, { fontSize: 11, flex: 1 }]}>
+          {incidentText(evidence.kind)}
+        </Text>
+        <TouchableRipple
+          accessibilityRole="button"
+          accessibilityLabel={uri ? 'Tải lại ảnh' : 'Tải ảnh minh chứng'}
+          disabled={loading}
+          onPress={retry}
+          borderless
+          style={{ padding: 4, borderRadius: 12 }}
+        >
+          <Icon source="refresh" size={16} color={loading ? c.border : c.muted} />
+        </TouchableRipple>
+      </View>
       {!!error && (
-        <Text accessibilityRole="alert" style={ui.red}>
+        <Text accessibilityRole="alert" style={[ui.red, { fontSize: 11 }]}>
           {error}
         </Text>
       )}
@@ -140,8 +166,13 @@ export function EvidenceImage({
           )}
         </View>
       </Modal>
-    </Box>
+    </View>
   );
+}
+
+// Ô ảnh xếp thành lưới nhiều cột.
+export function EvidenceGrid({ children }: { children: React.ReactNode }) {
+  return <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>{children}</View>;
 }
 
 // Owner-only event snapshots: known fields are rendered as labeled facts, never raw JSON.
@@ -155,6 +186,9 @@ const eventFields: Record<string, string> = {
   InspectionResult: 'Kết quả kiểm tra',
   Solution: 'Phương án',
   EstimatedMinutes: 'Thời gian dự kiến (phút)',
+  EstimatedCompletionAt: 'Dự kiến hoàn thành',
+  PreviousCost: 'Chi phí được duyệt trước đó',
+  DecisionReason: 'Lý do quyết định',
   EstimatedCost: 'Chi phí dự kiến',
   ProposalVersion: 'Phiên bản phương án',
   Approve: 'Phê duyệt',
@@ -196,11 +230,13 @@ export function eventFacts(value: string | null): { label: string; value: string
                       'EstimatedCost',
                       'ActualCost',
                       'RequestedCost',
+                      'PreviousCost',
                       'DirectCostLimit',
                       'MaxCost',
                     ].includes(key) && typeof entry === 'number'
                   ? incidentMoney(entry)
-                  : key === 'TargetCompletionAt' && typeof entry === 'string'
+                  : ['TargetCompletionAt', 'EstimatedCompletionAt'].includes(key) &&
+                      typeof entry === 'string'
                     ? incidentDate(entry)
                     : key === 'AssetStatus' && typeof entry === 'number'
                       ? (['Hoạt động', 'Cần sửa', 'Đang sửa', 'Ngừng sử dụng'][entry] ??
@@ -226,6 +262,23 @@ export function eventFacts(value: string | null): { label: string; value: string
     return [];
   }
 }
+// These work-order activities are restricted to Owner permissions by the API.
+// Classify them by action, not the current assignee (which may change over time).
+const ownerWorkActions = new Set([
+  'assigned',
+  'reassigned',
+  'plan_approved',
+  'plan_rejected',
+  'cost_adjustment_approved',
+  'cost_adjustment_rejected',
+  'verified',
+  'rework',
+  'work_order_cancelled',
+  'work_order_revoked',
+  'asset_confirmed',
+  'asset_rejected',
+]);
+
 export function IncidentTimeline({
   items,
   owner,
@@ -245,38 +298,110 @@ export function IncidentTimeline({
 }) {
   return (
     <>
-      {items.map((item) => (
-        <Box key={item.id}>
-          <Heading title={incidentText(item.action)} detail={incidentDate(item.occurredAt)} />
-          {!!item.actorId && (
-            <Text style={ui.muted}>
-              {item.actorId === actorId
-                ? 'Bạn'
-                : item.actorId === assignedStaffId
-                  ? assignedStaffName || 'Nhân viên phụ trách'
-                  : 'Người thực hiện'}
-            </Text>
-          )}
-          {!!item.note && <Text>{item.note}</Text>}
-          {owner &&
-            eventFacts(item.dataJson).map((fact, i) => (
-              <IncidentInfo key={i} label={fact.label} value={fact.value} />
-            ))}
-          {evidence
-            .filter((image) => image.activityId === item.id)
-            .map((image) => (
-              <EvidenceImage key={image.id} incidentId={incidentId} evidence={image} />
-            ))}
-        </Box>
-      ))}
+      {items.map((item, index) => {
+        const ownerStep = ownerWorkActions.has(item.action);
+        const actor = !item.actorId
+          ? ''
+          : ownerStep
+            ? 'Owner'
+            : item.actorId === actorId
+              ? 'Bạn'
+              : item.actorId === assignedStaffId
+                ? assignedStaffName || 'Nhân viên phụ trách'
+                : 'Người thực hiện';
+        // Màu theo người thực hiện: Owner = cam, Staff = xanh; mốc mới nhất có chấm to hơn.
+        const tone = ownerStep ? c.amber : c.blue;
+        const photos = evidence.filter((image) => image.activityId === item.id);
+        return (
+          <View key={item.id} style={{ flexDirection: 'row', gap: 12 }}>
+            <View style={{ alignItems: 'center', width: 14 }}>
+              <View
+                style={{
+                  width: index === 0 ? 14 : 10,
+                  height: index === 0 ? 14 : 10,
+                  borderRadius: 7,
+                  marginTop: index === 0 ? 4 : 6,
+                  backgroundColor: index === 0 ? tone : c.white,
+                  borderWidth: 2,
+                  borderColor: tone,
+                }}
+              />
+              {index < items.length - 1 && (
+                <View style={{ flex: 1, width: 2, backgroundColor: c.border, marginTop: 4 }} />
+              )}
+            </View>
+            <View style={{ flex: 1, gap: 6, paddingBottom: 18 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+                <Text
+                  style={{ flex: 1, fontSize: 15, lineHeight: 21, fontWeight: '700', color: c.ink }}
+                >
+                  {incidentText(item.action)}
+                </Text>
+                <Text style={[ui.muted, { fontSize: 12, lineHeight: 21 }]}>
+                  {incidentDate(item.occurredAt)}
+                </Text>
+              </View>
+              {!!actor && (
+                <View
+                  style={{
+                    alignSelf: 'flex-start',
+                    paddingHorizontal: 8,
+                    paddingVertical: 2,
+                    borderRadius: 10,
+                    backgroundColor: ownerStep ? c.amberSoft : c.tint,
+                  }}
+                >
+                  <Text
+                    style={{ fontSize: 12, fontWeight: '600', color: ownerStep ? c.amber : c.blue }}
+                  >
+                    {actor}
+                  </Text>
+                </View>
+              )}
+              {!!item.note && (
+                <Text
+                  style={{
+                    backgroundColor: c.soft,
+                    borderRadius: 10,
+                    paddingHorizontal: 10,
+                    paddingVertical: 8,
+                    fontSize: 14,
+                    lineHeight: 20,
+                  }}
+                >
+                  {item.note}
+                </Text>
+              )}
+              {owner &&
+                eventFacts(item.dataJson).map((fact, i) => (
+                  <IncidentInfo key={i} label={fact.label} value={fact.value} />
+                ))}
+              {photos.length > 0 && (
+                <EvidenceGrid>
+                  {photos.map((image) => (
+                    <EvidenceImage
+                      key={image.id}
+                      incidentId={incidentId}
+                      evidence={image}
+                      size={76}
+                    />
+                  ))}
+                </EvidenceGrid>
+              )}
+            </View>
+          </View>
+        );
+      })}
       {evidence.some((image) => !image.activityId) && (
         <Box>
           <Heading title="Ảnh chưa gắn với mốc tiến độ" />
-          {evidence
-            .filter((image) => !image.activityId)
-            .map((image) => (
-              <EvidenceImage key={image.id} incidentId={incidentId} evidence={image} />
-            ))}
+          <EvidenceGrid>
+            {evidence
+              .filter((image) => !image.activityId)
+              .map((image) => (
+                <EvidenceImage key={image.id} incidentId={incidentId} evidence={image} />
+              ))}
+          </EvidenceGrid>
         </Box>
       )}
     </>

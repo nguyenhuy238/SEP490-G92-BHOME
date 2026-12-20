@@ -3,7 +3,9 @@ using System.Net.Http.Json;
 using BHome.IntegrationTests.Compact24;
 using BHome.Application.IncidentMaintenance;
 using BHome.Domain.IncidentMaintenance;
+using BHome.Domain.PropertyManagement;
 using BHome.Infrastructure.Persistence;
+using BHome.Infrastructure.Persistence.Compact24;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -23,15 +25,43 @@ public sealed partial class IncidentApiTests
         upload.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
         var evidence = (await Ok<IncidentCommandResult>(await w.Staff.Client.SendAsync(upload))).ResourceId!.Value;
         var work = (await Work(w.Staff, id))!;
-        await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Orders}/{id}/submit", new WorkOrderAction(work.Version, "Synthetic zero-cost completion", [evidence])));
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(w.Staff, $"{Orders}/{id}/submit",
+            new WorkOrderCompletionSubmission(work.Version, "Synthetic zero-cost completion", 1m, null,
+                work.AssetId is null ? null : "Repaired", work.AssetId is null ? null : AssetStatus.Active, [evidence]))).StatusCode);
+        work = (await Work(w.Staff, id))!;
+        await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Orders}/{id}/submit",
+            new WorkOrderCompletionSubmission(work.Version, "Synthetic zero-cost completion", 0m, null,
+                work.AssetId is null ? null : "Repaired", work.AssetId is null ? null : AssetStatus.Active, [evidence])));
         Assert.Equal("PendingVerification", (await Work(w.Staff, id))!.Status);
-        Assert.Equal(HttpStatusCode.Conflict, (await Verify(w, id, cost: 1)).StatusCode);
-        await Ok<IncidentCommandResult>(await Verify(w, id, cost: 0));
+        await Ok<IncidentCommandResult>(await Verify(w, id));
         work = (await Work(w.Owner, id))!; Assert.Equal("Verified", work.Status); Assert.Null(work.ApprovedById);
         Assert.NotNull(work.FastRepairPolicyVersion);
         await using var scope = fixture.Factory.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetFixturePersistence();
         Assert.False(await db.Set<MaintenanceExpense>().AnyAsync(e => e.WorkOrderId == id));
         Assert.Equal(0, (await db.Set<MaintenanceHistory>().SingleAsync(h => h.WorkOrderId == id)).ActualCost);
+    }
+
+    [CompactPostgresFact]
+    public async Task LegacyWorkOrderSnapshotsWithoutStaffCompletionFieldsStillDeserialize()
+    {
+        var w = await Setup();
+        var id = (await Ok<IncidentCommandResult>(await Send(w.Owner, Orders, Proactive(w)))).WorkOrderId!.Value;
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Compact24DbContext>();
+            await db.Database.ExecuteSqlInterpolatedAsync($$"""
+                UPDATE operational_tasks
+                SET task_data = jsonb_set(task_data, '{state}',
+                    (task_data->'state') - 'costVarianceReason' - 'assetConditionAfter' - 'assetStatusAfter' - 'completionSubmittedAt')
+                WHERE id={{id}} AND task_type='WORK_ORDER'
+                """);
+        }
+
+        var legacy = (await Work(w.Owner, id))!;
+        Assert.Null(legacy.CostVarianceReason);
+        Assert.Null(legacy.AssetConditionAfter);
+        Assert.Null(legacy.AssetStatusAfter);
+        Assert.Null(legacy.CompletionSubmittedAt);
     }
 
     [CompactPostgresFact]
@@ -80,6 +110,16 @@ public sealed partial class IncidentApiTests
         Assert.Null((await Report(w.Tenant, incident))!.AssetId);
         var orders = await w.Owner.Client.GetFromJsonAsync<IncidentPage<WorkOrderView>>($"{Orders}?locationId={w.Location}&assetId={w.Asset}");
         Assert.Equal(id, Assert.Single(orders!.Items).Id);
+        await ProposeAndStart(w, id);
+        await Complete(w, incident, id);
+        await Ok<IncidentCommandResult>(await Verify(w, id));
+        Assert.Null((await Report(w.Owner, incident))!.AssetId);
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetFixturePersistence();
+            Assert.Equal(w.Asset, (await db.Set<MaintenanceHistory>().SingleAsync(h => h.WorkOrderId == id)).AssetId);
+            Assert.Equal(w.Asset, (await db.Set<MaintenanceExpense>().SingleAsync(e => e.WorkOrderId == id)).AssetId);
+        }
         var other = await Setup();
         var unrelated = await w.Owner.Client.GetFromJsonAsync<IncidentPage<IncidentView>>($"{Base}?locationId={other.Location}&assetId={w.Asset}");
         Assert.Empty(unrelated!.Items);
@@ -184,7 +224,8 @@ public sealed partial class IncidentApiTests
     [CompactPostgresFact]
     public async Task ProactiveLifecyclePersistsWithoutIncidentAndReplaysExactlyOnce()
     {
-        var w = await Setup(); var key = Guid.NewGuid(); var input = Proactive(w);
+        var w = await Setup(); var key = Guid.NewGuid(); var input = Proactive(w) with { Description = "Inspect" };
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(w.Owner, Orders, input with { Description = "   " })).StatusCode);
         var created = await Ok<IncidentCommandResult>(await Send(w.Owner, Orders, input, key));
         Assert.Null(created.IncidentId); var id = created.WorkOrderId!.Value;
         Assert.Equal(created, await Ok<IncidentCommandResult>(await Send(w.Owner, Orders, input, key)));
@@ -196,7 +237,9 @@ public sealed partial class IncidentApiTests
         upload.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
         var evidence = await Ok<IncidentCommandResult>(await w.Staff.Client.SendAsync(upload));
         before = (await Work(w.Staff, id))!;
-        await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Orders}/{id}/submit", new WorkOrderAction(before.Version, "Synthetic finished", [evidence.ResourceId!.Value])));
+        await Ok<IncidentCommandResult>(await Send(w.Staff, $"{Orders}/{id}/submit",
+            new WorkOrderCompletionSubmission(before.Version, "Synthetic finished", 100000m, null,
+                before.AssetId is null ? null : "Repaired", before.AssetId is null ? null : AssetStatus.Active, [evidence.ResourceId!.Value])));
         await Ok<IncidentCommandResult>(await Verify(w, id));
         Assert.Equal("Verified", (await Work(w.Owner, id))!.Status);
         var timeline = await w.Owner.Client.GetFromJsonAsync<IncidentPage<IncidentActivityView>>($"{Orders}/{id}/history");

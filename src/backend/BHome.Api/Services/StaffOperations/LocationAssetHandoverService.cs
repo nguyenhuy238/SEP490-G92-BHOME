@@ -556,7 +556,7 @@ public sealed class LocationAssetHandoverService(
         }
         if (task.AssignmentId is null || persisted.AssignmentId != task.AssignmentId)
             throw OperationalTaskException.Conflict("location_inventory_snapshot_invalid");
-        if (persisted.PendingOwnerRooms.Length > 0 || persisted.PendingOwnerCommonAssets ||
+        if (LocationAssetInventorySync.HasPendingRemovals(persisted) || persisted.PendingOwnerRooms.Length > 0 || persisted.PendingOwnerCommonAssets ||
             persisted.Items.Length == 0)
             throw OperationalTaskException.Conflict("location_asset_inventory_pending_owner_confirmation");
 
@@ -570,7 +570,8 @@ public sealed class LocationAssetHandoverService(
         if (authoritative.PendingOwnerRooms.Length > 0 || authoritative.PendingOwnerCommonAssets)
             throw OperationalTaskException.Conflict("location_asset_inventory_pending_owner_confirmation");
 
-        if (persisted.Items.Length != authoritative.Items.Length ||
+        if (!LocationAssetInventorySync.TryMerge(persisted, authoritative, out var merged) ||
+            LocationAssetInventorySync.HasPendingRemovals(merged) || persisted.Items.Length != authoritative.Items.Length ||
             !persisted.Items.OrderBy(x => x.Id).Zip(authoritative.Items.OrderBy(x => x.Id))
                 .All(pair => LocationAssetInventorySync.SameOwnerItem(pair.First, pair.Second)))
             throw OperationalTaskException.Conflict("location_asset_inventory_owner_baseline_changed");
@@ -745,7 +746,7 @@ public sealed class LocationAssetHandoverService(
             .Where(x => ids.Contains(x.Id) && x.LocationId == task.LocationId &&
                 x.Status == BHome.Domain.IncidentMaintenance.IncidentStatus.Resolved)
             .Select(x => x.Id).ToArrayAsync(token);
-        if ((exception?.Trim().Length ?? 0) >= 10) return;
+        if (!string.IsNullOrWhiteSpace(exception)) return;
         if (snapshot.Items.Any(x => !x.Inherited && x.Condition is "Missing" or "Damaged" &&
             x.IncidentId is { } id && resolved.Contains(id) && x.RecheckedIncidentId != id))
             throw OperationalTaskException.Conflict("location_handover_incident_recheck_required");
@@ -819,7 +820,7 @@ public sealed class LocationAssetHandoverService(
         if (input.ItemIds is null || input.ItemIds.Length is < 1 or > 1000 ||
             input.ItemIds.Any(id => id == Guid.Empty) ||
             input.ItemIds.Distinct().Count() != input.ItemIds.Length ||
-            string.IsNullOrWhiteSpace(input.Note) || input.Note.Trim().Length is < 10 or > 2000)
+            string.IsNullOrWhiteSpace(input.Note) || input.Note.Trim().Length > 2000)
             throw OperationalTaskException.Invalid("invalid_location_handover_rework");
         await db.Database.OpenConnectionAsync(token);
         await using var transaction = await db.Database.BeginTransactionAsync(token);

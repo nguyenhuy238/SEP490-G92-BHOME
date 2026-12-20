@@ -220,15 +220,50 @@ internal sealed class CaptureRepository(BHomePersistenceContext db, CaptureScope
             .OrderByDescending(r => r.CreatedAt).Take(100).Select(r => new ResidentSummary(r.Id, r.RoomId!.Value, r.DisplayLabel, r.ResidentType, r.VerificationStatus, r.ConfirmedAt,
                 db is BHome.Infrastructure.Persistence.Compact24.Compact24DbContext ? r.ContactEmail : null)).ToListAsync(t);
     }
-    public async Task<IdentityConfirmationResult> ConfirmIdentityAsync(Guid id, IdentityConfirmation x, CancellationToken t)
+    private async Task<Guid> ScopedIdentityRoomAsync(Guid id, CancellationToken t) =>
+        (db is Compact24DbContext
+            ? await db.Set<Resident>().Where(r => r.Id == id && scope.NativeRooms.Any(room => room.Id == r.CurrentRoomId))
+                .Select(r => (Guid?)r.CurrentRoomId).SingleOrDefaultAsync(t)
+            : await db.Set<Resident>().Where(r => r.Id == id && scope.VisibleRooms.Any(room => room.Id == r.RoomId))
+                .Select(r => (Guid?)r.RoomId).SingleOrDefaultAsync(t)) ?? throw new OcrAccessException();
+
+    private async Task<bool> HasIdentityContractAsync(Guid id, CancellationToken t) =>
+        await db.Set<ContractResident>().AnyAsync(r => r.ResidentId == id, t) ||
+        await db.Set<Contract>().AnyAsync(c => c.RepresentativeResidentId == id, t);
+
+    public async Task<ConfirmedIdentityView> ConfirmedIdentityAsync(Guid id, CancellationToken t)
+    {
+        var room = await ScopedIdentityRoomAsync(id, t);
+        var resident = db is Compact24DbContext compact
+            ? await NativeHouseholdPersistence.ResidentAsync(compact, id, t)
+            : await db.Set<Resident>().AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, t);
+        if (resident is null || resident.RoomId != room || !await scope.RoomVisibleAsync(room, t) ||
+            resident.VerificationStatus != IdentityVerificationStatus.Verified) throw new OcrAccessException();
+        if (string.IsNullOrWhiteSpace(resident.IdentityData) || resident.IdentityData == "{}")
+            throw new CaptureConflictException("confirmed_identity_required");
+        var bytes = protection.Decrypt(JsonSerializer.Deserialize<EncryptedIdentity>(resident.IdentityData)!, new(resident.OwnerUserId, id));
+        try
+        {
+            return new(JsonSerializer.Deserialize<IdentityConfirmation>(bytes)!, resident.ConfirmedAt,
+                resident.ConfirmedAt != null && !await HasIdentityContractAsync(id, t));
+        }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+    }
+
+    public async Task<IdentityConfirmationResult> ConfirmIdentityAsync(Guid id, IdentityConfirmation x, CancellationToken t, DateTimeOffset? expectedConfirmedAt = null)
+    {
+        var room = await ScopedIdentityRoomAsync(id, t);
+        return expectedConfirmedAt is null
+            ? await WriteIdentityAsync(id, room, x, null, t)
+            : await contracts.InTransactionAsync(room, () => WriteIdentityAsync(id, room, x, expectedConfirmedAt, t), t);
+    }
+
+    private async Task<IdentityConfirmationResult> WriteIdentityAsync(Guid id, Guid room, IdentityConfirmation x, DateTimeOffset? expectedConfirmedAt, CancellationToken t)
     {
         Validate(x);
         if (!x.HumanConfirmed || string.IsNullOrWhiteSpace(x.FullName) || x.DateOfBirth == default || x.DateOfBirth > scope.Today || x.DateOfIssue > scope.Today)
             throw new CaptureValidationException("invalid_confirmed_identity");
-        await using var tx = await db.Database.BeginTransactionAsync(t);
-        if (!(db is Compact24DbContext physicalDb
-            ? await physicalDb.Set<BHome.Domain.TenantContracts.Resident>().AnyAsync(r => r.Id == id && scope.NativeRooms.Any(room => room.Id == r.CurrentRoomId), t)
-            : await db.Set<Resident>().AnyAsync(r => r.Id == id && scope.VisibleRooms.Any(room => room.Id == r.RoomId), t))) throw new OcrAccessException();
+        await using var tx = expectedConfirmedAt is null ? await db.Database.BeginTransactionAsync(t) : null;
         var identityOwner = await IdentityOwnerAsync(t);
         // One authoritative chain lock serializes all creators, including legacy Staff-scoped records.
         await db.Locked<User>(identityOwner).SingleAsync(t);
@@ -240,7 +275,7 @@ internal sealed class CaptureRepository(BHomePersistenceContext db, CaptureScope
         }
         else resident = await db.Locked<Resident>(id).SingleAsync(t);
         // Re-evaluate assignment after the lock, without trusting any incoming Location/Owner ID.
-        if (!await scope.RoomVisibleAsync(resident.RoomId, t)) throw new OcrAccessException();
+        if (resident.RoomId != room || !await scope.RoomVisibleAsync(room, t)) throw new OcrAccessException();
         // Unverified legacy rows have no encrypted identity to rebind. Verified envelopes retain their AAD.
         if (resident.VerificationStatus == IdentityVerificationStatus.Pending) resident.OwnerUserId = identityOwner;
         var normalized = x with { FullName = x.FullName.Trim().Normalize(), CitizenIdentityNumber = x.CitizenIdentityNumber.Trim(), ResidentialAddress = x.ResidentialAddress?.Trim().Normalize() };
@@ -251,15 +286,25 @@ internal sealed class CaptureRepository(BHomePersistenceContext db, CaptureScope
         try
         {
             var ps = new IdentityProtectionScope(resident.OwnerUserId, resident.Id);
-            if (resident.VerificationStatus == IdentityVerificationStatus.Verified)
+            var verified = resident.VerificationStatus == IdentityVerificationStatus.Verified;
+            if (expectedConfirmedAt is not null && !verified)
+                throw new CaptureConflictException("identity_confirmation_changed");
+            var changed = !verified;
+            if (verified)
             {
                 var original = protection.Decrypt(JsonSerializer.Deserialize<EncryptedIdentity>(resident.IdentityData)!, ps);
-                try { if (!original.AsSpan().SequenceEqual(bytes)) throw new CaptureConflictException("identity_already_confirmed"); }
+                try { changed = !original.AsSpan().SequenceEqual(bytes); }
                 finally { CryptographicOperations.ZeroMemory(original); }
+                if (changed)
+                {
+                    if (expectedConfirmedAt is null) throw new CaptureConflictException("identity_already_confirmed");
+                    if (await HasIdentityContractAsync(id, t)) throw new CaptureConflictException("identity_locked_by_contract");
+                    if (resident.ConfirmedAt != expectedConfirmedAt) throw new CaptureConflictException("identity_confirmation_changed");
+                }
             }
-            else
+            if (changed)
             {
-                if (resident.VerificationStatus != IdentityVerificationStatus.Pending) throw new CaptureConflictException("identity_not_pending");
+                if (!verified && resident.VerificationStatus != IdentityVerificationStatus.Pending) throw new CaptureConflictException("identity_not_pending");
                 var legacyScopes = db is Compact24DbContext native
                     ? await native.Set<BHome.Domain.TenantContracts.Resident>().Where(r => r.IdentityHmac != null).Select(r => r.OwnerUserId).Distinct().ToArrayAsync(t)
                     : await db.Set<Resident>().Where(r => r.IdentityHmac != null).Select(r => r.OwnerUserId).Distinct().ToArrayAsync(t);
@@ -271,12 +316,16 @@ internal sealed class CaptureRepository(BHomePersistenceContext db, CaptureScope
                     throw new CaptureConflictException("duplicate_or_conflicting_record");
                 resident.IdentityData = JsonSerializer.Serialize(protection.Encrypt(bytes, ps));
                 resident.IdentityHmac = index.Digest; resident.HmacKeyVersion = index.KeyVersion;
-                resident.VerificationStatus = IdentityVerificationStatus.Verified; resident.ConfirmedByUserId = Actor; resident.ConfirmedAt = clock.GetUtcNow();
+                var now = clock.GetUtcNow();
+                if (resident.ConfirmedAt is { } previous && now <= previous.AddMilliseconds(1))
+                    now = previous.AddMilliseconds(1);
+                resident.VerificationStatus = IdentityVerificationStatus.Verified; resident.ConfirmedByUserId = Actor; resident.ConfirmedAt = now;
                 if (db is Compact24DbContext physicalContext)
                     await NativeCaptureWrites.ResidentAsync(physicalContext, resident, false, t);
-                await Audit("IdentityConfirmed", "Resident", resident.Id, t); await Save(t);
+                await Audit(verified ? "IdentityCorrected" : "IdentityConfirmed", "Resident", resident.Id, t); await Save(t);
             }
-            await tx.CommitAsync(t); return new(resident.Id, resident.VerificationStatus, resident.ConfirmedAt);
+            if (tx is not null) await tx.CommitAsync(t);
+            return new(resident.Id, resident.VerificationStatus, resident.ConfirmedAt);
         }
         finally { CryptographicOperations.ZeroMemory(bytes); }
     }

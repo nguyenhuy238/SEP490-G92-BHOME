@@ -5,6 +5,7 @@ using System.Text.Json;
 using BHome.Application.IdentityAccess;
 using BHome.Application.Jobs;
 using BHome.Application.Notifications;
+using BHome.Application.PropertyManagement;
 using BHome.Domain.Billing;
 using BHome.Domain.IdentityAccess;
 using BHome.Domain.IncidentMaintenance;
@@ -214,6 +215,64 @@ public sealed partial class Compact24NotificationMvpTests(Compact24Fixture fixtu
         await using var scope = fixture.Factory!.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
         await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE contract_residents SET residence_to={Today.AddDays(-1)} WHERE contract_id={w.Contracts[0]}");
         Assert.Empty((await a.GetFromJsonAsync<TenantRoomView[]>("/api/v1/tenant/rooms"))!);
+    }
+    [CompactPostgresFact]
+    public async Task CurrentLocationPoliciesAreScopedToActiveTenancyAndStaffAssignment()
+    {
+        var w = await Seed(); var outside = await Seed();
+        using var owner = await Client(w.Owner); using var tenant = await Client(w.Tenants[0]);
+        using var staff = await Client(w.Staff); using var stranger = await Client(outside.Staff);
+        using var otherTenant = await Client(outside.Tenants[0]);
+        var route = $"/api/v1/staff/locations/{w.Location}/current-operating-policy";
+        var empty = await staff.GetAsync(route); empty.EnsureSuccessStatusCode();
+        Assert.Null(await empty.Content.ReadFromJsonAsync<CurrentOperatingPolicy>());
+        var input = new OperatingPolicyWrite(w.Location, "Nội quy", "Nội quy hiện hành", Today.AddDays(-1));
+        var created = await owner.PostAsJsonAsync("/api/v1/operating-policies/ready", input); created.EnsureSuccessStatusCode();
+        var first = (await created.Content.ReadFromJsonAsync<SetupDocument>())!;
+        var future = await owner.PutAsJsonAsync($"/api/v1/operating-policies/{first.Id}/ready", input with { Content = "Nội quy tương lai", EffectiveFrom = Today.AddDays(1), ExpectedVersion = first.Version });
+        future.EnsureSuccessStatusCode();
+        var draft = await owner.PostAsJsonAsync("/api/v1/operating-policies", input with { Content = "Bản nháp", EffectiveFrom = Today }); draft.EnsureSuccessStatusCode();
+        Assert.Equal(first.Id, (await staff.GetFromJsonAsync<CurrentOperatingPolicy>(route))!.Id);
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.GetAsync(route)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await tenant.GetAsync(route)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync("/api/v1/tenant/location-policies")).StatusCode);
+        var location = Assert.Single((await tenant.GetFromJsonAsync<TenantLocationPolicy[]>("/api/v1/tenant/location-policies"))!);
+        Assert.Equal(w.Location, location.LocationId); Assert.Equal("NOT-101", Assert.Single(location.RoomNumbers));
+        Assert.Equal(first.Id, location.Policy!.Id); Assert.Equal(input.Content, location.Policy.Content);
+        var scheduled = (await future.Content.ReadFromJsonAsync<SetupDocument>())!;
+        var published = await owner.PutAsJsonAsync($"/api/v1/operating-policies/{scheduled.Id}/ready", new { locationId = w.Location, title = "Nội quy", content = "Nội quy cập nhật ngay", expectedVersion = scheduled.Version });
+        published.EnsureSuccessStatusCode(); var latest = (await published.Content.ReadFromJsonAsync<SetupDocument>())!;
+        Assert.Equal(latest.Id, (await staff.GetFromJsonAsync<CurrentOperatingPolicy>(route))!.Id);
+        var updated = Assert.Single((await tenant.GetFromJsonAsync<TenantLocationPolicy[]>("/api/v1/tenant/location-policies"))!).Policy!;
+        Assert.Equal(latest.Id, updated.Id); Assert.Equal("Nội quy cập nhật ngay", updated.Content); Assert.NotNull(updated.RecordedAt);
+        const string noticesRoute = "/api/v1/notifications?category=OperatingPolicy";
+        async Task<NotificationView[]> Notices(HttpClient client) => (await client.GetFromJsonAsync<PagedResult<NotificationView>>(noticesRoute))!.Items.ToArray();
+        // One notification for each actually published version, none for the draft or future schedule.
+        var staffNotices = await Notices(staff); Assert.Equal(2, staffNotices.Length);
+        var tenantNotices = await Notices(tenant); Assert.Equal(2, tenantNotices.Length);
+        Assert.Empty(await Notices(stranger)); Assert.Empty(await Notices(otherTenant));
+        foreach (var person in w.Tenants.Skip(1))
+        {
+            using var occupant = await Client(person); Assert.Equal(2, (await Notices(occupant)).Length);
+        }
+        foreach (var (client, notice) in new[] { (staff, staffNotices[0]), (tenant, tenantNotices[0]) })
+        {
+            Assert.Equal("OperatingPolicyPublished", notice.EventType);
+            Assert.Equal("OperatingPolicy", notice.RelatedObjectType);
+            var target = await client.GetFromJsonAsync<NotificationTarget>($"/api/v1/notifications/{notice.Id}/target");
+            Assert.Equal("OperatingPolicy", target!.ObjectType); Assert.Equal(w.Location, target.ObjectId); Assert.Equal(w.Location, target.LocationId);
+            Assert.True((await client.PostAsync($"/api/v1/notifications/{notice.Id}/read", null)).IsSuccessStatusCode);
+            Assert.NotNull((await Notices(client)).Single(n => n.Id == notice.Id).ReadAt);
+        }
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.GetAsync($"/api/v1/notifications/{staffNotices[0].Id}/target")).StatusCode);
+        var unchanged = await owner.PutAsJsonAsync($"/api/v1/operating-policies/{latest.Id}/ready", new { locationId = w.Location, title = "Nội quy", content = "Nội quy cập nhật ngay", expectedVersion = latest.Version });
+        unchanged.EnsureSuccessStatusCode(); Assert.Equal(2, (await Notices(staff)).Length); Assert.Equal(2, (await Notices(tenant)).Length);
+        var other = Assert.Single((await otherTenant.GetFromJsonAsync<TenantLocationPolicy[]>("/api/v1/tenant/location-policies"))!);
+        Assert.Equal(outside.Location, other.LocationId); Assert.Null(other.Policy);
+        await using var scope = fixture.Factory!.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
+        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE contract_residents SET residence_to={Today.AddDays(-1)} WHERE contract_id={w.Contracts[0]}");
+        Assert.Empty((await tenant.GetFromJsonAsync<TenantLocationPolicy[]>("/api/v1/tenant/location-policies"))!);
+        Assert.Equal(HttpStatusCode.NotFound, (await tenant.GetAsync($"/api/v1/notifications/{tenantNotices[0].Id}/target")).StatusCode);
     }
     [CompactPostgresFact]
     public async Task AnnouncementSnapshotsThreeRecipientsRejectsCrossLocationAndCannotBeSentTwice()

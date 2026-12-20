@@ -53,7 +53,7 @@ public sealed partial class ContractLifecycleApiTests
         const string secret = "SYNTHETIC-BHOME-SEPAY-TEST-SIGNING-KEY-12345678";
         var w = await Setup();
         if (sharedDeposit) await ConfigureProperty(w);
-        await ConfigureMoveOutBillingAsync(w);
+        await ConfigureMoveOutBillingAsync(w, verifiedInitialRent && earlyTermination);
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetFixturePersistence();
@@ -69,8 +69,10 @@ public sealed partial class ContractLifecycleApiTests
             });
             await db.SaveChangesAsync();
         }
-        var firstPeriod = new DateOnly(Today.Year, Today.Month, 1);
-        var returnDate = Today.AddDays(verifiedInitialRent && !earlyTermination ? 18 : 30);
+        var firstPeriod = new DateOnly(Today.Year, Today.Month, 1).AddMonths(1);
+        var returnDate = verifiedInitialRent && earlyTermination
+            ? Today.AddMonths(1).AddDays(5)
+            : Today.AddDays(verifiedInitialRent && !earlyTermination ? 18 : 30);
         var earlyMeters = verifiedInitialRent && earlyTermination ? await InstallHandoverMeters(w) : [];
         var contractId = verifiedInitialRent
             ? (await Success<ContractId>(await Post(w.Staff, "/api/v1/contracts", Input(w) with
@@ -233,7 +235,7 @@ public sealed partial class ContractLifecycleApiTests
                         task.MeterId == meter.Id && task.ContractId == contractId && task.Purpose == ReadingPurpose.Initial);
                     await ConfirmInitialTask(w, initial.Id, 100);
                 }
-                AdvanceTo(firstPeriod.AddMonths(1).AddDays(-1));
+                AdvanceTo(returnDate.AddDays(-1));
                 foreach (var meter in earlyMeters)
                 {
                     var periodic = await Success<IdResult>(await Post(w.Owner, "/api/v1/capture/meter-tasks",
@@ -570,7 +572,11 @@ public sealed partial class ContractLifecycleApiTests
         var lines = sharedDeposit ? view.Receivables.Select(row => row.Charge).ToArray()
             : Assert.IsType<SettlementReceivable[]>(charge.Charge.Lines);
         Assert.Equal(2, lines.Count(row => row.Kind == "FinalUtility"));
-        var fixedCharge = Assert.Single(lines, row => row.Kind == "FinalFixed");
+        var fixedCharge = Assert.Single(lines, row => row.Kind == "FinalFixed" && row.FixedCharge?.ChargeCode == "CLEANING");
+        if (verifiedInitialRent && earlyTermination)
+            Assert.Equal(0m, Assert.Single(lines, row => row.Kind == "FinalFixed" && row.FixedCharge?.ChargeCode == "RENT").Amount);
+        else
+            Assert.Single(lines, row => row.Kind == "FinalFixed");
         Assert.Equal(30000m, fixedCharge.Amount);
         Assert.True(fixedCharge.Evidence.Count > 5);
         Assert.Contains(fixedCharge.Evidence, file => file.Id == proof);
@@ -700,13 +706,26 @@ public sealed partial class ContractLifecycleApiTests
                 request, Guid.NewGuid())).StatusCode);
             Assert.Equal(HttpStatusCode.Conflict, (await Post(w.Tenant, petitionPath,
                 request with { Amount = expectedAmount + 1000 }, Guid.NewGuid())).StatusCode);
-            var decision = await Success<TenantRefundPetitionView>(await Post(w.Owner,
-                $"/api/v1/owner/tenant-refund-requests/{petition.Id}/decision",
-                new TenantRefundPetitionDecision(petition.Version, true,
-                    "Synthetic Owner approved verified deposit refund", true)));
+            var decisionPath = $"/api/v1/owner/tenant-refund-requests/{petition.Id}/decision";
+            var decisionKey = Guid.NewGuid();
+            var approval = new TenantRefundPetitionDecision(petition.Version, true,
+                "Synthetic Owner approved verified deposit refund", true);
+            Assert.Equal("Active", (await Success<ContractView>(await tenant.GetAsync(Path(contractId)))).Status);
+            var response = await Post(w.Owner, decisionPath, approval, decisionKey);
+            if (!verifiedInitialRent && fixture.RealSettlement)
+            {
+                Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+                Assert.Equal("Active", (await Success<ContractView>(await tenant.GetAsync(Path(contractId)))).Status);
+                return;
+            }
+            var decision = await Success<TenantRefundPetitionView>(response);
             Assert.Equal("APPROVED", decision.Status);
             if (verifiedInitialRent)
             {
+                await AssertCompletedMoveOut();
+                Assert.Null(decision.ExecutedAt);
+                Assert.Equal(decision.Version, (await Success<TenantRefundPetitionView>(
+                    await Post(w.Owner, decisionPath, approval, decisionKey))).Version);
                 var source = await Success<RefundSource>(await w.Owner.Client.GetAsync(refundPath));
                 Assert.Empty(source.Blockers!);
                 Assert.Equal(expectedAmount, source.AvailableAmount);
@@ -757,9 +776,7 @@ public sealed partial class ContractLifecycleApiTests
                 var reference = "SYN-REFUND-" + Guid.NewGuid();
                 Assert.Equal(HttpStatusCode.Forbidden, (await ExecuteRefund(w.Tenant, approved.Version, bytes, executionKey)).StatusCode);
                 Assert.Equal(HttpStatusCode.Conflict, (await ExecuteRefund(w.Owner, refund.Version, bytes, executionKey)).StatusCode);
-                // A real MinIO object is deliberately corrupted at the second
-                // proof read: the refund has committed, but auto-closure must
-                // independently verify the object before releasing occupancy.
+                // Corrupt payout proof must block financial resolution without reopening occupancy.
                 await using (var evidenceScope = fixture.Factory.Services.CreateAsyncScope())
                 {
                     var storage = evidenceScope.ServiceProvider.GetRequiredService<IObjectStorage>();
@@ -773,9 +790,9 @@ public sealed partial class ContractLifecycleApiTests
                     faultClient.DefaultRequestHeaders.Authorization = w.Owner.Client.DefaultRequestHeaders.Authorization;
                     var committed = await Success<RefundView>(await ExecuteRefund(new Actor(faultClient, w.Owner.Id), approved.Version, bytes, executionKey));
                     Assert.Equal("COMPLETED", committed.Status);
+                    Assert.Equal("Terminated", (await Success<ContractView>(await tenant.GetAsync(Path(contractId)))).Status);
+                    var blockedClosure = await Success<ContractSettlementSummary>(await faultClient.GetAsync(Path(contractId, "move-out/settlement-summary")));
                     Assert.True(fault.Injected);
-                    Assert.Equal("Active", (await Success<ContractView>(await tenant.GetAsync(Path(contractId)))).Status);
-                    var blockedClosure = await Success<ContractSettlementSummary>(await w.Owner.Client.GetAsync(Path(contractId, "move-out/settlement-summary")));
                     Assert.False(blockedClosure.Resolved);
                     Assert.Contains("refund_evidence_integrity_failed", blockedClosure.UnresolvedItems);
                     Assert.Equal(expectedAmount, blockedClosure.Calculation!.DepositRefunded);
@@ -787,7 +804,7 @@ public sealed partial class ContractLifecycleApiTests
                     var missingClosure = await Success<ContractSettlementSummary>(await w.Owner.Client.GetAsync(Path(contractId, "move-out/settlement-summary")));
                     Assert.False(missingClosure.Resolved);
                     Assert.Contains("refund_evidence_integrity_failed", missingClosure.UnresolvedItems);
-                    Assert.Equal("Active", (await Success<ContractView>(await tenant.GetAsync(Path(contractId)))).Status);
+                    Assert.Equal("Terminated", (await Success<ContractView>(await tenant.GetAsync(Path(contractId)))).Status);
                     using var restored = new MemoryStream(bytes);
                     await storage.PutAsync(objectKey, restored, bytes.Length, "image/png", default);
                 }
@@ -921,10 +938,8 @@ public sealed partial class ContractLifecycleApiTests
         Assert.True(paidProposal.PayablePaid);
         if (recoverAfterClockReset)
         {
-            Assert.Equal("Active", (await Success<ContractView>(await tenant.GetAsync(Path(contractId)))).Status);
-            AdvanceTo(approvedInspectionDate);
+            Assert.Equal("Terminated", (await Success<ContractView>(await tenant.GetAsync(Path(contractId)))).Status);
             await using var recovery = sepayHost.Services.CreateAsyncScope();
-            Assert.Equal(1, await recovery.ServiceProvider.GetRequiredService<SePayService>().RecoverPreviouslyVerifiedMoveOutsAsync(default));
             Assert.Equal(0, await recovery.ServiceProvider.GetRequiredService<SePayService>().RecoverPreviouslyVerifiedMoveOutsAsync(default));
         }
         await using var verification = sepayHost.Services.CreateAsyncScope();
@@ -1022,8 +1037,8 @@ public sealed partial class ContractLifecycleApiTests
             Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
         }
     }
-    private async Task ConfigureMoveOutBillingAsync(Workspace w) =>
+    private async Task ConfigureMoveOutBillingAsync(Workspace w, bool finalizeInScheduledMonth = false) =>
         _ = await Success<BillingSchedule>(await w.Owner.Client.PutAsJsonAsync("/test-probe/billing-schedules",
             new BillingScheduleWrite(w.Location, BillingRateDate.PeriodStart, BillingRentSource.RepresentativeContract,
-                PartialMonthRule.FullMonth, VndRounding.AwayFromZero, 1, 0, 1, 1, 10, 1, 0)));
+                PartialMonthRule.FullMonth, VndRounding.AwayFromZero, 1, 0, finalizeInScheduledMonth ? 2 : 1, finalizeInScheduledMonth ? 0 : 1, 10, 1, 0)));
 }

@@ -6,6 +6,51 @@ Phần cập nhật này áp dụng yêu cầu BF-07 mới của người dùng.
 với `operational_tasks.task_type='WORK_ORDER'`, lịch sử JSONB và 24 bảng public.
 Các mô tả migration 10 bảng bên dưới thuộc triển khai legacy.
 
+## Điều chỉnh BF-07 được phê duyệt ngày 16/12/2026 — dữ liệu nghiệm thu do Staff gửi
+
+Quyết định này thay thế payload cũ của hai route `/work-orders/{id}/submit` và
+`/work-orders/{id}/verify` ở bảng Work Order bên dưới. Staff được giao chịu trách nhiệm ghi nhận
+kết quả thực hiện, chi phí thực tế và hiện trạng tài sản; Owner chỉ kiểm tra dữ liệu đã gửi rồi
+xác nhận nghiệm thu hoặc yêu cầu làm lại. Không nhập lại cùng một dữ liệu ở hai vai trò.
+
+`POST /api/v1/work-orders/{id}/submit` nhận:
+
+```json
+{
+  "version": 9,
+  "result": "Đã thay dây cấp nước và kiểm tra không còn rò rỉ.",
+  "actualCost": 85000,
+  "costVarianceReason": "Sử dụng linh kiện còn trong kho.",
+  "assetStatus": 0,
+  "evidenceIds": ["00000000-0000-4000-8000-000000000001"]
+}
+```
+
+- `result`, `actualCost` và tối thiểu một ảnh `Completion` đã upload là bắt buộc. `actualCost`
+  là số nguyên VND không âm; `0` là chi phí thực tế bằng không, không phải giá trị chưa biết.
+- Khi có dự toán đã được Owner duyệt và `actualCost` khác dự toán, `costVarianceReason` bắt buộc.
+  Chi phí không được vượt dự toán đã duyệt. Với `DirectExecution`, chi phí không được vượt
+  `directCostLimit`; hạn mức trực tiếp không phải dự toán để so sánh chênh lệch. Fast Repair vẫn
+  chỉ chấp nhận 0 VND và không dùng vật tư.
+- Điều chỉnh 19/12/2026 (BF-07, UC-29): Work Order liên kết tài sản chỉ bắt buộc một `assetStatus` sau xử lý;
+  Backend tự sinh `assetCondition` từ trạng thái khi không có mô tả (vẫn đọc dữ liệu cũ).
+  `assetStatus` nhận `0` Active, `1` NeedsRepair hoặc `3` Retired; `2` UnderRepair
+  do workflow tự tính, không phải lựa chọn sau xử lý.
+- Dữ liệu gửi được lưu trên Work Order và activity snapshot. Chưa cập nhật Asset, chưa tạo
+  MaintenanceHistory/OperatingExpense và chưa resolve Incident ở bước Staff submit.
+
+`POST /api/v1/work-orders/{id}/verify` chỉ nhận `{ "version": 9 }`. Backend đọc lần gửi mới nhất,
+kiểm tra lại chi phí/ảnh/asset outcome rồi mới ghi MaintenanceHistory, cập nhật Asset và tạo
+OperatingExpense nếu chi phí lớn hơn 0. Báo cáo chỉ Resolved khi tất cả Work Order liên quan đã
+được xử lý theo lifecycle hiện hành.
+
+`POST /api/v1/work-orders/{id}/rework` từ Owner Web/Staff Mobile dùng `{ "version": 9,
+"note": "Lý do yêu cầu làm lại..." }`; lý do là bắt buộc. Work Order quay về InProgress và xóa
+dữ liệu của lần gửi hiện tại, nhưng activity và ảnh của lần gửi trước vẫn được giữ trong lịch sử.
+
+Owner tự xử lý vẫn dùng `/incidents/{id}/direct-completion`: Owner nhập kết quả, chi phí và ảnh,
+xác nhận trực tiếp một lần; không tạo Work Order và không phát sinh bước nghiệm thu lần hai.
+
 Work Order trả `incidentId` nullable, `source` là `Incident` hoặc `Proactive`, cùng `description`,
 `commonArea`, `usesMaterials`, `fastRepairPolicyVersion`, `fastRepairCategory` và trạng thái đề xuất Asset.
 Record lịch sử cũ thiếu source được đọc thành `Incident`. `workOrderId` lọc chính xác danh sách và lịch sử bảo trì.
@@ -174,19 +219,19 @@ Lifecycle Incident chung: Submitted → InProgress → Resolved/Rejected/Duplica
 
 ## Work Order
 
-| Method / route tương đối                      | Payload / hành vi                                                                                                                                                                             |
-| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET `/work-orders`, GET `/work-orders/{id}`   | Owner/Staff theo scope; Staff chưa là assignee không thấy cost/vendor                                                                                                                         |
-| POST `/work-orders/{id}/reassign`             | Owner: version, staffId, reason; giữ assignment/proposal/approval history                                                                                                                     |
-| POST `/work-orders/{id}/proposal`             | Assigned Staff: version, inspectionResult, solution, estimatedMinutes (>0), estimatedCost nullable, evidenceIds (0–5 ảnh Inspection staged)                                                   |
-| POST `/work-orders/{id}/plan-decision`        | Owner: version, approve bắt buộc, reason bắt buộc khi reject, vendor tùy chọn ≤500 ký tự                                                                                                      |
-| POST `/work-orders/{id}/start`                | Assigned Staff: version; approval phải khớp proposal version                                                                                                                                  |
-| POST `/work-orders/{id}/progress`, `/blocker` | Assigned Staff: version, note bắt buộc, evidenceIds tùy chọn (Completion staged)                                                                                                              |
-| POST `/work-orders/{id}/submit`               | Assigned Staff: version, note kết quả và ít nhất một ảnh Completion staged                                                                                                                    |
-| POST `/work-orders/{id}/verify`               | Owner: version, actualCost, result, costVarianceReason nếu actual khác estimate/estimate chưa biết, assetCondition và assetStatus khi có Asset                                                |
-| POST `/work-orders/{id}/rework`               | Owner: version, note lý do; lần submit tiếp theo cần lựa chọn ảnh staged mới                                                                                                                  |
-| POST `/work-orders/{id}/cancel`               | Owner: version, reason, assetStatus và assetCondition khi có Asset                                                                                                                            |
-| GET `/work-orders/maintenance-history`        | Owner theo filters; Staff chỉ history Work Order được giao trong Location hiện hành; có action/activityId để phân biệt verified, direct completion và cancellation cùng condition/status/cost |
+| Method / route tương đối                    | Payload / hành vi                                                                                                                                                                                                                       |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET `/work-orders`, GET `/work-orders/{id}` | Owner/Staff theo scope; Staff chưa là assignee không thấy cost/vendor. WorkOrderView có `completionActivityId`, `completionSubmittedAt`, `costVarianceReason`, `assetConditionAfter`, `assetStatusAfter` để đọc bộ nghiệm thu Staff gửi |
+| POST `/work-orders/{id}/reassign`           | Owner: version, staffId, reason; giữ assignment/proposal/approval history                                                                                                                                                               |
+| POST `/work-orders/{id}/proposal`           | Assigned Staff: version, inspectionResult, solution, estimatedMinutes (>0), estimatedCost nullable, evidenceIds (0–5 ảnh Inspection staged)                                                                                             |
+| POST `/work-orders/{id}/plan-decision`      | Owner: version, approve bắt buộc, reason bắt buộc khi reject, vendor tùy chọn ≤500 ký tự                                                                                                                                                |
+| POST `/work-orders/{id}/start`              | Assigned Staff: version; approval phải khớp proposal version                                                                                                                                                                            |
+| POST `/work-orders/{id}/progress`           | Assigned Staff: version, note bắt buộc, evidenceIds tùy chọn (Completion staged). Route `/blocker` đã bỏ ngày 19/12/2026; lịch sử cũ giữ nguyên, đề nghị bổ sung chi phí dùng route riêng.                                              |
+| POST `/work-orders/{id}/submit`             | Assigned Staff: version, result, actualCost, costVarianceReason khi khác dự toán đã duyệt, assetStatus khi có Asset và ít nhất một ảnh Completion staged; assetCondition tự sinh nếu thiếu.                                             |
+| POST `/work-orders/{id}/verify`             | Owner: chỉ `version`; xác nhận dữ liệu Staff đã gửi, không nhập lại result/actualCost/variance/asset outcome                                                                                                                            |
+| POST `/work-orders/{id}/rework`             | Owner: version, note lý do bắt buộc; lần submit tiếp theo gửi bộ kết quả/chi phí/asset outcome/ảnh Completion mới                                                                                                                       |
+| POST `/work-orders/{id}/cancel`             | Owner: version, reason, assetStatus và assetCondition khi có Asset                                                                                                                                                                      |
+| GET `/work-orders/maintenance-history`      | Owner theo filters; Staff chỉ history Work Order được giao trong Location hiện hành; có action/activityId để phân biệt verified, direct completion và cancellation cùng condition/status/cost                                           |
 
 Lifecycle: Assigned → PendingApproval → InProgress → PendingVerification → Verified/Cancelled. Proposal rejected → Assigned; rework → InProgress.
 

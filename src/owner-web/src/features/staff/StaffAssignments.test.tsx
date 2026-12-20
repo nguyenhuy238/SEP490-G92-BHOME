@@ -47,12 +47,24 @@ const assignment = {
   endDate: '2027-12-31',
 };
 let assignments = [assignment];
+const employment = {
+  id: 'employment',
+  contractNumber: 'HD-001',
+  startDate: '2026-01-01',
+  endDate: '2028-12-31',
+  salaryType: 'Monthly',
+  baseRate: 5000000,
+  status: 'Active',
+  history: [],
+};
+let employments: Array<Omit<typeof employment, 'endDate'> & { endDate: string | null }>;
 let canRemove = true;
 let version = 4;
 const saved = vi.fn(async () => {});
 const close = vi.fn();
 beforeEach(() => {
   assignments = [assignment];
+  employments = [employment];
   canRemove = true;
   version = 4;
   saved.mockClear();
@@ -62,6 +74,7 @@ beforeEach(() => {
     if (path.startsWith('/api/v1/locations?')) return { items: [location], totalCount: 1 };
     if (path === '/api/v1/locations/location') return { ...location, version };
     if (path.startsWith('/api/v1/staff-location-assignments?')) return assignments;
+    if (path.endsWith('/employments')) return employments;
     if (path.endsWith('/staff-change-preview'))
       return {
         locationId: location.id,
@@ -148,6 +161,7 @@ it('keeps immediate replacement and schedules future work through the main creat
   await pick('Cơ sở', 'Cơ sở mẫu');
   await ready();
   await pick('Nhân viên phụ trách', 'Other synthetic · other@example.invalid');
+  await ready();
   fireEvent.change(screen.getByLabelText(/Ngày bắt đầu/), { target: { value: '2028-01-01' } });
   fireEvent.change(screen.getByLabelText(/Ngày kết thúc/), { target: { value: '2028-02-01' } });
   fireEvent.click(screen.getByRole('button', { name: 'Tạo phân công' }));
@@ -261,6 +275,7 @@ it('creates a nonoverlapping future assignment with a concrete endDate', async (
   dialog({ mode: 'create', locationId: 'location' });
   await ready();
   await pick('Nhân viên phụ trách', 'Staff synthetic · staff@example.invalid');
+  await ready();
   fireEvent.change(screen.getByLabelText(/Ngày kết thúc/), { target: { value: '2027-05-31' } });
   fireEvent.click(screen.getByRole('button', { name: 'Tạo phân công' }));
   await waitFor(() => expect(saved).toHaveBeenCalled());
@@ -285,6 +300,7 @@ it('validates required fields, inactive staff, dates and overlapping intervals',
   fireEvent.mouseDown(screen.getByRole('combobox', { name: /Nhân viên phụ trách/ }));
   expect(screen.queryByRole('option', { name: /Inactive/ })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('option', { name: 'Staff synthetic · staff@example.invalid' }));
+  await ready();
   fireEvent.change(screen.getByLabelText(/Ngày kết thúc/), { target: { value: '2026-11-01' } });
   expect(screen.getByText('Ngày kết thúc không được trước ngày bắt đầu.')).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText(/Ngày kết thúc/), { target: { value: '2026-12-01' } });
@@ -303,6 +319,7 @@ it('replaces even when canRemove is false, using current Vietnam date and latest
   expect(screen.getByText(/nhân viên mới nhận checklist kiểm kê riêng/)).toBeVisible();
   expect(screen.getByText(/checklist chưa hoàn tất của nhân viên cũ được lưu trữ/)).toBeVisible();
   await pick('Nhân viên thay thế', 'Other synthetic · other@example.invalid');
+  await ready();
   expect(screen.getByRole('button', { name: 'Xác nhận' })).toBeDisabled();
   fireEvent.change(screen.getByLabelText(/Lý do thay đổi/), { target: { value: 'Thay người' } });
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
@@ -313,6 +330,7 @@ it('replaces even when canRemove is false, using current Vietnam date and latest
       method: 'PUT',
       body: JSON.stringify({
         staffUserId: 'other',
+        endDate: '2028-12-30',
         effectiveFrom: '2026-11-12',
         locationVersion: 4,
         reason: 'Thay người',
@@ -348,6 +366,18 @@ it('warns that an expired employment cannot own Location work while keeping repl
   expect(screen.getByText(staff.fullName)).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Thay người phụ trách' }));
   expect(act).toHaveBeenCalledWith({ mode: 'replace', locationId: 'location' });
+});
+it('flags a legacy unlimited assignment and prefills a finite correction without saving automatically', async () => {
+  assignments = [{ ...assignment, endDate: '9999-12-31' }];
+  wrap(<StaffAssignments />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Chi tiết' }));
+  const drawer = await screen.findByRole('dialog', { name: 'Chi tiết phân công' });
+  expect(within(drawer).getByText(/Cần cập nhật thời hạn/)).toBeVisible();
+  fireEvent.click(within(drawer).getByRole('button', { name: 'Chỉnh thời hạn' }));
+  await ready();
+  expect(screen.getByLabelText(/Ngày kết thúc/)).toHaveValue('2028-12-30');
+  expect(screen.getByRole('button', { name: 'Xác nhận' })).toBeDisabled();
+  expect(mocks.request.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
 });
 it('blocks removal when responsibilities remain', async () => {
   canRemove = false;
@@ -406,16 +436,144 @@ it('keeps a missing assignment blocked instead of creating a replacement record'
   fireEvent.change(screen.getByLabelText(/Lý do thay đổi/), { target: { value: 'Edit' } });
   expect(screen.getByRole('button', { name: 'Xác nhận' })).toBeDisabled();
 });
-it('supports sentinel without sending null', async () => {
+it('prefills the dates from employment and rejects the sentinel and contract end', async () => {
   assignments = [];
   dialog({ mode: 'create', locationId: 'location' });
   await ready();
   await pick('Nhân viên phụ trách', 'Staff synthetic · staff@example.invalid');
-  fireEvent.click(screen.getByLabelText('Không xác định thời hạn'));
+  await ready();
+  expect(screen.getByLabelText(/Ngày bắt đầu/)).toHaveValue('2026-11-12');
+  expect(screen.getByLabelText(/Ngày kết thúc/)).toHaveValue('2028-12-30');
+  expect(
+    screen.queryByRole('checkbox', { name: 'Không xác định thời hạn' }),
+  ).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText(/Ngày kết thúc/), { target: { value: '9999-12-31' } });
+  expect(screen.getByRole('button', { name: 'Tạo phân công' })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText(/Ngày kết thúc/), { target: { value: '2028-12-31' } });
+  expect(screen.getByRole('button', { name: 'Tạo phân công' })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText(/Ngày kết thúc/), { target: { value: '2028-12-30' } });
   fireEvent.click(screen.getByRole('button', { name: 'Tạo phân công' }));
   await waitFor(() => expect(saved).toHaveBeenCalled());
   const call = mocks.request.mock.calls.find(([, init]) => init?.method === 'POST')!;
-  expect(JSON.parse(call[1].body).endDate).toBe('9999-12-31');
+  expect(JSON.parse(call[1].body).endDate).toBe('2028-12-30');
+});
+
+it('defaults to the future employment start and caps the end before the next assignment', async () => {
+  employments = [{ ...employment, startDate: '2026-12-01' }];
+  assignments = [{ ...assignment, startDate: '2027-01-01', endDate: '2027-12-31' }];
+  dialog({ mode: 'create', locationId: 'location', staffUserId: 'staff' });
+  await ready();
+  expect(screen.getByLabelText(/Ngày bắt đầu/)).toHaveValue('2026-12-01');
+  expect(screen.getByLabelText(/Ngày kết thúc/)).toHaveValue('2026-12-31');
+  fireEvent.change(screen.getByLabelText(/Ngày kết thúc/), { target: { value: '2027-01-01' } });
+  expect(screen.getByRole('button', { name: 'Tạo phân công' })).toBeDisabled();
+});
+
+it('requires a manually entered finite end for open-ended employment with no next assignment', async () => {
+  employments = [{ ...employment, endDate: null }];
+  assignments = [];
+  dialog({ mode: 'create', locationId: 'location', staffUserId: 'staff' });
+  await ready();
+  expect(screen.getByLabelText(/Ngày kết thúc/)).toHaveValue('');
+  expect(screen.getByRole('button', { name: 'Tạo phân công' })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText(/Ngày kết thúc/), { target: { value: '2027-01-01' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo phân công' }));
+  await waitFor(() => expect(saved).toHaveBeenCalled());
+});
+
+it.each(['create', 'replace', 'period'] as const)('blocks %s without employment', async (mode) => {
+  employments = [];
+  if (mode === 'create') assignments = [];
+  dialog({
+    mode,
+    locationId: 'location',
+    staffUserId: 'other',
+    ...(mode === 'period' ? { assignment } : {}),
+  });
+  await ready();
+  fireEvent.change(screen.getByLabelText(/Ngày kết thúc/), { target: { value: '2027-01-01' } });
+  if (mode !== 'create')
+    fireEvent.change(screen.getByLabelText(/Lý do thay đổi/), { target: { value: 'Điều chỉnh' } });
+  expect(screen.getByText(/Không có hợp đồng lao động đang hiệu lực/)).toBeVisible();
+  expect(
+    screen.getByRole('button', { name: mode === 'create' ? 'Tạo phân công' : 'Xác nhận' }),
+  ).toBeDisabled();
+});
+
+it('does not repeat a committed mutation when refreshing fails', async () => {
+  assignments = [];
+  saved.mockRejectedValueOnce(new Error('Offline'));
+  dialog({ mode: 'create', locationId: 'location', staffUserId: 'staff' });
+  await ready();
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo phân công' }));
+  await screen.findByText(/Đã lưu phân công, nhưng chưa làm mới/);
+  expect(screen.getByRole('button', { name: 'Tạo phân công' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Tải lại danh sách' }));
+  await waitFor(() => expect(close).toHaveBeenCalled());
+  expect(mocks.request.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+});
+
+it('retries the same unchanged request with its original idempotency key', async () => {
+  assignments = [];
+  const base = mocks.request.getMockImplementation()!;
+  let failed = false;
+  mocks.request.mockImplementation((path: string, init?: RequestInit) => {
+    if (init?.method === 'POST' && !failed) {
+      failed = true;
+      return Promise.reject(new Error('Offline'));
+    }
+    return base(path, init);
+  });
+  dialog({ mode: 'create', locationId: 'location', staffUserId: 'staff' });
+  await ready();
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo phân công' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Tạo phân công' })).toBeEnabled());
+  expect(close).not.toHaveBeenCalled();
+  expect(screen.getByLabelText(/Ngày kết thúc/)).toHaveValue('2028-12-30');
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo phân công' }));
+  await waitFor(() => expect(saved).toHaveBeenCalled());
+  const calls = mocks.request.mock.calls.filter(([, init]) => init?.method === 'POST');
+  expect(calls).toHaveLength(2);
+  expect(calls[0][1].headers['Idempotency-Key']).toBeTruthy();
+  expect(calls[1][1].headers['Idempotency-Key']).toBe(calls[0][1].headers['Idempotency-Key']);
+});
+
+it('blocks submission while employment history fails and permits a successful reload', async () => {
+  assignments = [];
+  const base = mocks.request.getMockImplementation()!;
+  mocks.request.mockImplementation((path: string, init?: RequestInit) =>
+    path.endsWith('/employments') ? Promise.reject(new Error('Offline')) : base(path, init),
+  );
+  dialog({ mode: 'create', locationId: 'location', staffUserId: 'staff' });
+  const retry = await screen.findByRole('button', { name: 'Tải lại dữ liệu' });
+  expect(screen.getByRole('button', { name: 'Tạo phân công' })).toBeDisabled();
+  mocks.request.mockImplementation(base);
+  fireEvent.click(retry);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Tạo phân công' })).toBeEnabled());
+  expect(screen.getByLabelText(/Ngày kết thúc/)).toHaveValue('2028-12-30');
+});
+
+it('retains the submitted defaults when a conflict refreshes the employment limit', async () => {
+  assignments = [];
+  const base = mocks.request.getMockImplementation()!;
+  mocks.request.mockImplementation((path: string, init?: RequestInit) => {
+    if (init?.method === 'POST') {
+      employments = [{ ...employment, endDate: '2027-12-31' }];
+      return Promise.reject(new ApiError(409, { title: 'Changed employment' }));
+    }
+    return base(path, init);
+  });
+  dialog({ mode: 'create', locationId: 'location', staffUserId: 'staff' });
+  await ready();
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo phân công' }));
+  const review = await screen.findByRole('button', { name: 'Tôi đã kiểm tra lại' });
+  await ready();
+  expect(screen.getByLabelText(/Ngày kết thúc/)).toHaveValue('2028-12-30');
+  expect(
+    screen.getByText('Ngày kết thúc phân công phải trước ngày kết thúc hợp đồng lao động.'),
+  ).toBeVisible();
+  fireEvent.click(review);
+  expect(screen.getByRole('button', { name: 'Tạo phân công' })).toBeDisabled();
 });
 
 it('cancels only a future assignment using its identifier and location version', async () => {

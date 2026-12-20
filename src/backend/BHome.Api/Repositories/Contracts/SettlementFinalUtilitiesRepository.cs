@@ -40,7 +40,8 @@ internal sealed partial class SettlementReceivablesRepository
             }
         }
         var position = final is null ? new MeterCoveragePosition(null, 0, null, false, []) :
-            await MeterBillingCoverage.ReadAsync(db, context.View.RoomId, meterId, period, final, confirmedAt, token);
+            await MeterBillingCoverage.ReadAsync(db, context.View.RoomId, meterId, period, final, confirmedAt, token,
+                allowPriorPeriodGap: true);
         missing.AddRange(position.MissingInputs);
         Guid[] liabilityContracts = [id];
         if (position.Baseline is { } liabilityStart && final is { } liabilityEnd && inspection is not null)
