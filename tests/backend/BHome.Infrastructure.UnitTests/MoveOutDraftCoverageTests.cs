@@ -22,14 +22,17 @@ public sealed class MoveOutDraftCoverageTests
             anchor.AddMonths(3).AddDays(-1), anchor.AddMonths(1), anchor.AddMonths(2).AddDays(-1));
         var draft = new Invoice
         {
-            RoomId = Guid.NewGuid(), BillingPeriod = new(2027, 2, 1), Status = InvoiceStatus.Draft,
+            RoomId = Guid.NewGuid(),
+            BillingPeriod = new(2027, 2, 1),
+            Status = InvoiceStatus.Draft,
             Total = scenario == "nonzero" ? 100 : 0,
             MissingInputs = scenario == "otherInput" ? ["missing_rate"] : ["confirmed_reading_Water", "confirmed_reading_Electricity"]
         };
         var previous = new Invoice
         {
             RoomId = scenario == "otherRoom" ? Guid.NewGuid() : draft.RoomId,
-            BillingPeriod = new(2027, 1, 1), Status = InvoiceStatus.Final
+            BillingPeriod = new(2027, 1, 1),
+            Status = InvoiceStatus.Final
         };
         SettlementUtilitySource Utility(string type, decimal quantity)
         {

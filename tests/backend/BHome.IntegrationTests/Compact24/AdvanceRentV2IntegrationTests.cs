@@ -31,15 +31,30 @@ public sealed partial class SePayIntegrationTests
         var source = new FixedChargeSource(period, "RENT", "Rent", null, null, 3000000,
             "synthetic-signed", PartialMonthRule.FullMonth, VndRounding.AwayFromZero, 31, 31,
             3000000, 0, RentCycleId: contract.Id);
-        var electricity = new InvoiceItem { ChargeCode = "ELECTRICITY", Category = ChargeCategory.Electricity,
-            Name = "SYNTHETIC ELECTRICITY", Rate = 3500, Quantity = 1, Amount = 3500, RateDate = period };
+        var electricity = new InvoiceItem
+        {
+            ChargeCode = "ELECTRICITY",
+            Category = ChargeCategory.Electricity,
+            Name = "SYNTHETIC ELECTRICITY",
+            Rate = 3500,
+            Quantity = 1,
+            Amount = 3500,
+            RateDate = period
+        };
         var invoice = new Invoice
         {
-            LocationId = scenario.Location, RoomId = contract.RoomId, RoomNumber = "SYNTHETIC",
-            LocationName = "SYNTHETIC", RepresentativeContractId = contract.Id,
-            RepresentativeTenantUserId = scenario.Tenants[0], BillingPeriod = new(period.Year, period.Month, 1),
-            Total = 3063500, CreatedByUserId = scenario.Owner, ScheduledFinalDate = period,
-            DueDate = period.AddMonths(1), ScheduleSnapshot = "{}",
+            LocationId = scenario.Location,
+            RoomId = contract.RoomId,
+            RoomNumber = "SYNTHETIC",
+            LocationName = "SYNTHETIC",
+            RepresentativeContractId = contract.Id,
+            RepresentativeTenantUserId = scenario.Tenants[0],
+            BillingPeriod = new(period.Year, period.Month, 1),
+            Total = 3063500,
+            CreatedByUserId = scenario.Owner,
+            ScheduledFinalDate = period,
+            DueDate = period.AddMonths(1),
+            ScheduleSnapshot = "{}",
             Recipients = [new InvoiceRecipient { TenantUserId = scenario.Tenants[0] }],
             Lines = [new InvoiceItem { ChargeCode = "RENT", Category = ChargeCategory.Rent, Name = "SYNTHETIC RENT",
                 Rate = 3000000, Quantity = 1, Amount = 3000000, RateDate = period,
