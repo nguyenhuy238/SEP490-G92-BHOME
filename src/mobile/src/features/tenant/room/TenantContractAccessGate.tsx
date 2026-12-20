@@ -333,19 +333,32 @@ const historyStyles = StyleSheet.create({
     alignSelf: 'flex-start',
     marginLeft: -10,
   },
-  detail: {
-    gap: 24,
-  },
+  detail: { gap: 20 },
   detailHero: {
-    gap: 10,
-    paddingTop: 4,
+    backgroundColor: colors.primary,
+    borderRadius: 18,
+    padding: 16,
+    gap: 8,
   },
-  detailHeroTitle: {
-    color: colors.ink,
+  roomRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
   },
-  detailSection: {
-    gap: 15,
+  detailHeroTitle: { color: colors.white, flexShrink: 1 },
+  status: {
+    backgroundColor: colors.tint,
+    borderRadius: 20,
+    paddingVertical: 4,
+    paddingHorizontal: 9,
+    maxWidth: '100%',
   },
+  heroMeta: { color: colors.tint, lineHeight: 20 },
+  rent: { borderTopWidth: 1, borderTopColor: '#ffffff38', paddingTop: 12, marginTop: 4, gap: 2 },
+  amount: { color: colors.white, fontSize: 24, lineHeight: 32, fontVariant: ['tabular-nums'] },
+  detailSection: { gap: 10 },
   detailSectionTitle: {
     color: colors.ink,
   },
@@ -355,23 +368,14 @@ const historyStyles = StyleSheet.create({
     padding: 16,
     gap: 16,
   },
-  infoField: {
-    gap: 4,
-  },
-  fieldLabel: {
-    color: colors.muted,
-  },
-  fieldValue: {
-    color: colors.ink,
-    lineHeight: 21,
-  },
+  facts: { borderRadius: 16, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 14 },
+  factRow: { flexDirection: 'row', gap: 12, alignItems: 'center', paddingVertical: 12 },
+  factText: { flex: 1, gap: 3 },
+  fieldLabel: { color: colors.muted },
+  fieldValue: { color: colors.ink, lineHeight: 21, fontVariant: ['tabular-nums'] },
   divider: {
     height: StyleSheet.hairlineWidth,
     backgroundColor: colors.border,
-  },
-  terms: {
-    color: colors.ink,
-    lineHeight: 23,
   },
   empty: {
     gap: 10,
@@ -530,6 +534,22 @@ function TenantContractHistory({ onExit }: { onExit: () => void }) {
   );
 }
 
+function ContractFact({ icon, label, value }: { icon: string; label: string; value: string }) {
+  return (
+    <View style={historyStyles.factRow}>
+      <Icon source={icon} size={20} color={colors.blue} />
+      <View style={historyStyles.factText}>
+        <Text variant="labelMedium" style={historyStyles.fieldLabel}>
+          {label}
+        </Text>
+        <Text selectable variant="titleMedium" style={historyStyles.fieldValue}>
+          {value}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 function TenantHistoricalContractDetail({ contract }: { contract: ContractSummary }) {
   const { api } = useSession();
   const [revision, setRevision] = useState(0);
@@ -563,67 +583,75 @@ function TenantHistoricalContractDetail({ contract }: { contract: ContractSummar
   return (
     <View style={historyStyles.detail}>
       <View style={historyStyles.detailHero}>
-        <Text variant="titleLarge" style={historyStyles.detailHeroTitle}>
-          Phòng {contract.roomNumber}
-        </Text>
-        <Text variant="bodyMedium" style={historyStyles.subtitle}>
+        <View style={historyStyles.roomRow}>
+          <Text variant="titleLarge" style={historyStyles.detailHeroTitle}>
+            Phòng {contract.roomNumber}
+          </Text>
+          <View style={historyStyles.status}>
+            <Text variant="labelMedium" style={historyStyles.badgeText}>
+              {text(detail?.status ?? contract.status)}
+            </Text>
+          </View>
+        </View>
+        <Text variant="bodyMedium" style={historyStyles.heroMeta}>
           {contract.locationName}
         </Text>
-        <View style={historyStyles.badge}>
-          <Text variant="labelSmall" style={historyStyles.badgeText}>
-            {text(contract.status)}
+        <View style={historyStyles.rent}>
+          <Text variant="bodySmall" style={historyStyles.heroMeta}>
+            Tiền thuê theo hợp đồng
+          </Text>
+          <Text selectable variant="headlineSmall" style={historyStyles.amount}>
+            {formatContractMoney(contract.monthlyRent)}
           </Text>
         </View>
       </View>
       <View style={historyStyles.detailSection}>
-        <Text variant="titleMedium" style={historyStyles.detailSectionTitle}>
+        <Text
+          accessibilityRole="header"
+          variant="titleLarge"
+          style={historyStyles.detailSectionTitle}
+        >
           Thông tin hợp đồng
         </Text>
-        <View style={historyStyles.infoSurface}>
-          <View style={historyStyles.infoField}>
-            <Text variant="labelMedium" style={historyStyles.fieldLabel}>
-              Loại hợp đồng
-            </Text>
-            <Text variant="bodyMedium" style={historyStyles.fieldValue}>
-              {text(contract.kind)}
-            </Text>
-          </View>
+        <View style={historyStyles.facts}>
+          <ContractFact
+            icon="file-document-outline"
+            label="Loại hợp đồng"
+            value={text(contract.kind)}
+          />
           <View style={historyStyles.divider} />
-          <View style={historyStyles.infoField}>
-            <Text variant="labelMedium" style={historyStyles.fieldLabel}>
-              Thời hạn
-            </Text>
-            <Text variant="bodyMedium" style={historyStyles.fieldValue}>
-              {displayContractDate(contract.startDate)} – {displayContractDate(contract.endDate)}
-            </Text>
-          </View>
-          <View style={historyStyles.divider} />
-          <View style={historyStyles.infoField}>
-            <Text variant="labelMedium" style={historyStyles.fieldLabel}>
-              Tiền thuê theo hợp đồng
-            </Text>
-            <Text variant="titleMedium" style={historyStyles.fieldValue}>
-              {formatContractMoney(contract.monthlyRent)}
-            </Text>
-          </View>
+          <ContractFact
+            icon="calendar-range"
+            label="Thời hạn"
+            value={
+              displayContractDate(contract.startDate) +
+              ' – ' +
+              displayContractDate(contract.endDate)
+            }
+          />
+          {detail?.actualEndDate && (
+            <>
+              <View style={historyStyles.divider} />
+              <ContractFact
+                icon="calendar-check-outline"
+                label="Ngày kết thúc thực tế"
+                value={displayContractDate(detail.actualEndDate)}
+              />
+            </>
+          )}
         </View>
-      </View>
-      <View style={historyStyles.detailSection}>
-        <Text variant="titleMedium" style={historyStyles.detailSectionTitle}>
-          Điều khoản hợp đồng
-        </Text>
-        {detail && <ContractTerms terms={detail.terms || 'Không có thông tin.'} />}
-        {!detail && !error && <ActivityIndicator accessibilityLabel="Đang tải chi tiết hợp đồng" />}
-        {error && (
-          <View style={historyStyles.error}>
-            <Text accessibilityRole="alert">Không tải được chi tiết hợp đồng.</Text>
-            <Button onPress={() => setRevision((value) => value + 1)}>Thử tải lại</Button>
-          </View>
-        )}
       </View>
       {detail?.status === 'Terminated' &&
         ['Main', 'Renewal'].includes(detail.kind) &&
         detail.actualEndDate && <HistoricalMoveOutRefunds key={detail.id} contractId={detail.id} />}
+      {detail?.terms ? <ContractTerms scheduleOnly terms={detail.terms} /> : null}
+      {!detail && !error && <ActivityIndicator accessibilityLabel="Đang tải chi tiết hợp đồng" />}
+      {error && (
+        <View style={historyStyles.error}>
+          <Text accessibilityRole="alert">Không tải được chi tiết hợp đồng.</Text>
+          <Button onPress={() => setRevision((value) => value + 1)}>Thử tải lại</Button>
+        </View>
+      )}
     </View>
   );
 }

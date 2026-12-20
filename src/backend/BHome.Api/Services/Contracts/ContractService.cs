@@ -209,7 +209,11 @@ public sealed partial class ContractService(IContractRepository repository, ICur
             HoldingCustomer = customer,
             RoomOccupants = roomOccupants,
             HoldingExpiry = user.IsInRole(Roles.Staff) ? null : historicalExpiry,
-            CancellationReason = c.LifecycleReason
+            CancellationReason = c.LifecycleReason,
+            // Read funded history without invoking checkout or its signing gate.
+            AdvanceRent = advanceRent is not null && !user.IsInRole(Roles.Staff) &&
+                c.Status == ContractStatus.Active && c.Kind is ContractKind.Main or ContractKind.Renewal
+                ? await advanceRent.ReadAsync(c.Id, user.IsInRole(Roles.Owner), t) : null
         };
     }
 

@@ -389,6 +389,20 @@ export function TenantInvoiceCharges({
           </Text>
           <Text style={invoiceUi.totalAmount}>{formatContractMoney(invoice.total)}</Text>
         </View>
+        {invoice.status === 'Draft' && positiveAmount(invoice.prepaidRentAmount ?? '0') && (
+          <>
+            <InvoiceMoneyRow
+              label="Khấu trừ tiền thuê trả trước"
+              value={invoice.prepaidRentAmount!}
+            />
+            {invoice.draftRemainingAfterPrepaidRent != null && (
+              <InvoiceMoneyRow
+                label="Dự kiến còn phải trả"
+                value={invoice.draftRemainingAfterPrepaidRent}
+              />
+            )}
+          </>
+        )}
       </View>
       {invoice.finalizedAt && (
         <>

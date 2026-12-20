@@ -364,7 +364,6 @@ function TenantRefundHistory() {
 
 function RefundRequestCard({ request }: { request: TenantRefundRequest }) {
   const { api } = useSession();
-  const { go } = useWorkspace();
   const classified = linkedClassifiedRefundLabel(request);
   return (
     <View style={[ui.soft, { gap: 8 }]}>
@@ -398,25 +397,14 @@ function RefundRequestCard({ request }: { request: TenantRefundRequest }) {
       {!!request.moveOutProposalId && (
         <View style={{ gap: 5 }}>
           <Pill tone="neutral">Liên kết đề xuất trả phòng</Pill>
-          <Text style={ui.muted}>
-            Trạng thái yêu cầu phản ánh việc Owner xem xét. Tiền hoàn thực tế sẽ được đối chiếu qua
-            quyết toán cọc.
-          </Text>
           {classified && <Text>{classified}</Text>}
           {!classified && request.status === 'APPROVED' && (
             <Text>Chưa có trạng thái khoản hoàn cọc liên kết được xác minh.</Text>
           )}
-          <Action secondary onPress={() => go('billing-history', { historyTab: 'refunds' })}>
-            Xem lịch sử thực chi hoàn tiền
-          </Action>
         </View>
       )}
-      {request.sourcePaymentId || request.sourceContractId ? (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-          {request.sourcePaymentId && <Pill tone="neutral">Có liên kết giao dịch</Pill>}
-          {request.sourceContractId && <Pill tone="neutral">Có liên kết hợp đồng</Pill>}
-        </View>
-      ) : (
+      {request.sourcePaymentId && <Pill tone="neutral">Có liên kết giao dịch</Pill>}
+      {!request.sourcePaymentId && !request.sourceContractId && (
         <Text style={ui.muted}>Yêu cầu độc lập</Text>
       )}
       {request.decidedAt && (
