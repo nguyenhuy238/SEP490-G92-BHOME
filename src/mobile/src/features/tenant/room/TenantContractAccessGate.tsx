@@ -644,23 +644,14 @@ function TenantHistoricalContractDetail({ contract }: { contract: ContractSummar
       {detail?.status === 'Terminated' &&
         ['Main', 'Renewal'].includes(detail.kind) &&
         detail.actualEndDate && <HistoricalMoveOutRefunds key={detail.id} contractId={detail.id} />}
-      <View style={historyStyles.detailSection}>
-        <Text
-          accessibilityRole="header"
-          variant="titleLarge"
-          style={historyStyles.detailSectionTitle}
-        >
-          Điều khoản hợp đồng
-        </Text>
-        {detail && <ContractTerms collapsible terms={detail.terms || 'Không có thông tin.'} />}
-        {!detail && !error && <ActivityIndicator accessibilityLabel="Đang tải chi tiết hợp đồng" />}
-        {error && (
-          <View style={historyStyles.error}>
-            <Text accessibilityRole="alert">Không tải được chi tiết hợp đồng.</Text>
-            <Button onPress={() => setRevision((value) => value + 1)}>Thử tải lại</Button>
-          </View>
-        )}
-      </View>
+      {detail?.terms ? <ContractTerms scheduleOnly terms={detail.terms} /> : null}
+      {!detail && !error && <ActivityIndicator accessibilityLabel="Đang tải chi tiết hợp đồng" />}
+      {error && (
+        <View style={historyStyles.error}>
+          <Text accessibilityRole="alert">Không tải được chi tiết hợp đồng.</Text>
+          <Button onPress={() => setRevision((value) => value + 1)}>Thử tải lại</Button>
+        </View>
+      )}
     </View>
   );
 }
