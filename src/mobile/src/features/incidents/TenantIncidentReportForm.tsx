@@ -26,7 +26,7 @@ import {
 } from '../../components/TenantIncidentPhotos';
 import { IncidentLookupDialog } from './IncidentLookupDialog';
 import { IncidentDateTimeField, incidentLocalTime } from './IncidentDateTimeField';
-import { assetCategoryText } from './assetCategory';
+import { assetCategoryIcon, assetCategoryText } from './assetCategory';
 import { useIncidentMutation } from './useIncidentData';
 import { useIncidentDraftGuard } from './useIncidentDraftGuard';
 import { reportColors as c, reportUi as s } from './TenantIncidentStyle';
@@ -286,14 +286,22 @@ export function TenantIncidentReportForm() {
                     size={22}
                     color={value === 'Normal' ? c.green : c.red}
                   />
-                  <Text style={[s.label, s.grow]}>
+                  <Text
+                    style={[
+                      s.label,
+                      s.grow,
+                      {
+                        fontSize: 15,
+                        fontWeight: '700',
+                        color: value === 'Normal' ? c.green : c.red,
+                      },
+                    ]}
+                  >
                     {value === 'Normal' ? 'Thông thường' : 'Khẩn cấp'}
                   </Text>
                 </View>
                 <Text style={s.helper}>
-                  {value === 'Normal'
-                    ? 'Vấn đề không gây nguy hiểm tức thời'
-                    : 'Nguy hiểm hoặc cần hỗ trợ ngay'}
+                  {value === 'Normal' ? 'Không nguy hiểm' : 'Cần hỗ trợ ngay'}
                 </Text>
               </View>
             </TouchableRipple>
@@ -406,6 +414,7 @@ export function TenantIncidentReportForm() {
           load={loadReportingAssets}
           identity={(row) => row.assetId}
           label={(row) => `${row.name} · ${assetCategoryText(row.category)}`}
+          icon={(row) => assetCategoryIcon(row.category)}
           matches={(row) =>
             common
               ? row.roomId === null && row.commonArea === commonName

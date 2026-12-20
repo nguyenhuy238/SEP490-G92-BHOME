@@ -134,7 +134,7 @@ export function EvidenceImage({
         )}
       </TouchableRipple>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
-        <Text numberOfLines={1} style={[ui.muted, { fontSize: 11, flex: 1 }]}>
+        <Text numberOfLines={2} style={[ui.muted, { fontSize: 11, flex: 1 }]}>
           {incidentText(evidence.kind)}
         </Text>
         <TouchableRipple

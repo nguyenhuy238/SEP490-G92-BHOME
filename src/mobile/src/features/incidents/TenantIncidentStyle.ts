@@ -50,9 +50,33 @@ export const reportUi = StyleSheet.create({
   severityRow: { flexDirection: 'row', alignItems: 'stretch', gap: 8 },
   input: { backgroundColor: colors.white, ...typography.body },
   dialog: { borderRadius: 16, maxHeight: '85%', backgroundColor: colors.white },
-  lookupBody: { paddingHorizontal: 24, flexShrink: 1 },
+  lookupBody: { paddingHorizontal: 16, flexShrink: 1 },
+  lookupCard: {
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: reportColors.border,
+    backgroundColor: colors.white,
+  },
+  lookupCardOn: { borderColor: reportColors.blue, backgroundColor: reportColors.blueSoft },
+  lookupCardBody: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    minHeight: 60,
+  },
+  lookupIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: reportColors.blueSoft,
+  },
+  lookupName: { fontSize: 15, lineHeight: 21, fontWeight: '700', color: reportColors.navy },
   // A native ScrollView needs a bounded viewport even when the lookup has only one row.
-  lookupScroll: { minHeight: 56, maxHeight: 280, flexGrow: 0 },
+  lookupScroll: { minHeight: 56, maxHeight: 360, flexGrow: 0 },
   // Paper's MD3 Dialog.Actions uses flexGrow: 1; on iOS this expands the footer and
   // can make it overlap the lookup row. Keep the action footer at its natural height.
   lookupActions: {

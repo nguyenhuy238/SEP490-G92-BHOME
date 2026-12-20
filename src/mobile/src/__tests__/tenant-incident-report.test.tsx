@@ -303,7 +303,7 @@ it('keeps the single selected room in a bounded, readable lookup viewport', asyn
   expect(selected.getAttribute('aria-selected')).toBe('true');
   const viewport = screen.getByTestId('incident-lookup-scroll');
   expect(viewport.style.minHeight).toBe('56px');
-  expect(viewport.style.maxHeight).toBe('280px');
+  expect(viewport.style.maxHeight).toBe('360px');
   expect(viewport.contains(selected)).toBe(true);
   const actions = screen.getByTestId('incident-lookup-actions');
   expect(actions.style.flexGrow).toBe('0');

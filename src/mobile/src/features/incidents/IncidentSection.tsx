@@ -9,11 +9,14 @@ export function IncidentSection({
   open,
   onToggle,
   children,
+  keepMounted = false,
 }: {
   title: string;
   open: boolean;
   onToggle: () => void;
   children?: React.ReactNode;
+  // Giữ nội dung đã tải khi đóng (chỉ ẩn đi) để mở lại tức thì, không tải lại.
+  keepMounted?: boolean;
 }) {
   return (
     <View
@@ -48,8 +51,17 @@ export function IncidentSection({
           <Icon source={open ? 'chevron-up' : 'chevron-down'} size={22} color={c.muted} />
         </View>
       </TouchableRipple>
-      {open && (
-        <View style={{ paddingHorizontal: 12, paddingBottom: 12, gap: 12 }}>{children}</View>
+      {(open || keepMounted) && (
+        <View
+          style={{
+            display: open ? 'flex' : 'none',
+            paddingHorizontal: 12,
+            paddingBottom: 12,
+            gap: 12,
+          }}
+        >
+          {children}
+        </View>
       )}
     </View>
   );

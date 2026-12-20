@@ -63,23 +63,35 @@ import { incidentNextStep, workNextStep } from './incidentNextStep';
 const idPattern = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 function NextStep({ text }: { text: string }) {
   return (
+    // Việc tiếp theo: một dòng nổi bật có biểu tượng mũi tên, không cần nhãn chữ riêng.
     <View
       accessibilityRole="summary"
+      accessibilityLabel={`Việc tiếp theo: ${text}`}
       style={{
-        padding: 14,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        paddingHorizontal: 14,
+        paddingVertical: 12,
         backgroundColor: c.tint,
         borderRadius: 14,
-        borderWidth: 1,
-        borderColor: '#d6defa',
-        borderLeftWidth: 4,
-        borderLeftColor: c.primary,
-        gap: 4,
       }}
     >
-      <Text style={{ color: c.primary, fontSize: 12, fontWeight: '700', letterSpacing: 0.5 }}>
-        VIỆC TIẾP THEO
+      <View
+        style={{
+          width: 32,
+          height: 32,
+          borderRadius: 16,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: c.primary,
+        }}
+      >
+        <Icon source="arrow-right" size={18} color={c.white} />
+      </View>
+      <Text style={{ flex: 1, color: c.ink, fontSize: 15, lineHeight: 21, fontWeight: '600' }}>
+        {text}
       </Text>
-      <Text style={{ color: c.ink, fontSize: 16, lineHeight: 22, fontWeight: '700' }}>{text}</Text>
     </View>
   );
 }
@@ -625,7 +637,6 @@ function IncidentReportList({
               {
                 id: 'new',
                 label: 'Mới gửi',
-                short: 'Mới',
                 count: countNew.data?.totalCount,
                 urgent: true,
               },
@@ -1760,10 +1771,14 @@ function StaffWorkOverview({
   work,
   actor,
   header = false,
+  next,
+  showCost = false,
 }: {
   work: WorkOrder;
   actor?: string;
   header?: boolean;
+  next?: string;
+  showCost?: boolean;
 }) {
   const hasResult =
     !!work.result ||
@@ -1773,36 +1788,98 @@ function StaffWorkOverview({
     !!work.assetConditionAfter ||
     work.assetStatusAfter != null ||
     !!work.verifiedAt;
-  if (header)
+  if (header) {
+    const proactive = work.source === 'Proactive' || !work.incidentId;
+    const late = work.isOverdue && !['Verified', 'Cancelled'].includes(work.status);
+    const place = [work.roomNumber ? `Phòng ${work.roomNumber}` : work.commonArea, work.assetName]
+      .filter(Boolean)
+      .join(' · ');
+    const limit = work.effectiveCostLimit ?? work.directCostLimit ?? work.estimatedCost;
+    const pending = work.costAdjustments?.filter((item) => item.status === 'Pending') ?? [];
+    // Thẻ đầu trang hợp nhất: nguyên nhân (biểu tượng + chữ lớn) → thông tin nhanh → tiến độ → việc tiếp theo.
     return (
-      <View style={workDetailStyles.section}>
-        <View style={workDetailStyles.statusRow}>
-          <Pill
-            tone={
-              work.status === 'Verified'
-                ? 'green'
-                : work.status === 'Cancelled'
-                  ? 'neutral'
-                  : 'blue'
-            }
-          >
-            {work.closureKind === 'Revoked'
-              ? 'Đã thu hồi phân công'
-              : work.costAdjustments?.some((item) => item.status === 'Pending')
-                ? 'Chờ duyệt bổ sung chi phí'
-                : incidentText(work.status)}
-          </Pill>
-          {work.isOverdue && <Pill tone="red">Quá hạn hoàn thành</Pill>}
+      <View style={heroStyles.card}>
+        <View style={heroStyles.top}>
+          <View style={[heroStyles.icon, late && heroStyles.iconLate]}>
+            <Icon
+              source={proactive ? 'calendar-check-outline' : 'alert-circle-outline'}
+              size={26}
+              color={late ? c.red : c.primary}
+            />
+          </View>
+          <View style={{ flex: 1, gap: 4 }}>
+            <View style={workDetailStyles.statusRow}>
+              <Pill
+                tone={
+                  work.status === 'Verified'
+                    ? 'green'
+                    : work.status === 'Cancelled'
+                      ? 'neutral'
+                      : 'blue'
+                }
+              >
+                {work.closureKind === 'Revoked'
+                  ? 'Đã thu hồi phân công'
+                  : pending.length
+                    ? 'Chờ duyệt bổ sung chi phí'
+                    : incidentText(work.status)}
+              </Pill>
+              {late && <Pill tone="red">Quá hạn</Pill>}
+            </View>
+            <Text style={heroStyles.cause}>{work.description || 'Lệnh sửa chữa'}</Text>
+            <Text style={heroStyles.source}>
+              {proactive ? 'Bảo trì chủ động' : 'Từ báo cáo sự cố'}
+            </Text>
+          </View>
         </View>
-        <Text style={staffUi.title}>{work.description || 'Lệnh sửa chữa'}</Text>
-        <Text style={staffUi.secondary}>
-          {work.source === 'Proactive' || !work.incidentId
-            ? 'Bảo trì chủ động'
-            : 'Từ báo cáo sự cố'}
-        </Text>
+        <View style={heroStyles.chips}>
+          {!!place && (
+            <View style={heroStyles.chip}>
+              <Icon source="map-marker-outline" size={15} color={c.muted} />
+              <Text style={heroStyles.chipText}>{place}</Text>
+            </View>
+          )}
+          {!!work.targetCompletionAt && (
+            <View style={[heroStyles.chip, late && heroStyles.chipLate]}>
+              <Icon source="clock-outline" size={15} color={late ? c.red : c.muted} />
+              <Text style={[heroStyles.chipText, late && { color: c.red }]}>
+                Hạn {incidentDate(work.targetCompletionAt)}
+              </Text>
+            </View>
+          )}
+          {showCost && limit != null && (
+            <View style={heroStyles.chip}>
+              <Icon source="cash" size={15} color={c.green} />
+              <Text style={heroStyles.chipText}>
+                {work.assignmentMode === 'DirectExecution'
+                  ? 'Hạn mức chi phí được duyệt'
+                  : 'Chi phí được duyệt'}{' '}
+                <Text style={heroStyles.chipStrong}>{incidentMoney(limit)}</Text>
+              </Text>
+            </View>
+          )}
+        </View>
+        {showCost &&
+          pending.map((item) => (
+            <Text key={item.id} style={incidentStyles.costPending}>
+              Đang xin bổ sung: {incidentMoney(item.previousCost)} →{' '}
+              {incidentMoney(item.requestedCost)}
+            </Text>
+          ))}
         <IncidentStepper model={workSteps(work)} />
+        {!!next && (
+          <View
+            accessibilityRole="summary"
+            accessibilityLabel={`Việc tiếp theo: ${next}`}
+            style={heroStyles.next}
+          >
+            <Icon source="arrow-right-circle" size={22} color={c.primary} />
+            <Text style={heroStyles.nextText}>{next}</Text>
+          </View>
+        )}
       </View>
     );
+  }
   return (
     <>
       <WorkFacts title="Thông tin công việc">
@@ -1928,6 +2005,51 @@ function StaffWorkProposal({ work }: { work: WorkOrder }) {
   );
 }
 
+const heroStyles = StyleSheet.create({
+  card: {
+    backgroundColor: c.white,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: c.border,
+    padding: 14,
+    gap: 12,
+  },
+  top: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
+  icon: {
+    width: 48,
+    height: 48,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: c.tint,
+  },
+  iconLate: { backgroundColor: c.redSoft },
+  cause: { color: c.ink, fontSize: 20, lineHeight: 26, fontWeight: '800' },
+  source: { color: c.muted, fontSize: 13 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 14,
+    backgroundColor: '#f3f5fa',
+  },
+  chipLate: { backgroundColor: c.redSoft },
+  chipText: { color: c.ink, fontSize: 13 },
+  chipStrong: { fontWeight: '700' },
+  next: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderTopWidth: 1,
+    borderTopColor: c.border,
+    paddingTop: 12,
+  },
+  nextText: { flex: 1, color: c.primary, fontSize: 15, lineHeight: 21, fontWeight: '600' },
+});
+
 const workDetailStyles = StyleSheet.create({
   section: { ...staffUi.surface, padding: 12, gap: 10 },
   facts: { gap: 0 },
@@ -1959,10 +2081,11 @@ function WorkDetail({
   const [detailTab, setDetailTab] = useState('work');
   // Staff: các mục thu gọn / mở rộng trên một trang thay cho tab (bố cục mới).
   const staffSections = role === 'Staff';
+  // Các mục chi tiết đóng sẵn; Staff mở khi cần xem (trang gọn, thao tác chính ở trên).
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
-    work: true,
+    work: false,
     incident: false,
-    progress: true,
+    progress: false,
   });
   const showSection = (key: string) => (staffSections ? !!openSections[key] : detailTab === key);
   const wrapSection = (key: string, title: string, node: React.ReactNode, keepMounted = false) =>
@@ -1971,6 +2094,7 @@ function WorkDetail({
         title={title}
         open={!!openSections[key]}
         onToggle={() => setOpenSections((value) => ({ ...value, [key]: !value[key] }))}
+        keepMounted={key !== 'incident'}
       >
         {node}
       </IncidentSection>
@@ -2083,42 +2207,19 @@ function WorkDetail({
       )}
       {work && (
         <>
-          <StaffWorkOverview work={work} actor={session?.userId} header />
-          {role === 'Staff' && (
-            <NextStep
-              text={
-                work.costAdjustments?.some((item) => item.status === 'Pending')
+          <StaffWorkOverview
+            work={work}
+            actor={session?.userId}
+            header
+            showCost={role === 'Staff' && !['Verified', 'Cancelled'].includes(work.status)}
+            next={
+              role !== 'Staff'
+                ? undefined
+                : work.costAdjustments?.some((item) => item.status === 'Pending')
                   ? 'Chờ Owner duyệt bổ sung chi phí.'
                   : workNextStep(work, work.assignedStaffId === session?.userId)
-              }
-            />
-          )}
-          {role === 'Staff' &&
-            (work.effectiveCostLimit ?? work.directCostLimit ?? work.estimatedCost) != null &&
-            !['Verified', 'Cancelled'].includes(work.status) && (
-              <Box style={incidentStyles.summaryCard}>
-                <View style={incidentStyles.resultHeading}>
-                  <Text style={incidentStyles.listMeta}>
-                    {work.assignmentMode === 'DirectExecution'
-                      ? 'Hạn mức chi phí được duyệt'
-                      : 'Chi phí được duyệt'}
-                  </Text>
-                  <Text style={incidentStyles.costValue}>
-                    {incidentMoney(
-                      work.effectiveCostLimit ?? work.directCostLimit ?? work.estimatedCost,
-                    )}
-                  </Text>
-                </View>
-                {work.costAdjustments
-                  ?.filter((item) => item.status === 'Pending')
-                  .map((item) => (
-                    <Text key={item.id} style={incidentStyles.costPending}>
-                      Đang xin bổ sung: {incidentMoney(item.previousCost)} →{' '}
-                      {incidentMoney(item.requestedCost)}
-                    </Text>
-                  ))}
-              </Box>
-            )}
+            }
+          />
           {role === 'Staff' &&
             (work.assignedStaffId !== session?.userId ? (
               <Text>

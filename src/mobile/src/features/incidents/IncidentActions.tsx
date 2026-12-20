@@ -6,6 +6,7 @@ import { ChoiceField, Input } from '../../components/WorkflowControls';
 import { QueryState, Pagination } from '../../components/WorkspaceQueryState';
 import { IncidentEvidencePicker } from '../../components/IncidentEvidencePicker';
 import { IncidentLookupDialog } from './IncidentLookupDialog';
+import { assetCategoryIcon, assetCategoryText } from './assetCategory';
 import { IncidentActionSheet } from './IncidentActionSheet';
 import { CostInfo, StaffActionGrid, staffPanelBox, staffPanelKicker } from './IncidentActionLayout';
 import { IncidentDateTimeField, incidentLocalTime } from './IncidentDateTimeField';
@@ -1557,7 +1558,8 @@ export function IncidentActionPanel({
                 prefix={`/api/v1/incidents/reporting-assets?locationId=${report.locationId}${report.roomId ? '&roomId=' + report.roomId : ''}`}
                 load={(client, path, signal) => client.request(path, { signal })}
                 identity={(asset) => asset.assetId}
-                label={(asset) => asset.name}
+                label={(asset) => `${asset.name} · ${assetCategoryText(asset.category)}`}
+                icon={(asset) => assetCategoryIcon(asset.category)}
                 matches={(asset) =>
                   asset.roomId === report.roomId &&
                   (report.roomId !== null || asset.commonArea === report.commonArea) &&

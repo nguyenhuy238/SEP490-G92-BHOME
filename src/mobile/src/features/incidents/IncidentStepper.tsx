@@ -49,72 +49,49 @@ export function workSteps(work: WorkOrder): { steps: string[]; current: number }
   };
   return { steps, current: map[work.status] ?? 1 };
 }
+// Kiểu gọn hiện đại: "Bước 3/5 · Đang sửa" + thanh tiến độ chia đoạn, bước kế tiếp chữ mờ.
 export function IncidentStepper({ model }: { model: { steps: string[]; current: number } | null }) {
   if (!model) return null;
+  const total = model.steps.length;
+  const finished = model.current >= total;
+  const index = Math.min(model.current, total - 1);
+  const label = finished ? 'Hoàn tất' : model.steps[index];
+  const next = !finished && index + 1 < total ? model.steps[index + 1] : '';
   return (
     <View
-      accessibilityLabel={`Tiến trình: bước ${Math.min(model.current + 1, model.steps.length)} trên ${model.steps.length}, ${model.steps[Math.min(model.current, model.steps.length - 1)]}`}
-      style={{ flexDirection: 'row', marginTop: 4 }}
+      accessibilityLabel={`Tiến trình: bước ${index + 1} trên ${total}, ${label}`}
+      style={{ gap: 8, marginTop: 2 }}
     >
-      {model.steps.map((label, i) => {
-        const done = i < model.current;
-        const cur = i === model.current;
-        return (
-          <View key={label} style={{ flex: 1, alignItems: 'center', gap: 4 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', width: '100%' }}>
-              <View
-                style={{
-                  flex: 1,
-                  height: 2,
-                  backgroundColor: i === 0 ? 'transparent' : done || cur ? c.green : c.border,
-                }}
-              />
-              <View
-                style={{
-                  width: 22,
-                  height: 22,
-                  borderRadius: 11,
-                  borderWidth: 2,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  borderColor: done ? c.green : cur ? c.primary : c.border,
-                  backgroundColor: done ? c.green : c.white,
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: 11,
-                    fontWeight: '700',
-                    color: done ? c.white : cur ? c.primary : c.muted,
-                  }}
-                >
-                  {done ? '✓' : i + 1}
-                </Text>
-              </View>
-              <View
-                style={{
-                  flex: 1,
-                  height: 2,
-                  backgroundColor:
-                    i === model.steps.length - 1 ? 'transparent' : done ? c.green : c.border,
-                }}
-              />
-            </View>
-            <Text
-              numberOfLines={2}
-              style={{
-                fontSize: 11,
-                lineHeight: 14,
-                textAlign: 'center',
-                color: cur ? c.primary : c.muted,
-                fontWeight: cur ? '700' : '400',
-              }}
-            >
-              {label}
-            </Text>
-          </View>
-        );
-      })}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <View
+          style={{
+            paddingHorizontal: 8,
+            paddingVertical: 2,
+            borderRadius: 10,
+            backgroundColor: finished ? c.greenSoft : c.tint,
+          }}
+        >
+          <Text style={{ fontSize: 12, fontWeight: '700', color: finished ? c.green : c.primary }}>
+            {finished ? '✓' : `${index + 1}/${total}`}
+          </Text>
+        </View>
+        <Text style={{ flex: 1, fontSize: 14, fontWeight: '700', color: c.ink }}>{label}</Text>
+        {!!next && <Text style={{ fontSize: 12, color: c.muted }}>Tiếp: {next}</Text>}
+      </View>
+      <View style={{ flexDirection: 'row', gap: 4 }}>
+        {model.steps.map((step, i) => (
+          <View
+            key={step}
+            style={{
+              flex: 1,
+              height: 6,
+              borderRadius: 3,
+              backgroundColor:
+                i < model.current ? c.green : i === model.current ? c.primary : '#e3e7f0',
+            }}
+          />
+        ))}
+      </View>
     </View>
   );
 }

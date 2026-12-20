@@ -24,7 +24,7 @@ import { useIncidentMutation, useIncidentQuery } from './useIncidentData';
 import { useIncidentDraftGuard } from './useIncidentDraftGuard';
 import { TenantIncidentReportForm } from './TenantIncidentReportForm';
 import { IncidentDateTimeField, incidentLocalTime } from './IncidentDateTimeField';
-import { assetCategoryText } from './assetCategory';
+import { assetCategoryIcon, assetCategoryText } from './assetCategory';
 import { operationalTasks } from '../../services/operationalTasks';
 import { moveInInventoryClient } from '../../services/moveInInventory';
 import {
@@ -201,6 +201,7 @@ function ReportForm() {
           .map((item) => ({
             id: item.assetId,
             label: `${item.name} · ${assetCategoryText(item.category)}`,
+            icon: assetCategoryIcon(item.category),
           }));
   // The assigned room may have more than 100 assets. The item's trusted
   // backend snapshot supplies the exact AssetId even if this page omits it.
@@ -580,17 +581,31 @@ function ReportForm() {
                     accessibilityLabel={item.label}
                     accessibilityState={{ checked: on }}
                     disabled={mutation.busy || fromAnyInventory}
-                    style={[reportUi.option, on && reportUi.selected]}
+                    borderless
+                    style={[reportUi.lookupCard, on && reportUi.lookupCardOn]}
                     onPress={() => setAssetId(on ? '' : item.id)}
                   >
-                    <View
-                      style={[reportUi.optionBody, { flexDirection: 'row', alignItems: 'center' }]}
-                    >
+                    <View style={reportUi.lookupCardBody}>
+                      <View style={[reportUi.lookupIcon, on && { backgroundColor: c.white }]}>
+                        <Icon
+                          source={
+                            'icon' in item && typeof item.icon === 'string'
+                              ? item.icon
+                              : 'package-variant-closed'
+                          }
+                          size={20}
+                          color={c.blue}
+                        />
+                      </View>
                       <View style={{ flex: 1, gap: 2 }}>
-                        <Text style={[reportUi.label, { fontSize: 15 }]}>{name}</Text>
+                        <Text style={reportUi.lookupName}>{name}</Text>
                         {rest.length > 0 && <Text style={reportUi.helper}>{rest.join(' · ')}</Text>}
                       </View>
-                      {on && <Icon source="check" size={22} color={c.primary} />}
+                      <Icon
+                        source={on ? 'check-circle' : 'circle-outline'}
+                        size={22}
+                        color={on ? c.blue : c.border}
+                      />
                     </View>
                   </TouchableRipple>
                 );
@@ -652,23 +667,29 @@ function ReportForm() {
                     size={22}
                     color={value === 'Normal' ? reportColors.green : reportColors.red}
                   />
-                  <Text style={[reportUi.label, reportUi.grow]}>
+                  <Text
+                    style={[
+                      reportUi.label,
+                      reportUi.grow,
+                      {
+                        fontSize: 15,
+                        fontWeight: '700',
+                        color: value === 'Normal' ? reportColors.green : reportColors.red,
+                      },
+                    ]}
+                  >
                     {value === 'Normal' ? 'Thông thường' : 'Khẩn cấp'}
                   </Text>
                 </View>
                 <Text style={reportUi.helper}>
-                  {value === 'Normal'
-                    ? 'Vấn đề không gây nguy hiểm tức thời'
-                    : 'Nguy hiểm hoặc cần hỗ trợ ngay'}
+                  {value === 'Normal' ? 'Không nguy hiểm' : 'Cần hỗ trợ ngay'}
                 </Text>
               </View>
             </TouchableRipple>
           ))}
         </View>
         {severity === 'Emergency' && (
-          <Text style={ui.red}>
-            Ưu tiên an toàn: rời khỏi khu vực nguy hiểm, báo chủ cơ sở ngay.
-          </Text>
+          <Text style={ui.red}>⚠ Rời khỏi chỗ nguy hiểm, báo chủ cơ sở ngay.</Text>
         )}
         <IncidentDateTimeField
           label="Thời điểm xảy ra sự cố"
@@ -682,8 +703,9 @@ function ReportForm() {
         {(!incidentOccurredAt || Date.parse(incidentOccurredAt) > occurrenceCheckedAt) && (
           <Text style={ui.red}>Chọn thời điểm xảy ra không nằm trong tương lai.</Text>
         )}
+        <Text style={reportUi.label}>Mô tả sự cố</Text>
         <Input
-          placeholder="Ví dụ: Bình nóng lạnh không hoạt động từ sáng nay…"
+          placeholder="VD: Bình nóng lạnh không nóng"
           label="Mô tả sự cố"
           value={description}
           onChange={setDescription}

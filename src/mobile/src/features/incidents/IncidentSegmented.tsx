@@ -1,5 +1,5 @@
 import React from 'react';
-import { View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { Text, TouchableRipple } from 'react-native-paper';
 import { colors as c } from '../../theme/theme';
 
@@ -28,8 +28,16 @@ export function IncidentSegmented({
   variant?: 'primary' | 'sub';
 }) {
   const primary = variant === 'primary';
+  const Rail = primary ? View : ScrollView;
   return (
-    <View
+    <Rail
+      {...(primary
+        ? {}
+        : {
+            horizontal: true,
+            showsHorizontalScrollIndicator: false,
+            contentContainerStyle: { flexDirection: 'row' as const, gap: 4, paddingRight: 8 },
+          })}
       accessibilityRole="tablist"
       accessibilityLabel={accessibilityLabel}
       style={
@@ -41,7 +49,7 @@ export function IncidentSegmented({
               padding: 4,
               gap: 4,
             }
-          : { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: c.border }
+          : { flexGrow: 0, borderBottomWidth: 1, borderBottomColor: c.border }
       }
     >
       {tabs.map((tab) => {
@@ -54,14 +62,21 @@ export function IncidentSegmented({
             accessibilityState={{ selected: active }}
             onPress={() => onChange(tab.id)}
             style={[
-              {
-                flex: 1,
-                minWidth: 0,
-                minHeight: 42,
-                justifyContent: 'center',
-                alignItems: 'center',
-                paddingHorizontal: 4,
-              },
+              primary
+                ? {
+                    flex: 1,
+                    minWidth: 0,
+                    minHeight: 42,
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                    paddingHorizontal: 4,
+                  }
+                : {
+                    minHeight: 44,
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                    paddingHorizontal: 14,
+                  },
               primary
                 ? {
                     borderRadius: 9,
@@ -91,8 +106,8 @@ export function IncidentSegmented({
               <Text
                 numberOfLines={1}
                 style={{
-                  flexShrink: 1,
-                  fontSize: primary ? 14 : 13,
+                  flexShrink: primary ? 1 : 0,
+                  fontSize: primary ? 14 : 15,
                   color: active ? c.primary : c.muted,
                   fontWeight: active ? '700' : '500',
                 }}
@@ -129,6 +144,6 @@ export function IncidentSegmented({
           </TouchableRipple>
         );
       })}
-    </View>
+    </Rail>
   );
 }
