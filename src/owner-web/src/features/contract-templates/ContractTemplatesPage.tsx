@@ -377,7 +377,14 @@ export default function ContractTemplatesPage({ embedded = false }: { embedded?:
                 disabled={busy}
                 onClick={() =>
                   void run(async () =>
-                    download(await api.file(`/standards/${kind}/file`), `BHOME-${kind}.docx`),
+                    download(
+                      await api.file(
+                        kind === 'Main'
+                          ? '/defaults/Main/file?original=true'
+                          : '/standards/Holding/file',
+                      ),
+                      kind === 'Main' ? '01_truyen_thong.docx' : 'BHOME-Holding.docx',
+                    ),
                   )
                 }
               >

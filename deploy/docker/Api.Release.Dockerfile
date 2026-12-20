@@ -23,6 +23,7 @@ COPY src/digital-signing/ src/digital-signing/
 COPY packages/client-core/src/errorMessages.json packages/client-core/src/errorMessages.json
 COPY docs/database/ docs/database/
 COPY docs/mau-hop-dong-thue-nha-tro-ngan-gon.docx docs/
+COPY docs/contract-templates/main-traditional-source.docx docs/contract-templates/
 COPY tools/BHome.LocalDevelopment/ tools/BHome.LocalDevelopment/
 
 FROM source AS build
