@@ -230,7 +230,13 @@ it('shows only the selected terminated contract’s linked refund and destinatio
   const request = api(async (path) => {
     if (path.includes('status=Active')) return page([]);
     if (path === '/api/v1/contracts/' + id)
-      return { ...selected, actualEndDate: '2026-11-15', terms: 'Điều khoản đã ký' };
+      return {
+        ...selected,
+        actualEndDate: '2026-11-15',
+        terms:
+          'Điều khoản đã ký. '.repeat(15) +
+          'Thanh toán tiền thuê 1 kỳ: 01/01/2025–31/01/2025: 3000000 VNĐ. Khoản bắt buộc: 3000000 VNĐ; trả trước tự nguyện bổ sung: 0 VNĐ; tổng: 3000000 VNĐ.',
+      };
     if (path.startsWith('/api/v1/tenant/refund-requests?')) return page([petition, other], 1, 20);
     return page([selected], 1, 20);
   });
@@ -239,6 +245,13 @@ it('shows only the selected terminated contract’s linked refund and destinatio
   fireEvent.click(screen.getByText('Xem lịch sử hợp đồng'));
   fireEvent.click(await screen.findByText('Xem chi tiết hợp đồng'));
   expect(await screen.findByText('Sổ hoàn cọc: Đã ghi nhận hoàn thực tế')).toBeTruthy();
+  expect(screen.getByText('Ngày kết thúc thực tế')).toBeTruthy();
+  expect(screen.getByText('15/11/2026')).toBeTruthy();
+  expect(screen.getByText('Thanh toán tiền thuê 1 kỳ')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Xem đầy đủ điều khoản' }));
+  expect(screen.getByText('Điều khoản đã ký. '.repeat(15).trim())).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Thu gọn' }));
+  expect(screen.getByText('Tổng thanh toán')).toBeTruthy();
   expect(screen.getByText('Số tài khoản: 000123456')).toBeTruthy();
   expect(screen.queryByText('Số tài khoản: 999999')).toBeNull();
   expect(screen.queryByTestId('private-deep-link')).toBeNull();
