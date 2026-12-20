@@ -21,6 +21,10 @@ kiểm tra hash vẫn bắt buộc. Mẫu Holding và mẫu riêng của Owner k
 Luồng tạo PDF thuê chính thức khi chưa gắn mẫu riêng cũng dùng mẫu truyền thống.
 PDF đã đưa đi ký tiếp tục dùng bản đã lưu cùng bằng chứng ký.
 
+Trong thẻ **Hợp đồng chính thức**, nút **Tải Word** của mẫu mặc định lấy file
+từ `/api/v1/contract-templates/defaults/Main/file`, cùng tài nguyên với **Xem mẫu**.
+File hướng dẫn điền biến vẫn được phục vụ riêng qua `/standards/Main/file`.
+
 `TraditionalDefaultTemplateTests` kiểm tra nhận dạng, bảo toàn điều khoản/bố cục,
 điền dữ liệu giả, binding cũ/mới và từ chối hash sai. Có thể tái tạo tài nguyên
 bằng cách đặt `BHOME_STANDARD_MAIN_OUTPUT` tới đường dẫn tài nguyên v2 và chạy
