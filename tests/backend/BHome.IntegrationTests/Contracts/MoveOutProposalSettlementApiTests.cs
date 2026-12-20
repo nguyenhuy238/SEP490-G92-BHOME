@@ -927,10 +927,8 @@ public sealed partial class ContractLifecycleApiTests
         Assert.True(paidProposal.PayablePaid);
         if (recoverAfterClockReset)
         {
-            Assert.Equal("Active", (await Success<ContractView>(await tenant.GetAsync(Path(contractId)))).Status);
-            AdvanceTo(approvedInspectionDate);
+            Assert.Equal("Terminated", (await Success<ContractView>(await tenant.GetAsync(Path(contractId)))).Status);
             await using var recovery = sepayHost.Services.CreateAsyncScope();
-            Assert.Equal(1, await recovery.ServiceProvider.GetRequiredService<SePayService>().RecoverPreviouslyVerifiedMoveOutsAsync(default));
             Assert.Equal(0, await recovery.ServiceProvider.GetRequiredService<SePayService>().RecoverPreviouslyVerifiedMoveOutsAsync(default));
         }
         await using var verification = sepayHost.Services.CreateAsyncScope();

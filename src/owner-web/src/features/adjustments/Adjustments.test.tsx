@@ -4,7 +4,7 @@ import { ThemeProvider } from '@mui/material';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
 import { theme } from '../../theme/theme';
-import { OwnerAdjustmentDetail, OwnerAdjustmentList } from './AdjustmentsPage';
+import { FinancialSummary, OwnerAdjustmentDetail, OwnerAdjustmentList } from './AdjustmentsPage';
 const mocks = vi.hoisted(() => ({
   api: { get: vi.fn(), list: vi.fn(), request: vi.fn(), decide: vi.fn(), evidence: vi.fn() },
 }));
@@ -47,6 +47,25 @@ const value = {
     reviewStatus: 'None',
   },
 };
+it('shows funded rent separately and the server remaining draft balance without marking it paid', () => {
+  mount(
+    <FinancialSummary
+      draft
+      value={{
+        ...value.financials,
+        originalIssuedAmount: '3062000',
+        effectivePayableAmount: '3062000',
+        allocatedPayments: '0',
+        prepaidRentApplied: '3000000',
+        outstandingAmount: '62000',
+      }}
+    />,
+  );
+  expect(screen.getByText('Số dư dự kiến sau điều chỉnh')).toBeInTheDocument();
+  expect(screen.getByText(/Tiền thuê đã trả trước: 3.000.000/)).toBeInTheDocument();
+  expect(screen.getByText(/Dự kiến còn phải trả: 62.000/)).toBeInTheDocument();
+  expect(screen.queryByText('Đã thanh toán')).toBeNull();
+});
 function mount(element: React.ReactNode) {
   return render(
     <ThemeProvider theme={theme}>

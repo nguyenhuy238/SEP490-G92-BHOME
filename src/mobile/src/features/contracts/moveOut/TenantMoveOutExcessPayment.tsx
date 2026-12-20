@@ -6,20 +6,22 @@ import { Action, Pill } from '../../../components/WorkspaceKit';
 import { useSettlementPayment } from '../../tenant/billing/useSettlementPayment';
 import { colors as c } from '../../../theme/theme';
 
-/** Server-issued settlement payment. No navigation or transfer request until opened. */
+/** QR instructions always come from the server-issued settlement balance. */
 export function TenantMoveOutExcessPayment({
   contractId,
   chargeId,
   name,
   onPaid,
+  autoOpen = false,
 }: {
   contractId: string;
   chargeId: string;
   payableAmount: string;
   name?: string;
   onPaid?: () => void;
+  autoOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(autoOpen);
   return (
     <>
       <Action onPress={() => setOpen(true)}>

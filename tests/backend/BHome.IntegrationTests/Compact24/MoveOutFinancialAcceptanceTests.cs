@@ -97,7 +97,7 @@ namespace BHome.IntegrationTests.Compact24
         }
 
         [CompactPostgresFact]
-        public async Task VerifiedMoveOutRecoversAfterBusinessClockResetWithoutAnotherPayment()
+        public async Task VerifiedMoveOutClosesDespiteBusinessClockResetWithoutAnotherPayment()
         {
             var runtime = new PublicPhotoMinioFixture();
             try

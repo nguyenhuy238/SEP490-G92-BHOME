@@ -111,6 +111,28 @@ internal sealed class ContractSettlementLedger(BHomePersistenceContext db, ICont
         catch (JsonException) { return null; }
     }
 
+    // A missed meter visit can leave a zero draft for the preceding usage
+    // period. Only a continuous, paid reading pair from the last final invoice
+    // to this inspection can replace it. Rent is checked separately below.
+    internal static bool CoversMeterDraft(Invoice draft, ContractBillingPeriod period,
+        Invoice previous, IEnumerable<SettlementUtilitySource> utilities, Guid electricity, Guid water)
+    {
+        if (draft.Status != InvoiceStatus.Draft || draft.Type != "PERIODIC" || draft.Total != 0 ||
+            draft.Lines.Any(l => l.Category != BHome.Domain.PropertyManagement.ChargeCategory.Rent || l.Amount != 0) ||
+            draft.MissingInputs.Length == 0 || draft.MissingInputs.Any(m => m is not
+                ("confirmed_reading_Electricity" or "confirmed_reading_Water")) ||
+            previous.Status != InvoiceStatus.Final || previous.Type != "PERIODIC" ||
+            previous.RoomId != draft.RoomId || previous.BillingPeriod >= draft.BillingPeriod)
+            return false;
+
+        bool Covered(Guid reading) => utilities.Any(u =>
+            u.Final.ReadingId == reading && u.Final.Date >= period.RentStart &&
+            u.Baseline.SourceKind == "FinalInvoice" && u.Baseline.Date <= period.UsageEnd &&
+            u.Final.Value - u.Baseline.Value == u.Quantity && u.Quantity >= 0 &&
+            previous.Lines.Any(l => l.Id == u.Baseline.SourceId && l.MeterReadingId == u.Baseline.ReadingId));
+        return Covered(electricity) && Covered(water);
+    }
+
     private static bool SameCalendarMonth(DateOnly date, DateOnly month) =>
         date.Year == month.Year && date.Month == month.Month;
 
@@ -381,6 +403,24 @@ internal sealed class ContractSettlementLedger(BHomePersistenceContext db, ICont
             : null;
         var finalUsageMonth = finalUsagePeriod is null ? through
             : new DateOnly(finalUsagePeriod.StartDate.Year, finalUsagePeriod.StartDate.Month, 1);
+        var coveredDrafts = new Dictionary<Guid, DateOnly>();
+        if (accepted is not null && observed is not null && finalUsagePeriod is not null &&
+            ContractChargeSnapshot.ViewCharges(c)?.All(p => p.Category != (int)BHome.Domain.PropertyManagement.ChargeCategory.ServiceFee) == true)
+        {
+            var utilities = charges.SelectMany(ch => ch.ChargeLines()).Select(l => l.Utility)
+                .OfType<SettlementUtilitySource>().ToArray();
+            foreach (var draft in visibleInvoices.Where(i => i.Status == InvoiceStatus.Draft && i.ContractId == id))
+            {
+                if (FrozenContractPeriod(draft) is not { } period || period.CycleId != cycle.Id ||
+                    period.RentStart != finalUsagePeriod.StartDate || period.UsageEnd.AddDays(1) != period.RentStart ||
+                    !charges.SelectMany(ch => ch.ChargeLines()).Any(l => l.FixedCharge is { Category: "Rent" } rent &&
+                        rent.RentCycleId == cycle.Id && rent.BillingPeriod == period.RentStart)) continue;
+                if (visibleInvoices.Any(previous => FrozenContractPeriod(previous) is { } prior &&
+                    prior.CycleId == cycle.Id && prior.UsageEnd.AddDays(1) == period.UsageStart &&
+                    CoversMeterDraft(draft, period, previous, utilities, observed.Electricity.Id, observed.Water.Id)))
+                    coveredDrafts.Add(draft.Id, period.UsageStart);
+            }
+        }
         foreach (var month in Enumerable.Range(0, (through.Year - start.Year) * 12 + through.Month - start.Month + 1).Select(n => start.AddMonths(n)))
         {
             var hasPeriodic = visibleInvoices.Any(i => i.Type == "PERIODIC" && i.Status == InvoiceStatus.Final &&
@@ -392,7 +432,7 @@ internal sealed class ContractSettlementLedger(BHomePersistenceContext db, ICont
                 // usage periods still require issued invoices; rent is verified
                 // independently against the signed cycle below.
                 if (month < finalUsageMonth || !approvedCharges)
-                    if (!hasPeriodic) blockers.Add("final_invoice_coverage_required:" + month.ToString("yyyy-MM"));
+                    if (!hasPeriodic && !coveredDrafts.Values.Any(date => SameCalendarMonth(date, month))) blockers.Add("final_invoice_coverage_required:" + month.ToString("yyyy-MM"));
                 continue;
             }
             var finalRentCharge = month == through && approvedCharges && charges.SelectMany(ch => ch.ChargeLines()).Any(ch => ch.FixedCharge is { Category: "Rent" } fixedCharge && fixedCharge.BillingPeriod == month);
@@ -464,7 +504,7 @@ internal sealed class ContractSettlementLedger(BHomePersistenceContext db, ICont
             : null;
         foreach (var invoice in visibleInvoices)
         {
-            if (invoice.Status != InvoiceStatus.Final) { if (!(reviewedCharges && invoice.BillingPeriod == through)) blockers.Add("draft_invoice_pending"); continue; }
+            if (invoice.Status != InvoiceStatus.Final) { if (!coveredDrafts.ContainsKey(invoice.Id) && !(reviewedCharges && invoice.BillingPeriod == through)) blockers.Add("draft_invoice_pending"); continue; }
             var finances = financials is not null ? financials[invoice.Id].View() : await db.FinancialsAsync(invoice.Id, t);
             var shared = allRecipients.Count(r => r.InvoiceId == invoice.Id) > 1;
             invoices.Add(new(invoice.Id, invoice.BillingPeriod, shared, finances));

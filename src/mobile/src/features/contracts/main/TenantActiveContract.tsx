@@ -12,6 +12,7 @@ import { formatBillingDecimal } from '../../../../../../packages/client-core/src
 import { Box, Heading, Pill, ui } from '../../../components/WorkspaceKit';
 import { colors as c } from '../../../theme/theme';
 import { ContractEvidence } from '../ContractEvidence';
+import { TenantPrepaidRent } from './TenantPrepaidRent';
 
 type HandoverStatus = 'loading' | 'confirmed' | 'pending' | 'unavailable';
 
@@ -95,6 +96,7 @@ export function TenantActiveContract({
           <Text style={ui.muted}>Chưa có thông tin đơn giá đã chốt trong hợp đồng.</Text>
         )}
       </Box>
+      <TenantPrepaidRent summary={contract.advanceRent} />
       <Box>
         <Heading title="Trạng thái hoàn tất" />
         <Completion label="Hợp đồng đã kích hoạt" done />

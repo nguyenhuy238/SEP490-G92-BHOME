@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React, { useEffect } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { MobileApi } from '../lib/api';
 import type { TenantMeterReading } from '../../../../packages/client-core/src/tenantReadings';
@@ -621,7 +621,7 @@ describe('Tenant Invoice, VietQR Payment & Notification Flow', () => {
     expect(screen.getByText('Tiền thuê đã trả trước')).toBeTruthy();
     expect(screen.getByText('−3.500.000 ₫')).toBeTruthy();
     expect(screen.getByText('Dự kiến còn phải thanh toán')).toBeTruthy();
-    expect(screen.getByText('790.000 ₫')).toBeTruthy();
+    expect(screen.getAllByText('790.000 ₫')).toHaveLength(2);
     expect(screen.queryByText('Tiền thuê phòng tháng 11')).toBeNull();
     expect(screen.queryByText('Xem mã QR thanh toán')).toBeNull();
     expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/payment'))).toBe(false);
@@ -1109,6 +1109,64 @@ function redesignApi(payment: unknown = finalPayment, paymentStatus = 200) {
   });
 }
 describe('Compact invoice detail navigation and financial safety', () => {
+  it('shows all request states newest first in one expandable list with the server prepaid balance', async () => {
+    mocks.invoiceId = invoiceId;
+    const requests = ['Pending', 'Approved', 'Rejected'].map((status, index) => ({
+      id: `request-${index}`,
+      status,
+      submittedAt: `2026-12-${20 - index}T02:00:00Z`,
+    }));
+    const fetcher = vi.fn<Transport>().mockImplementation(async (url) => {
+      const path = String(url);
+      if (path.endsWith(`/invoices/${invoiceId}`)) return json({ ...baseInvoice, status: 'Draft' });
+      if (path.includes('/invoice-adjustments?')) return json(page(requests));
+      const row = requests.find((item) => path.endsWith(`/invoice-adjustments/${item.id}`));
+      if (row)
+        return json({
+          ...row,
+          reason: `SYNTHETIC ${row.status}`,
+          currentAmount: '3500',
+          proposedAmount: '2000',
+          evidence: [],
+          decision: null,
+          currentInvoice: { status: 'Draft' },
+          financials: {
+            effectivePayableAmount: '3062000',
+            allocatedPayments: '0',
+            prepaidRentApplied: '3000000',
+            outstandingAmount: '62000',
+            potentialExcessAmount: '0',
+            reviewStatus: 'None',
+          },
+        });
+      return json(page([]));
+    });
+    setApi(fetcher);
+    render(<TenantInvoicesScreen />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Xem yêu cầu' }));
+    const dialog = screen.getByRole('dialog');
+    const rows = await within(dialog).findAllByRole('button', { name: /Xem yêu cầu ngày/ });
+    expect(rows).toHaveLength(3);
+    expect(rows[0].getAttribute('aria-label')).toContain('20/12/2026');
+    expect(rows[2].getAttribute('aria-label')).toContain('18/12/2026');
+    expect(within(dialog).queryByRole('tab')).toBeNull();
+    expect(within(dialog).queryByText(/SYNTHETIC/)).toBeNull();
+    fireEvent.click(rows[0]);
+    expect(await within(dialog).findByText('Lý do: SYNTHETIC Pending')).toBeTruthy();
+    expect(within(dialog).getByText('Tiền thuê đã trả trước').parentElement?.textContent).toContain(
+      '3.000.000',
+    );
+    expect(within(dialog).getByText('Dự kiến còn phải trả').parentElement?.textContent).toContain(
+      '62.000',
+    );
+    fireEvent.click(rows[1]);
+    expect(await within(dialog).findByText('Lý do: SYNTHETIC Approved')).toBeTruthy();
+    expect(within(dialog).queryByText('Lý do: SYNTHETIC Pending')).toBeNull();
+    fireEvent.click(rows[1]);
+    expect(within(dialog).queryByText('Lý do: SYNTHETIC Approved')).toBeNull();
+    expect(fetcher.mock.calls.some(([url]) => String(url).includes('/adjustments?'))).toBe(false);
+  });
+
   it('hides cached QR during refresh and waits for the server before showing Paid', async () => {
     mocks.invoiceId = invoiceId;
     mocks.view = 'payment';
@@ -1174,8 +1232,8 @@ describe('Compact invoice detail navigation and financial safety', () => {
     expect(screen.getByText('1.000.000 ₫')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Xem yêu cầu' }));
     expect(screen.getByRole('dialog')).toBeTruthy();
-    await screen.findByRole('tab', { name: 'Yêu cầu của tôi' });
-    await screen.findByRole('button', { name: 'Xem yêu cầu của tôi' });
+    await screen.findByRole('button', { name: /Xem yêu cầu ngày/ });
+    expect(screen.queryByRole('tab')).toBeNull();
     expect(mocks.rawViewText).not.toHaveBeenCalled();
     fireEvent.click(screen.getByLabelText('Đóng yêu cầu điều chỉnh'));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -1303,7 +1361,7 @@ describe('Compact invoice detail navigation and financial safety', () => {
     await screen.findByText('Đã từ chối');
     expect(screen.queryByRole('button', { name: 'Gửi yêu cầu điều chỉnh' })).toBeNull();
     expect(screen.queryByLabelText('Lý do yêu cầu điều chỉnh')).toBeNull();
-    expect(screen.getByRole('tab', { name: 'Yêu cầu của tôi' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Xem yêu cầu ngày/ })).toBeTruthy();
   });
   it('returns from payment to the existing invoice via stack back', async () => {
     mocks.invoiceId = invoiceId;

@@ -8,6 +8,7 @@ export interface AdjustmentFinancials {
   approvedAdjustmentTotal: string;
   effectivePayableAmount: string;
   allocatedPayments: string;
+  prepaidRentApplied?: string;
   outstandingAmount: string;
   potentialExcessAmount: string;
   financialVersion: number;

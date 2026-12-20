@@ -3,6 +3,41 @@
 Cập nhật **06/11/2026**: runtime Compact24; [trạng thái](API_IMPLEMENTATION_STATUS.md).
 Correction Draft và effect Final giữ nguyên hai cơ chế riêng; không ghi đè hóa đơn đã Final.
 
+Cập nhật **20/12/2026** (BF-06 / UC-24, DBR-07, GBR-01/02): sửa lỗi 500 khi đọc
+`GET /invoices/{id}/adjustments` và lọc yêu cầu theo trạng thái Approved/Rejected.
+Compact24 đọc `decision_snapshot` bằng SQL có tham số vì provider hiện tại không dịch
+được `Nullable<JsonElement>.Value.GetProperty` trong LINQ. Danh sách tác động chỉ lấy
+Approved, sắp theo sequence giảm dần và phân trang tại PostgreSQL. Quyền truy cập hóa
+đơn, bảo mật yêu cầu riêng và dữ liệu hóa đơn giữ nguyên. Test hồi quy
+`Compact24PaymentRegressionTests.ApprovedAdjustmentEffects` bao phủ danh sách rỗng,
+Pending/Rejected, phân trang, co-Tenant, Staff, Tenant ngoài hóa đơn và đầu vào sai.
+
+Cập nhật cùng ngày (BF-03/04/06, UC-15/21/24, GBR-01/02, DBR-07): Tenant xem một
+danh sách yêu cầu trong phạm vi quyền hiện có, mới nhất trước, mở rộng chi tiết ngay
+dưới từng yêu cầu; bỏ hai tab Yêu cầu của tôi/Đã duyệt và không gọi danh sách effects
+từ màn hình này. Endpoint effects vẫn được giữ để tương thích với các client khác.
+
+Với **Draft**, `financials.prepaidRentApplied` là khấu trừ **dự kiến** từ kỳ tiền thuê
+đã được backend xác nhận có tiền. `allocatedPayments` vẫn chỉ phản ánh thanh toán hóa
+đơn thực tế; `outstandingAmount` trừ thêm khoản trả trước dự kiến. Tổng phí không bị
+viết lại. GET không tạo usage, không đổi Draft thành Paid và không ghi nhận thêm
+doanh thu. Ví dụ: tổng phí 3.062.000, trả trước 3.000.000, dự kiến còn trả 62.000 VND.
+Với **Final**, giữ nguyên cách tính từ ledger usage, không khấu trừ trả trước lần hai.
+Owner và Tenant dùng cùng số dư này; `currentInvoice` trong chi tiết yêu cầu cũng
+trả `prepaidRentAmount` và `draftRemainingAfterPrepaidRent` tương ứng.
+
+Hợp đồng Main/Renewal đang Active của Tenant hiển thị ngày bắt đầu/kết thúc từng kỳ
+đã thanh toán từ trường `advanceRent` của GET `/contracts/{id}`, không coi kỳ
+REGISTERED là đã trả tiền. Trường này chỉ được điền cho Owner/Tenant có quyền xem
+hợp đồng Active, không trả cho Staff. Không gọi API checkout `/initial-payment`
+để xem lịch sử vì API đó yêu cầu điều kiện ký và có thể trả 409
+`initial_payment_signatures_required` trên dữ liệu hợp đồng lịch sử. Không thay đổi
+điều kiện ký, phát mã QR, kích hoạt hoặc mở rộng quyền xem của co-Tenant/Staff.
+Test `DraftAdjustmentShowsFundedRentAndRemainingBalanceWithoutConsumingItTwice`
+kiểm tra số dư trước/sau phát hành, Owner/Tenant, Tenant ngoài phạm vi và GET không
+tiêu tiền trả trước. Các test UI kiểm tra mở/thu gọn yêu cầu, thứ tự, số dư từ server,
+kỳ đã thanh toán/kỳ chưa có tiền và lỗi tải có thể thử lại.
+
 Tiền VND nguyên, truyền chuỗi decimal; lỗi ProblemDetails có code. Mọi JSON POST cần GUID
 Idempotency-Key, cùng actor/operation/key/payload replay, đổi payload 409. Authentication bắt buộc.
 

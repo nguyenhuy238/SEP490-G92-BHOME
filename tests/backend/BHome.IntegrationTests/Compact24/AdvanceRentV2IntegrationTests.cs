@@ -16,6 +16,90 @@ namespace BHome.IntegrationTests.Compact24;
 
 public sealed partial class SePayIntegrationTests
 {
+    [CompactPostgresFact]
+    public async Task DraftAdjustmentShowsFundedRentAndRemainingBalanceWithoutConsumingItTwice()
+    {
+        await using var scenario = await Create(isolatedDatabase: true);
+        var (contract, _) = await AdvanceV2Contract(scenario, months: 12, requestedPeriods: 3);
+        using var owner = await scenario.Client(scenario.Owner);
+        using var tenant = await scenario.Client(scenario.Tenants[0]);
+        using var outsider = await scenario.Client(scenario.Tenants[1]);
+        await using var scope = scenario.Host.Services.CreateAsyncScope();
+        var archive = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
+        var runtime = scope.ServiceProvider.GetRequiredService<BHomePersistenceContext>();
+        var period = contract.StartDate.AddMonths(1);
+        var source = new FixedChargeSource(period, "RENT", "Rent", null, null, 3000000,
+            "synthetic-signed", PartialMonthRule.FullMonth, VndRounding.AwayFromZero, 31, 31,
+            3000000, 0, RentCycleId: contract.Id);
+        var electricity = new InvoiceItem { ChargeCode = "ELECTRICITY", Category = ChargeCategory.Electricity,
+            Name = "SYNTHETIC ELECTRICITY", Rate = 3500, Quantity = 1, Amount = 3500, RateDate = period };
+        var invoice = new Invoice
+        {
+            LocationId = scenario.Location, RoomId = contract.RoomId, RoomNumber = "SYNTHETIC",
+            LocationName = "SYNTHETIC", RepresentativeContractId = contract.Id,
+            RepresentativeTenantUserId = scenario.Tenants[0], BillingPeriod = new(period.Year, period.Month, 1),
+            Total = 3063500, CreatedByUserId = scenario.Owner, ScheduledFinalDate = period,
+            DueDate = period.AddMonths(1), ScheduleSnapshot = "{}",
+            Recipients = [new InvoiceRecipient { TenantUserId = scenario.Tenants[0] }],
+            Lines = [new InvoiceItem { ChargeCode = "RENT", Category = ChargeCategory.Rent, Name = "SYNTHETIC RENT",
+                Rate = 3000000, Quantity = 1, Amount = 3000000, RateDate = period,
+                UtilityCalculationSnapshot = JsonSerializer.Serialize(new { kind = "FixedChargeCoverage/v1", source }) },
+                electricity,
+                new InvoiceItem { ChargeCode = "SERVICE", Category = ChargeCategory.ServiceFee,
+                    Name = "SYNTHETIC SERVICE", Rate = 60000, Quantity = 1, Amount = 60000, RateDate = period }]
+        };
+        archive.Add(invoice); await archive.SaveChangesAsync();
+        var invoiceRoute = $"/api/v1/invoices/{invoice.Id}";
+        Assert.Equal(0, (await tenant.GetFromJsonAsync<InvoiceView>(invoiceRoute))!.PrepaidRentAmount);
+        var response = await owner.PostAsync($"/api/v1/contracts/{contract.Id}/initial-payment/transfer-instructions", null);
+        response.EnsureSuccessStatusCode();
+        var checkout = (await response.Content.ReadFromJsonAsync<MainInitialPaymentView>())!;
+        (await scenario.Send(9100000, code: checkout.TransferReference)).EnsureSuccessStatusCode();
+        static async Task<HttpResponseMessage> Post(HttpClient client, string route, object body)
+        {
+            using var message = new HttpRequestMessage(HttpMethod.Post, route) { Content = JsonContent.Create(body) };
+            message.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+            return await client.SendAsync(message);
+        }
+        response = await Post(tenant, invoiceRoute + "/adjustment-requests",
+            new AdjustmentSubmit(electricity.Id, 2000, "SYNTHETIC ELECTRICITY CORRECTION", [], 1));
+        response.EnsureSuccessStatusCode();
+        var request = (await response.Content.ReadFromJsonAsync<AdjustmentView>())!;
+        response = await Post(owner, $"/api/v1/invoice-adjustments/{request.Id}/approve",
+            new AdjustmentDecisionInput(1, 1, 0, 2000, null, "SYNTHETIC APPROVAL", true));
+        response.EnsureSuccessStatusCode();
+        foreach (var client in new[] { owner, tenant })
+        {
+            var detail = (await client.GetFromJsonAsync<AdjustmentView>($"/api/v1/invoice-adjustments/{request.Id}"))!;
+            Assert.Equal(3062000m, detail.Financials!.EffectivePayableAmount);
+            Assert.Equal(3000000m, detail.Financials.PrepaidRentApplied);
+            Assert.Equal(0, detail.Financials.AllocatedPayments);
+            Assert.Equal(62000m, detail.Financials.OutstandingAmount);
+            Assert.Equal(3000000m, detail.CurrentInvoice!.PrepaidRentAmount);
+            Assert.Equal(62000m, detail.CurrentInvoice.DraftRemainingAfterPrepaidRent);
+        }
+        Assert.Equal(System.Net.HttpStatusCode.NotFound,
+            (await outsider.GetAsync($"/api/v1/invoice-adjustments/{request.Id}")).StatusCode);
+        Assert.Equal(0, await runtime.Database.SqlQuery<int>($"""
+            SELECT count(*)::integer AS "Value" FROM advance_rent_usages WHERE invoice_id={invoice.Id}
+            """).SingleAsync());
+        var advance = scope.ServiceProvider.GetRequiredService<IAdvanceRentPayments>();
+        Assert.Equal(6000000m, (await advance.ReadAsync(contract.Id, false, default))!.UnusedAmount);
+        var invoices = scope.ServiceProvider.GetRequiredService<IInvoiceRepository>();
+        await invoices.WithRoomLockAsync(contract.RoomId, async () =>
+        {
+            var current = (await invoices.ForPeriodAsync(contract.RoomId, invoice.BillingPeriod, default))!;
+            current.Status = InvoiceStatus.Final; current.Version++;
+            current.FinalizedAt = DateTimeOffset.UtcNow; current.FinalizedByUserId = scenario.Owner;
+            return true;
+        }, default);
+        var final = (await tenant.GetFromJsonAsync<AdjustmentView>($"/api/v1/invoice-adjustments/{request.Id}"))!;
+        Assert.Equal(3000000m, final.Financials!.AllocatedPayments);
+        Assert.Equal(3000000m, final.Financials.PrepaidRentApplied);
+        Assert.Equal(62000m, final.Financials.OutstandingAmount);
+        Assert.Null(final.CurrentInvoice!.DraftRemainingAfterPrepaidRent);
+    }
+
     // Use the same isolated Compact24 host, synthetic Owner/Tenant and signed
     // SePay webhook as the existing PA1 tests. The V2 source is a new signed
     // cycle; historical contracts in the existing fixture remain V1.

@@ -61,11 +61,12 @@ public sealed partial class ContractService
                 move.ApprovedAt is null || move.ElectricityReadingId is null || move.WaterReadingId is null)
                 return false;
 
-            // The demo clock can be reset while a verified payment is received.
-            // Defer closure until the approved inspection date is reached again.
+            // Full verified settlement closes immediately, even when the recorded
+            // inspection date is ahead of the current business/demo clock.
+            // Preserve that agreed date and verify the physical snapshot below.
             var inspectionDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(
                 move.InspectedAt.Value, "Asia/Ho_Chi_Minh").DateTime);
-            if (inspectionDate < move.ProposedDate || inspectionDate > Today) return false;
+            if (inspectionDate < move.ProposedDate) return false;
 
             var source = await settlementRecords.ProposalSourceAsync(contractId, token);
             var proposal = await settlementRecords.LatestProposalAsync(contractId, token);
@@ -96,7 +97,7 @@ public sealed partial class ContractService
                 return false;
             var observed = JsonSerializer.Deserialize<HandoverSnapshot>(inspection.ObservedSnapshot);
             if (observed is null || observed.Date != inspectionDate || observed.Date < move.ProposedDate ||
-                observed.Date > Today || observed.Electricity.Id != move.ElectricityReadingId ||
+                observed.Electricity.Id != move.ElectricityReadingId ||
                 observed.Water.Id != move.WaterReadingId)
                 return false;
 
