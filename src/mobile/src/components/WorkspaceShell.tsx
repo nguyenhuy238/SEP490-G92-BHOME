@@ -192,7 +192,13 @@ export function WorkspaceShell({
   const compactContracts = staff && ['signing', 'contract'].includes(screen) && !preview;
   const compactTasks =
     staff &&
-    ['work-orders', 'task-detail', 'staff-handovers', 'maintenance-detail'].includes(screen) &&
+    [
+      'work-orders',
+      'task-detail',
+      'staff-handovers',
+      'maintenance-detail',
+      'incident-detail',
+    ].includes(screen) &&
     !preview;
   const compactTaskDetail = compactTasks && screen === 'task-detail';
   const compactMeter = staff && screen === 'meter-reading' && !preview;
@@ -588,9 +594,11 @@ export function WorkspaceShell({
                                   : compactTasks
                                     ? compactTaskDetail || screen === 'maintenance-detail'
                                       ? 'Chi tiết công việc'
-                                      : screen === 'staff-handovers'
-                                        ? 'Bàn giao / Trả phòng'
-                                        : (headerAction?.title ?? 'Công việc vận hành')
+                                      : screen === 'incident-detail'
+                                        ? 'Chi tiết báo cáo sự cố'
+                                        : screen === 'staff-handovers'
+                                          ? 'Bàn giao / Trả phòng'
+                                          : (headerAction?.title ?? 'Công việc vận hành')
                                     : compactContracts
                                       ? (headerAction?.title ?? 'Hợp đồng')
                                       : compactMeter
@@ -618,7 +626,9 @@ export function WorkspaceShell({
                               (compactMeter
                                 ? 'Tải lại danh sách ghi chỉ số'
                                 : compactTasks
-                                  ? `Tải lại ${headerAction?.title ?? 'công việc'}`
+                                  ? screen === 'incident-detail'
+                                    ? 'Tải lại chi tiết sự cố'
+                                    : `Tải lại ${headerAction?.title ?? 'công việc'}`
                                   : 'Tải lại')
                             }
                             icon={() => <ActivityIndicator size="small" />}
@@ -637,7 +647,9 @@ export function WorkspaceShell({
                                   : compactMeter
                                     ? 'Tải lại danh sách ghi chỉ số'
                                     : compactTasks
-                                      ? `Tải lại ${headerAction?.title ?? 'công việc'}`
+                                      ? screen === 'incident-detail'
+                                        ? 'Tải lại chi tiết sự cố'
+                                        : `Tải lại ${headerAction?.title ?? 'công việc'}`
                                       : tenantLedger
                                         ? 'Tải lại giao dịch'
                                         : tenantInvoice

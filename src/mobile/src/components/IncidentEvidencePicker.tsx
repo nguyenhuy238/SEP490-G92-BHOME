@@ -258,6 +258,10 @@ export function IncidentEvidencePicker({
             />
             <IconButton
               icon="close-circle"
+              size={22}
+              iconColor="#ffffff"
+              containerColor="rgba(15,23,42,0.6)"
+              style={{ position: 'absolute', top: -6, right: -6, margin: 0 }}
               disabled={disabled}
               accessibilityLabel={`Xóa ảnh hiện trường ${index + 1}`}
               onPress={() => {

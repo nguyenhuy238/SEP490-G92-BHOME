@@ -1417,7 +1417,7 @@ function WorkCard({
       ? 'Đã thu hồi phân công'
       : pendingCost
         ? 'Chờ duyệt bổ sung chi phí'
-        : incidentText(work.status);
+        : workStatusText(work);
   const next =
     role === 'Staff'
       ? pendingCost
@@ -1767,6 +1767,15 @@ export function OwnerCompensationSummary({ work }: { work: WorkOrder }) {
   );
 }
 
+// Owner đã duyệt nhưng máy chủ vẫn giữ trạng thái PendingApproval đến khi Staff bắt đầu.
+function workApproved(work: WorkOrder) {
+  return work.status === 'PendingApproval' && (!!work.planApproved || !!work.canStart);
+}
+
+function workStatusText(work: WorkOrder) {
+  return workApproved(work) ? 'Đã duyệt, chờ bắt đầu' : incidentText(work.status);
+}
+
 function StaffWorkOverview({
   work,
   actor,
@@ -1822,7 +1831,7 @@ function StaffWorkOverview({
                   ? 'Đã thu hồi phân công'
                   : pending.length
                     ? 'Chờ duyệt bổ sung chi phí'
-                    : incidentText(work.status)}
+                    : workStatusText(work)}
               </Pill>
               {late && <Pill tone="red">Quá hạn</Pill>}
             </View>
@@ -1853,7 +1862,9 @@ function StaffWorkOverview({
               <Text style={heroStyles.chipText}>
                 {work.assignmentMode === 'DirectExecution'
                   ? 'Hạn mức chi phí được duyệt'
-                  : 'Chi phí được duyệt'}{' '}
+                  : work.status === 'PendingApproval' && !workApproved(work)
+                    ? 'Chi phí dự kiến'
+                    : 'Chi phí được duyệt'}{' '}
                 <Text style={heroStyles.chipStrong}>{incidentMoney(limit)}</Text>
               </Text>
             </View>
@@ -2261,7 +2272,7 @@ function WorkDetail({
               {role === 'Staff' && <StaffWorkOverview work={work} actor={session?.userId} />}
               {role !== 'Staff' && (
                 <Box>
-                  <Heading title="Chi tiết lệnh sửa chữa" detail={incidentText(work.status)} />
+                  <Heading title="Chi tiết lệnh sửa chữa" detail={workStatusText(work)} />
                   <Info
                     label="Nguồn công việc"
                     value={work.source === 'Proactive' ? 'Bảo trì chủ động' : 'Sự cố'}

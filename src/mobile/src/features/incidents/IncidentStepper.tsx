@@ -14,7 +14,14 @@ export function incidentSteps(report: Incident): { steps: string[]; current: num
   )
     return null;
   if (report.severity === 'Emergency') {
-    const steps = ['Báo cáo', 'Tiếp nhận', 'Ứng phó', 'Xác nhận', 'Hoàn tất'];
+    // Bước Sửa chữa chỉ hiện khi Staff báo cần sửa hoặc Owner chuyển sửa chữa.
+    const repair =
+      report.emergencyRepairRequired === true ||
+      report.emergencyResponseDecision === 'ConfirmAndRepair' ||
+      report.emergencyResponseStatus === 'Contained';
+    const steps = repair
+      ? ['Báo cáo', 'Tiếp nhận', 'Ứng phó', 'Xác nhận', 'Sửa chữa', 'Hoàn tất']
+      : ['Báo cáo', 'Tiếp nhận', 'Ứng phó', 'Xác nhận', 'Hoàn tất'];
     if (report.status === 'Resolved') return { steps, current: steps.length };
     const map: Record<string, number> = {
       AwaitingAcknowledgement: 1,
