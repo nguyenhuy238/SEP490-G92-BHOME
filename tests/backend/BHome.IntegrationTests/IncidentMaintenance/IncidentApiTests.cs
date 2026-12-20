@@ -263,7 +263,7 @@ public sealed partial class IncidentApiTests(IncidentFixture fixture) : IClassFi
         var completionEvidence = await Upload(w.Staff, incident, IncidentEvidenceKind.Completion, work);
         state = (await Work(w.Staff, work))!;
         var completion = new WorkOrderCompletionSubmission(state.Version, "Synthetic completed result", 100000m,
-            null, "Repaired", AssetStatus.Active, [completionEvidence]);
+            null, null, AssetStatus.Active, [completionEvidence]);
         var submitKey = Guid.NewGuid();
         var submitResponses = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ =>
             Send(w.Staff, $"{Orders}/{work}/submit", completion, submitKey)));
@@ -276,7 +276,7 @@ public sealed partial class IncidentApiTests(IncidentFixture fixture) : IClassFi
         Assert.Equal("Synthetic completed result", state.Result);
         Assert.NotNull(state.CompletionSubmittedAt);
         Assert.NotNull(state.CompletionActivityId);
-        Assert.Equal("Repaired", state.AssetConditionAfter);
+        Assert.Equal("Hoạt động", state.AssetConditionAfter);
         Assert.Equal(AssetStatus.Active.ToString(), state.AssetStatusAfter);
         var linkedCompletionEvidence = (await w.Owner.Client.GetFromJsonAsync<IReadOnlyList<IncidentEvidenceView>>($"{Orders}/{work}/evidence"))!
             .Single(e => e.Id == completionEvidence);

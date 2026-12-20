@@ -251,7 +251,7 @@ internal static class LocationAssetInventoryTaskFactory
     {
         if (workspace is null) return;
         var task = (await NativeOperationalTaskPersistence.Roots(db).Where(x => x.LocationId == locationId && x.TaskType == "GENERAL" &&
-            (x.Status == "0" || x.Status == "1")).ToArrayAsync(token)).Select(NativeCaptureReads.Task)
+            (x.Status == "0" || x.Status == "1" || x.Status == "4")).ToArrayAsync(token)).Select(NativeCaptureReads.Task)
             .SingleOrDefault(x => x.Kind == OperationalTaskKind.LocationAssetHandover);
         if (task?.AssignmentId is not { } assignment || task.AssignedStaffUserId is not { } staff ||
             string.IsNullOrWhiteSpace(task.LocationAssetInventoryJson)) return;
@@ -280,6 +280,13 @@ internal static class LocationAssetInventoryTaskFactory
             merged = LocationAssetInventorySync.ProjectIncidentRechecks(merged, locationId, targets);
         }
         var changed = LocationAssetInventorySync.Changed(current, merged);
+        var scopeChanged = !current.Items.Select(i => (i.Id, i.Quantity)).SequenceEqual(merged.Items.Select(i => (i.Id, i.Quantity)));
+        if (changed && scopeChanged && task.MeterStatus == MeterTaskStatus.PendingVerification &&
+            (merged.Items.Any(i => !i.Checked || i.IncidentRecheckRequired) || LocationAssetInventorySync.HasPendingRemovals(merged)))
+        {
+            task.MeterStatus = MeterTaskStatus.InProgress;
+            task.Result = null;
+        }
         // Responsibility transfers deliberately reopen the predecessor's submission.
         // Passive refresh cannot substitute for the successor's own review/action.
         var ready = LocationAssetInventorySync.Ready(task, merged) &&
@@ -302,7 +309,14 @@ internal static class LocationAssetInventoryTaskFactory
                 OccurredAt = now,
                 TaskVersion = task.Version,
                 WasOverdue = task.IsOverdue(now),
-                ChangesJson = JsonSerializer.Serialize(new { previousCount = current.Items.Length, ownerConfirmedCount = merged.Items.Length, Automatic = true })
+                ChangesJson = JsonSerializer.Serialize(new
+                {
+                    previousCount = current.Items.Length,
+                    ownerConfirmedCount = merged.Items.Length,
+                    Automatic = true,
+                    removals = merged.ScopeRemovals,
+                    previousQuantities = merged.PreviousScopeQuantities
+                })
             };
             events.Add(history);
             notices.Add(new OperationalTaskNotification
@@ -391,17 +405,24 @@ internal static class LocationAssetInventoryTaskFactory
         var rooms = await db.Set<BHome.Domain.PropertyManagement.Room>().AsNoTracking().Where(r => r.LocationId == locationId)
             .OrderBy(r => r.RoomNumber).ThenBy(r => r.Id)
             .Select(r => new { r.Id, r.RoomNumber, Status = (RoomStatus)r.Status }).ToArrayAsync(token);
-        var assets = (await db.Set<BHome.Domain.PropertyManagement.Asset>().AsNoTracking().Where(a => a.LocationId == locationId && a.Status != AssetStatus.Retired)
-            .ToArrayAsync(token)).Select(a => new
-            {
-                a.Id,
-                a.RoomId,
-                a.CommonArea,
-                a.Name,
-                a.Category,
-                Status = (AssetStatus)a.Status,
-                PurchaseInfo = a.PurchaseInfo.GetRawText()
-            }).ToArray();
+        var physicalAssets = await db.Set<BHome.Domain.PropertyManagement.Asset>().AsNoTracking()
+            .Where(a => a.LocationId == locationId).ToArrayAsync(token);
+        var retiredAssetIds = physicalAssets.Where(a => a.Status == AssetStatus.Retired).Select(a => a.Id).ToArray();
+        var resolvedScopeIncidents = await db.Set<BHome.Domain.IncidentMaintenance.IncidentReport>().AsNoTracking()
+            .Where(x => x.LocationId == locationId && x.AssetId.HasValue &&
+                x.Status == BHome.Domain.IncidentMaintenance.IncidentStatus.Resolved)
+            .Select(x => new TaskIncidentTarget(x.Id, x.LocationId, x.RoomId, x.AssetId, x.ReporterUserId, true, true))
+            .ToArrayAsync(token);
+        var assets = physicalAssets.Where(a => a.Status != AssetStatus.Retired).Select(a => new
+        {
+            a.Id,
+            a.RoomId,
+            a.CommonArea,
+            a.Name,
+            a.Category,
+            Status = (AssetStatus)a.Status,
+            PurchaseInfo = a.PurchaseInfo.GetRawText()
+        }).ToArray();
         // Query Owner's durable inventory verification documents once per Location.
         var setup = await workspace.ReviewDocumentsAsync(locationId,
             assets.Select(asset => asset.Id).ToArray(), token);
@@ -608,6 +629,8 @@ internal static class LocationAssetInventoryTaskFactory
         }
         return new LocationAssetInventorySnapshot(assignmentId, effectiveFrom, items.ToArray())
         {
+            RetiredAssetIds = retiredAssetIds,
+            ResolvedScopeIncidents = resolvedScopeIncidents,
             PendingOwnerRooms = pendingOwnerRooms.ToArray(),
             PendingOwnerCommonAssets = confirmedCommonCount != commonExpected.Length ||
                 common.Length != confirmedCommonCount

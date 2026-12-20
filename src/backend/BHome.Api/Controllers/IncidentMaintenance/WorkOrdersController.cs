@@ -59,8 +59,6 @@ public sealed class WorkOrdersController(IncidentService service) : ControllerBa
     public Task<IncidentCommandResult> Start(Guid id, WorkOrderAction input, CancellationToken t) => service.ActAsync(id, "start", input, Key(), t);
     [HttpPost("{id:guid}/progress"), Authorize(Policy = Permissions.WorkOrders.Execute)]
     public Task<IncidentCommandResult> Progress(Guid id, WorkOrderAction input, CancellationToken t) => service.ActAsync(id, "progress", input, Key(), t);
-    [HttpPost("{id:guid}/blocker"), Authorize(Policy = Permissions.WorkOrders.Execute)]
-    public Task<IncidentCommandResult> Blocker(Guid id, WorkOrderAction input, CancellationToken t) => service.ActAsync(id, "blocker", input, Key(), t);
     [HttpPost("{id:guid}/submit"), Authorize(Policy = Permissions.WorkOrders.Execute)]
     public Task<IncidentCommandResult> Submit(Guid id, WorkOrderCompletionSubmission input, CancellationToken t) => service.SubmitCompletionAsync(id, input, Key(), t);
     [HttpGet("{id:guid}/cost-adjustments")]

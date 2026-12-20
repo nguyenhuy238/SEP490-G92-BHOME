@@ -1213,7 +1213,18 @@ public sealed class LocationAssetInventoryAssignmentTests(Compact24Fixture fixtu
     }
 
     [CompactPostgresFact]
-    public async Task ResolvedIncidentRechecksExactLegacyInventoryItemAndPreservesPriorIncidentHistory()
+    public Task ResolvedIncidentRechecksExactLegacyInventoryItemAndPreservesPriorIncidentHistory() =>
+        ExerciseResolvedIncidentAsync(false);
+
+    [CompactPostgresFact]
+    public Task RetiredAssetAutomaticallyLeavesHandoverAfterOwnerDecision() =>
+        ExerciseResolvedIncidentAsync(true);
+
+    [CompactPostgresFact]
+    public Task LegacyRetiredAssetCanBeReconciledByOwnerWithoutStaffRecheck() =>
+        ExerciseResolvedIncidentAsync(true, true);
+
+    private async Task ExerciseResolvedIncidentAsync(bool withdraw, bool legacyWithdraw = false)
     {
         var owner = await User("Owner");
         var staff = await User("Staff");
@@ -1226,6 +1237,7 @@ public sealed class LocationAssetInventoryAssignmentTests(Compact24Fixture fixtu
             services.AddSingleton<IObjectStorage>(blobs);
         }));
         Guid roomId, firstAssetId, secondAssetId, taskId;
+        AssetTemplateItem? remainingRequirement = null;
         await using (var scope = host.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<Compact24ArchiveContext>();
@@ -1256,6 +1268,7 @@ public sealed class LocationAssetInventoryAssignmentTests(Compact24Fixture fixtu
 
             var firstItem = new AssetTemplateItem(Guid.NewGuid(), "Synthetic chair", "Furniture", "BulkQuantity", 1);
             var secondItem = new AssetTemplateItem(Guid.NewGuid(), "Synthetic table", "Furniture", "BulkQuantity", 1);
+            remainingRequirement = secondItem;
             var templateId = Guid.NewGuid();
             var store = scope.ServiceProvider.GetRequiredService<ISetupWorkspaceStore>();
             await SaveRoomTemplateAsync(store, location, roomId, owner.Id, templateId, [firstItem, secondItem]);
@@ -1328,6 +1341,76 @@ public sealed class LocationAssetInventoryAssignmentTests(Compact24Fixture fixtu
         var afterIssue = await PutInventoryItem(staffClient, route, first.Id, firstObservation, Guid.NewGuid());
         Assert.Equal("InProgress", afterIssue.Status);
         Assert.Equal("Missing", Assert.Single(afterIssue.Items, i => i.Id == first.Id).Condition);
+
+        if (withdraw)
+        {
+            // Complete the other check while the original incident is still open.
+            using var quick = await Action(staffClient, route + "/location-asset-inventory/quick-confirm",
+                new LocationAssetInventoryQuickConfirm(afterIssue.Version, true, roomId));
+            Assert.True(quick.IsSuccessStatusCode, await quick.Content.ReadAsStringAsync());
+            // Owner uses the real direct-completion endpoint with its required photo and Retired outcome.
+            var incidentPath = $"/api/v1/incidents/{firstIncident}";
+            using var photo = new OpenCvSharp.Mat(12, 12, OpenCvSharp.MatType.CV_8UC3, OpenCvSharp.Scalar.White);
+            OpenCvSharp.Cv2.ImEncode(".png", photo, out var photoBytes);
+            using var evidenceRequest = new HttpRequestMessage(HttpMethod.Put, incidentPath + "/evidence?kind=Direct")
+            { Content = new ByteArrayContent(photoBytes) };
+            evidenceRequest.Content.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+            evidenceRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+            using var evidenceResponse = await ownerClient.SendAsync(evidenceRequest);
+            Assert.True(evidenceResponse.IsSuccessStatusCode, await evidenceResponse.Content.ReadAsStringAsync());
+            var evidenceId = (await evidenceResponse.Content.ReadFromJsonAsync<IncidentCommandResult>())!.ResourceId!.Value;
+            var report = (await ownerClient.GetFromJsonAsync<IncidentView>(incidentPath))!;
+            var completion = new DirectCompletion(report.Version, 0, "Owner withdraws missing furniture", [evidenceId], "Removed", AssetStatus.Retired);
+            if (legacyWithdraw)
+            {
+                // Simulate the previous release, which retired the asset but did not update the configured scope.
+                using var legacyHost = host.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+                {
+                    services.RemoveAll<IncidentService>();
+                    services.AddScoped(sp => new IncidentService(sp.GetRequiredService<IIncidentRepository>(),
+                        sp.GetRequiredService<ICurrentUser>(), sp.GetRequiredService<PermissionAccess>(),
+                        sp.GetRequiredService<IIncidentFiles>(), sp.GetRequiredService<BHome.Application.Jobs.IBackgroundJobQueue>(),
+                        sp.GetRequiredService<TimeProvider>()));
+                }));
+                using var legacyOwner = await Login(legacyHost.CreateClient(), owner);
+                using var direct = await Action(legacyOwner, incidentPath + "/direct-completion", completion);
+                Assert.True(direct.IsSuccessStatusCode, await direct.Content.ReadAsStringAsync());
+                var resolved = (await ownerClient.GetFromJsonAsync<IncidentView>(incidentPath))!;
+                var legacyView = (await ownerClient.GetFromJsonAsync<RoomInventoryReviewView>(
+                    $"/api/v1/locations/{location}/room-inventory-review"))!;
+                var pending = Assert.Single(legacyView.PendingWithdrawals);
+                Assert.Equal(firstIncident, pending.IncidentId);
+                Assert.Equal(resolved.Version, pending.Version);
+                using var forbidden = await Action(staffClient, incidentPath + "/reconcile-withdrawal", new WorkOrderAction(resolved.Version));
+                Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+                using var reconcile = await Action(ownerClient, incidentPath + "/reconcile-withdrawal", new WorkOrderAction(resolved.Version));
+                Assert.True(reconcile.IsSuccessStatusCode, await reconcile.Content.ReadAsStringAsync());
+            }
+            else
+            {
+                using var direct = await Action(ownerClient, incidentPath + "/direct-completion", completion);
+                Assert.True(direct.IsSuccessStatusCode, await direct.Content.ReadAsStringAsync());
+            }
+            var reviewPath = $"/api/v1/locations/{location}/room-inventory-review";
+            var repairedView = (await ownerClient.GetFromJsonAsync<RoomInventoryReviewView>(reviewPath))!;
+            Assert.Empty(repairedView.PendingWithdrawals);
+            var review = repairedView.Rooms.Single(r => r.RoomId == roomId);
+            Assert.Single(review.Items);
+            Assert.Equal(remainingRequirement!.Id, review.Items[0].Id);
+            Assert.True(review.Items[0].Checked);
+            var confirmed = (await staffClient.GetFromJsonAsync<LocationAssetInventoryView>(route + "/location-asset-inventory"))!;
+            Assert.Equal("PendingVerification", confirmed.Status);
+            Assert.Equal(secondAssetId, Assert.Single(confirmed.Items).AssetId);
+            Assert.True(confirmed.Items[0].Checked);
+            var removal = Assert.Single(confirmed.ScopeRemovals!);
+            Assert.Equal(firstIncident, removal.PreviousItem.IncidentId);
+            Assert.True(removal.OwnerApproved);
+            Assert.Null(removal.ConfirmedBy);
+            var withdrawalApproval = await ownerClient.PostAsJsonAsync(handover + "/approve", new LocationAssetHandoverApprove(confirmed.Version));
+            Assert.True(withdrawalApproval.IsSuccessStatusCode, await withdrawalApproval.Content.ReadAsStringAsync());
+            Assert.Equal(1, (await withdrawalApproval.Content.ReadFromJsonAsync<LocationAssetHandoverReportView>())!.TotalItems);
+            return;
+        }
 
         // Remove additive fields to exercise a legacy snapshot whose linked incident
         // is resolved after the original physical observation was stored.

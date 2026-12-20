@@ -16,7 +16,12 @@ public sealed record RoomInventoryReviewRoom(Guid RoomId, string RoomNumber, Gui
     IReadOnlyList<RoomInventoryReviewItem> Items, string State, int CheckedCount, int TotalCount,
     int UnlinkedAssetCount, string? BlockedReason, string StateToken, DateTimeOffset? ReviewedAt, bool NoAssetsConfirmed = false,
     bool OwnerInventoryConfirmed = false);
-public sealed record RoomInventoryReviewView(IReadOnlyList<RoomInventoryReviewRoom> Rooms);
+public sealed record RoomInventoryWithdrawal(Guid IncidentId, int Version);
+public sealed record RoomInventoryReviewView(IReadOnlyList<RoomInventoryReviewRoom> Rooms)
+{
+    [JsonIgnore] public IReadOnlyList<(Guid RoomId, Guid AssetId)> RetiredConfiguredAssets { get; init; } = [];
+    public IReadOnlyList<RoomInventoryWithdrawal> PendingWithdrawals { get; init; } = [];
+}
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RoomInventoryReviewInputItem(Guid ItemId, [property: JsonRequired] bool Checked, Guid[] EvidenceIds,
@@ -280,7 +285,29 @@ public sealed partial class RoomInventoryReviewService(ISetupWorkspaceStore stor
         var snapshot = await SnapshotAsync(location, target.IsActive, [], t);
         logger.LogInformation("Room inventory GET completed: rooms={RoomCount}, databaseReads={DatabaseReads}, elapsedMs={ElapsedMs:F1}",
             snapshot.Rooms.Length, 1 + 3 + (snapshot.EvidenceRead ? 1 : 0), Stopwatch.GetElapsedTime(started).TotalMilliseconds);
-        return View(snapshot);
+        // Discover legacy retirement candidates only from the currently assigned template's
+        // unambiguous mapping. The GET is read-only; the incident command verifies the decision.
+        var retired = new List<(Guid RoomId, Guid AssetId)>();
+        var missingRooms = snapshot.Rooms.Where(r => r.Configuration is not null && !r.InvalidConfiguration &&
+            r.Items.Any(i => i.Linked.Length == 0)).ToArray();
+        // The optimized review snapshot deliberately excludes mappings of retired physical assets.
+        // Read historical mappings separately, only when a configured group has no active link.
+        var historicalMappings = missingRooms.Length == 0 ? [] :
+            (await Store.ListAsync(location, "AssetVerification", t)).Where(d => d.Status == "Verified").Select(ReadMapping).ToArray();
+        foreach (var room in missingRooms)
+        {
+            var configuration = room.Configuration!;
+            foreach (var item in room.Items.Where(i => i.Linked.Length == 0).Select(i => i.Requirement))
+            {
+                var links = historicalMappings.Where(m => m.RoomId == room.Room.Id && m.TemplateId == configuration.TemplateId &&
+                    m.ItemId == item.Id).Select(m => m.AssetId).Distinct().ToArray();
+                if (links.Length != 1 || room.Physical.Any(p => p.Asset.Id == links[0])) continue;
+                var physical = await Store.AssetAsync(links[0], t);
+                if (physical is { Status: AssetStatus.Retired } && physical.LocationId == location && physical.RoomId == room.Room.Id)
+                    retired.Add((room.Room.Id, physical.Id));
+            }
+        }
+        return View(snapshot) with { RetiredConfiguredAssets = retired.Distinct().ToArray() };
     }
 
     // Finance's background valuation runs without an interactive Owner principal.
@@ -482,6 +509,80 @@ public sealed partial class RoomInventoryReviewService(ISetupWorkspaceStore stor
             pending.HasReviewIssues ? "physical_assets_need_review" : null,
             Hash(new { pending.Baseline, reviewVersion = saved.Version }), saved.RecordedAt,
             noAssetsConfirmed, pending.State == "Matched" || noAssetsConfirmed);
+    }
+
+    // Called only by a completed Owner incident decision inside its Location transaction.
+    internal async Task WithdrawRetiredAssetAsync(Guid location, Guid? roomId, Guid assetId,
+        AssetInventoryService assets, CancellationToken t)
+    {
+        Owner();
+        var physical = await Store.AssetAsync(assetId, t);
+        if (physical is null || physical.LocationId != location || physical.RoomId != roomId || physical.Status != AssetStatus.Retired)
+            throw new PropertyException(409, "asset_mapping_scope_conflict");
+        const string reason = "Owner confirmed asset withdrawal in incident resolution";
+        if (roomId is not { } room)
+        {
+            var common = await Store.GetAsync(LocationSetupKeys.CommonAssets(location), "CommonAssetRequirements", t);
+            if (common is null) return;
+            var requirements = Read<CommonAssetRequirementsWrite>(common).Items;
+            var links = (await Store.ListAsync(location, "CommonAssetInventoryVerification", t))
+                .Where(d => d.Status == "Verified" && d.Data.TryGetProperty("assetId", out var id) && id.TryGetGuid(out var linked) && linked == assetId)
+                .Select(d => d.Data.GetProperty("itemId").GetGuid()).Where(id => requirements.Any(i => i.Id == id)).Distinct().ToArray();
+            if (links.Length == 0)
+            {
+                await Store.RefreshLocationInventoryAsync(location, Actor, t);
+                return;
+            }
+            if (links.Length != 1 || (await Store.AssetsBlockingScopeWithdrawalAsync(location, [assetId], t)).Count != 0)
+                throw new PropertyException(409, "asset_workflow_controlled");
+            await Store.SaveAsync(common.Id, location, common.Kind, "Recorded", new { items = requirements.Where(i => i.Id != links[0]).ToArray() }, common.Version, Actor, t);
+            await Store.RefreshLocationInventoryAsync(location, Actor, t);
+            return;
+        }
+        var before = (await SnapshotAsync(location, true, [], t)).Rooms.SingleOrDefault(r => r.Room.Id == room)
+            ?? throw new PropertyException(404, "resource_not_found");
+        if (before.Configuration is null || before.Desired is null) return;
+        var mappings = (await Store.ListAsync(location, "AssetVerification", t)).Where(d => d.Status == "Verified")
+            .Select(ReadMapping).Where(m => m.RoomId == room && m.TemplateId == before.Configuration.TemplateId).ToArray();
+        var removed = mappings.Where(m => m.AssetId == assetId && before.Configuration.Items.Any(i => i.Id == m.ItemId))
+            .Select(m => m.ItemId).Distinct().ToArray();
+        if (removed.Length == 0)
+        {
+            await Store.RefreshLocationInventoryAsync(location, Actor, t);
+            return;
+        }
+        if (removed.Length != 1 || mappings.Any(m => m.ItemId == removed[0] && m.AssetId != assetId))
+            throw new PropertyException(409, "asset_mapping_scope_conflict");
+        var remaining = before.Configuration.Items.Where(i => i.Id != removed[0]).ToArray();
+        var previousReview = before.Prior is null ? null : Read<ReviewRecord>(before.Prior);
+        // Only carry genuinely attested, unchanged active groups. Never manufacture an attestation or create a physical asset.
+        var carried = before.Items.Where(i => i.Requirement.Id != removed[0] && !i.Ambiguous && i.Linked.Length == 1 &&
+            i.Linked[0].Asset.Status == AssetStatus.Active && i.Linked[0].Metadata.Quantity == i.Requirement.Quantity &&
+            mappings.Count(m => m.ItemId == i.Requirement.Id && m.AssetId == i.Linked[0].Asset.Id &&
+                m.Quantity == i.Requirement.Quantity && m.Document.Data.TryGetProperty("source", out var source) && source.GetString() == Source) == 1 &&
+            i.VerifiedQuantity == i.Requirement.Quantity &&
+            (previousReview is null || previousReview.DesiredId == before.Desired.Id && previousReview.DesiredVersion == before.Desired.Version &&
+            previousReview.Items.Any(p => p.ItemId == i.Requirement.Id && p.Checked)))
+            .ToDictionary(i => i.Requirement.Id, i => i.Linked[0].Asset.Id);
+        var template = await assets.CreateRequirementsAsync(location, $"Room {before.Room.RoomNumber} assets", remaining, room, t);
+        await assets.AssignRequirementsAsync(location, room, template, before.Assignment?.Version ?? 0, reason, t);
+        if (remaining.Length == 0)
+        {
+            var empty = await PrepareAsync(room, t);
+            if (empty.Groups.Length == 0) await ConfirmNoAssetsAsync(room, new(empty.StateToken, reason), t);
+        }
+        else
+        {
+            var after = (await SnapshotAsync(location, true, [], t)).Rooms.Single(r => r.Room.Id == room);
+            var choices = after.Items.Select(i => new RoomInventoryReviewInputItem(i.Requirement.Id,
+                carried.TryGetValue(i.Requirement.Id, out var id) && !i.Ambiguous && i.Linked.Length == 1 && i.Linked[0].Asset.Id == id,
+                previousReview?.Items.SingleOrDefault(p => p.ItemId == i.Requirement.Id)?.EvidenceIds ?? [])).ToArray();
+            // Unchecked rows may not carry evidence as a new attestation.
+            choices = choices.Select(i => i.Checked ? i : i with { EvidenceIds = [] }).ToArray();
+            await ConfirmAsync(location, new(Guid.NewGuid(), [new(room, after.View.DesiredId, after.View.DesiredVersion,
+                after.View.StateToken, choices)], true), t);
+        }
+        await Store.RefreshLocationInventoryAsync(location, Actor, t);
     }
 
     public async Task<RoomInventoryReviewView> ConfirmAsync(Guid location, RoomInventoryReviewConfirm input, CancellationToken t)
