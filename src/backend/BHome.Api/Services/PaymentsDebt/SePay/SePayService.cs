@@ -159,6 +159,7 @@ public sealed class SePayService(ISePayRepository repository, IPaymentRepository
         decimal outstanding;
         Invoice? invoice = null;
         SePaySettlementTarget? settlement = null;
+        var holdingDeposit = false;
         if (target.Kind == "Invoice")
         {
             invoice = await repository.InvoiceAsync(target.ObligationId, token);
@@ -197,7 +198,7 @@ public sealed class SePayService(ISePayRepository repository, IPaymentRepository
             if (contract.Kind == ContractKind.Holding)
             {
                 if ((contract.ApprovedAt is null && !BHome.Application.Contracts.AnonymousContractSigningService.HoldingOwnerHasSigned(contract)) || !HoldingPaymentDeadline.CanPay(contract, clock.GetUtcNow()) ||
-                    !HoldingPaymentDeadline.ReceiptWithinWindow(contract, receipt.OccurredAt, receipt.ReceiptVerifiedAt))
+                    !HoldingPaymentDeadline.SePayReceiptWithinWindow(contract, receipt.OccurredAt, receipt.ReceiptVerifiedAt, target.IssuedAt))
                     return await Review("holding_deposit_requires_manual_review");
                 // The native contract mutation flushes inside this ledger transaction.
                 // Reject a previously credited bank reference before locking the Holding price.
@@ -209,6 +210,7 @@ public sealed class SePayService(ISePayRepository repository, IPaymentRepository
                 }
                 catch (ContractException error) when (error.Status == 409)
                 { return await Review(error.Code); }
+                holdingDeposit = true;
             }
         }
         else
@@ -233,7 +235,8 @@ public sealed class SePayService(ISePayRepository repository, IPaymentRepository
             AllocatedAt = receipt.ReceiptVerifiedAt
         };
         var priorFinancial = invoice is null ? null : await payments.FinancialsAsync(invoice.Id, token);
-        await payments.AddAsync(allocation, token);
+        if (holdingDeposit) await repository.AddHoldingAllocationAsync(allocation, target, token);
+        else await payments.AddAsync(allocation, token);
         var reason = receipt.Amount < outstanding ? "verified_partial_payment" : "verified_full_payment";
         await payments.AddAsync(new PaymentReconciliation
         {

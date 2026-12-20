@@ -73,6 +73,18 @@ public static class HoldingPaymentDeadline
     internal static bool ReceiptWithinWindow(Contract contract, DateTimeOffset occurredAt, DateTimeOffset verifiedAt) =>
         Policy(contract) is null || (CanPay(contract, occurredAt) && CanPay(contract, verifiedAt));
 
+    internal static bool SePayReceiptWithinWindow(Contract contract, DateTimeOffset occurredAt, DateTimeOffset verifiedAt,
+        DateTimeOffset? codeIssuedAt)
+    {
+        if (ReceiptWithinWindow(contract, occurredAt, verifiedAt)) return true;
+        // Some bank feeds report the minute at :00. Only an exact matched code
+        // issued after both signatures, in that minute and before verification,
+        // can establish that this transfer belongs to the open payment window.
+        return occurredAt.UtcTicks % TimeSpan.TicksPerMinute == 0 &&
+            codeIssuedAt is { } issued && issued >= occurredAt && issued - occurredAt < TimeSpan.FromMinutes(1) &&
+            issued <= verifiedAt && CanPay(contract, issued) && CanPay(contract, verifiedAt);
+    }
+
     internal static bool TimelyDeposit(Contract contract) =>
         contract.PriceLockedAt is { } locked && CanPay(contract, locked);
 

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using BHome.Application.PropertyManagement;
 using BHome.Application.Contracts;
 using BHome.Domain.Billing;
@@ -6,7 +7,8 @@ using BHome.Domain.PaymentsDebt;
 namespace BHome.Application.PaymentsDebt.SePay;
 
 public sealed record PaymentCode(string Code, string Mode, string Kind, Guid ObligationId, Guid LocationId,
-    ReceivingBankAccount? AccountSnapshot = null, string? InstanceCode = null, bool SnapshotPending = false);
+    ReceivingBankAccount? AccountSnapshot = null, string? InstanceCode = null, bool SnapshotPending = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? IssuedAt = null);
 public sealed record SePaySettlementTarget(Guid ContractId, Guid LocationId, SettlementReceivable Charge,
     decimal OutstandingAmount, bool MayAllocate = false, string? Blocker = null);
 public interface IPaymentCodeRegistry
@@ -34,6 +36,7 @@ public interface ISePayRepository
     Task<bool> DemoInvoiceAsync(Guid id, CancellationToken token);
     Task<SePaySettlementTarget?> SettlementAsync(Guid receivableId, CancellationToken token);
     Task AddReceiptAsync(SePayEvent received, Payment receipt, CancellationToken token);
+    Task AddHoldingAllocationAsync(PaymentAllocation allocation, PaymentCode code, CancellationToken token);
     Task FinishAsync(SePayEvent received, string status, string reason, Guid? receipt, CancellationToken token);
     Task<PagedResult<SePayEventView>> EventsAsync(int page, int pageSize, CancellationToken token);
     Task<IReadOnlyList<SePayVerifiedMoveOutCandidate>> VerifiedMoveOutCandidatesAsync(CancellationToken token);
